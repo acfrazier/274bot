@@ -219,8 +219,6 @@ pub struct PostedSnapshotFacts {
     pub route_inspect: RouteInspectIdentities,
 }
 
-// Size tripwire: measured 136 B, plus 64 B headroom. A larger value means a
-// field was added or widened; justify it or box the new state.
 const _: () = assert!(std::mem::size_of::<PostedSnapshotFacts>() <= 200);
 
 /// A surface startup or operation failure.
@@ -323,7 +321,6 @@ pub trait SurfaceLifecycle {
     ) -> LentOutcome {
         LentOutcome::Refused
     }
-    // setup, identity, session
     /// Return the current setup state.
     fn poll_ready(&self) -> SurfaceReady;
     /// Return the run generation.
@@ -342,7 +339,6 @@ pub trait SurfaceLifecycle {
     /// Clear posted snapshot facts and reconnect session work.
     fn reconnect_session_work(&mut self, execution: Option<ExecutionId>) -> u64;
 
-    // operator control and terminal facts
     /// Pause script execution.
     fn pause(&self);
     /// Resume script execution.
@@ -378,7 +374,6 @@ pub trait SurfaceLifecycle {
 /// Snapshot and wake posts into one run, the decoded effects it queues back,
 /// and its walking facts.
 pub trait SurfaceExchange {
-    // posts. The slot prepares native pages before it calls these methods.
     /// Post a snapshot delta. `false` means the surface refused the post.
     fn post_snapshot_delta(
         &mut self,
@@ -413,7 +408,6 @@ pub trait SurfaceExchange {
     /// dispatch executes or its page is delivered by a named later dispatch.
     fn on_seat_page_at(&self, snap_tick: u64, input_identity: u64, release_floor: u64) -> bool;
 
-    // decoded effects
     /// Drain stamped interactions queued by the surface.
     fn drain_interacts_stamped(&self) -> Vec<QueuedInteract>;
     /// Restore stamped interactions to the surface queue.
@@ -433,7 +427,6 @@ pub trait SurfaceExchange {
     /// Request a recovery anchor from the surface.
     fn request_recovery_anchor(&self);
 
-    // walking facts
     /// Return whether a walking operation is active.
     fn live_walking_operation(&self) -> bool;
     /// Record the sequence of a manual walk takeover.
@@ -442,7 +435,6 @@ pub trait SurfaceExchange {
 
 /// Paint, probe, log, random, metric, and compatibility-journal facts of one run.
 pub trait SurfaceObservation {
-    // paint, probe, logs, randoms
     /// Return the latest paint frame, if one exists.
     fn paint(&self) -> Option<Arc<ScriptPaint>>;
     /// Send a paint-button click to the surface.
@@ -467,7 +459,6 @@ pub trait SurfaceObservation {
     /// Return whether `name` is in the ignored-random list.
     fn ignores_random(&self, name: &str) -> bool;
 
-    // metrics
     /// Return memory metrics when available.
     fn memory_metrics(&self) -> Option<serde_json::Value>;
     /// Return memory progress.

@@ -58,12 +58,11 @@ const MAX_AVOID: usize = 8;
 /// last reason. It is the bound the open attempts used before the trip moved
 /// into the acquisition core (`MAX_OPEN_ATTEMPTS`); a choice, not a derivation.
 const MAX_TRIP_SESSION_RESTARTS: u8 = 3;
-// Bound the owner's ranked resource fallbacks; the core adds one fresh plan.
 const RESOURCE_WALK_ALTERNATIVES: usize = 2;
 // Fishing's maximum movement timer is 529 ticks (280 + random(250)):
 // skill_fishing/scripts/fishing_movement.rs2:8-12. Add a 60-tick whirlpool
 // (macro events/scripts/fishing/macro_event_whirlpool.rs2:7); 800 exceeds both.
-const WAIT_GAMEPLAY_TICKS: u64 = 800; // Eight minutes at 600 ms per server tick.
+const WAIT_GAMEPLAY_TICKS: u64 = 800;
 const IDLE_AVOID_TICKS: u64 = 60;
 const HAZARD_RETREAT_RADIUS: i32 = 8;
 

@@ -107,7 +107,6 @@ impl LoopState {
             Some((x, z, level)) => script::interact::InteractReq::RecoveryAnchor { x, z, level },
             None => script::interact::InteractReq::RecoveryAnchorNone,
         };
-        // The heap limit ends the run: the sample is not answered.
         if self.heap_latch.exhausted() {
             stop_on_heap_exhaustion(
                 &mut self.runtime,
@@ -141,8 +140,6 @@ impl LoopState {
                     .work_generation
                     .load(std::sync::atomic::Ordering::Acquire)
         {
-            // Deliver the watchdog sample through the generation-fenced lifecycle path even
-            // while gameplay is held; a seat batch here would be discarded.
             let _ = self.out.send(ThreadMsg::Work(WorkMsg::Interact {
                 bytes: self.ipc.encode_interact_batch(&[req]),
                 generation,

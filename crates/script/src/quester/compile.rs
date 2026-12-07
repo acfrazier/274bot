@@ -12,7 +12,6 @@ mod steps;
 mod types;
 mod validation;
 
-// Names the sibling `inventory` module reaches through `super::`.
 use self::recipes::MAX_RECIPE_NESTING_DEPTH;
 use self::validation::nested_step_parts;
 use crate::native_bank::BankItem;

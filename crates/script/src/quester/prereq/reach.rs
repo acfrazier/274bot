@@ -178,15 +178,9 @@ impl<M: PrereqMachine> PrereqAction<M> {
             }
             Phase::Resolving(_) => {
                 self.budget.session_changed();
-                // The journal owner belongs to the old session. Revalidate
-                // the original operation through the existing reissue budget,
-                // rather than restart a reader outside its timeout bound.
                 self.phase = Phase::Reissue;
                 Ok(())
             }
-            // The sole production caller, slot::bank's ResumePrereqOpening,
-            // enters only after bank_session_boundary handles a reconnect.
-            // Reissue has no live owner here to authenticate that boundary.
             Phase::Reissue => {
                 self.budget.session_changed();
                 Ok(())
@@ -210,7 +204,6 @@ impl<M: PrereqMachine> PrereqAction<M> {
         loop {
             let step = match &mut self.phase {
                 Phase::Reaching(handle) => {
-                    // Capture the terminal's grants before polling retires its native owner.
                     let allow = self
                         .allow
                         .or_else(|| handle.inspect_in(cx, M::grants).flatten())
@@ -268,8 +261,6 @@ impl<M: PrereqMachine> PrereqAction<M> {
             Ok(run) => run,
             Err(error) => return Some(Poll::Ready(Err(error))),
         };
-        // A new host receipt must not broaden the consent
-        // captured by this logical operation's first refusal.
         self.allow = Some(allow);
         self.phase = Phase::Resolving(Box::new(run));
         None

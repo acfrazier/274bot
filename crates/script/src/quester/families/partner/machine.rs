@@ -402,8 +402,6 @@ impl TradeMachine {
         trade: &api::snapshot::Observed<&TradeView>,
         screen: ScreenKind,
     ) -> Poll<Result<StepOutcome, ActionError>> {
-        // The offer containers are stopped and empty here; the confirm
-        // screen's own lists are what the engine will trade.
         let Some(confirm) = trade
             .value
             .confirm
@@ -420,7 +418,6 @@ impl TradeMachine {
             )));
         }
         if !exact(&confirm.mine, &self.args.give) || !exact(&confirm.theirs, &self.args.take) {
-            // A list not yet transmitted; the trade deadline bounds the wait.
             return Poll::Pending;
         }
         match self.accept(cx, trade, true) {
@@ -563,7 +560,6 @@ impl NativeMachine for TradeMachine {
         if let Some(error) = begin_error {
             return Self::failed_begin(args, cx, error);
         }
-        // `timeout_ticks` is a budget of eligible observed game ticks.
         let clock = EligibleClock::new(cx.evidence().tick);
         let deadline = clock.now() + u64::from(args.budget);
         Ok(Self {
@@ -594,7 +590,6 @@ impl NativeMachine for TradeMachine {
             Poll::Ready(Ok(PairStep::Act(_))) => {}
             _ => return Poll::Ready(Err(ActionError::Stale)),
         }
-        // A held run keeps its phase and spends no tick of any deadline.
         let now = self.clock.observe(cx.evidence().tick, false);
         if matches!(&self.phase, TradePhase::Cleanup(_)) {
             return self.poll_cleanup(cx);

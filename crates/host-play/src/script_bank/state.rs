@@ -62,7 +62,6 @@ pub(crate) struct BankPickState {
     pub(crate) last_id: u64,
     pub(crate) current: Option<ActivePick>,
     pub(crate) pending_cancel: Option<(WorkCancellation<BankPickSpec>, Cancellation)>,
-    // Owner-result pressure retains one payload only while publication waits.
     pub(crate) pending_inline: Option<Box<PendingInlinePick>>,
     pub(crate) owner_result: Option<Arc<nav_planner::producer::OwnerResult<PickResult>>>,
     pub(crate) retired_owner: Option<Arc<nav_planner::producer::OwnerResult<PickResult>>>,

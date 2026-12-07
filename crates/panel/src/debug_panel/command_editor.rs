@@ -18,7 +18,6 @@ pub(super) fn draw_command_editor(ui: &Ui, session: &mut Session, command: &Debu
 }
 
 fn draw_command_header(ui: &Ui, command: &DebugCommand) {
-    // The popup uses the current window work rect and its Pick button anchor.
     ui.separator();
     ui.text_colored(ACCENT, format!("{}  [{}]", command.name, command.category));
     if command.destructive {

@@ -100,7 +100,6 @@ fn compile_choices(
             .resolve(&qualified)
             .ok_or_else(|| CompileError::code("unknown-loadout"))?
             .row();
-        // Utility loadouts are not alternative combat equipment.
         if row.unassigned.is_empty() && !row.worn.is_empty() {
             choices.push(crate::quester::families::combat::compile_kit(name, cx)?);
         }
@@ -193,8 +192,6 @@ impl StageBuild {
                 });
             }
         } else {
-            // A future player or attacker is not a known NPC type.
-            // Preserve that uncertainty; it is not a zero-risk stage.
             self.exposures.push(SupplyExposure {
                 ident: -1,
                 kind: unknown_kind(),
@@ -237,12 +234,8 @@ impl StageBuild {
                 .map_err(|_| CompileError::code("unknown-cross-zone"))?
             {
                 let kind = risks.zone_kind(zone.kind());
-                // Keep the original risk::supply_bound exposure. Route-speed
-                // food estimates below cannot weaken admission or this bound.
                 let ticks = walking_bound(zone)
                     .ok_or_else(|| CompileError::code("survival-exposure-overflow"))?;
-                // Without a planned route, retain the full walking bound;
-                // observing run alone must never shrink this fallback.
                 let walking_ticks = ticks;
                 self.food_zones.push(FoodZone {
                     exposure: self.exposures.len(),

@@ -20,10 +20,6 @@ impl Quester {
             tick.cx.run()
         );
         self.run = tick.cx.run();
-        // A new run starts a fresh trace: print the ending run's pending
-        // repeat counts first, then give the current stage its own budget.
-        // `stage` does not change here, so the stage hook will not run
-        // again for it and this is the only place the new run is sized.
         self.trace.flush_repeats(tick.output);
         let units = self.stage_units();
         self.trace = RunTrace::default();
@@ -47,7 +43,6 @@ impl Quester {
         self.needs_read = true;
         self.progress = None;
         self.survival_resume = false;
-        // The pin belongs to one login session.
         self.new_npc_scope(tick);
     }
 
@@ -108,15 +103,10 @@ impl Quester {
             .food_reserves
             .as_ref()
             .map(Arc::clone);
-        // The frame carries this Quester's NPC-pin scope, so the chooser
-        // admits only a pin set in it. Scope changes inside the tick publish
-        // the new scope themselves (`new_npc_scope`).
         tick.cx.quester_npc_scope = self.npc_scope;
         if tick.cx.run() != self.run {
             self.restart_run(tick);
         }
-        // The pin follows its NPC, and is cleared when the NPC is gone or no
-        // longer the same instance.
         let npcs = tick.cx.snapshot().npcs().map(|npcs| npcs.value);
         tick.cx
             .retained()
@@ -159,8 +149,6 @@ impl Quester {
                 tick.cx.snapshot().stats().map(|stats| stats.value),
             )
         {
-            // Damage precedes the content's death message. Do not poll a live
-            // dialogue/step into a combat failure while that message is owed.
             self.watchdog = Watchdog::default();
             self.publish(tick.output);
             return Some(ScriptFlow::Continue);
@@ -170,13 +158,8 @@ impl Quester {
 
     /// The survival op and the survival checks of a tick.
     fn survival_turn(&mut self, tick: &mut NativeTick<'_>) -> Option<ScriptFlow> {
-        // Poll the survival op first: when it settles, the survival poll below
-        // takes this tick's interaction event for the next click (tick 0 close,
-        // tick 1 drink).
         let survival_op_live = self.poll_survival_action(tick);
         if !self.parked {
-            // The walk out and stand-still run before the survival poll, so
-            // that poll can end them when the need is gone.
             self.poll_poison_retreat(tick);
             self.poll_poison_stand(tick);
             self.poll_survival(tick);

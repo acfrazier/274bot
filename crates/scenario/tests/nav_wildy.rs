@@ -57,7 +57,6 @@ fn nav_wildy() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -88,11 +87,9 @@ fn nav_wildy() {
         ));
     }
 
-    // Default find / WalkTo: no route into the wilderness.
     if find(&world.collision, &world.graph, from, WILDY_DEST).is_ok() {
         fail("default find must not route into the wilderness");
     }
-    // allow_wilderness: the same search enters and reaches the dest.
     let route = find_with(
         &world.collision,
         &world.graph,
@@ -123,7 +120,6 @@ fn nav_wildy() {
         route.ticks
     );
 
-    // The pack carries the two Ardougne wilderness lever hops.
     let levers: Vec<_> = world
         .graph
         .edges()
@@ -153,9 +149,6 @@ fn nav_wildy() {
         fail("nav_wildy: no lever edge lands outside the wilderness");
     }
 
-    // The Ardougne→wilderness hop is enter-wildy: default find from the
-    // lever tile is NoPath, and allow_wilderness routes through the lever
-    // alone (no other edge is needed for this leg).
     if find(
         &world.collision,
         &world.graph,

@@ -50,7 +50,6 @@ impl Db {
         let guard = self.guard()?;
         let mut result = (|| {
             if self.conn.is_none() {
-                // A reconnect within this service keeps its epoch.
                 self.conn = Some(open_connection(&self.root)?);
                 self.data_version = None;
             }
@@ -157,8 +156,6 @@ impl Db {
         self.stall_in_sql()?;
         let conn = self.conn.as_mut().ok_or_else(closed)?;
         let tx = begin_write_reserved(conn, &self.root, guard, "starting a save", S::MAX_PAGES)?;
-        // The begun boundary: past this the transaction keeps its own
-        // outcome; short of it a service that is shutting down cancels.
         let (tx, mut staged, mut observed, head) =
             match Self::decide_save(tx, known, begun, load, decide)? {
                 Decided::Settled(commit) => return Ok(commit),
@@ -194,16 +191,12 @@ impl Db {
                 }),
             };
         }
-        // A test's hand inside the open write transaction (it may hold it,
-        // or die in it).
         #[cfg(test)]
         if let Some(point) = &point {
             point("before-commit");
         }
         let committed = tx.commit();
         let durable = staged.durable(version, digest);
-        // A test's hand right after the COMMIT returned: the save is durable
-        // and nothing of it is settled yet (it may die here).
         #[cfg(test)]
         if committed.is_ok() {
             if let Some(point) = &point {
@@ -294,9 +287,6 @@ impl Db {
     ) -> Result<Result<bool, Commit<S>>, SqlFailure> {
         match error.sqlite_error_code() {
             Some(rusqlite::ErrorCode::SystemIoFailure) => {
-                // Uncertain: the COMMIT may or may not have reached the
-                // disk. Reconnect on this worker and look for this
-                // operation's row; never replay it as a new request.
                 match self.resolve_uncertain(key.epoch, key.request, version, digest) {
                     Ok(true) => {
                         self.point("commit-uncertain-found");
@@ -310,13 +300,6 @@ impl Db {
                         }))
                     }
                     Err(failure) => {
-                        // The reconnect that would have settled it
-                        // failed (plan §4.2): the save stays unresolved.
-                        // It is neither retried (a retry decides against
-                        // the head its own COMMIT may have made, and
-                        // would settle "unchanged" or apply twice) nor
-                        // reported as not saved, and a refused reopening
-                        // keeps that state in front of its own cause.
                         self.point("commit-uncertain-unresolved");
                         let cause = uncertain_cause(&failure);
                         Ok(Err(Commit::Unresolved {

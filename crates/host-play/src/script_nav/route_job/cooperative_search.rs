@@ -23,8 +23,6 @@ impl RouteJob {
     }
 
     fn step_begin_diagnostics(&mut self) -> Option<RouteStepOutcome> {
-        // A concrete item shortfall is the most actionable cause.
-        // Look for it before mainland-wide policy checks.
         if let Err(error) = self.schedule_carry_diagnostics() {
             return failed(error);
         }
@@ -43,9 +41,6 @@ impl RouteJob {
                 }
                 self.missing_diag_index += 1;
             }
-            // A worn alternative is not a carry row; the refusal
-            // text reads it, and later carry rows still need
-            // recording.
             Some(MissingReqView::WearAny { .. }) => self.missing_diag_index += 1,
             None => {
                 self.stage = RouteJobStage::Assess;

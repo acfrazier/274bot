@@ -96,7 +96,6 @@ fn borrowed_placement_and_resource_queries_allocate_nothing() {
         let world = region(0, 16383);
         let local = region(3200, 3263);
 
-        // Behavior first: the lazy walk still yields exactly the region's spots, ascending by id.
         let all: Vec<_> = catalog.spots(method, &world).unwrap().collect();
         assert!(all.len() > 100, "{revision:?}: world has many placements");
         assert!(all.windows(2).all(|pair| pair[0].id < pair[1].id));

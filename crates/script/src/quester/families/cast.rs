@@ -177,11 +177,6 @@ fn cast_radius(
     tile: Option<WorldTile>,
     radius: i32,
 ) -> i32 {
-    // A pinned loc with no anchor is chosen around the player, as `interact`
-    // does for its pinned loc. A ground item is served from the approach range
-    // (below), so with no anchor it is chosen within that range of the player;
-    // pinned to a tile (radius 0, the area's "anywhere") the tile names it, and
-    // the walk into range is the step's.
     match (kind, target_tile, tile) {
         ("loc", Some(_), None) => radius.max(reach::PROBE_RADIUS),
         ("obj", Some(_), None) => radius,

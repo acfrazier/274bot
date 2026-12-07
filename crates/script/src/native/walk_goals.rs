@@ -88,8 +88,6 @@ impl WalkGoals {
                 limit: Self::MAX,
             });
         }
-        // Retain the producer's allocation instead of copying its tiles into
-        // an Arc slice. A thin Arc plus the tier boundary stays two words.
         Ok(Self {
             goals: Arc::new(goals),
             preferred_len,

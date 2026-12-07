@@ -76,7 +76,6 @@ struct Geometry {
 
 impl Geometry {
     fn cells(self) -> usize {
-        // read_geometry checks both dimensions against MAX_GRID.
         self.width * self.height * 4
     }
 }
@@ -282,7 +281,7 @@ fn read_optional_entry<R: Read + Seek>(
         Id::RLAB | Id::RGRA | Id::RPLC | Id::RSTD => {
             sections.read(entry, |body| reach::read_section(body, entry.id, atlas))?;
         }
-        _ => {} // Unknown optional sections are intentionally unread.
+        _ => {}
     }
     Ok(())
 }
@@ -303,7 +302,7 @@ fn finish_collision(slots: &mut WorldSlots) -> Result<WorldCollision, PackError>
         height: geometry.height,
         walk,
         blocked,
-        flags: None, // Raw flags remain in the separate debug-paint sidecar.
+        flags: None,
     })
 }
 

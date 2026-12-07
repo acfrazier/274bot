@@ -119,8 +119,6 @@ fn bank_fletcher_open_seed_bank(name: &'static str, arm: Proof) -> Step {
         name,
         kind: StepKind::Perform {
             send: Box::new(|c, snapshot| {
-                // Use (OP_LOC1) starts banker dialogue. Resolve Use-quickly
-                // from the selected booth's published actions instead.
                 let booth = WorldTile {
                     x: VARROCK_WEST_BANK.x + 1,
                     z: VARROCK_WEST_BANK.z,
@@ -193,7 +191,6 @@ pub(crate) const MITHRIL_BAR_ID: i32 = 2359;
 
 pub(crate) const VIAL_OF_WATER_ID: i32 = 227;
 
-// The seed opener performs once: start adjacent so Sent means bank operation.
 pub(super) const FALADOR_WEST_BANK: WorldTile = WorldTile {
     x: 2946,
     z: 3368,

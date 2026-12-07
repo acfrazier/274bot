@@ -219,7 +219,6 @@ impl PendingWrite {
         settlement: &mut PendingSettlement,
     ) -> Result<(), SqlFailure> {
         match (actual, self.before) {
-            // Keep the reset pending until an authenticated unlock or reconfirmed reset.
             (Some(actual), Some(before)) if actual == before => {
                 settlement
                     .pending_resets
@@ -239,7 +238,6 @@ impl PendingWrite {
                     params![self.server, component],
                 )
                 .map_err(migration_error)?;
-                // A completed reset cancels every other pending write for this server.
                 settlement.completed_reset = Some(self.server.clone());
             }
             _ => return Err(self.refused()),

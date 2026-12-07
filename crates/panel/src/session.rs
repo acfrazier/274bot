@@ -183,7 +183,6 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.release_walk_map();
-        // Window close is Quit. Terminal frames retire_play while the GPU window is still open.
         self.retire_play();
         crate::picker::set_pack(None);
     }

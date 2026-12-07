@@ -52,8 +52,6 @@ pub fn materialize_owned_source(frozen: &Path) -> Result<PathBuf, String> {
             "external loader source sha {sha} does not match frozen {FROZEN_SHA256}"
         ));
     }
-    // Native File cards take their display name from the file stem; defineBot metadata is
-    // not evaluated at Load. Keep the fixture name stable inside the process-owned directory.
     let dir = std::env::temp_dir().join(format!("274bot-external-{}", std::process::id()));
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("external loader owned directory {}: {e}", dir.display()))?;

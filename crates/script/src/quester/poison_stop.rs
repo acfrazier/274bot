@@ -146,8 +146,6 @@ impl DangerArea<'_> {
 
     /// The area's identity: the stage's sequence and every declared id.
     pub(super) fn scope(&self, sequence: Option<usize>) -> Scope {
-        // SipHash with fixed zero keys: the same area gives the same value
-        // in every process, and hashing borrows the ids (no allocation).
         let mut hasher = std::hash::DefaultHasher::new();
         sequence.hash(&mut hasher);
         self.stage.hash(&mut hasher);

@@ -2,8 +2,6 @@
 
 use super::*;
 
-// --- deposit identity and settlement ----------------------------------------
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DepositKind {
     /// Deposit every candidate; an unavailable side view at its bound is an error.

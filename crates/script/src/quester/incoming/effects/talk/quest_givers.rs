@@ -140,8 +140,6 @@ fn arena_guard2(facts: &Facts<'_>) -> Option<Effects> {
 /// Receipt for barbguard1.
 fn barbguard1(facts: &Facts<'_>) -> Option<Effects> {
     let effect = match facts.text("npc") {
-        // Initial card/vessel/anthem/poison/spell/papers receipts have
-        // stage-only settles: their source still adds a real inventory item.
         "barbguard1" if facts.step.id.0.as_ref() == "request-barcrawl-card" => Effects {
             outputs: &[("barcrawl_card", 1)],
             ..Effects::default()

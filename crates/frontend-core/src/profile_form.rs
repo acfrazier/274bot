@@ -236,7 +236,6 @@ impl ProfileFormSave {
     ) {
         let destination = destination.into();
         self.notice = None;
-        // An accepted write has staged its row.
         let Some(draft) = core.vault().and_then(|v| v.get(&destination)).cloned() else {
             return;
         };

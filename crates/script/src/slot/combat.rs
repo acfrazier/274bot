@@ -104,8 +104,6 @@ fn prepare_combat(
 ) -> Result<Preparation, compiled::PrepareRunError> {
     let card_cell = Arc::clone(cell);
     compiled::prepare_native_run(run, selected, String::new(), move |data| {
-        // Built per session on the preparation worker and dropped with
-        // the card: nothing is retained while no session is live.
         build_combat_card(data, &request, card_cell)
     })
 }
@@ -348,7 +346,6 @@ impl SlotScript {
             let CombatSeat::Preparing { token, job, .. } = std::mem::take(&mut seat.combat) else {
                 unreachable!()
             };
-            // Never installed: nothing ran, so nothing is owed.
             seat.retiring.push(job);
             seat.combat_page = None;
             seat.combat_terminal = Some(CombatEnd::Interrupted { token, cause });
@@ -378,7 +375,6 @@ impl SlotScript {
                     run: Box::new(run),
                     cell,
                 };
-                // Publish the install page before the first native tick.
             }
             Err(error) => {
                 seat.combat_page = None;

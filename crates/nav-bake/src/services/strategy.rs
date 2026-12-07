@@ -35,8 +35,6 @@ impl StepStrategy {
     /// `CollisionStrategy.canMove(collision, tileFlag, blockFlag)`.
     pub(crate) fn can_move(self, tile: u32, block: u32) -> bool {
         const FLOOR: u32 = 0x20_0000;
-        // Walls (`0xff`) and scenery (`0x100`); `<< 9` turns each into its
-        // projectile-blocker bit.
         const LINE_OF_SIGHT_MOVEMENT: u32 = 0x1ff;
         match self {
             Self::Normal => tile & block == 0,

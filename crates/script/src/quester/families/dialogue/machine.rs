@@ -74,8 +74,6 @@ pub struct Dialogue {
     /// The bound the lease reports: the phase's own deadline.
     pub(super) modal_wait_bound: WaitBound,
 }
-// Measured 520 B on Linux; keep under 528 B. The epoch mirrors the u8 counter (a u64 wasted 8 B),
-// and `gap_rearms_left`/`gap_rearm_tick` are narrowed because they stay small.
 const _: () = assert!(std::mem::size_of::<Dialogue>() <= 528);
 
 impl NativeMachine for Dialogue {
@@ -98,8 +96,6 @@ impl NativeMachine for Dialogue {
             gap_inventory: None,
             gap_position: None,
             gap_chat_mark: reach::last_chat_seq(cx),
-            // Each held unit can be transferred once; four extra observed changes cover batched
-            // rewards or server-driven movement.
             gap_rearms_left: gap_rearm_budget(cx),
             gap_rearm_tick: None,
             talk_arrival_tick: None,
@@ -225,8 +221,6 @@ impl Dialogue {
         let walk_lost = self.walk_request_id != 0
             && cx.walk_unsent(self.walk_request_id)
             && cx.walk_receipt(self.walk_request_id).is_none();
-        // The hold's observed ticks are spent against the route's
-        // budget: a route that ran out in it was not slow.
         let out_of_budget = tick >= self.content_deadline_tick
             && (self.phase == Phase::Plan
                 || (self.walk_request_id != 0 && cx.walk_receipt(self.walk_request_id).is_none()));

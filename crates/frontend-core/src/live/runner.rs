@@ -370,8 +370,6 @@ impl RunnerHandle {
             )?
         };
         self.stage(plan);
-        // Nightly binds a passing live receipt to the exact staged catalog card.
-        // An absent or ambiguous witness never qualifies the card.
         if source != crate::scripts::CardSource::Catalog {
             return Ok(());
         }
@@ -431,8 +429,6 @@ impl RunnerHandle {
         state.start_handle = Some(play.script_start_handle());
         state.catalog = Some(play.catalog_core_watch());
         state.pair = Some(play.paired_core_watch());
-        // A pass gate that the runner holds reads the slots of the previous
-        // play: the next frame installs one for this play.
         if let Some(runner) = state.runner.as_mut() {
             runner.set_pass_gate(None);
         }

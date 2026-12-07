@@ -71,7 +71,6 @@ fn take_first_mode(args: &mut Map<String, Value>) -> Result<(&'static str, Value
 }
 
 pub(super) fn parse_stat_matcher(value: Value) -> Result<StatMatcher, String> {
-    // Shorthand: a bare skill name selects every field of that skill.
     let value = match value {
         Value::String(skill) => {
             Value::Object(Map::from_iter([("skill".into(), Value::String(skill))]))
@@ -90,7 +89,6 @@ pub(super) fn parse_stat_matcher(value: Value) -> Result<StatMatcher, String> {
 }
 
 pub(super) fn parse_inventory_matcher(value: Value) -> Result<InventoryMatcher, String> {
-    // Shorthand: a bare container name selects that whole container.
     let value = match value {
         Value::String(container) => Value::Object(Map::from_iter([(
             "container".into(),
@@ -105,8 +103,6 @@ pub(super) fn parse_inventory_matcher(value: Value) -> Result<InventoryMatcher, 
         item: optional_int(&mut args, "item", 0, i32::MAX)?,
         delta: args.remove("delta").map(constraint).transpose()?,
     };
-    // The value journal and the packet provider observe only the carried
-    // and worn inventories; any other domain would read as empty history.
     if matches!(
         matcher.container,
         Some(Container::Bank | Container::Component(_))

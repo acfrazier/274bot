@@ -64,9 +64,6 @@ fn pump_bank_fetch<D: Driver>(
         frame.map_members,
     );
     if walking_stand_before && !bank_stand_route_active(arm) {
-        // BankBudget completed its private stand route before the
-        // traveller polled that arrival. Discard that private follow
-        // state before the operator's final route is resumed.
         arm.traveller.clear();
     }
     if finish_walk_arm_refusal(
@@ -117,8 +114,6 @@ fn drive_manual_route<D: Driver>(
     };
     let destination = walk_destination(arm).unwrap_or(route.dest);
     let walking_stand = bank_stand_route_active(arm);
-    // The selected revision's staff table, so a spell teleport hop's rune check
-    // counts a wielded staff as the content does.
     let spell_data = api::game_data::for_revision(driver.revision()).ok();
     let mut options = TravelOptions {
         staves: spell_data
@@ -142,7 +137,6 @@ fn drive_manual_route<D: Driver>(
     let outcome =
         arm.traveller
             .follow_shared(driver, frame.snapshot, Arc::clone(&route), &mut options);
-    // Release the borrowed route evidence before clearing the arm.
     drop(options);
     if walking_stand && matches!(&outcome, Some(TravelOutcome::Arrived { .. })) {
         arm.route = None;

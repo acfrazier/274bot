@@ -272,7 +272,6 @@ impl Family for NpcDialog {
         }
         let open_ms = open_ms_of(&args.open_ms).unwrap_or(OPEN_MS);
         let mut reach = Self {
-            // Replaced by `start` before the row runs.
             phase: Phase::Talk(NpcReach::new("", talk_opts(open_ms))),
             npc_name: args.name.trim().to_string(),
             near: Tile {
@@ -288,7 +287,6 @@ impl Family for NpcDialog {
             pumped: false,
         };
         match reach.start(&obs, cx) {
-            // A start that settles at once has written no ladder log.
             Some(status) => Begin::Done(status),
             None => Begin::Run(reach),
         }
@@ -334,8 +332,6 @@ impl NpcDialog {
         }
         let obs = observed::with(Observation::from_scene);
         if self.abandoned(&obs) {
-            // Stop the walk this reach armed: the host follow is only
-            // frozen by a hold and would resume after it.
             if let Some(op) = self.release() {
                 cx.emit(op);
             }
@@ -416,7 +412,6 @@ impl NpcDialog {
                         self.phase = Phase::CloseIn(walk);
                         None
                     }
-                    // `closeIn` is `retry` unless the ladder said unreachable.
                     Err(_) => Some("retry"),
                 }
             }

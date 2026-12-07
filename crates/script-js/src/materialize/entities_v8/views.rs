@@ -329,8 +329,6 @@ pub(super) fn target_values<'s>(
             }
         }
     }
-    // A wrapper explicitly constructed from caller data keeps that argument.
-    // Only the current local-player identity comes from the native generation.
     let kind = cb::get(scope, row, "target_kind")?;
     let player = cb::num(scope, 2.0);
     let index = if kind.strict_equals(player) {

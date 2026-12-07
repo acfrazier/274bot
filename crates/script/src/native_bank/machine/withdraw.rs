@@ -152,8 +152,6 @@ impl BankMachine {
             Ok(refusal) => refusal,
             Err(step) => return step,
         };
-        // `partial_ok` takes the incomplete receipt; an unmet exact target is
-        // never reported complete.
         if self.request.partial_ok {
             return PhaseStep::Ready(Ok(self.receipt(false)));
         }
@@ -171,8 +169,6 @@ impl BankMachine {
         qty: i32,
     ) -> PhaseStep {
         let snapshot = cx.snapshot();
-        // A legal tier already carried — worn or held — is the loadout
-        // satisfied; never withdraw a second one (design-bank-snapshot §6 bug 15).
         let stock = snapshot.stock();
         if stock.pack.is_none() {
             return PhaseStep::Pending;
@@ -285,9 +281,6 @@ impl BankMachine {
             Poll::Ready(Ok(Clicked::Closed)) => {
                 self.session_lost(cx, "bank closed during exact withdraw")
             }
-            // A row the bank cannot supply does not stop the batch: the rest
-            // is withdrawn on this same open bank and the receipt reports the
-            // batch incomplete.
             Poll::Ready(Ok(Clicked::NoStock | Clicked::NoOp)) => {
                 self.withdraw_short = true;
                 self.withdraw_index = self.withdraw_index.saturating_add(1);

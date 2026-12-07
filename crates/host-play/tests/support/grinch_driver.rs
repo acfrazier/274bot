@@ -447,7 +447,6 @@ impl WireRunKey {
 struct StateEvent {
     slot_name: String,
     key: WireRunKey,
-    // PLAYER_INFO clock from the owning host record, not the native payload clock.
     tick: u64,
     host_log_ordinal: u64,
     payload: Value,
@@ -769,8 +768,6 @@ impl ObservedLogs {
         text: &str,
         runtime: &RuntimeReport,
     ) -> Result<(), String> {
-        // InteractTrace deliberately bypasses Sink. Its payload clock is the
-        // observed PLAYER_INFO sequence, not a synthetic host-log header.
         for state in &self.states {
             let native_tick = state.payload["tick"]
                 .as_u64()
@@ -878,8 +875,6 @@ impl ObservedLogs {
             } else if !self.bank_dispatches.iter().any(|dispatch| {
                 dispatch.key == key && dispatch.tick == frame.tick && dispatch.request == request
             }) {
-                // Native deposits use their dedicated structured BankOp
-                // dispatch rather than the generic "interact" trace.
                 return Err(format!(
                     "native request {request} lacks its actual interaction or bank dispatch"
                 ));
@@ -1716,7 +1711,6 @@ impl Runtime {
             .as_ref()
             .is_some_and(|raw| raw.player_info_sequence == client.gens.player_info)
         {
-            // Only an actually captured PLAYER_INFO can own this observation.
             return;
         }
         let (generation, run_key) = handle
@@ -1729,8 +1723,6 @@ impl Runtime {
             return;
         }
         if self.error.is_none() && !self.start_requested && self.should_start() {
-            // The control thread may dispatch Start only after this frame's
-            // native work has completed. The observer itself never starts it.
             self.pre_start_frame = self.actors[index].latest.clone();
         }
     }
@@ -1839,7 +1831,6 @@ impl Runtime {
             generation_after_stop: after_generation,
             active_run_key_after_stop: after.run_key.map(|key| key.run_id(&main.account)),
         });
-        // This is the retained, stopped run's real key, not an active-key sample.
         self.run_key = Some(key);
         Ok(true)
     }
@@ -1993,8 +1984,6 @@ impl Runtime {
                         Interactions::new(&actor.snapshot, client).set_note_mode(note_mode);
                     let tick = sent_tick(result, "select setup withdrawal form")?;
                     verify_sent_packet(client, checkpoint, tick, "select setup withdrawal form")?;
-                    // A new bank session starts in Item mode. Wait for the
-                    // next PLAYER_INFO before withdrawing in the selected form.
                     actor.setup_note_mode = note_mode;
                     return Ok(());
                 }
@@ -4166,15 +4155,12 @@ fn finish_required_server_log<'a>(
     offset: &mut u64,
     pending: &mut String,
 ) -> Result<(), String> {
-    // Register before reading so an append between the read and wait cannot be lost.
-    // All client workers have already been synchronously joined by stop_slot.
     let watch = ServerLogAppendWatch::new(path)?;
     loop {
         let text = read_appended_text(path, offset)?;
         logs.ingest_server_chunk(&text, pending, false);
         if required_debug_profile_window(frames.clone(), logs)?.is_some() {
             if !pending.is_empty() {
-                // A later incomplete row is raw trailing evidence, not cycle authority.
                 logs.server_lines.push(std::mem::take(pending));
             }
             return Ok(());
@@ -6169,8 +6155,6 @@ fn bank_packet_order(
     click: &BankClickEvent,
     request_key: &str,
 ) -> Result<(BankPacketOrderProof, u64), String> {
-    // The next callback's fence includes the synchronous native click record.
-    // Thus the last earlier fence identifies the callback that supplied its UI.
     let deposit = callbacks
         .iter()
         .rev()
@@ -6274,9 +6258,6 @@ fn bank_packet_order(
         .tick
         .ok_or("bank interface-open packet has no PI edge")?;
     let table_tick = table.tick.ok_or("bank table packet has no PI edge")?;
-    // Enumerate the real relevant stream: the first modal/table packets, then
-    // the actual click within its owning callback. UI packets in one callback
-    // use the client's shared packet-order stamps, never HashMap iteration.
     let mut arrivals = [
         (modal.sequence, 0, modal.modal_stamp, 0, modal_tick),
         (
@@ -8607,7 +8588,6 @@ mod tests {
             let mut writer = fs::OpenOptions::new().append(true).open(&path).unwrap();
             writeln!(writer, "{row}").unwrap();
         }
-        // The append deliberately precedes wait: registration must preserve it.
         watch.wait()?;
         finish_required_server_log(
             &path,

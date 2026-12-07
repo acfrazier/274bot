@@ -146,7 +146,6 @@ impl SelectionAccess<'_> {
                 };
                 WalkDanger::Denied { zone: label }
             }
-            // No legal access tile is a geometry failure, not evidence of danger.
             None => WalkDanger::Allowed,
         }
     }

@@ -44,8 +44,6 @@ pub fn find_blocking_zones(
     ) {
         return None;
     }
-    // The strict call has already exhausted its safe and completion stages;
-    // run only the final no-zone search instead of repeating those stages.
     let route = run_single_search(
         SearchEnv {
             collision,
@@ -504,8 +502,6 @@ async fn flood_partition(
     let view = filter
         .view(table)
         .ok_or(SearchCursorError::ResultNotRepresentable)?;
-    // The shared progress counter already holds every settle this
-    // request spent, the witness search included.
     let spent = budget.progress.map_or(budget.settled, |counter| {
         counter.load(AtomicOrdering::Relaxed)
     });
@@ -603,23 +599,11 @@ async fn frontier_proof(
     } = diagnosis;
     let SearchEnv { graph, .. } = env;
     let CursorLimits { budget, progress } = limits;
-    // The frontier below proves strict failure while collecting its blockers.
-    // Repeating the failed strict search first spends time and budget without
-    // adding evidence. A reachable strict goal makes that frontier return None.
-    //
-    // A zone-free search over every goal at once is the cheap witness. One
-    // search serves all goals, so an unreachable first goal cannot spend the
-    // allowance a reachable later goal needs. Without a zone-free route to
-    // any goal, zones are not the cause.
     let (witness, mut forward_settled) =
         run_nearest_compact_search(env, from, targets, options, limits).await?;
     let Ok(witness_route) = witness else {
         return Ok((None, forward_settled));
     };
-    // The frontier floods every tile the zones leave reachable, which can
-    // exceed the whole allowance. Name the zones on the route that ignores
-    // them first, so a cut flood still has a cause to report. Drop the route
-    // before the flood starts another full-budget search.
     let witness_blockers = witness_route_blockers(
         graph,
         filter,
@@ -671,8 +655,6 @@ async fn frontier_proof(
         }
         start = end;
     }
-    // Every flood ended below its cap without reaching a goal: strict failure
-    // is proved, and the zone-free witness reaches a goal.
     Ok((
         blocking_zone_keys_cooperative(table, blockers)
             .await?

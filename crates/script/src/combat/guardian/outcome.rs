@@ -42,8 +42,6 @@ fn outcome_of_abort(reason: AbortReason) -> FightOutcome {
         AbortReason::PrepReadiness(readiness) => {
             FightOutcome::FleeRequired(FightReason::Readiness(readiness_reason(readiness)))
         }
-        // Open and Abort never raise these; if they appear they still
-        // never imply success.
         AbortReason::SafespotBroken | AbortReason::Retreated | AbortReason::RetreatFailed => {
             FightOutcome::FleeRequired(FightReason::UnexpectedEnd)
         }
@@ -53,8 +51,6 @@ fn outcome_of_abort(reason: AbortReason) -> FightOutcome {
 
 fn unprotected_reason(unprotected: Unprotected) -> FightReason {
     match unprotected {
-        // An Open, Abort fight raises the no-food abort when the escape
-        // reserve is crossed, so it is the reserve in this context.
         Unprotected::NoFood => FightReason::EscapeReserve,
         Unprotected::Dragonfire => FightReason::Dragonfire,
         Unprotected::NoAmmo => FightReason::NoAmmo,

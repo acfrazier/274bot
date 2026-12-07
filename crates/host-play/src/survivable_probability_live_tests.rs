@@ -183,8 +183,6 @@ impl Rig {
             matches!(exit, Some(SessionExitReason::ServerLogout { .. })),
             "relog requires a server logout acknowledgement, not a local disconnect"
         );
-        // World.ts sends Logout before its asynchronous save completes. Reuse
-        // nav_gated_entrances_live's fixture-only code-5 release policy.
         let started = Instant::now();
         let budget = Duration::from_secs(30);
         let cadence = Duration::from_secs(5);
@@ -434,8 +432,6 @@ fn exercise(rig: &mut Rig, cell: Cell, receipt: &mut Value) {
         rig.navs.lock().unwrap()[&rig.name].condition.current(),
         None,
     );
-    // An enforced check with no zone grant, as before the middle level's
-    // `Inherit` mode was removed (it judged exactly like enforced `Avoid`).
     let admission = Admission::manual(
         crate::DangerDecision {
             policy: RiskPolicy::Avoid,
@@ -626,8 +622,6 @@ fn probability_admission_engine_l() {
         if result.is_err() {
             failed.push(cell.name);
         }
-        // The acceptance receipt ends before cleanup. Keep our own account
-        // clear of aggro, then let content's 16-tick combat logout guard expire.
         rig.tele(tile(3222, 3218));
         let cleanup_start = rig.snapshot.tick();
         rig.until(24, false, |rig| {

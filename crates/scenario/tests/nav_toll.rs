@@ -123,8 +123,6 @@ fn nav_toll() {
     let world = NavWorld::load_pack(&default_pack_path())
         .unwrap_or_else(|e| fail(&format!("nav pack must load for toll routing: {e:?}")));
 
-    // Both Al Kharid toll gates derive their two crossings, carrying the
-    // 10-coin toll.
     let tolls: Vec<_> = world
         .graph
         .edges()
@@ -162,8 +160,6 @@ fn nav_toll() {
         }
     }
 
-    // The Shantay henge carries exactly two edges: the gated desert hop
-    // (the only one that consumes a pass) and the free desert exit.
     let henge: Vec<_> = world
         .graph
         .edges()
@@ -286,8 +282,6 @@ fn nav_shantay_follow() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // Mint a fresh per-run account: the engine auto-registers unknown
-    // names, so this run never logs the shared `test` save.
     let entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));

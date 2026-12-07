@@ -162,8 +162,6 @@ impl MapCacheRoot {
             Ok(_) => Ok(false),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 match OpenOptions::new().write(true).create_new(true).open(&path) {
-                    // The empty key file coordinates live processes. It has
-                    // no artifact data to preserve across a host restart.
                     Ok(_file) => Ok(true),
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                         let metadata = fs::symlink_metadata(&path)?;
@@ -342,8 +340,6 @@ pub(super) fn root_metadata_matches(identity: ArtifactIdentity, root: ArtifactRo
     if revision != root.revision || kind != root.kind {
         return false;
     }
-    // A root is named by the revision and cache format key; one named by its
-    // own artifact identity key is recognized too.
     root.key == cache_root_key(root.revision, root.kind) || identity_key == Some(root.key)
 }
 

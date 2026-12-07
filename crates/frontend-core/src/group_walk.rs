@@ -186,8 +186,6 @@ pub(crate) fn walk_marked<Io>(
             error.clone(),
         );
         rows.extend(refused_rows(&names, &error));
-        // `refuse_group` wrote each bot's detail once; the report carries
-        // the summary.
         BulkReport::new(LABEL, DONE, rows, Some(error.summary().into_owned())).with_detail_logged()
     };
     let (context, plan) = match walk.prepared {
@@ -320,8 +318,6 @@ fn walk_outcome_row(
             (BulkOutcome::DONE, None)
         }
         WalkSlotOutcomeKind::Excluded(_) => (BulkOutcome::skipped(reason), None),
-        // The host logged the whole refusal once for this bot
-        // (`WalkRequest::run`); the row keeps the summary.
         WalkSlotOutcomeKind::Failed(
             error @ (ActionError::BlockedByZones { .. } | ActionError::RiskRefused { .. }),
         ) => (

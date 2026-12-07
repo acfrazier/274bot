@@ -74,9 +74,6 @@ impl Family for Teleport {
         if !spell.available() {
             return Begin::Refuse("absent control".into());
         }
-        // A cast the shared core proves unmet (Magic level, runes after the
-        // right-hand staff's supply, members world) is the server's refusal:
-        // answer false before any click.
         if super::spell_check::proved_unmet(&spell.need(), &selected) {
             return Begin::Done(false);
         }

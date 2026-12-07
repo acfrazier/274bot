@@ -131,14 +131,12 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
     let world = template.world().expect("explicit pack world");
     let pack_id = profile.nav_pack_id().expect("navigation pack ownership id");
     let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
-    // Map actions normally receive Play's world after its selected-facts bind.
     world.bind_named_bank_facts(&data).unwrap();
     let coin_id = data.item_by_alias("coins").expect("content coin alias").id;
     let prefix = std::env::var("BOT_LIVE_NAME_PREFIX").expect("explicit name prefix");
     assert_eq!(prefix, "nf");
     let names = host_play::mint_live_names(2);
     let mut cells = Vec::new();
-    // One seeded cell exercises refusal first, then successful execution.
     for (slot, initial_coins) in [30, 60].into_iter().enumerate() {
         let account = &names[slot];
         let mut client = template.prepare_client(slot as i32 + 1, true).unwrap();

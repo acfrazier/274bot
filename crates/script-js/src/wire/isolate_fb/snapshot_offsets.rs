@@ -374,9 +374,6 @@ pub(super) fn quest_status_off<'b>(
     let mut table = QuestStatusBuilder::new(b);
     table.add_name(name_off);
     table.add_status(status_off);
-    // Only a supplied id is written. An absent id omits the slot so the
-    // page can tell "no click target" from a real component `0`; never
-    // write a sentinel for it.
     if let Some(component_id) = q.component_id {
         table.add_component_id(component_id);
     }

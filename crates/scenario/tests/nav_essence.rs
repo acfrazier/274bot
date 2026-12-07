@@ -64,7 +64,6 @@ fn nav_essence() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -93,11 +92,10 @@ fn nav_essence() {
     }
     for e in &ess {
         if e.at != AUBURY
-            && !(e.at.x == 3103 && e.at.z == 9571) // head_wizard (tower cellar)
-            && !(e.at.x == 2594 && e.at.z == 3089) // guild_wizard (Yanille)
-            && !(e.at.x == 2683 && e.at.z == 3326) // ardounge_wizard (Cromperty)
+            && !(e.at.x == 3103 && e.at.z == 9571)
+            && !(e.at.x == 2594 && e.at.z == 3089)
+            && !(e.at.x == 2683 && e.at.z == 3326)
             && !(e.at.x == 2390 && e.at.z == 9810)
-        // gnome_brimstail
         {
             fail(&format!(
                 "nav_essence: entry edge {e:?} is not on a known wizard tile \
@@ -120,8 +118,6 @@ fn nav_essence() {
             ));
         }
     }
-    // Aubury's shop tile reaches the enclosed mine through his entry hop
-    // (the Rune-Mysteries-complete state satisfies the packed quest req).
     find_with(
         &world.collision,
         &world.graph,
@@ -150,8 +146,6 @@ fn nav_essence() {
             "nav_essence: aubury {AUBURY:?} -> mine pad {MINE_PAD:?} is NoPath ({e:?})"
         ))
     });
-    // The scenario teles onto the exit anchor (3253,3401), a tile from
-    // the wizard: the entry edge must still be relaxable from there.
     find_with(
         &world.collision,
         &world.graph,
@@ -177,9 +171,6 @@ fn nav_essence() {
             "nav_essence: aubury anchor (3253,3401) -> mine pad {MINE_PAD:?} is NoPath ({e:?})"
         ))
     });
-    // Every mine landing must be able to reach the exit: with a session
-    // latched, any interior tile (the teleport landings are random among
-    // 22 `essence_mine_teleports` coords) routes to a portal and out.
     let session = nav_planner::essence::essence_session_for_wizard(553).unwrap();
     for &(x, z) in &[(2909, 4834), (2912, 4833), (2935, 4846), (2896, 4809)] {
         find_with(
@@ -244,8 +235,6 @@ fn nav_essence_follow() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // Mint a fresh per-run account: the engine auto-registers unknown
-    // names, so this run never logs the shared `test` save.
     let entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));

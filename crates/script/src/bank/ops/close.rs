@@ -1,7 +1,5 @@
 //! The Close verb's baseline and completion scan.
 
-// --- close -----------------------------------------------------------------
-
 /// The bank session and side root seen when the Close verb was sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseBaseline {
@@ -65,5 +63,3 @@ pub fn close_progress(
         CloseScan::Waiting
     }
 }
-
-// --- frozen chunk ladder ---------------------------------------------------

@@ -272,8 +272,6 @@ impl MapBakeJob {
         {
             self.reset_after_concurrent_prune();
         } else if let Some(writer) = &mut self.writer {
-            // Other keys can change while this job yields. Its next write must
-            // use the refreshed whole-cache totals, not its original census.
             writer.cache_bytes = usage.bytes;
             writer.cache_entries = usage.entries;
             writer.cache_product_entries = usage.product_entries;
@@ -321,9 +319,6 @@ impl MapBakeJob {
     }
 
     fn reset_after_concurrent_prune(&mut self) {
-        // A completed concurrent prune removed this unpublished partial.
-        // Rebuild from its now-empty durable state, never from stale tile
-        // receipts retained by the old cursor.
         self.writer = None;
         self.cursor = None;
         self.cursor_output = None;

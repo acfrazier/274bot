@@ -33,7 +33,6 @@ impl<'a> Cursor<'a> {
     pub(in crate::scenario_luau) fn packed_name(&mut self) -> Result<String, String> {
         let start = self.offset;
         while let Some(byte) = self.bytes.get(self.offset) {
-            // Engine Packet.gjstr defaults to LF, not NUL.
             if *byte == b'\n' {
                 let string = std::str::from_utf8(&self.bytes[start..self.offset])
                     .map_err(|_| format!("{} contains invalid UTF-8", self.label))?

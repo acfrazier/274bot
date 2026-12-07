@@ -62,8 +62,6 @@ impl Layout {
     }
 }
 
-// Selected 289 interface.pack: questjournal_scroll and :ifquestname. The
-// generic player/quest_journal.rs2 opens this root for every roster journal.
 pub const ROOT_289: i32 = 8134;
 pub const TITLE_289: i32 = 8144;
 /// Each phase's window in observed game ticks (5 × 600 ms = the former 3 s).
@@ -106,8 +104,6 @@ fn failure(reason: &'static str) -> ActionError {
 }
 
 pub fn title_matches(actual: &str, expected: &str) -> bool {
-    // The selected server prefixes the title with @dre@. Do not infer a title
-    // from body position or accept a different quest on the same root.
     actual.strip_prefix("@dre@").unwrap_or(actual).trim() == expected
 }
 
@@ -262,8 +258,6 @@ impl NativeMachine for JournalMachine {
         let phase = initial_phase(snapshot, layout, &modal_close, title)?;
         let (component, colour) = quest_row(snapshot, &facts.display, expected_component)?;
         let title = Arc::clone(title);
-        // The lease carries this machine's own window (`poll`: `tick >=
-        // deadline_tick` fails the read); each new window renews it.
         let deadline_tick = cx.evidence().tick + WINDOW_TICKS;
         let lease = cx.begin_quiet_read(cx.action_id(), WaitDeadline::Tick(deadline_tick))?;
         Ok(Self {
@@ -295,9 +289,6 @@ impl NativeMachine for JournalMachine {
             texts: pair.value.texts,
             stamp: pair.stamp,
         };
-        // A capture falls through to the Close arm on the same poll: the
-        // click that produced the page spent an earlier tick's event, so the
-        // CloseModal goes out on the capture tick (TICK-FIX #6, E-Q6).
         loop {
             let step = match self.phase {
                 Phase::CloseAllowedModal => self.step_close_allowed(snapshot, modal, cx),
@@ -318,8 +309,6 @@ impl NativeMachine for JournalMachine {
     }
 
     fn cancel(&mut self) {
-        // Revocation precedes this callback. No compensating close can target
-        // somebody else's modal; releasing the lease is unconditional.
         self.lease = None;
     }
 }

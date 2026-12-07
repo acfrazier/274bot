@@ -330,7 +330,6 @@ impl QualifyRun {
         if self.sealed {
             return Outcome::Pending;
         }
-        // The whole-run deadline outranks every success below.
         if now.saturating_duration_since(self.started) >= self.timing.deadline {
             return Outcome::Failed(self.stall_reason());
         }
@@ -504,7 +503,6 @@ impl Recorder {
         let run = guard.as_mut()?;
         let result = apply(run);
         for line in run.take_lines() {
-            // A closed stdout must not take the panel down.
             let _ = writeln!(out, "{line}");
         }
         let _ = out.flush();
@@ -638,8 +636,6 @@ impl Recorder {
         };
         let path = target.unwrap_or_else(|| fallback_dir().join(RECEIPT_FILE));
         let written = write_receipt_atomic(&path, &receipt);
-        // `receipt` is announced only for a file that exists. A passing run
-        // whose receipt cannot be written fails with that error instead.
         if let Err(error) = written {
             let reason = format!("receipt {}: {error}", path.display());
             if receipt.ok {

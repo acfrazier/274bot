@@ -269,7 +269,6 @@ impl OperationBook {
     }
 
     pub(crate) fn get(&self, id: OperationId) -> Option<&OperationReport> {
-        // Ids are allocated in increasing order, so the book stays sorted.
         let index = self.reports.binary_search_by_key(&id, |r| r.id).ok()?;
         self.reports.get(index)
     }

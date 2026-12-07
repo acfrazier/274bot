@@ -21,6 +21,5 @@ pub(super) use motion::Inputs;
 pub(super) use reads::preserves_completion;
 pub(super) use scenery::scenery_tail;
 
-// Bound the full item, NPC, quest-completion, and quest-stage product.
 const MAX_ALTERNATIVES: usize = 65_536;
 const MAX_READ_BLOCKS: usize = 64;

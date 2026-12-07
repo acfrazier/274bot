@@ -72,8 +72,6 @@ fn rockslide_edges<'a>(world: &'a NavWorld) -> Vec<nav_planner::transport::EdgeR
     world
         .graph
         .edges()
-        // This loc type is also placed elsewhere in the real map. The
-        // original Hero repro names this particular mountain rockslide.
         .filter(|edge| edge.loc_id() == 2634 && edge.option() == 2 && edge.at() == tile(2838, 3517))
         .collect()
 }
@@ -218,8 +216,6 @@ fn hero_ice_queen_routes_and_rockslide_require_real_mine_gates() {
         }
     }
 
-    // The source report also ran a separately labelled geometry-only search;
-    // disabling packed danger zones is diagnostic, never a product route policy.
     let saved_zones = world.graph.zones.take();
     for (label, from) in origins {
         for floor in [40, 60] {
@@ -255,9 +251,6 @@ fn hero_ice_queen_routes_and_rockslide_require_real_mine_gates() {
     }
     world.graph.zones = saved_zones;
 
-    // Qualify the same three origins with honest permissions: max combat,
-    // completed Hero's Quest for the interior Guild, and the existing named
-    // mountain encounter grant. The zone table stays enabled.
     let mut qualified = planned_state(99, pickaxe);
     qualified.stats.insert(5, 99);
     qualified.combat_level = Some(126);

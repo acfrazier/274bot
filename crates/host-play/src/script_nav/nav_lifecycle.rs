@@ -99,12 +99,10 @@ pub(crate) fn hold_script_nav(
 ) {
     if let Some(nav) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         let route_generation = nav.route_generation;
-        // A duel's screens belong to the dropped connection.
         nav.duel_offer_partner = None;
         let armed = nav.has_route() || nav.route_work_pending() || nav.bank_fetch.is_some();
         let picking = nav.bank_pick.walking(nav.route_generation);
         if let (Some(runtime_generation), true, true) = (carry, picking, !armed) {
-            // A nearest-bank walk still choosing its bank: re-ask for it.
             nav.carried_walk = Some(Box::new(CarriedWalk {
                 runtime_generation: Some(runtime_generation),
                 route_generation,
@@ -202,8 +200,6 @@ fn end_route_follow(nav: &mut NavBot) {
     }
     nav.supersede_walk_route_work();
     nav.route_generation = nav.route_generation.wrapping_add(1);
-    // The host ends the slot's follow and its advisory work together. A live
-    // advisory is answered with one refusal; a revoked one is dropped.
     nav.cancel_advisory_route_work(
         "Advisory route was cancelled when the host ended route work; the script may ask again",
     );
@@ -220,7 +216,6 @@ fn end_route_follow(nav: &mut NavBot) {
     nav.end_native_walk(script::native::WalkEnd::Cancelled);
     nav.admission_pending = false;
     nav.walk_protected_items = None;
-    // A finished advisory answer of a live owner still awaits delivery.
     if nav
         .assess_result
         .as_ref()

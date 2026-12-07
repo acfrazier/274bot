@@ -119,7 +119,6 @@ impl NavWorldStateCache {
     }
 }
 
-// The cost probe's baseline arm forces a fresh backing on every active observe.
 #[cfg(feature = "observe-cost-profile")]
 fn world_state_cache_bypassed() -> bool {
     static BYPASS: std::sync::LazyLock<bool> =

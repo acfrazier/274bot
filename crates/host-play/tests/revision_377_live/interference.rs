@@ -8,13 +8,9 @@ use std::io::Write;
 use std::process::Command;
 use std::sync::Mutex;
 
-// Selected 377 content: nettles.loc and maps/m49_52.jm2 (0 1 15).
-// Picking without gloves runs damage_self(2); it changes only the picker.
 const NETTLE_ID: i32 = 1181;
 const NETTLE_TILE: (i32, i32, i32) = (3137, 3343, 0);
 const START_TILE: (i32, i32, i32) = (3136, 3343, 0);
-// Leave the manor's aggressive NPCs through normal scene walking. This
-// destination is south of the nettles, not a teleport or a world-state edit.
 const ESCAPE_TILE: (i32, i32, i32) = (3140, 3320, 0);
 // The level-2 Giant spider spawns on this route (maps/m48_52.jm2:10653;
 // all.npc:1790-1819). Its cowardly hunt (all.hunt:37-45) skips players above
@@ -248,8 +244,6 @@ fn clean_logout(
         if !snapshot.ingame() {
             return Ok(());
         }
-        // Match the live-map shutdown rule: the server may refuse logout
-        // in combat; another request waits sixteen observed game ticks.
         if (!near_nettles || escape.quiet.ready())
             && combat_quiet(snapshot)
             && last_attempt.is_none_or(|tick| snapshot.tick().wrapping_sub(tick) >= 16)
@@ -441,8 +435,6 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
                 RunnerStatus::Passed | RunnerStatus::Failed(_)
             ) {
                 let evidence = runner.evidence().ok_or("terminal runner has no evidence")?;
-                // Keep the runner's terminal sample unchanged. Its stat packet
-                // can arrive after the fresh hitmark that already made it INVALID.
                 client.mainloop();
                 host::publish_snapshot(&mut snapshot, &client, pump.drain_client(&client));
                 let next = state(&snapshot);
@@ -655,7 +647,6 @@ fn nettle_disturbance(
     let before = previous["hitpoints"].as_i64();
     let after = sample["hitpoints"].as_i64();
     let stat_damage = before.zip(after).is_some_and(|(a, b)| a - b == 2);
-    // Snapshot ticks are observer-local; hitmark loop cycles share the client clock.
     let next_damage = sample["hitpoints"] == previous["hitpoints"]
         && sample["tile"] == next["tile"]
         && sample["hitmarks"]["loop_cycle"]
@@ -703,7 +694,6 @@ fn nettle_fixture_requires_spider_safe_combat_level_and_unchanged_hp() {
 
 #[test]
 fn recorded_fresh_hitmark_can_precede_the_stat_packet() {
-    // INT-QUEUE-1117: the runner stopped at cycle 207, HP still 10.
     let event = json!({
         "classification":"interference","reason":"fresh-hitmark","targeting_npcs":[],
         "previous":{"session":2,"tick":8,"hitpoints":10,"hitmark_cycle":0},
@@ -711,7 +701,6 @@ fn recorded_fresh_hitmark_can_precede_the_stat_packet() {
             "hitmark_cycle":277,"hitmarks":{"loop_cycle":207,
                 "marks":[{"value":2,"kind":1,"cycle":277}]}}
     });
-    // The runner and diagnostic GameSnapshots have independent tick counters.
     let next = json!({"tick":5,"tile":START_TILE,"hitpoints":8,
         "hitmarks":{"loop_cycle":208}});
     assert_eq!(nettle_disturbance(&event, &next, "interference"), Ok(()));

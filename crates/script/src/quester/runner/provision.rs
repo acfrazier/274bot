@@ -24,8 +24,6 @@ impl Quester {
                     if !tick.cx.may_continue_this_tick() {
                         return false;
                     }
-                    // A step waiting on its scan polls only after provisioning
-                    // closed the bank its own trips opened.
                     if self.step.is_some() && !self.provisioner.session_open() {
                         return true;
                     }
@@ -84,8 +82,6 @@ impl Quester {
         let incoming = self.incoming_for(next);
         let food_plan = next.map(|step| Arc::clone(&step.plan));
         if food_plan.is_none() && !self.provisioner.has_run() && !self.provisioner.session_open() {
-            // Exhaustion leaves no step to supply. Existing trips still settle,
-            // but a completed crossing must not become a new route-free demand.
             return Provisioned::Ready;
         }
         let bank_phase = self.provisioner.bank_phase();
@@ -95,8 +91,6 @@ impl Quester {
         while let Some(event) = self.provisioner.take_trace_event() {
             self.trace_step_event(tick.output, event);
         }
-        // A trip may begin and settle (or fail) within one poll now that a
-        // started trip is polled on its start tick, so both lines are traced.
         let started = (self.provisioner.bank_starts() != bank_starts)
             .then(|| self.provisioner.status().phase);
         let ended = bank_phase.or(started);
@@ -118,8 +112,6 @@ impl Quester {
             .as_ref()
             .and_then(|plan| plan.provisioning_anchor());
         if !self.provisioner.has_run() {
-            // A bank or acquisition run temporarily hides the selected step.
-            // It does not replace that step's immutable food route plan.
             self.provisioner.set_food_plan(food_plan);
         }
         self.provisioner.set_next_step_banks(next_step_banks);
@@ -187,8 +179,6 @@ impl Quester {
             }
             Poll::Ready(Ok(ProvisionEvent::Ready)) => Provisioned::Ready,
             Poll::Ready(Ok(ProvisionEvent::BankReceipt(_))) => {
-                // The open table reached the account's bank memory through the
-                // host's per-frame observe; the step only needs its scan over.
                 if let Some(step) = self.step.as_mut() {
                     step.bank_scan_completed();
                 }
@@ -196,7 +186,6 @@ impl Quester {
                 Provisioned::Landed
             }
             Poll::Ready(Ok(ProvisionEvent::Acquired)) => {
-                // Inventory changes outside the bank do not change its stock.
                 self.dirty = true;
                 Provisioned::Landed
             }
@@ -216,9 +205,6 @@ impl Quester {
                 Provisioned::Wait
             }
             Poll::Ready(Err(error)) => {
-                // Synthetic provisioning work uses the authored step failure
-                // policy too; it must not turn one transient family refusal into
-                // an immediate parked quest.
                 self.provisioner.cancel();
                 self.record_step_failure(error, tick);
                 Provisioned::Wait

@@ -76,7 +76,6 @@ pub(in crate::transport) fn scripted_climb_edges(
     let mut staged = Staged::default();
     scripted_direct_rules(&handlers, loc_defs, climb_ticks, &mut staged);
     scripted_open_rules(&handlers, ids, loc_defs, &mut staged);
-    // Specialized coordinate/angle producers retain their existing edges and prices.
     staged
         .rules
         .retain(|(name, option), _| !covered.contains(&(ids[name], *option)));

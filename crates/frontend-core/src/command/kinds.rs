@@ -12,7 +12,6 @@ use crate::walk_permissions::DangerLevel;
 /// One operator command. Parameters are scalars; subjects are supplied per member to [`CommandBook::open`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperatorCommand {
-    // --- Fleet and session lifecycle ---
     /// Add a profile to the fleet and spawn its slot. The mailbox starts from the
     /// saved auto-login preference; no intent is posted.
     Load,
@@ -43,7 +42,6 @@ pub enum OperatorCommand {
     /// Quit the application; one member per loaded slot, each completed by its retirement.
     Quit,
 
-    // --- Vault ---
     /// Unlock the vault with the staged password.
     UnlockVault,
     /// Create a new vault (panel `Create vault`).
@@ -51,14 +49,12 @@ pub enum OperatorCommand {
     /// Reset the vault after confirmation (panel `Reset vault`).
     ResetVault,
 
-    // --- Fleet view ---
     /// Apply the fleet filter text staged in the core-owned fleet model. The text is
     /// owned state both surfaces share, not presentation.
     SetFleetFilter,
     /// Order the fleet rows (panel `Sort:` drop-down, `fleet.rs:400-416`).
     SetFleetSort(FleetOrder),
 
-    // --- Script runs ---
     /// Start the assigned script.
     StartScript,
     /// Pause the running script.
@@ -122,7 +118,6 @@ pub enum OperatorCommand {
     /// Answer a running script's paint or modal prompt.
     ScriptPaintInput,
 
-    // --- Profiles and the profile form ---
     /// Save the profile form.
     SaveProfile,
     /// Create or rename a profile from the form; rename has no row of its own.
@@ -166,7 +161,6 @@ pub enum OperatorCommand {
     /// Delete the plaintext export after explicit confirmation.
     DeleteProfileImportExport,
 
-    // --- Loadouts ---
     /// Make the selected loadout the editing draft. Unsaved draft edits of the
     /// previous selection are dropped; `Skipped(NothingSelected)` with no loadout
     /// at the index.
@@ -193,7 +187,6 @@ pub enum OperatorCommand {
     /// without a selection; a failed write is rolled back.
     DeleteLoadout,
 
-    // --- Selection and marks ---
     /// Select the focused member.
     Select,
     /// Mark or unmark a member.
@@ -220,7 +213,6 @@ pub enum OperatorCommand {
     /// hold is released; nothing is written.
     CancelFleetPlan,
 
-    // --- Movement and game input ---
     /// Walk the focused member to the staged map destination.
     WalkTo,
     /// Walk the marked members.
@@ -233,7 +225,6 @@ pub enum OperatorCommand {
     /// dialogue answer.
     GameInput,
 
-    // --- Draw policy and fleet layout ---
     /// MultiBox on or off: whether the fleet adopts every running slot, and whether
     /// Load all focuses like MultiBox-on.
     SetMultiBox(bool),
@@ -244,7 +235,6 @@ pub enum OperatorCommand {
     /// preference writer's receipt.
     SetDraw(DrawSwitch, bool),
 
-    // --- Preferences and notices ---
     /// Set one shared navigation preference.
     SetNavPreference(NavPreference, bool),
     /// Set the global danger-routing level.

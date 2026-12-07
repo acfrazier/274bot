@@ -508,7 +508,6 @@ fn parse_string_array(s: &str) -> Option<Vec<String>> {
         }
         let q = rest.chars().next()?;
         if q != '\'' && q != '"' {
-            // Mixed, computed, or unquoted remainder is not a literal string array.
             return None;
         }
         let (value, n) = scan_quoted(rest)?;

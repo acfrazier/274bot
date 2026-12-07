@@ -35,7 +35,6 @@ pub(super) fn value<'s>(
     value: v8::Local<'s, v8::Value>,
     out: &mut String,
 ) {
-    // A proxy trap or a getter must not turn a log line into a throw.
     v8::tc_scope!(let tc, scope);
     let mut seen = Vec::new();
     let start = out.len();
@@ -53,7 +52,6 @@ fn iso_date(time: f64) -> String {
     }
     let days = (time / DAY_MS).floor();
     let in_day = (time - days * DAY_MS) as u32;
-    // Days since 1970-01-01 to a proleptic Gregorian date (civil-from-days).
     let shifted = days as i64 + 719_468;
     let era = shifted.div_euclid(146_097);
     let day_of_era = shifted.rem_euclid(146_097);

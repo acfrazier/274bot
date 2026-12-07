@@ -159,7 +159,6 @@ impl InteractRun {
             ))?);
         }
         let handle = self.reach.as_mut().expect("probe has a reach owner");
-        // Keep that owner alive while its content acknowledgement is awaited.
         if handle.inspect(reach::Reach::request_id).unwrap_or(0) != 0 {
             return Poll::Ready(Ok(()));
         }

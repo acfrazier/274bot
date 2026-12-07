@@ -30,8 +30,6 @@ impl NativeMachine for Transfer {
 
     fn poll(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<Self::Output, ActionError>> {
         if cx.run().session != self.login_session && !matches!(&self.phase, Phase::Deposit(_)) {
-            // A kept request resumes, but its old interface operation does not.
-            // Deposit loops take their normal closed-bank exit below.
             return Poll::Ready(Ok(TransferValue::Bool(false)));
         }
         if let Some(settled) = self.resume_callback() {

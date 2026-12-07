@@ -454,9 +454,6 @@ impl SlotLive {
                 if !Self::send_ok(hold) {
                     return Ok(());
                 }
-                // Fresh-account post-relog reseed: the kit-close queue has
-                // already run in the new session. The Duel slot wields a
-                // bronze scimitar below, which needs `tutorial > 400`.
                 let baseline = scenario::tutorial::chat_baseline(&self.snapshot);
                 interact::cheat(client, scenario::tutorial::TUTORIAL_SETVAR);
                 interact::cheat(client, scenario::tutorial::TUTORIAL_GETVAR);
@@ -1233,9 +1230,6 @@ fn run_cell(case: PairCase) -> Result<(), String> {
                 pair.1.prep,
             )
         };
-        // Each account logs its bot out to bind its side tabs. Post a real
-        // one-shot Login once per account at its relog wait; an unlatched slot
-        // with auto-login would also reconnect by itself.
         for (index, prep) in [snapshot.3, snapshot.4].into_iter().enumerate() {
             if prep == Prep::WaitRelog && !relog_posted[index] {
                 relog_posted[index] = true;

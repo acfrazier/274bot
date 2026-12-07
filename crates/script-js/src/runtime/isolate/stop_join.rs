@@ -19,8 +19,6 @@ impl Retirement {
 impl Drop for LoadIsolate {
     fn drop(&mut self) {
         self.revoke_compat_journal();
-        // Revoke the handle's authority even if its owner omitted join.
-        // A live thread remains charged to the supervisor until real exit.
         teardown::revoke(&self.teardown);
         let _ = self.poll_ready();
         self.send(IsolateCmd::Run(RunCmd::Stop { invoke_hook: false }));
@@ -76,8 +74,6 @@ impl LoadIsolate {
         *setup = setup_state_for(&outcome);
         drop(setup);
         if matches!(outcome, Ready::Failed(_)) {
-            // A setup deadline or wire failure is still an owned runtime; serialize termination with
-            // hook entry so a concurrent Stop cannot make it an onStop interrupt.
             self.fire_before_hook();
         }
         outcome
@@ -89,8 +85,6 @@ impl LoadIsolate {
         let _ = self.terminate.set(handle);
         let st = lock_after_isolate_failure(&self.teardown);
         if st.state.is_unwinding() {
-            // Serialized with Hook entry: join can never fire
-            // this startup/tick interrupt after onStop begins.
             self.fire_terminate();
         }
     }

@@ -335,7 +335,6 @@ fn unlocked_reads_the_posted_magic_stat_and_quest_tab() {
             component_id: None,
         },
     ];
-    // Magic 55: Varrock, Falador, Camelot and Ardougne (quest done) open; Watchtower needs 58.
     post(&iso, 1, LUMBRIDGE, (55, 0), &[], &[], &quests);
     iso.on_game_tick(1);
     assert_eq!(
@@ -370,7 +369,6 @@ fn a_cast_presses_the_button_logs_and_settles_two_ticks_after_the_landing() {
         "the Varrock teleport button is pressed once: {sent:?}"
     );
 
-    // Tick 2 lands with Magic XP; tick 3 sees the landing; the settle is two ticks after it.
     for tick in 2..=4 {
         post(&iso, tick, VARROCK, (50, 450), &VARROCK_RUNES, &[], &[]);
         iso.on_game_tick(tick);
@@ -460,7 +458,6 @@ fn depart_refuses_the_route_it_cannot_take_instead_of_walking() {
         }
         "#,
     );
-    // The bank holds the runes of a Varrock cast; Falador is far from Lumbridge.
     let bank = [
         ("Law rune", 10),
         ("Air rune", 100),

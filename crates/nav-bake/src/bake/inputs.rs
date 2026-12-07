@@ -124,9 +124,6 @@ pub(super) fn load_door_configs(
     content_root: &Path,
     notes: &mut Vec<String>,
 ) -> Result<DoorConfigs, crate::GenerationError> {
-    // The 289 parser admits numeric door declarations and the closed categories
-    // (pack/config_parse.rs). Resolving 377 names must not promote a named
-    // op1=Open refusal into a door. Other named doors use handler proofs.
     let parser = DoorParser {
         names: if request.revision == Some(377) {
             crate::transport::loc_ids_by_name(content_root)
@@ -162,9 +159,6 @@ pub(super) fn load_door_configs(
             &mut load,
         )?;
     }
-    // Fence gates (`scripts/general_use/configs/gates.loc`) join the door
-    // set so their tiles do not stamp blocked in the bake. The configured ids
-    // and source paths are passed to `door_edges` to avoid deriving them twice.
     let gates_source = DoorConfigSource {
         path: request.gates,
         recorded_path: request.gates.to_path_buf(),
@@ -185,7 +179,6 @@ pub(super) fn load_door_configs(
             gates: request.gates.to_path_buf(),
         });
     }
-    // Open states of those doors: a player can close one placed open.
     let opened_door_ids: HashSet<i32> = load
         .door_open_ids
         .iter()

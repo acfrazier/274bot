@@ -12,9 +12,6 @@ pub(super) struct JournalLinks {
 impl JournalLinks {
     pub(super) fn from_content(content_root: &Path) -> Self {
         let constants = script_constants(content_root);
-        // A green row means progress >= the call's completion argument: the
-        // colour helper is modelled by name. Without exactly one declaration
-        // of it under `scripts` there is no proof.
         if !Self::colour_helper_declared_once(content_root) {
             return Self {
                 by_varp: HashMap::new(),

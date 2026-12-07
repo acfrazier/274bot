@@ -93,8 +93,6 @@ fn fixture_frame(client: &mut Client, hold: bool, shared: &Mutex<Fixture>) {
         return;
     }
 
-    // Match the existing local-289 script API fixture: complete the tutorial
-    // through a real relog before equipping the axe and entering the tree site.
     if !client.ingame && state.phase == 3 {
         state.phase = 4;
         return;
@@ -285,9 +283,6 @@ fn start_fixture(random_events: bool) -> LiveCell {
         account,
         fixture,
     };
-    // The fixture logs its bot out to complete the tutorial (phase 3). Post a
-    // real one-shot Login once after that logout; an unlatched slot with
-    // auto-login would also reconnect by itself.
     let mut login_posted = false;
     wait_until(&live, "fixture ready", Duration::from_secs(240), |live| {
         let state = live
@@ -475,8 +470,6 @@ fn run_native_under_guardian_hold_cell() {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .trigger = Some(FixtureTrigger::Maze);
-    // The hold stands: the Guardian is the one hold reason and the Maze
-    // event owns the slot.
     wait_until(
         &live,
         "Maze Guardian hold",
@@ -514,7 +507,6 @@ fn run_native_under_guardian_hold_cell() {
         },
     );
     let install = installed_seat.expect("seat armed by the install");
-    // Release, then the owner runs the card: the Gatherer yields a result.
     let mut yielded = 0;
     wait_until(
         &live,
@@ -650,8 +642,6 @@ fn run_world_switch_restart_cell() {
     let arm = live.play.arm(&live.account).expect("real owner arm");
     let first_session = arm.session_key().expect("first real session");
 
-    // Local Engine A has one fixed endpoint. SwitchWorld(1) exercises the
-    // deliberate owner turnover and the seat's non-kept session reset.
     arm.switch_world(1);
     live.play.wake(&live.account);
     wait_until(
@@ -693,9 +683,6 @@ fn run_world_switch_restart_cell() {
         |live| live.play.script_state(&live.account) == script::RunState::Idle,
     );
     assert!(live.play.script_seat_probe(&live.account).is_none());
-    // Idle is the product's signal that the first VM retired: its staged
-    // lines can still arrive on a later read, always before the fresh
-    // generation's, which log under their own label.
     take_logs(&live, &mut first_logs);
 
     live.play

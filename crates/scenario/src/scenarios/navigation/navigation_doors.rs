@@ -28,8 +28,6 @@ pub(crate) fn nav_door_scenario() -> Scenario {
             Step {
                 name: "tele the walker to the Catherby outside stand",
                 kind: StepKind::Perform {
-                    // Return true on send: the cheat is queued through the
-                    // ISAAC sink, the arm waits for the tele to land.
                     send: Box::new(|c, _| cheat(c, WALKER_TELE).is_sent()),
                 },
                 wait: Wait {
@@ -42,7 +40,6 @@ pub(crate) fn nav_door_scenario() -> Scenario {
                 kind: StepKind::Perform {
                     send: Box::new(|c, _| match live_door_leaf(c) {
                         Some(CLOSED_ID) => true,
-                        // The previous run may have left the real door open.
                         Some(OPEN_ID) => op_loc(c, OPEN_DOOR.x, OPEN_DOOR.z, OPEN_ID),
                         _ => false,
                     }),
@@ -108,8 +105,6 @@ pub(crate) fn nav_door_scenario() -> Scenario {
                         format!("single-close recovery: {state:?}")
                     })),
                 },
-                // The armed follow has terminated. Its witness cannot change
-                // now, so this check needs no further observation window.
                 wait: Wait {
                     arm: arrive,
                     budget_ticks: 1,
@@ -344,7 +339,6 @@ impl DoorRecovery {
                 false
             }
             (Self::CloseConfirmed, Some(CLOSED_ID)) => {
-                // Do not resume on a stale open read from before Close.
                 *self = Self::Reopening;
                 true
             }

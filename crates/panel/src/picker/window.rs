@@ -86,8 +86,6 @@ fn draw_map_bake_banner(ui: &Ui, session: &mut Session) {
             if ui.button("Not now") {
                 session.decline_map_bake();
             }
-            // "Always bake" also saves the choice: that is durable-only and
-            // says here when it is pending or failed.
             crate::app::setting_feedback_line(ui, session, frontend_core::Setting::MapBake);
             ui.separator();
         }
@@ -107,8 +105,6 @@ fn bind_map_model(session: &mut Session, world: &NavWorld) {
 }
 
 fn persist_special_area_toggle(session: &mut Session, map: &mut WalkMapRenderer) {
-    // A write that ended (failed or landed) leaves the saved value showing; the map follows
-    // it and the stale choice is not submitted again.
     if session.take_special_areas_dropped() {
         map.show_special_areas = session.ui.nav.show_special_areas;
         return;
@@ -156,8 +152,6 @@ fn picker_map_body(
     map.bind_catalogue(session.map_catalogue.clone());
     map.set_observed(session.observed_map_services.clone());
     bind_map_model(session, world);
-    // Reset the view when the picker opens fresh and restore the persisted
-    // map-layer choice.
     if view::fresh_open() {
         session.route_through_zones = false;
         session.walk_send.open = false;

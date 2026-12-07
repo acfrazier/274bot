@@ -174,8 +174,6 @@ struct ShotOptions {
 
 impl ShotOptions {
     pub(super) fn parse(args: &mut Map<String, Value>) -> Result<Self, String> {
-        // Standard side-tab order: stats 1, quests 2, inventory 3, worn 4,
-        // prayer 5, magic 6 (the same indices `InteractReq::SideTab` takes).
         let tab = optional_text(args, "tab")?
             .map(|name| match name.as_str() {
                 "stats" => Ok(1),

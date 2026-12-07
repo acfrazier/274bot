@@ -45,7 +45,6 @@ fn bound_in_buffer(
         events,
     ) {
         Ok(summary) if summary.single_way_rows == 0 => {
-            // Nothing collapsed: this schedule is the all-summed one.
             let bound = scheduled_bound(events.events(), ctx, context, charge)?;
             return Ok((summary, bound));
         }
@@ -102,7 +101,6 @@ fn scheduled_bound(
     let Some(food) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
         return odds::death_bound(events, input.hp);
     };
-    // The hypothetical Unknown charge does not give the guard an observed mark.
     let observed_account = poison_pulse_now(input.poison, context.risks.poison_unknown_v);
     guarded_bound(
         events,
@@ -192,12 +190,8 @@ where
             checkpoint,
         )
         .await?;
-    // The thread-owned event buffer and convolution form one atomic unit.
-    // Checkpoint on each side of its borrow so another assessment cannot
-    // replace its events during the solve.
     risk::checkpoint(checkpoint).await;
     let result = timeline_bound(ctx, context, &charge);
-    // The event buffer borrow ended with `timeline_bound`.
     risk::checkpoint(checkpoint).await;
     let (summary, bound) = result?;
     let first_mark = charge

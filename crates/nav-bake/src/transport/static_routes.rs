@@ -1,10 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Boats: the 2004 dock-NPC journeys (explicit route table). Teleports are
-// the any-tile layer (see `teleport_edges` in `teleports`).
-// ---------------------------------------------------------------------------
-
 /// Destination-ship disembark: `oploc1` `Cross` on the `_gangplank_disembark`
 /// loc (`gangplank.rs2`), landing on the dock. Live Port Sarim → Musa
 /// stalls on the Musa deck if this hop is folded into the Boat edge —
@@ -58,7 +53,7 @@ pub(super) const GANGPLANK_TICKS: i32 = 2;
 /// south and one level up.
 const UNGUARDED_BOARD_PLANKS: &[BoardPlank] = &[
     BoardPlank {
-        loc_id: 2412, // ship_to_entrana_on
+        loc_id: 2412,
         at: WorldTile {
             x: 3048,
             z: 3233,
@@ -71,7 +66,7 @@ const UNGUARDED_BOARD_PLANKS: &[BoardPlank] = &[
         },
     },
     BoardPlank {
-        loc_id: 2414, // ship_from_entrana_on
+        loc_id: 2414,
         at: WorldTile {
             x: 2834,
             z: 3334,
@@ -123,8 +118,6 @@ fn gangplank_edge(loc_id: i32, at: WorldTile, to: WorldTile) -> TransportEdge {
 }
 
 pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
-    // Port Sarim → Musa: Talk-to lands on the Karamja ship (2956,3143,1);
-    // loc 2082 at (2956,3144,1) has canonical landing (2956,3147,0).
     BoatRoute {
         npc: 378,
         at: WorldTile {
@@ -154,8 +147,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: Some((995, 30)),
         varp_req: None,
     },
-    // Musa → Port Sarim: Talk-to lands on the Port Sarim ship; loc 2084 at
-    // (3031,3217,1) has canonical anchor landing (3028,3217,0).
     BoatRoute {
         npc: 380,
         at: WorldTile {
@@ -185,8 +176,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: Some((995, 30)),
         varp_req: None,
     },
-    // Brimhaven → Ardougne: Talk-to lands on the Ardougne ship; loc 2086 at
-    // (2683,3269,1) has canonical anchor landing (2683,3272,0).
     BoatRoute {
         npc: 380,
         at: WorldTile {
@@ -216,8 +205,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: Some((995, 30)),
         varp_req: None,
     },
-    // Ardougne → Brimhaven: Talk-to lands on the Brimhaven ship; loc 2088 at
-    // (2774,3234,1) has canonical anchor landing (2771,3234,0).
     BoatRoute {
         npc: 381,
         at: WorldTile {
@@ -247,8 +234,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: Some((995, 30)),
         varp_req: None,
     },
-    // Port Sarim → Entrana: Talk-to lands on the Entrana ship; loc 2415 at
-    // (2834,3333,1) has canonical anchor landing (2834,3336,0). Delay 13.
     BoatRoute {
         npc: 657,
         at: WorldTile {
@@ -278,8 +263,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: None,
         varp_req: None,
     },
-    // Entrana → Port Sarim: Talk-to lands on the Port Sarim ship; loc 2413 at
-    // (3048,3232,1) has canonical anchor landing (3048,3235,0). Delay 14.
     BoatRoute {
         npc: 658,
         at: WorldTile {
@@ -309,10 +292,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: None,
         varp_req: None,
     },
-    // Captain Shanks (npc 518) on the deck of the Lady of the Waves (m43_46):
-    // `set_sail_cairn` lands directly on the Khazard dock
-    // (`0_41_49_56_14`), no destination gangplank. Delay 9. Gated on Shilo
-    // Village complete (`%zombiequeen >= ^zombiequeen_complete`).
     BoatRoute {
         npc: 518,
         at: WorldTile {
@@ -330,7 +309,6 @@ pub(super) const BOAT_ROUTES: &[BoatRoute] = &[
         fare: None,
         varp_req: Some((116, 15)),
     },
-    // Captain Shanks (npc 518) → Port Sarim (`0_47_50_39_35`). Delay 15.
     BoatRoute {
         npc: 518,
         at: WorldTile {
@@ -501,16 +479,10 @@ pub(super) fn boat_edges(
         }
     }
 
-    // Locs 2081, 2083, 2085, and 2087 are intentionally omitted from this
-    // slice: their handler moves the player before printing `board_message`.
     for p in UNGUARDED_BOARD_PLANKS {
         graph.edges.push(gangplank_edge(p.loc_id, p.at, p.to));
     }
 }
-
-// ---------------------------------------------------------------------------
-// Shilo↔Brimhaven cart: the 2004 route pair (`TransportKind::Npc`).
-// ---------------------------------------------------------------------------
 
 /// Read the selected content, rather than assigning a gate by client revision:
 /// 274 Vigroy starts with the fare (`vigroy.rs2:15-30`); 289 first refuses an

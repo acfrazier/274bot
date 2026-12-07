@@ -160,7 +160,6 @@ impl<Io> OperatorSession<Io> {
         self.vault_state = self.local_state.clone();
         self.profiles_generation = self.profiles_generation.wrapping_add(1);
         self.writer = None;
-        // Publish the UID/name projection before any startup or explicit Load.
         self.reconcile_profile_order();
     }
     /// Start the play session `launch` describes, with `hook` as the front
@@ -213,8 +212,6 @@ impl<Io> OperatorSession<Io> {
         };
         #[cfg(feature = "scenario-luau")]
         if let Some(run) = self.file_scenario.take() {
-            // The File vault holds exactly the run's minted role accounts;
-            // Play must own them before the run attaches.
             for profile in vault.profiles() {
                 play.remember_profile(profile.clone());
             }
@@ -234,7 +231,6 @@ impl<Io> OperatorSession<Io> {
         self.start(vault, play);
         #[cfg(feature = "live-harness")]
         {
-            // `start` adopts the session state before the runner snapshots its StartHandle.
             self.live_runner
                 .install_play(self.play.as_ref().expect("started play is installed"));
         }

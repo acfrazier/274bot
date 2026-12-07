@@ -1,19 +1,19 @@
 use dear_imgui_rs::{Direction, Style, StyleColor, Ui};
 
 /// Amber accent color (#FFB000) for the 274 panel.
-pub const ACCENT: [f32; 4] = [1.0, 176.0 / 255.0, 0.0, 1.0]; // #FFB000
+pub const ACCENT: [f32; 4] = [1.0, 176.0 / 255.0, 0.0, 1.0];
 /// Hover variant of the amber accent (#FFC14D).
-pub const ACCENT_HOVER: [f32; 4] = [1.0, 193.0 / 255.0, 77.0 / 255.0, 1.0]; // #FFC14D
+pub const ACCENT_HOVER: [f32; 4] = [1.0, 193.0 / 255.0, 77.0 / 255.0, 1.0];
 /// Panel background (#111).
-pub const BG: [f32; 4] = [0.067, 0.067, 0.067, 1.0]; // #111
+pub const BG: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
 /// Deeper chrome (#0a0a0a) for title bars / empty dock.
-pub const BG_DEEP: [f32; 4] = [0.039, 0.039, 0.039, 1.0]; // #0a0a0a
+pub const BG_DEEP: [f32; 4] = [0.039, 0.039, 0.039, 1.0];
 /// Body text (#ddd).
 pub const TEXT: [f32; 4] = [0.867, 0.867, 0.867, 1.0];
 /// Dim text.
 pub const TEXT_DIM: [f32; 4] = [0.4, 0.4, 0.4, 1.0];
 /// Frame / button fill.
-pub const FRAME: [f32; 4] = [0.102, 0.102, 0.102, 1.0]; // #1a1a1a
+pub const FRAME: [f32; 4] = [0.102, 0.102, 0.102, 1.0];
 /// Hover/selected fill — dark amber, so #ddd text stays readable (not white-on-#FFB000).
 pub const HOVER_FILL: [f32; 4] = [0.18, 0.12, 0.04, 1.0];
 /// Pressed fill.
@@ -71,9 +71,6 @@ pub fn panel_scale(dpi: f32) -> f32 {
 /// Current physical layout scale from FontScaleDpi, preserving fractional
 /// monitor scales even when the active baked font size rounds to a whole px.
 pub fn ui_scale(ui: &Ui) -> f32 {
-    // Dear ImGui rounds baked font sizes to whole pixels (17.5 becomes 18).
-    // FontScaleDpi preserves the actual fractional monitor scale.
-    //
     // SAFETY: The panel never pushes FontScaleDpi on the style stack. Read
     // the current style value immediately and do not retain its reference.
     unsafe { ui.style().font_scale_dpi() }
@@ -284,8 +281,6 @@ fn apply_amber_surfaces(style: &mut Style, palette: &AmberPalette) {
     style.set_color(StyleColor::TitleBgActive, [0.12, 0.09, 0.02, 1.0]);
     style.set_color(StyleColor::TitleBgCollapsed, palette.bg_deep);
     style.set_color(StyleColor::MenuBarBg, palette.bg_deep);
-    // Sizes belong to the init-only amber_style; this live palette must not
-    // overwrite the monitor-scaled scrollbar width or rounding.
     style.set_color(StyleColor::ScrollbarBg, palette.bg_deep);
 }
 
@@ -316,10 +311,6 @@ fn apply_amber_controls(style: &mut Style, palette: &AmberPalette) {
 /// Tab bar and dock: the window-menu button off, tab colours, docking
 /// previews and selection colours.
 fn apply_amber_tabs(style: &mut Style, palette: &AmberPalette) {
-    // Top-left orange "flag" is the dock tab-bar window-menu button, not
-    // a resize grip. Off. Game AUTO_HIDEs its tab strip; the rail keeps a
-    // tab so its window X can close the strip. Node X stays off so a
-    // config tab cannot close the whole 274bot pane.
     style.set_window_menu_button_position(Direction::None);
     style.set_docking_node_has_close_button(false);
     style.set_color(StyleColor::Tab, [0.14, 0.10, 0.02, 1.0]);

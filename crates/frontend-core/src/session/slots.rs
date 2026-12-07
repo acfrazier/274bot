@@ -141,8 +141,6 @@ impl<Io> OperatorSession<Io> {
         );
         let (io, input, mailbox) = attach.into_parts();
         if let Some(arm) = arm {
-            // The surface may apply a session-only override to the disposable
-            // spawn profile. Queue that mode for this lifetime's next login.
             arm.set_lowmem_handshake(profile.settings.lowmem);
         }
         (io, input, mailbox)
@@ -259,9 +257,6 @@ impl<Io> OperatorSession<Io> {
         let want_login = self.fleet.should_auto_login(name, auto_login);
         let running = self.play.as_ref().and_then(|play| play.arm(name));
         let result = match running {
-            // Already running (re-load): refresh the saved auto intent. Only
-            // a cancelled removal may reverse the clean logout it requested;
-            // persisted/operator and repeat-guard latches remain parked.
             Some(arm) => {
                 arm.set_auto_login(auto_login);
                 if cancelled_removal && want_login && arm.login_latched() {
@@ -340,8 +335,6 @@ impl<Io> OperatorSession<Io> {
         name: &str,
         surface: &mut S,
     ) -> Result<(), String> {
-        // A manual Login supersedes the pending Relog-now; the worker still
-        // owns the applied server-mode observation.
         self.mem_relog.remove(name);
         if let Some(arm) = self.play.as_ref().and_then(|play| play.arm(name)) {
             self.post(name, &arm, Intent::Login);
@@ -384,7 +377,6 @@ impl<Io> OperatorSession<Io> {
     }
 
     pub(super) fn logout_member(&mut self, op: OperationId, name: &str) {
-        // An explicit Logout supersedes the owner's Relog-now login half.
         self.mem_relog.remove(name);
         self.fleet.latch_logout(name);
         self.operations.cancel_pending(ActionKind::Login, name);
@@ -392,7 +384,6 @@ impl<Io> OperatorSession<Io> {
         if let Some(arm) = self.play.as_ref().and_then(|p| p.arm(name)) {
             self.post(name, &arm, Intent::Logout);
         } else if let Some(arm) = self.deferred.get(name).and_then(|d| d.arm.clone()) {
-            // Not spawned yet: it starts on the title, held logged out.
             self.post(name, &arm, Intent::HoldLoggedOut);
         }
         self.operations.set(op, name, Outcome::PENDING);
@@ -442,7 +433,6 @@ impl<Io> OperatorSession<Io> {
         let arm = self.play.as_ref().and_then(|play| play.arm(name));
         match (connected, self.play.as_mut(), arm) {
             (true, Some(play), Some(arm)) => {
-                // Clean logout only; Stop follows disconnect or timeout.
                 arm.request_logout();
                 play.wake(name);
                 self.removals.insert(

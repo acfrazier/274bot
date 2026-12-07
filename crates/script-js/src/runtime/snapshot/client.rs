@@ -357,7 +357,6 @@ fn int32_array_view<'s, 'a>(
             };
             let dest = ptr.as_ptr() as *mut i32;
             for (index, value) in values.iter().enumerate() {
-                // The V8 Int32Array uses native-endian elements.
                 // SAFETY: V8 allocated `len * size_of::<i32>()` bytes and
                 // the verified vector iterator yields exactly `len` values.
                 unsafe { dest.add(index).write_unaligned(value) };

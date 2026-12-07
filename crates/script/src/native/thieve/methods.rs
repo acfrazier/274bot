@@ -63,8 +63,6 @@ impl Thieve {
             }
         }
         if self.reach.is_some() {
-            // Reach::WaitWalk can click again on arrival. Discard it
-            // immediately rather than polling it while a modal is pending.
             self.discard_reach();
         }
         let modal = match crate::native::defer_budget(OneOp::begin(args, cx)) {
@@ -134,10 +132,6 @@ impl Thieve {
             self.args.radius,
             skill.map(|(effective, _)| effective),
         );
-        // The wall-clock deadline stays out of the empty-anchor wait and the
-        // one attempt that wait produces: the wait is a content wait, bounded
-        // by the selected spawns' own `respawn_ticks`
-        // (`self.args.no_target_wait_ticks`).
         let entered_waiting = self.no_target_since.is_some();
         if picked.is_some() {
             self.no_target_since = None;
@@ -154,7 +148,6 @@ impl Thieve {
             .map(|target| target.required_level)
             .or_else(|| static_required_level(&self.args.targets));
         let pending_action = self.pending_action_for(picked);
-        // Own the dispatch target before any mutable borrow.
         let dispatch = picked.map(dispatch_of);
         let chat = if self.core.waiting_for_receipt() {
             ChatEvidence::default()
@@ -345,8 +338,6 @@ impl Thieve {
         let Some((target_id, display, op)) = approach.dispatch else {
             return self.wait_for_anchor_spawn(cx, approach.here);
         };
-        // The attempt this wait produced began after the action's
-        // deadline may have elapsed; keep it alive to its resolution.
         self.anchor_spawn_attempt = approach.entered_waiting;
         self.start_reach(cx, now, &approach.observation, (target_id, display, op))
     }
@@ -463,9 +454,6 @@ impl Thieve {
         now: Duration,
         tick: u64,
     ) -> Result<(), ActionError> {
-        // Keep action and receipt deadlines live without advancing the attempt
-        // observation while OneOp owns the modal. The one attempt the
-        // empty-anchor wait produced keeps its deadline suspension.
         let observation = Observation {
             tick,
             stun_ticks: self.observed_stun_ticks(None),
@@ -522,17 +510,7 @@ impl Thieve {
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
         let mut request = reach::walk_request(target, radius, None, cx.evidence());
-        // The action's own gate is the Chebyshev radius (`reach::within`):
-        // any standable tile inside it is enough to look for a workman, so
-        // the anchor walk must not demand a path onto the anchor tile. A
-        // visible workman still uses the reach machine's `Reach` arrival.
         request.arrival = nav_planner::contract::ArrivalKind::Area;
-        // An area route ends in a plain host `RouteEnded`, so the receipt
-        // must be settled by the shared walk adapter: it accepts a walkable
-        // tile inside the area and waits one tick on a scene entry. Reading
-        // the raw receipt here failed the live Digsite run on `[3347,3395,0]`,
-        // twelve tiles from the anchor, with "walk route ended before
-        // arrival".
         self.walk = Some(Walk::begin(request, cx)?);
         Ok(())
     }

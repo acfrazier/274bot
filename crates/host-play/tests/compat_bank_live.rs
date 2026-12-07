@@ -1475,7 +1475,6 @@ fn run_cell(cell: Cell, receipt: &mut Receipt) -> Result<(), String> {
     let result = loop {
         take_logs(&play, account, &frame_state, receipt);
         if let Some(error) = play.script_last_error(account) {
-            // BankSorter ends through ScriptRunner.stop; only its exact success reason is normal.
             let expected_bank_sort_stop = cell == Cell::BankSorter
                 && error.starts_with("script requested stop on tick ")
                 && error.ends_with(": BankSorter: sorted");

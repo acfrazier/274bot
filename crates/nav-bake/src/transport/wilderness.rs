@@ -389,9 +389,6 @@ fn parse_wilderness_zones(dbrow: &str) -> Result<Vec<WildernessZone>, String> {
         if parts.next().is_some() {
             return Err(format!("{ZONES_DBROW} coord_pair has extra fields"));
         }
-        // `$coord1` is the first listed coord; the formula origins on its z.
-        // Engine `inzone` uses the pair as listed (a reversed x or level
-        // bound is an empty zone). North-first z would invert the origin.
         if a.2 > b.2 {
             return Err(format!(
                 "{ZONES_DBROW} coord_pair lists a north coord first (z {} > {})",

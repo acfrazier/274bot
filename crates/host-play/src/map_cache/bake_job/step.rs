@@ -391,8 +391,6 @@ impl MapBakeJob {
         &mut self,
         error: MapCacheError,
     ) -> StepOutcome<MapBakeResult, MapCacheError> {
-        // Preserve the verified shipped prefix before either
-        // a consented native fallback or a later demand.
         if let Err(error) = self.persist_checkpoint() {
             return self.fail(error);
         }
@@ -408,9 +406,6 @@ impl MapBakeJob {
         self.shipped_catalogue_bundle = None;
         self.cursor = None;
         self.cursor_is_shipped = false;
-        // The catalogue derive needs no consent, so it falls
-        // back at once. Terrain falls back only with consent;
-        // without it the demand settles catalogue-only.
         if self.input.artifact == ArtifactKind::Catalogue
             || self.demand.load(AtomicOrdering::Acquire) == DEMAND_BAKE_IMAGES
         {
@@ -447,8 +442,6 @@ impl MapBakeJob {
         &mut self,
         context: &mut StepContext<'_, MapBakePhase>,
     ) -> StepOutcome<MapBakeResult, MapCacheError> {
-        // The completed cursor result is owned separately; release its
-        // scratch before host serialization allocates bounded JSON buffers.
         self.cursor = None;
         self.cursor_is_shipped = false;
         let lock = match self.acquire_stage_lock(context) {
@@ -572,7 +565,6 @@ impl CooperativeJob for MapBakeJob {
     ) -> StepOutcome<Self::Output, Self::Error> {
         #[cfg(test)]
         let _step_timer = MapBakeTestStepTimer::start();
-        // This guard is local to one invocation. It cannot survive a yield.
         let mut cursor_lock = None;
         loop {
             let outcome = self.step_once(context, &mut cursor_lock);

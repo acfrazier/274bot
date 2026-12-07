@@ -72,8 +72,6 @@ pub(super) const DRAYNOR: WorldTile = WorldTile {
     level: 0,
 };
 const CELL_BOUND: Duration = Duration::from_secs(60);
-// Keep the login prerequisite separate from every cell's deadline, with room
-// for the server's 60-second already-logged-in retry message.
 pub(super) const LOGIN_DEADLINE: Duration = Duration::from_secs(90);
 pub(super) const PREPARATION_DEADLINE: Duration = Duration::from_secs(180);
 pub(super) const CAPTURE_GRACE: Duration = Duration::from_secs(10);
@@ -564,8 +562,6 @@ fn save_evidence(
             color: PngColor::Rgba,
             sidecar: Some(sidecar),
         })),
-        // Render needs the client, so its failure is reported inline; the
-        // sidecar still lands with the error recorded, as before.
         Err(error) => Err(write_failure_sidecar(sidecar, &error)),
     }
 }
@@ -642,10 +638,6 @@ pub(super) fn frame(client: &mut Client, shared: &Mutex<Cell>, account: &str) {
         match cell.phase {
             Prep::Session | Prep::PrerequisiteFailed => {}
             Prep::TutorialReseed => {
-                // Fresh-account post-relog reseed: the kit-close queue has
-                // already run in the new session, so this `setvar` sticks.
-                // Baseline is captured before sending, so only a strictly
-                // newer same-session `getvar` reply can satisfy the wait.
                 let baseline = scenario::tutorial::chat_baseline(&snapshot);
                 let reseed = scenario::tutorial::PostRelogTutorial::new(baseline);
                 reseed.send_reseed(client);
@@ -736,9 +728,6 @@ pub(super) fn frame(client: &mut Client, shared: &Mutex<Cell>, account: &str) {
             }
         }
     }
-    // The driver loop already polls `capture_written` under the cell
-    // deadline; this marks it only once the background writer has the PNG
-    // and sidecar durable, which is the bounded cell-end flush.
     let completed = {
         let cell = shared.lock();
         if cell.capture_written {
@@ -1133,7 +1122,6 @@ fn run_compat_cell(spec: &CompatSpec) {
         attempted: false,
     });
     let mut login_ready = false;
-    // The posted frame the answer arrived at; the verdict reads a later one.
     let mut answered_at: Option<u64> = None;
     loop {
         check_prerequisites(
@@ -1308,7 +1296,6 @@ fn live_bank_core_compat_withdraw_load_stackable_at_draynor() {
         verdict: |answer, posted| {
             answered_true(answer, "ok")?;
             let (held, banked) = (posted.held(FEATHER), posted.banked(FEATHER));
-            // That row filled the pack or emptied: one stack of 300.
             if held == 300 && banked == Some(0) && posted.held(BONES) == 8 {
                 Ok(())
             } else {
@@ -1336,7 +1323,6 @@ fn live_bank_core_compat_withdraw_load_unstackable_at_draynor() {
         verdict: |answer, posted| {
             answered_true(answer, "ok")?;
             let (held, banked) = (posted.held(LOGS), posted.banked(LOGS));
-            // The pack filled; the bank row kept the rest.
             if held == 20 && banked == Some(20) && posted.used == 28 {
                 Ok(())
             } else {
@@ -1373,7 +1359,6 @@ fn live_bank_core_compat_close_at_draynor() {
             answered_true(answer, "shut")?;
             answered_true(answer, "again")?;
             let ms = answer["ms"].as_u64().unwrap_or(u64::MAX);
-            // Live latency target only; the default close limit counts observed ticks.
             if ms > 4_000 {
                 return Err(format!(
                     "close took {ms} ms, over the 4 s live-cell performance target"

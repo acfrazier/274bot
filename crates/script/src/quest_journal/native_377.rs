@@ -33,8 +33,6 @@ pub(super) fn admit(quest: &QuestFacts) -> Result<i32, ActionError> {
     {
         return Err(unavailable("selected 377 journal quest identity mismatch"));
     }
-    // Only source-mapped buttons are admitted. A shared root is not evidence
-    // for an unqualified quest button, title or selected table.
     button_id(row.component.as_str())
         .ok_or_else(|| unavailable("selected 377 journal quest button table unavailable"))
 }
@@ -88,8 +86,6 @@ pub(super) fn body<'a>(snapshot: SnapshotView<'a>) -> Result<[&'a str; 100], Act
             return Err(failure("selected 377 journal body is not a text component"));
         }
         seen[index] = true;
-        // Snapshot decode.rs's non_empty maps a real empty text to None.
-        // The observed type-4 component still proves the empty fragment.
         lines[index] = widget.text.as_deref().unwrap_or("");
     }
     if let Some(index) = seen.iter().position(|present| !present) {

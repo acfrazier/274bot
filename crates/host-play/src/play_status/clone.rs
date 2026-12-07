@@ -114,8 +114,6 @@ impl SlotStatus {
 
     /// The random-event status, field by field.
     fn clone_random_from(&mut self, source: &Self) {
-        // Keep the copy field-by-field to reuse String buffers; the equality
-        // test below also checks that a newly added field is not left behind.
         let source_random = &source.random;
         let random = &mut self.random;
         random.kind.clone_from(&source_random.kind);

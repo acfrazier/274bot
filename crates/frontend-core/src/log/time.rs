@@ -113,7 +113,6 @@ fn utc_from(since_epoch: std::time::Duration) -> LocalTime {
     let secs = since_epoch.as_secs();
     let days = secs / 86_400;
     let rem = secs % 86_400;
-    // Civil-from-days (Howard Hinnant), proleptic Gregorian.
     let z = days as i64 + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

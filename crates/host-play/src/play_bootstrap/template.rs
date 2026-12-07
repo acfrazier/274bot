@@ -225,8 +225,6 @@ fn prepare_game_families(
         return Ok(());
     };
     if let Some(worker) = worker {
-        // The enclosing profile job already owns the preparation
-        // worker and its scratch/result reservation.
         prepare_navigation_families(data, worker)
             .map_err(|error| format!("navigation family preparation: {error:?}"))?;
     } else {

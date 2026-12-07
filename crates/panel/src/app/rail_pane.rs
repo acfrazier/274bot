@@ -73,14 +73,12 @@ pub struct OnlyRenderSelectedChange {
 /// when it applies at once. Returns `(new_only_render_selected, open_warn)`.
 pub fn apply_only_render_selected(change: OnlyRenderSelectedChange) -> (bool, bool) {
     if change.checked && !change.current {
-        // user just checked "only render focused" — apply immediately
         return (true, false);
     }
     if !change.checked && change.current {
         if change.acked {
             return (false, false);
         }
-        // user just unchecked — do not apply; open warning
         return (true, true);
     }
     (change.current, false)
@@ -137,15 +135,10 @@ fn render_gate(ui: &Ui, session: &mut Session) {
 fn rail_tiles(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState) {
     ui.spacing();
     state.sync_fleet();
-    // The tiles read the model's rows while their clicks need the session:
-    // lend the rows out for the frame (no allocation) and apply the one
-    // clicked action once they are back.
     let model = std::mem::take(&mut state.session.fleet_model);
     let labels = std::mem::take(&mut state.fleet_labels);
     let only_selected = rail_only_selected(state);
     rail_dispose_idle_views(state, gpu, &model);
-    // Dragging a tile reorders the saved Load order, so only that view
-    // offers it.
     let reorder = model.order() == FleetOrder::LoadOrder;
     let debug_actions = state.session.debug_ui();
     let switch_world = state.session.can_switch_world();
@@ -260,7 +253,6 @@ fn rail_tile(ctx: &mut RailTileCtx, index: usize, row: &FleetRow, clicked: &mut 
     if marked != ctx.model.is_marked(index) {
         *clicked = Some(TileClick::Mark(index, marked));
     }
-    // The preview fold's saved state, inside the tile under its cap.
     rail_preview_feedback_line(
         ctx.ui,
         &ctx.state.session,
@@ -417,7 +409,6 @@ pub(super) fn rail_cap(
     const MARK_W: f32 = 18.0;
     let _id = ui.push_id(row.name());
     let [screen_x, screen_y] = ui.cursor_screen_pos();
-    // Fractional scaled spacing can leave the next rail row between pixels.
     ui.set_cursor_screen_pos([screen_x, screen_y.round()]);
     let light = row.light();
     let colour = light_rgb(light);
@@ -510,7 +501,6 @@ fn rail_cap_drag(ui: &Ui, row: &FleetRow, drag: Option<&mut CapDrag>, clicked: b
     drag.dragging = crate::fleet::profile_drag_source(ui, drag.identity, row.name());
     drag.dropped =
         crate::fleet::profile_drop_target(ui).and_then(crate::fleet::ProfileDrop::dropped);
-    // A drag is not a click: it must not focus the bot.
     clicked & !drag.dragging
 }
 

@@ -233,7 +233,6 @@ fn a_waiting_cast_allocates_nothing_per_poll() {
     let runes = [rune("firerune", FIRE, "Fire rune", 1)];
     let spell = varrock(&runes);
     let source = CastSource::with_staves(&spell, Vec::new());
-    // The magic tab does not show the spell yet.
     let snapshot = account(60, None, false);
     let (allocations, last) = polls(&source, &snapshot, Truth::Unknown);
     assert!(matches!(last, Readiness::Unobserved), "{last:?}");
@@ -242,8 +241,6 @@ fn a_waiting_cast_allocates_nothing_per_poll() {
 
 #[test]
 fn a_staff_check_allocates_nothing_per_poll() {
-    // A members staff supplies the air runes on a members world only: the poll
-    // consults the staff table and the right hand every tick.
     let runes = [rune("airrune", AIR, "Air rune", 30)];
     let spell = varrock(&runes);
     let source = CastSource::with_staves(

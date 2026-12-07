@@ -40,13 +40,6 @@ fn add_row_bytes(bytes: usize, row: &Loadout) -> Result<usize, serde_json::Error
 /// The array's own brackets take two bytes whatever it holds, so a file of
 /// rows `r` is exactly `2 + Σ row_bytes(r)` bytes long.
 pub(in crate::local_state) fn row_bytes(row: &Loadout) -> Result<usize, serde_json::Error> {
-    // A one-row array prints as `[\n  ` + the row one level deep + `\n]`,
-    // the row plus six bytes. In any array a row costs itself plus four
-    // (its `[\n  ` or `,\n  ` lead-in), and the closing `\n]` with nothing
-    // before it is the two the brackets take: so the one-row array minus
-    // two is the row's share.
-    // The public layout is fixed by Loadout's serializer. Count its punctuation
-    // directly, but let serde encode strings so all JSON escapes and UTF-8 agree.
     let mut count = Count(b",\n  {\n    \"name\": ,\n    \"worn\": ,\n    \"carry\": \n  }".len());
     serde_json::to_writer(&mut count, &row.name)?;
     worn_bytes(row, &mut count)?;

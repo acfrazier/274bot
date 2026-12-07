@@ -198,8 +198,6 @@ impl Case {
             Self::Harpoon | Self::NoCoins => 5,
             // woodcut.rs2:55-61 sets the first tree chop delay to +3.
             Self::AxeWear => 3,
-            // Adamant mining_rate is 3 (`pickaxes.obj:104-129`); copper succeeds
-            // at 128/400 (`mine.dbrow:23-34`), so 20 rolls leave under 0.1% miss.
             Self::PickaxeKnife => 60,
         }
     }
@@ -396,10 +394,6 @@ fn fixture(
             case.keeper()
         ));
     }
-    // The product's eligible set: every accessible placement whose shop
-    // stocks the tool (`ShopKeeperFacts::candidates_for`). A designed vendor
-    // fallback moves between these placements, so the oracle accepts exactly
-    // this set and never a single keeper's wander tile.
     let mut placements = Vec::new();
     for candidate in keepers.candidates_for(data, tool.id, false) {
         let row = &keepers.rows()[usize::from(candidate.index)];
@@ -480,7 +474,6 @@ fn settings(case: Case) -> serde_json::Map<String, Value> {
         bag.insert("miningResources".into(), json!(["copper"]));
         bag.insert("tickMethod".into(), json!("Knife"));
     }
-    // Omit this field: the default-on value is the subject of these cells.
     bag.remove("buyTools");
     bag
 }
@@ -1586,8 +1579,6 @@ fn harpoon_purchase_failures(actions: &[Value], frames: &[Value]) -> Vec<String>
 
 #[test]
 fn harpoon_oracle_accepts_designed_refusal_recovery_and_vendor_fallback() {
-    // Candidate: Harry's first Trade is refused out of reach, the designed
-    // recovery walks, and the re-Trade buys from the same keeper.
     let harry = keeper_row(2169, 576, "Harry", 2_834, 3_445);
     let recovery = vec![
         oracle_trade(1, 69, 2169, harry.clone()),
@@ -1607,9 +1598,6 @@ fn harpoon_oracle_accepts_designed_refusal_recovery_and_vendor_fallback() {
         Vec::<String>::new()
     );
 
-    // dev: Harry's shop attempt retires without a purchase, then the run
-    // walks to Gerrant's Port Sarim shop and buys there. A different valid
-    // placement, not a failed oracle.
     let switch = vec![
         oracle_trade(1, 69, 2169, keeper_row(2169, 576, "Harry", 2_833, 3_440)),
         oracle_close(2, 72, vec![pack_row(COIN_ID, 10)]),
@@ -1633,7 +1621,6 @@ fn harpoon_oracle_accepts_designed_refusal_recovery_and_vendor_fallback() {
 
 #[test]
 fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
-    // A Trade to a keeper that stocks no Harpoon is still a failure.
     let wrong_vendor = vec![
         oracle_trade(1, 69, 2169, keeper_row(2169, 519, "Bob", 3_232, 3_203)),
         oracle_buy(2, 70, HARPOON_ID, 10),
@@ -1652,7 +1639,6 @@ fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
         "{failures:?}"
     );
 
-    // A Harpoon that arrives without its 5 gp payment is a skipped purchase.
     let unpaid = vec![
         oracle_trade(1, 69, 2169, keeper_row(2169, 576, "Harry", 2_834, 3_445)),
         oracle_buy(2, 70, HARPOON_ID, 10),
@@ -1667,7 +1653,6 @@ fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
         "{unpaid_failures:?}"
     );
 
-    // A wrong item under the buy button is not the purchased tool.
     let wrong_item = vec![
         oracle_trade(1, 69, 2169, keeper_row(2169, 576, "Harry", 2_834, 3_445)),
         oracle_buy(2, 70, IRON_AXE_ID, 10),
@@ -1682,8 +1667,6 @@ fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
         "{wrong_item_failures:?}"
     );
 
-    // Repeated Trades beyond the product's per-open budget are a loop, even
-    // with a recovery walk between every pair.
     let mut retries = Vec::new();
     let mut sequence = 1;
     let mut tick = 60;
@@ -1717,7 +1700,6 @@ fn harpoon_oracle_rejects_wrong_vendor_unpaid_buy_and_unbounded_retries() {
         "{retry_failures:?}"
     );
 
-    // A Trade after the purchase is not the designed last shop cycle.
     let mut after_purchase = vec![
         oracle_trade(1, 69, 2169, keeper_row(2169, 576, "Harry", 2_834, 3_445)),
         oracle_buy(2, 70, HARPOON_ID, 10),
@@ -2535,8 +2517,6 @@ fn oracle_bank_frame(tick: u64, open: bool) -> Value {
 
 #[test]
 fn park_resume_oracle_scopes_the_no_coins_window_before_the_supply() {
-    // The real pass 1 shape: the parked Gatherer is supplied at tick 35 and
-    // only then walks to the wandering fishing spot at tick 449.
     let actions = vec![
         oracle_give(1, 35),
         oracle_walk(2, 449),
@@ -2555,7 +2535,6 @@ fn park_resume_oracle_scopes_the_no_coins_window_before_the_supply() {
         no_coins_park_failures(&actions, &frames, window),
         Vec::<String>::new()
     );
-    // The old whole-run reading flagged the resumed approach walk.
     assert!(!no_coins_park_failures(&actions, &frames, ParkedWindow::default()).is_empty());
 }
 
@@ -2595,8 +2574,6 @@ fn park_resume_oracle_still_rejects_parked_walks_shop_actions_and_bank_trips() {
         assert_eq!(failures.len(), 1, "{needle}: {failures:?}");
         assert!(failures[0].contains(needle), "{needle}: {failures:?}");
     }
-    // A bank open after the supply belongs to the resumed lifecycle, and the
-    // no-coins and relog cells (no supply) keep the whole-run reading.
     let resumed = vec![oracle_give(1, 35), oracle_walk(2, 449)];
     let frames = vec![oracle_bank_frame(460, true)];
     let window = parked_window(&resumed, Some("give harpoon 1")).expect("one supply action");
@@ -2605,8 +2582,6 @@ fn park_resume_oracle_still_rejects_parked_walks_shop_actions_and_bank_trips() {
         Vec::<String>::new()
     );
     assert!(!no_coins_park_failures(&resumed, &frames, ParkedWindow::default()).is_empty());
-    // A resume whose supply command is absent from the capture cannot be
-    // bounded, so it fails instead of silently widening the window.
     assert!(parked_window(&resumed[1..], Some("give harpoon 1")).is_err());
 }
 
@@ -2652,8 +2627,6 @@ fn relog_park_settled(
     clock_accepted: bool,
     elapsed: Duration,
 ) -> Result<bool, &'static str> {
-    // A published ready row and the slot gate can straddle a pump turn.
-    // Neither a loading scene nor its retained Paused state is a final pass.
     if observation.host_up == Some(true) && observation.slot_running == Some(true) && clock_accepted
     {
         Ok(true)
@@ -3901,8 +3874,6 @@ fn run_cell_with_transition(case: Case, transition: ParkTransition) {
     };
     if case == Case::NoCoins {
         let initial = lifecycle.initial.clone();
-        // The parked window ends at the fixture's own supply command; the
-        // resumed fishing lifecycle may walk to a wandering spot.
         match parked_window(&gather_actions, lifecycle.supply_command.as_deref()) {
             Ok(window) => {
                 failures.extend(no_coins_park_failures(

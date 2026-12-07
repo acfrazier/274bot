@@ -29,9 +29,6 @@ const fn heap_ceiling(measured: usize) -> usize {
     (measured * 105).div_ceil(100).next_multiple_of(8)
 }
 
-// Every measurement below: macOS aarch64, debug test profile, `v8` 152.2.0,
-// the flags set in `main`, eight identical runs, 2026-12-05.
-
 /// NPC, loc and ground rows on the large entity page (each category).
 const ENTITY_ROWS: usize = 256;
 /// Collected V8 heap growth of `ENTITY_ROWS` rows per category and their
@@ -227,7 +224,6 @@ fn entity_pages() {
     let counts =
         "({ npcs: __kept.npcs.length, locs: __kept.locs.length, ground: __kept.ground.length })";
 
-    // Cold: the first page this isolate ever materializes, read without warm-up.
     let (npcs, locs, ground) = page(1);
     let snapshot = script::native::snapshot_source::SnapshotInput {
         npcs: &npcs,
@@ -319,9 +315,6 @@ fn inventory_rows() {
     let expected = json!({ "items": rows, "snapshots": rows, "adapter": rows });
     let reference =
         "({ items: __cold.items[0], snapshots: __cold.snapshots[0], adapter: __cold.adapter[0] })";
-    // Cold: the first reads this isolate ever makes, read without warm-up. The
-    // same full workload also settles the reading functions' JIT tiers before
-    // the baseline, so the heap growth below is the retained rows alone.
     probe(&iso, &format!("globalThis.__reads = {INVENTORY_READS}"));
     let snapshot = script::native::snapshot_source::SnapshotInput {
         inv: &inv,
@@ -453,9 +446,6 @@ fn bank_facts() -> NamedBankFacts {
     )
 }
 
-// `BANK_LOCATIONS` is the cold catalog: the module materializes it during
-// evaluation, before any script code runs. Each read calls the same native
-// builder the module export calls, so every fixture access shape is built.
 const BANK_SRC: &str = r#"
 import Tile from '../../geometry/Tile.js';
 import { BANK_LOCATIONS } from '../../api/bank/BankLocations.js';
@@ -583,10 +573,6 @@ fn gather_catalog() {
 }
 
 fn main() {
-    // Native syntax must be enabled before the platform initializes V8. The
-    // optimizing tiers and the concurrent collector stay off: concurrently
-    // compiled code and unfinished sweeping reach the used heap at
-    // timing-dependent points, and the bound measures retained rows only.
     v8::V8::set_flags_from_string(
         "--allow-natives-syntax --no-sparkplug --no-maglev --no-turbofan --single-threaded-gc",
     );

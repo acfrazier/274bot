@@ -570,9 +570,6 @@ where
         + 'static,
     L: LiveClientFrame<C>,
 {
-    // The client generations each slot last published against, kept on the
-    // slot threads because only they read them, bundled with the rest of the
-    // per-frame captures.
     let ctx = SlotFrameCtx {
         shared,
         hook,

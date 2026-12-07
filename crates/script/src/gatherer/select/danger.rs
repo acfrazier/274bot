@@ -92,8 +92,6 @@ impl<'a> DangerCheck<'a> {
             self.rejected.get_or_insert(decision);
             false
         } else {
-            // An arrived operation needs no navigation data, but physical
-            // arrival must not override a known denied access policy.
             true
         }
     }

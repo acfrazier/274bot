@@ -170,8 +170,6 @@ impl JournalRuntime {
     fn begin(&mut self, input: &Value) -> Value {
         let name = input.get("name").and_then(Value::as_str).unwrap_or("");
         let Some(requested_generation) = input.get("generation").and_then(Value::as_u64) else {
-            // The wrapper refuses a missing generation; a direct call still
-            // has to be a refusal, never a click on a guessed target.
             return self.refuse("snapshot-unavailable");
         };
         let folded = scene_query::fold_ascii(scene_query::js_trim(name));
@@ -179,13 +177,9 @@ impl JournalRuntime {
             Ok(hit) => hit,
             Err(reason) => return self.refuse(reason),
         };
-        // One token. The same name is busy and is not cancelled: a second
-        // click is the steal the owned-root contract forbids. Another name
-        // cancels the live token and emits no verb for it.
         if let Some(busy) = self.supersede(&folded) {
             return busy;
         }
-        // Only the explicit closed pair is a free modal.
         if let Some(reason) = self.begin_refusal(root, &texts) {
             return self.aborted(reason);
         }
@@ -247,7 +241,6 @@ impl JournalRuntime {
         if !texts.is_empty() {
             return Some("snapshot-unavailable");
         }
-        // A frozen begin does not admit a token or arm the window.
         self.frozen().then_some("frozen")
     }
 
@@ -302,8 +295,6 @@ impl JournalRuntime {
             Err(answer) => return answer,
         };
         if self.frozen() {
-            // Frozen: no verb and no burn. `bound_reached` reads the frozen
-            // instant, so the window does not advance.
             return self.wait_answer();
         }
         let sequence = posted_sequence().unwrap_or(0);
@@ -317,9 +308,6 @@ impl JournalRuntime {
             Phase::AwaitingAcquire => self.acquire_at(root, texts, sequence),
             Phase::Acquired | Phase::Closing => {
                 if self.still_owned(root, &texts) {
-                    // The live pair was just re-checked at this tick, so the
-                    // answer is as of this observation: the acquired texts,
-                    // the acquired root, and the page tick that carried them.
                     json!({
                         "kind": "done",
                         "token": self.token,
@@ -328,8 +316,6 @@ impl JournalRuntime {
                         "as_of_sequence": sequence,
                     })
                 } else {
-                    // A replacement root, or the same root with different
-                    // texts, is not this token's journal.
                     self.aborted("stale")
                 }
             }
@@ -338,9 +324,6 @@ impl JournalRuntime {
 
     fn acquire_at(&mut self, root: i32, texts: Vec<String>, sequence: u64) -> Value {
         if root != -1 {
-            // The first later pair whose root is not -1 is this token's
-            // journal. Empty lines on a positive root are a real walk, not a
-            // reason to keep waiting.
             self.root = root;
             self.texts = texts;
             self.sequence = sequence;
@@ -357,7 +340,6 @@ impl JournalRuntime {
         if self.clock.bound_reached() {
             return self.aborted("modal-timeout");
         }
-        // A still-closed pair is wait, never empty lines.
         self.wait_answer()
     }
 
@@ -378,8 +360,6 @@ impl JournalRuntime {
 
     fn close_at(&mut self, root: i32, texts: &[String], sequence: u64) -> Value {
         match self.phase {
-            // Close before a positive root is acquired emits nothing and is
-            // not a close of `main_modal_id`.
             Phase::Ready | Phase::Idle | Phase::AwaitingAcquire => self.aborted("stale"),
             Phase::Acquired => self.request_close(root, texts),
             Phase::Closing => self.finish_close(root, texts, sequence),
@@ -390,8 +370,6 @@ impl JournalRuntime {
         if !self.still_owned(root, texts) {
             return self.aborted("stale");
         }
-        // One close-modal, only while the latest pair is still the acquired
-        // root and the acquired texts.
         self.phase = Phase::Closing;
         self.clock.arm(ACQUIRE_TIMEOUT_MS);
         json!({ "kind": "close-modal", "token": self.token })
@@ -399,8 +377,6 @@ impl JournalRuntime {
 
     fn finish_close(&mut self, root: i32, texts: &[String], sequence: u64) -> Value {
         if root == -1 && texts.is_empty() {
-            // Preserve both observations: the lines/root page the caller asked
-            // for and the later page that proved closed.
             let token = self.token;
             let lines = self.texts.clone();
             let root = self.root;
@@ -416,8 +392,6 @@ impl JournalRuntime {
             });
         }
         if self.still_owned(root, texts) {
-            // Still open. A second close does not emit another verb, but a
-            // permanently open modal cannot retain the token.
             return self.observation_unavailable();
         }
         self.aborted("stale")

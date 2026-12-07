@@ -77,7 +77,6 @@ impl Provisioner {
             run_ticks: crate::combat::frame::Frame::borrow(snapshot).map_or(0, |frame| {
                 crate::combat::risk::RiskInput::observed_run_ticks(&frame)
             }),
-            // The selected immutable plan includes cross, radius and options.
             plan_revision: self.preparation.food_plan_revision,
         }
     }
@@ -89,8 +88,6 @@ impl Provisioner {
         key: FoodAssessmentKey,
         destination: Option<WorldTile>,
     ) {
-        // A new or discarded route changes food sizing. The route-free
-        // walking fallback does not restart a bank trip already refused.
         if destination.is_some()
             || self
                 .preparation

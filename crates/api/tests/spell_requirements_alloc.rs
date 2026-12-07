@@ -105,7 +105,6 @@ fn rune(id: i32, count: i32) -> SpellRune {
 }
 
 fn polls(need: &SpellNeed<'_>, caster: &Caster) -> (usize, SpellCheck<'static>) {
-    // Count first, then reduce the borrowing verdict to a comparable tag.
     let before = events();
     let mut met = 0_u32;
     for _ in 0..1000 {
@@ -124,13 +123,10 @@ fn polls(need: &SpellNeed<'_>, caster: &Caster) -> (usize, SpellCheck<'static>) 
         SpellCheck::Unmet(SpellUnmet::WornItem { .. }) => {
             SpellCheck::Unmet(SpellUnmet::WornItem { message: None })
         }
-        SpellCheck::Unmet(SpellUnmet::Runes { held, .. }) => {
-            // The borrowing variant is reported by its held count only.
-            SpellCheck::Unmet(SpellUnmet::Level {
-                needs: -1,
-                has: held,
-            })
-        }
+        SpellCheck::Unmet(SpellUnmet::Runes { held, .. }) => SpellCheck::Unmet(SpellUnmet::Level {
+            needs: -1,
+            has: held,
+        }),
     };
     assert!(met == 0 || met == 1000);
     (allocations, verdict)
@@ -153,7 +149,6 @@ fn the_core_allocates_nothing_for_any_verdict() {
         magic: Some(60),
         right_hand,
     };
-    // Met: a members world, the runes held or supplied, the staff worn.
     let (allocations, verdict) = polls(
         &SpellNeed {
             worn: None,
@@ -163,12 +158,8 @@ fn the_core_allocates_nothing_for_any_verdict() {
         &caster(Truth::True, None),
     );
     assert_eq!((allocations, verdict), (0, SpellCheck::Met));
-    // Unmet (a missing worn item), undecided (a world of unknown type) and
-    // unmet (a free world) verdicts borrow from the spell and copy nothing.
     let (allocations, _) = polls(&need, &caster(Truth::True, None));
     assert_eq!(allocations, 0, "unmet worn item");
-    // A world of unknown type still checks every other requirement: all hold
-    // here, so only the world type is missing ...
     let (allocations, verdict) = polls(
         &SpellNeed {
             runes: &runes[..1],
@@ -178,7 +169,6 @@ fn the_core_allocates_nothing_for_any_verdict() {
     );
     assert_eq!(allocations, 0, "unknown world");
     assert_eq!(verdict, SpellCheck::Unobserved(Unobserved::Membership));
-    // ... and a short rune is proved unmet (`polls` tags it by its held count).
     let (allocations, verdict) = polls(&need, &caster(Truth::Unknown, Some(IBAN_STAFF)));
     assert_eq!(allocations, 0, "unknown world, short rune");
     assert_eq!(
@@ -187,7 +177,6 @@ fn the_core_allocates_nothing_for_any_verdict() {
     );
     let (allocations, _) = polls(&need, &caster(Truth::False, Some(AIR_BATTLESTAFF)));
     assert_eq!(allocations, 0, "free world");
-    // A rune short, a members staff that supplies nothing on a free world.
     let air_only = [rune(AIR, 3)];
     let (allocations, _) = polls(
         &SpellNeed {

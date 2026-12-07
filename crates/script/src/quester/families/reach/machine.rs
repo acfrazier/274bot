@@ -108,7 +108,6 @@ impl NativeMachine for Reach {
 
 impl Reach {
     fn poll_seek(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<bool, ActionError>> {
-        // The entry frame can still carry the prior scene's locs.
         if cx.entered_scene() {
             return Poll::Pending;
         }
@@ -129,9 +128,6 @@ impl Reach {
         if matches!(self.args.kind, ReachKind::Held { .. }) {
             return self.poll_held_receipt(cx);
         }
-        // The host's typed approach end (an unreachable target it
-        // would not click, or an approach that stopped moving) takes
-        // the same recovery as the engine's own refusal.
         let approach_ended = self.request_id != 0 && cx.approach_end(self.request_id).is_some();
         if approach_ended || saw_cant_reach(cx, self.chat_mark) {
             return self.poll_refused(cx);
@@ -165,10 +161,6 @@ impl Reach {
             Some(_) => return Some(Poll::Ready(Ok(false))),
             None => return Some(Poll::Pending),
         }
-        // The op was sent but the player may still be walking to
-        // it. Report success only once the host's watch ends
-        // (arrival or an outcome); a stall ends it with a typed
-        // end, which the recovery branch above takes.
         cx.approach_watching(self.request_id)
             .then_some(Poll::Pending)
     }
@@ -185,8 +177,6 @@ impl Reach {
     }
 
     fn poll_refused(&mut self, cx: &mut ActionContext<'_>) -> Poll<Result<bool, ActionError>> {
-        // Preserve the response until locs from the entered scene
-        // are observed before choosing a retry or door transition.
         if cx.entered_scene() {
             return Poll::Pending;
         }
@@ -243,7 +233,6 @@ impl Reach {
         door: WorldTile,
         cx: &mut ActionContext<'_>,
     ) -> Poll<Result<bool, ActionError>> {
-        // Do not infer that a door changed from prior-scene locs.
         if cx.entered_scene() {
             return Poll::Pending;
         }
@@ -442,7 +431,6 @@ impl Reach {
     ) -> Result<bool, ActionError> {
         self.walk_with(request, cx)?;
         self.ground_attempt = None;
-        // Count admitted approaches, not same-tick budget deferrals.
         self.attempts += 1;
         self.clicked_loc = None;
         self.clicked = None;

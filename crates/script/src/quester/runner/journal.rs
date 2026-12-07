@@ -136,7 +136,6 @@ impl Quester {
                 self.journal_drain_since.get_or_insert(tick.cx.active_now());
                 self.journal_quiet_since = None;
                 self.dirty = true;
-                // Never a completed read: the read retries once the page is gone.
                 self.poll_journal_drain(tick);
                 Some(false)
             }
@@ -159,7 +158,6 @@ impl Quester {
             .journal_drain_since
             .is_some_and(|since| tick.cx.active_now().saturating_sub(since) >= JOURNAL_DRAIN_WINDOW)
         {
-            // Dropping the handle revokes the driver before it clicks again.
             self.journal_drain = None;
             self.park_on_reopening_continue(
                 tick,
@@ -177,8 +175,6 @@ impl Quester {
         self.journal_drain = None;
         self.dirty = true;
         match result {
-            // A failed or interrupted drain spent its budget; the retried
-            // read drains again or parks on the cap.
             Ok(_)
             | Err(
                 ActionError::Busy
@@ -359,7 +355,6 @@ impl Quester {
     /// Opens the journal to read an in-progress quest's stage: the modal must be
     /// this quest's own, and a retry waits out its quiet period first.
     fn open_journal_read(&mut self, tick: &mut NativeTick<'_>, retarget: bool) -> bool {
-        // Only roots declared by this compiled Path may be closed before its journal read.
         let modal_close = &self.path.modal_close;
         if tick.cx.snapshot().main_modal().is_some_and(|modal| {
             let foreign = modal.value.root != ROOT_289
@@ -399,9 +394,6 @@ impl Quester {
             );
         }
         let current_tick = tick.cx.evidence().tick;
-        // The +1 encoding reserves zero for "not started"; 32-bit
-        // game ticks cover about 81 years at the engine's tick rate,
-        // and a saturated stamp only shortens that quiet wait.
         let since = self.journal_quiet_since.get_or_insert_with(|| {
             let stamp = u32::try_from(current_tick.saturating_add(1)).unwrap_or(u32::MAX);
             NonZeroU32::new(stamp).unwrap_or(NonZeroU32::MIN)
@@ -432,8 +424,6 @@ impl Quester {
                 self.journal_quiet_since = None;
                 self.journal_opened = true;
                 self.dirty = true;
-                // The quest-row click goes out on the begin tick; the
-                // reentry polls the handle.
                 if tick.cx.may_continue_this_tick() {
                     return self.read_stage(tick, retarget);
                 }
@@ -486,16 +476,12 @@ impl Quester {
             self.change_stage(tick, stage, sequence, resume_interrupted);
         }
         if retarget {
-            // A same-stage re-read keeps the cursor; another sequence starts
-            // at its top.
             if self.seq_index != sequence {
                 self.cursor = 0;
             }
             self.move_scope(tick, sequence, false);
             self.step_index = 0;
         } else {
-            // Journal latency does not spend the family's post-read settle
-            // window; its stage predicate only sees the newly acquired proof.
             self.settle_deadline = tick.cx.active_now()
                 + self
                     .current_step()
@@ -523,10 +509,6 @@ impl Quester {
         if self.progress.is_some() {
             return false;
         }
-        // Progress drops on every restart (Start, Resume, session or run-key
-        // change, death), never on a random event, so the first adoption
-        // replays an ordered sequence from its first step. A survival
-        // interruption is not a restart: the cancelled step resumes.
         let resume_interrupted = std::mem::take(&mut self.survival_resume);
         if !resume_interrupted {
             self.cursor = 0;
@@ -543,9 +525,6 @@ impl Quester {
         sequence: usize,
         resume_interrupted: bool,
     ) {
-        // A survival interruption resumes the step only while the stage
-        // is the one it interrupted; a changed stage selects from
-        // progress, as a restart does.
         if resume_interrupted {
             self.cursor = 0;
         }
@@ -553,9 +532,6 @@ impl Quester {
             .stage
             .as_ref()
             .map_or("unknown", |previous| previous.0.as_ref());
-        // Each stage keeps its own trace budget, sized from its compiled
-        // steps and the recipe steps its acquire steps run, so a long
-        // quest logs every later step line too.
         self.trace
             .begin_stage(tick.output, self.path.sequences[sequence].trace_units);
         self.trace.record(

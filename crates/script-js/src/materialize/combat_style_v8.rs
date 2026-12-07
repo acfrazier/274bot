@@ -415,14 +415,12 @@ fn casts_available<'s>(
         return Ok(cb::num(scope, 0.0));
     };
     let held = Callback::plain(scope, held, "held");
-    // `Math.min(...costs.map(...))`: every cost's `held` runs before the minimum.
     let mut least = f64::INFINITY;
     for cost in &costs {
         let rune = cb::string(scope, &cost.rune);
         let have = held.call(scope, &[rune])?;
         let per_cast = cb::num(scope, f64::from(cost.count));
         let casts = cb::div(scope, have, per_cast)?;
-        // `Math.floor` is `ToNumber` then floor.
         let casts = number(scope, casts)?.floor();
         least = if casts.is_nan() || least.is_nan() {
             f64::NAN

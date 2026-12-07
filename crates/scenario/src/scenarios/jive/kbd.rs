@@ -129,10 +129,6 @@ pub(crate) fn jive_kbd_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // Upstream's own default budget is 45 minutes: Edgeville restock, the
-    // Wilderness walk/ladder/lever entry, and a 240-HP dragon whose magic
-    // defence makes a kill a few hundred Fire Blast casts, possibly across
-    // a rune restock trip.
     jive_scenario(JiveScenarioPlan {
         name: "jive_kbd",
         card: "JiveKBD",

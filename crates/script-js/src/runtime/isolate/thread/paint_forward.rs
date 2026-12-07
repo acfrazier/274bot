@@ -81,8 +81,6 @@ pub(super) fn forward_paint_if_changed(
         return;
     }
     let frame = std::sync::Arc::new(frame);
-    // Remembered even when it is capped, so an over-cap frame is logged once
-    // per change (the wire decoder used to drop it on the host side).
     *last = Some(std::sync::Arc::clone(&frame));
     if let Err(e) = crate::wire::cap_paint(&frame) {
         let _ = out.send(ThreadMsg::TickError {

@@ -15,7 +15,7 @@ pub fn grid_cells(n: usize, avail: [f32; 2]) -> Vec<[f32; 4]> {
         return Vec::new();
     }
     let (aw, ah) = (avail[0], avail[1]);
-    let mut best = (1usize, 0.0f32, 0.0f32); // (cols, cell_w, cell_h)
+    let mut best = (1usize, 0.0f32, 0.0f32);
     for cols in 1..=n {
         let rows = n.div_ceil(cols);
         let scale = ((aw / cols as f32) / 765.0).min((ah / rows as f32) / 503.0);

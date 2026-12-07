@@ -141,8 +141,6 @@ fn observe_squire_room_start(snapshot: &GameSnapshot) -> Result<Value, String> {
             snapshot.tile()
         ));
     }
-    // Squire's permanent varp is not transmitted to the client. A pre-Start
-    // getvar reply proves the server-side seed without trusting zeroed cache data.
     let varp_witness = snapshot
         .chat_lines()
         .iter()
@@ -251,8 +249,6 @@ fn squire_stage_5_room_portrait() {
         &[("coins", 300)],
         stage("squire:6"),
     );
-    // Observe the real empty bank before Start, as earlier quest stages do.
-    // Otherwise the authored portrait withdrawal must leave the room to scan it.
     let stand_index = cell
         .scenario
         .steps

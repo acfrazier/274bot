@@ -182,7 +182,6 @@ fn debug_catalog_commands_and_host_reply_log() {
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    // Read-only quest/debug menus, not complete/reset cheats or world mutation.
     send("~quests", &[]);
     wait_for(&state, "Quest content", |s| s.quest_menu);
     play.queue_wire(&user, host_play::WireCmd::Answer(4));

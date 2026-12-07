@@ -57,7 +57,6 @@ pub(super) fn fill_quest_statuses<'s>(
             set(scope, fill.obj, "quest_statuses", fill.none)?;
         }
     } else if snap.has_quest_statuses() {
-        // Accept buffers from the additive vector-only draft as available.
         let quests = quest_status_array(scope, snap.quest_statuses())?;
         set(scope, fill.obj, "quest_statuses", quests)?;
     } else if !fill.had {
@@ -80,7 +79,6 @@ pub(super) fn fill_npc_boxes<'s>(
             set(scope, fill.obj, "npc_boxes", fill.none)?;
         }
     } else if snap.has_npc_boxes() {
-        // Accept buffers from an additive vector-only draft as available.
         let boxes = npc_box_array(scope, snap.npc_boxes())?;
         set(scope, fill.obj, "npc_boxes", boxes)?;
     } else if !fill.had {
@@ -300,8 +298,6 @@ pub(super) fn fill_player_flags_b<'s>(
         Absent::Falsy,
         |s| Ok(v8::Boolean::new(s, snap.animating()).into()),
     )?;
-    // The local player's primary animation id: frozen `reader.selfAnim()`,
-    // and `Game.animating()` is `selfAnim() !== -1`.
     put(
         scope,
         fill,

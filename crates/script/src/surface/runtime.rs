@@ -120,8 +120,6 @@ pub struct ScriptRuntimeContext {
     native_input: OnceLock<Arc<NativeInputAuthority>>,
 }
 
-// Size tripwire: measured 232 B, plus 64 B headroom. A larger value means a
-// field was added or widened; justify it or box the new state.
 const _: () = assert!(std::mem::size_of::<ScriptRuntimeContext>() <= 296);
 
 impl ScriptRuntimeContext {

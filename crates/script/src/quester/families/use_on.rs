@@ -404,7 +404,6 @@ impl crate::native::NativeMachine for UseOnAction {
             crate::native::InteractionDispatch::Settled(_) => Poll::Ready(Err(
                 ActionError::Failed(Arc::from("use_on dispatch rejected")),
             )),
-            // The host still holds the request: the wait is its lifecycle's.
             crate::native::InteractionDispatch::Queued => Poll::Pending,
             crate::native::InteractionDispatch::Unsent => Poll::Ready(Ok(UseOnDispatch::Unsent)),
         }

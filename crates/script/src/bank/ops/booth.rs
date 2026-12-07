@@ -2,8 +2,6 @@
 
 use super::*;
 
-// --- open: booth and teller rows -------------------------------------------
-
 /// The op table of a scene row, as the row's representation stores it.
 /// `op_label` is the raw label at a 1-based slot: `None` for a hole the
 /// representation stores as absent (native views), `Some("")` for one it

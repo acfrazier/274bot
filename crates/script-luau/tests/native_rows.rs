@@ -13,7 +13,6 @@ use syn::visit::Visit;
 
 const ROWS: &str = include_str!("native_rows/rows.txt");
 
-// Existing compat-only rows with no Luau native counterpart.
 const RS2B0T_WITNESSES: &[(&str, &str, &str, &str)] = &[
     (
         "CastNpc",

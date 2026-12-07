@@ -230,8 +230,6 @@ fn cure_action(
 }
 
 fn fruit_action(input: &CureInputs<'_>, why: CureWhy, item: i32) -> CureDecision {
-    // Fruit shares the server's next-food clock; the outstanding Eat
-    // receipt is separate and must not suppress a ready cure.
     if !input.schedule.ready(OpKind::Eat, input.tick) {
         return CureDecision::Needed { why, held: true };
     }

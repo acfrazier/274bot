@@ -97,8 +97,6 @@ impl Quester {
         self.settle_deadline = Duration::ZERO;
         self.needs_read = true;
         self.progress = None;
-        // Survival, not a restart: the step it cancels resumes at its own
-        // ordered cursor once progress is read again (`adopt_progress`).
         self.survival_resume = true;
         self.parked_step = None;
         if self.waiting.take().is_some() {
@@ -190,8 +188,6 @@ impl Quester {
         );
         self.warn_undeclared_hazard(tick);
         if was_parked && self.survival.parked().is_none() {
-            // The un-park resumes like `Interrupt::Resume`: a fresh read, no
-            // step.
             self.needs_read = true;
             self.park_page_ticks = 0;
             self.park_page_seen = false;

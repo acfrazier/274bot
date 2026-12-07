@@ -30,7 +30,6 @@ fn progress_busy_refusal(seat: &mut ApiSeat, token: u64) -> bool {
         ..
     } = &mut seat.progress
     {
-        // Superseding the waiter must not revoke an owned journal close.
         *discarded = true;
         refuse_progress_page(seat, token, "busy");
         return true;

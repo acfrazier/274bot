@@ -72,7 +72,6 @@ const WARLORD_RESPAWN_TICKS: u32 = 300;
 const WARLORD_RESPAWN_MARGIN_TICKS: u32 = 50;
 const RANGED_NATURAL_WARLORD_WAIT_TICKS: u32 = WARLORD_RESPAWN_TICKS + WARLORD_RESPAWN_MARGIN_TICKS;
 const RANGED_ABORT_SURVIVAL_TICKS: i64 = 12;
-// Selected R289 data: Protect from Melee requires base Prayer 43.
 const RANGED_ABORT_MIN_PROTECT_LEVEL: i64 = 43;
 
 /// Start outside the natural tree's one-tile hunt range. The authored walk
@@ -146,8 +145,6 @@ const M6_ITEMS: &[(&str, i32)] = &[
     ("lobster", 6),
     ("tbwt_cooked_karambwan", 4),
 ];
-// S3:583 permits re-staging exhausted food; 27 foods plus the weapon fit
-// the 28-slot inventory. Keep the original seed for the abort observation.
 const M6_RESERVE_ITEMS: &[(&str, i32)] = &[
     ("rune_scimitar", 1),
     ("lobster", 23),
@@ -372,8 +369,6 @@ impl Case {
                     Self::MageManualNoFallback => (0, 32),
                     _ => unreachable!(),
                 };
-                // Stage away from the natural Warlord; each fixed cell also
-                // stays outside the preceding staged actor's tether.
                 magic_spawn_stand(
                     world,
                     WorldTile {
@@ -907,8 +902,6 @@ fn profile_options(home: &Path) -> Result<ProfileOptions, String> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(2_080);
-    // The runner supplies a per-run writable APFS clone. Never mutate the
-    // retained snapshot or copy it again into the throwaway profile.
     let cache = std::env::var_os("BOT_CACHE_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_dir())
@@ -944,19 +937,11 @@ fn scenario_for(
         .iter()
         .position(|step| step.name == "stand at the quest start")
         .expect("Quester stage has a stand step");
-    // `quester_stage` relogs before the stand teleport (a fresh-account
-    // relog resets position). Stage the exact combat stats between them, in
-    // the completed session. Set the quest stage and disable
-    // auto-retaliation before arriving within the natural Warlord's range;
-    // its real dialogue starts the encounter.
     let pre_stand_steps = if case.is_ranged() {
         vec![
             cheat_step(
                 "seed Tree Gnome Village at returned-first-orb stage",
                 "setvar treequest 7".to_owned(),
-                // treequest is server-only (scope=perm, no transmit). The
-                // cheat acknowledgement proves seeding; real dialogue proves
-                // that the seeded content stage permits this encounter.
                 Proof::Chat {
                     needle: "set treequest: to 7",
                 },
@@ -970,8 +955,6 @@ fn scenario_for(
     scenario
         .steps
         .splice(stand_index..stand_index, pre_stand_steps);
-    // A ranged placement prepares after the stand (the Warlord dialogue
-    // needs it); every other case prepares between the relog and the stand.
     let preparation_index = stand_index + pre_stand_count + usize::from(placement.is_some());
     let preparation = preparation_steps(case, stand, placement, Arc::clone(&capture));
     scenario
@@ -995,8 +978,6 @@ fn scenario_for(
         .expect("Quester stage has StartScript");
     scenario.steps.truncate(start_index + 1);
 
-    // M2 must start outside melee range. Wait at distance eight so one
-    // Warlord step still leaves the Start baseline within the accepted range.
     if case == Case::M2 {
         scenario.steps.insert(
             start_index,
@@ -1031,8 +1012,6 @@ fn scenario_for(
         },
         wait: Wait {
             arm: Proof::Stat { id: 0, min: 1 },
-            // Await counts dirty snapshots, not 600ms engine ticks. Only the
-            // monotonic wall deadline in run_case bounds this measured wait.
             budget_ticks: u32::MAX,
         },
     });
@@ -1127,11 +1106,6 @@ fn preparation_steps(
         }
         Case::M3 => steps.push(wear_step(RUNE_SCIMITAR_ID)),
         Case::M4 => {
-            // An unread bank now triggers stage-supply preparation. Seed and
-            // observe this account's empty bank before draining HP, so the four
-            // held lobsters are all the food available. Preparation still runs
-            // and reports its shortfall, but has nothing to fetch. A bank
-            // detour would let the HP8 encounter fixture regenerate first.
             steps.push(cheat_step(
                 "clear the M4 account bank before the measured encounter",
                 "~clearbank".to_owned(),
@@ -1651,8 +1625,6 @@ fn ranged_natural_actor_observed_step(
                 if varp(AUTO_RETALIATE_VARP) != Some(1) {
                     return false;
                 }
-                // The map actor wanders up to nine network tiles from its
-                // selected-content anchor; its anchor is not its live tile.
                 let Some(npc) = snapshot.npcs().iter().find(|npc| {
                     npc.r#type == Some(WARLORD_NPC_ID)
                         && tile_distance(npc.network, WARLORD_ANCHOR) <= WARLORD_WANDER_RANGE
@@ -1824,9 +1796,6 @@ fn ranged_dialogue_drain_step(case: Case, capture: Arc<Mutex<CombatCapture>>) ->
                 } else if !snapshot.chat_options().is_empty() {
                     matches!(interactions.answer_choice(1), SendResult::Sent { .. })
                 } else {
-                    // A sent Continue latches the button to -1 until the
-                    // server publishes the next page. Await that observation;
-                    // NoActiveContinue still requires the modal to close.
                     true
                 }
             }),
@@ -2172,8 +2141,6 @@ fn ranged_placement(
         return Err("ranged placement requested for a non-ranged case".to_owned());
     }
     let spawn = standable_neighbor(world, WARLORD_ANCHOR)?;
-    // Cover the content's nine-tile wander plus the nine-tile firing offset.
-    // Only the account moves; the natural NPC is never repositioned.
     let stand_radius = WARLORD_WANDER_RANGE + RANGED_STAGE_DISTANCE;
     let stands: Vec<_> = (-stand_radius..=stand_radius)
         .flat_map(|dx| {
@@ -2196,8 +2163,6 @@ fn ranged_runtime_fixture(source: &[u8], placement: &RangedPlacement) -> Vec<u8>
     let step = &mut fixture["roles"][0]["sequences"][0]["steps"][0];
     step["args"]["tactic"]["style"] = json!("ranged");
     step["args"]["tactic"]["engage_radius"] = json!(11);
-    // Open combat starts from the collision-backed stand selected after
-    // dialogue. A static pre-dialogue anchor would walk away from it.
     step["args"]
         .as_object_mut()
         .expect("combat args object")
@@ -2224,8 +2189,6 @@ fn magic_spawn_stand(
     world: &nav_planner::world::NavWorld,
     anchor: WorldTile,
 ) -> Result<WorldTile, String> {
-    // A clear two-tile-wide walking corridor conservatively excludes scenery
-    // and wall faces along the five-tile casting line, including the actor.
     for dz in -8..=8 {
         for dx in -8..=8 {
             let spawn = WorldTile {
@@ -2349,8 +2312,6 @@ fn start_preflight(case: Case, baseline: &Value) -> Option<String> {
                     return Some("M2 did not seed Prayer26, lobster×6, prayer restore×2, and Super attack(4)×1".into());
                 }
             } else if stat_effective(baseline, "prayer") != Some(1)
-                // Both explicitly recorded seeds are replayable; no other
-                // quantity is admitted. S3:583 authorizes the reserve seed.
                 || if case == Case::M6 {
                     !matches!(item_count(baseline, LOBSTER_ID), 6 | 23)
                 } else {
@@ -3072,8 +3033,6 @@ fn ranged_pickup_count(action: &Value, after: &Value, ammo_id: i32) -> Option<i6
                 .is_some_and(|name| !name.trim().is_empty());
         return requested_take.then_some(0);
     }
-    // One Take removes one stack, not every same-ID stack on its tile.
-    // Compare independent ground observations; do not infer units from inventory.
     if before.len() != after.len() + 1 {
         return None;
     }
@@ -3234,7 +3193,6 @@ fn ranged_ammo_receipt(case: Case, capture: &CombatCapture, report: &Value) -> V
     let expected_final = swept_units.map(|swept| ammo_start - launches.len() as i64 + swept);
     let count_matches_launches = expected_final == Some(ammo_final);
     let pickup_limit = pickups.len() <= 4;
-    // These cells must exercise the sweep, not pass vacuously with ground ammo.
     let sweep_observed = !pickups.is_empty()
         && swept_units.is_some_and(|units| units > 0)
         && ammo_final > ammo_at_kill;
@@ -3816,8 +3774,6 @@ fn ranged_abort_safety_receipt(capture: &CombatCapture, report: &Value) -> Value
                     let eat_due_without_action = hitpoints <= eat_line.unwrap_or(i64::MIN)
                         && food_count.is_some_and(|count| count > 0)
                         && !has_pending_eat;
-                    // Food exhaustion leaves exactly one unguarded escape; a
-                    // chasing attacker is expected until that walk arrives.
                     let supplied_or_escaping = food_count.is_some_and(|count| count > 0)
                         || exhausted_escape.is_some_and(|(_, arrival_tick)| tick <= arrival_tick);
                     guarded_while_threatened &=
@@ -5030,9 +4986,6 @@ fn stop_ready(capture: &CombatCapture) -> bool {
         && !capture_has_death(capture)
 }
 
-// M0: the Quester combat step and manual movement (move-plan-r4.md M0 with
-// Main's 2026-10-22 ruling: Pause off ends the step once; Pause on restarts it).
-
 /// The Quester's root trace line for the M0 terminal (`quester/runner.rs`
 /// `trace_root_event`, `families/mod.rs` `MANUAL_MOVEMENT_MESSAGE`).
 const M0_ROOT_FAILURE: &str =
@@ -5301,14 +5254,11 @@ fn manual_ready(capture: &CombatCapture, valid: fn(&Value) -> bool) -> bool {
         return false;
     };
     let terminal_tick = after[first]["observed_tick"].as_i64();
-    // Observe at least ten ticks after the terminal to see no second one.
     let observed_after = m0_frame_tick(capture)
         .zip(terminal_tick)
         .is_some_and(|(now, terminal)| now >= terminal + 10);
     valid(takeover)
         && takeover["setting_pause_on_manual_movement"] == false
-        // A Blocked native card stops its slot (`slot.rs` `stop_blocked`),
-        // so the state after the takeover may already be Idle.
         && takeover["state_after"] != "Paused"
         && m0_event(capture, "M0Paused").is_none()
         && after[first..]
@@ -5510,11 +5460,6 @@ impl M0Drive {
             "action_id": attack["action_id"],
         });
         if case.is_m0() && !slot_live {
-            // Main ruling 2026-10-22: a fight whose Combat action began
-            // without a walk (a NoTarget restart at the stand, live off-r1)
-            // is not an eligible takeover. Keep the first such observation
-            // and wait for a later engaged one with a registered walk; the
-            // run's deadline ends the cell INVALID if none comes.
             let mut proof = capture.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(event) = proof
                 .random_events
@@ -5744,9 +5689,6 @@ fn capture_has_death(capture: &CombatCapture) -> bool {
             .as_u64()
             .or_else(|| baseline["tick"].as_u64());
         capture.frames.iter().any(|frame| {
-            // A parked owner need not publish another status after its abort.
-            // Known zero HP after Start is still a failed live combat cell;
-            // do not hide it behind a later interference or timeout verdict.
             frame["ingame"] == json!(true)
                 && frame["snapshot_tick"]
                     .as_u64()
@@ -5778,7 +5720,6 @@ fn case_invalid_reason(case: Case, capture: &CombatCapture) -> Option<String> {
                 .frames
                 .last()
                 .and_then(|frame| frame["tick"].as_i64());
-            // G2 has no incidental splash gate; G1 alone owns P5.
             if case == Case::MageAuto
                 && report_tick
                     .zip(last_tick)
@@ -5790,9 +5731,6 @@ fn case_invalid_reason(case: Case, capture: &CombatCapture) -> Option<String> {
                     case.key()
                 ));
             }
-            // A missing segment or actor cannot establish a no-onset case.
-            // Unlike observed unsafe behavior, incomplete evidence is INVALID,
-            // never an implicit not-applicable timing result.
             if first_engaged_warlord_attack_onset(capture).is_none()
                 && no_onset_evidence(capture) == NoOnsetEvidence::MissingData
             {
@@ -5947,8 +5885,6 @@ fn m3_ready(capture: &CombatCapture) -> bool {
 }
 
 fn m6_combo_receipt(capture: &CombatCapture) -> Value {
-    // Base design §2.1: facing us with an open hit bar is live by fact,
-    // even when the visible sequence is his defend animation.
     let onset = first_warlord_live_fact(capture);
     let plans = batch_plans(capture);
     let mut first_eligible = None;
@@ -6108,9 +6044,6 @@ fn m4_ready(capture: &CombatCapture) -> bool {
 }
 
 fn m5_ready(capture: &CombatCapture) -> bool {
-    // Thick Skin is user-owned and survives the interrupt; only Combat-raised
-    // Protect from Melee is cleaned up. Later Path operations do not unprove
-    // this random-event prefix.
     let Some(baseline) = capture.start_baseline.as_ref() else {
         return false;
     };
@@ -6158,7 +6091,6 @@ fn m5_prefix_contract(capture: &CombatCapture, injection: &Value) -> bool {
         .cloned()
         .collect();
     prefix.observations = capture.observations.clone();
-    // Every measured prayer change must come from a native interaction.
     prefix.actions.iter().all(|action| {
         action["kind"] != json!("other-request")
             && (action["request"]["op"] != json!("if-button")
@@ -6191,10 +6123,6 @@ fn has_corpse(capture: &CombatCapture, report: &Value) -> bool {
     let begin_tick = integer(report, "combat_ticks")
         .filter(|ticks| *ticks >= 0)
         .map_or(evidence_tick, |ticks| evidence_tick.saturating_sub(ticks));
-    // The first exact HP0 bar is the latched end; the latest bar still has to
-    // remain that corpse. A later Ready status is bounded by WindDown's lock
-    // end + 2, with one publication tick because the retained G2 publishes
-    // Ready one tick after its final prayer-off observation.
     let latch_tick = capture.frames.iter().find_map(|frame| {
         let tick = frame["tick"].as_i64()?;
         if tick < begin_tick || tick > evidence_tick {
@@ -6512,8 +6440,6 @@ fn held_opcode(action: &Value) -> Option<i64> {
     opheld_opcode(index)
 }
 
-// Legacy receipts predate structured Obj/OpenStand capture. Parse the complete
-// emitted Debug grammar, not a substring (unknown debug requests fail closed).
 fn legacy_caller_opcode(request: &Value) -> Option<i64> {
     use client::io::ClientProt289;
     let debug = request["debug"].as_str()?;
@@ -6542,7 +6468,6 @@ fn legacy_caller_opcode(request: &Value) -> Option<i64> {
 }
 
 fn chat_continue_debug(debug: &str) -> bool {
-    // Frozen receipts used the unit variant before explicit pause targets existed.
     matches!(
         debug,
         "ContinueDialog" | "ContinueDialog { component_id: None }"
@@ -6752,8 +6677,6 @@ fn single_action_per_native_tick(capture: &CombatCapture) -> bool {
 }
 
 fn report_multi_op_count_matches(capture: &CombatCapture, report: &Value) -> bool {
-    // The report counter spans the combat machine's observed tick window.
-    // Exclude quest setup plans that ran before this report's combat started.
     let Some(report_tick) = integer(report, "combat_evidence_tick") else {
         return false;
     };
@@ -6913,10 +6836,6 @@ fn first_attack_action(capture: &CombatCapture) -> Option<&Value> {
 }
 
 fn local_attack_onsets(capture: &CombatCapture, engaged_index: i64) -> Vec<i64> {
-    // Independent of CombatTables/style_seq: selected scimitars.obj (bronze and
-    // rune) names human_sword_stab/slash; selected seq.pack resolves386/390.
-    // Defend388 and eat829 are not attacks. Design§3.3(b) separates our
-    // already-observed output from the next input phase.
     let mut previous_animation = None;
     let mut previous_frame = None;
     let mut onsets = Vec::new();
@@ -6981,9 +6900,8 @@ fn first_warlord_attack_onset(capture: &CombatCapture) -> Option<i64> {
             };
             let animation = npc["animation"].as_i64();
             let previous = previous_animations.insert(index, animation).flatten();
-            if npc["attack_animation"].as_bool()? && npc_live_attack_evidence(npc)?
-                // gnome_battlefield.npc attack_anim=human_blunt_pound (401);
-                // human_blunt_def (404) is not an attack onset.
+            if npc["attack_animation"].as_bool()?
+                && npc_live_attack_evidence(npc)?
                 && animation == Some(401)
                 && animation != previous
             {
@@ -7031,10 +6949,8 @@ fn protect_plan_ends_with_terminal(capture: &CombatCapture) -> bool {
         .filter(|(_, action)| prayer_action(action, component))
         .all(
             |(index, action)| match prayer_varp(&action["snapshot"], varp) {
-                Some(1) => true, // WindDown deactivation owes no restoring attack.
+                Some(1) => true,
                 Some(0) if !protect_action_is_in_fight(capture, index) => true,
-                // Only Fight rows create the restore obligation. Prep and Engage
-                // may turn Protect on while wearing kit or opening the encounter.
                 Some(0) => plan_rows(capture, action).last().is_some_and(|last| {
                     is_npc_attack(last)
                         || is_drink(last)
@@ -7046,12 +6962,8 @@ fn protect_plan_ends_with_terminal(capture: &CombatCapture) -> bool {
         )
 }
 
-// Magic and ranged cells share the same fail-closed N1 and protection oracles.
 const MELEE_OFFENSIVE_PRAYER_COMPONENTS: [i64; 2] = [5619, 5620];
 const MELEE_OFFENSIVE_PRAYER_VARPS: [i64; 2] = [93, 94];
-
-// The report defines `[begin, report]` as `combat_evidence_tick - combat_ticks`
-// through the evidence tick, inclusive; every tick in that interval is required.
 
 #[derive(Clone, Copy)]
 struct MagicEngagementWindow {
@@ -7078,9 +6990,6 @@ fn magic_engagement_window(capture: &CombatCapture) -> Option<MagicEngagementWin
             && ranged_selected_event(capture)?["case"] == "R2"
             && ranged_spawn_event(capture)?["npc_type"] == 477
         {
-            // Wrong ammunition aborts before engagement. The natural fixture
-            // still identifies the exact NPC whose complete window must prove
-            // safety; absent frames/identity never become no-onset evidence.
             ranged_spawned_index(capture)?
         } else {
             return None;
@@ -7110,8 +7019,6 @@ fn engagement_frames_contiguous(capture: &CombatCapture, window: MagicEngagement
         if !(window.begin_tick..=window.report_tick).contains(&tick) {
             continue;
         }
-        // The harness can capture multiple outputs during one host tick.
-        // Keep every row for the evidence checks, but require no skipped tick.
         if found && tick == next_tick - 1 {
             continue;
         }
@@ -7152,9 +7059,6 @@ fn first_engaged_warlord_attack_onset(capture: &CombatCapture) -> Option<i64> {
     }
     None
 }
-
-// Only complete, safe evidence can prove no onset. Missing rows or facts map to
-// INVALID; adjacency, HP loss, or an attack animation targeting us refuses N/A.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum NoOnsetEvidence {
@@ -7251,17 +7155,11 @@ fn protection_timing_receipt(capture: &CombatCapture) -> Value {
     }
 }
 
-// P4 remains strict when an onset exists; positive no-onset is not proof.
-// Only Fight-emitted Protect activations require a restoring terminal.
-
 fn magic_protection_timing_ok(capture: &CombatCapture) -> bool {
     let timing = protection_timing_receipt(capture);
     (timing == json!(true) || timing == json!("not_applicable_no_onset"))
         && protect_plan_ends_with_terminal(capture)
 }
-
-// N1: only Protect from Melee clicks are allowed; 5619/5620 and other known
-// prayer components are forbidden, and varps 93/94 stay zero while engaged.
 
 fn no_melee_offensive_prayers(capture: &CombatCapture) -> bool {
     let Some(window) = magic_engagement_window(capture) else {
@@ -7307,8 +7205,6 @@ fn no_melee_offensive_prayers(capture: &CombatCapture) -> bool {
     found
 }
 
-// S3 §5.1 G1 P4: Protect from Melee is on by the first combat onset + 2.
-// Earlier activation is valid, but a request without its observed echo is not.
 fn protection_timing_ok(capture: &CombatCapture) -> bool {
     let Some(onset_tick) = first_engaged_warlord_attack_onset(capture) else {
         return false;
@@ -7824,8 +7720,6 @@ fn m3_timing_receipt(capture: &CombatCapture) -> Value {
                     if observed_onset.is_some_and(|onset| later_eat >= onset) {
                         break;
                     }
-                    // Input at the expected observation tick cannot undo a
-                    // swing the preceding output was already obliged to show.
                     if let Some(expected) = expected_onset.filter(|expected| later_eat < *expected)
                     {
                         expected_onset = Some(expected + 3);
@@ -7890,8 +7784,6 @@ fn m4_first_tree_hit_tick(capture: &CombatCapture) -> Option<i64> {
 
 fn m4_conditional_eat_receipt(capture: &CombatCapture, report: &Value) -> Value {
     let ready_tick = integer(report, "combat_evidence_tick");
-    // The measured window begins at native Start, not login. An unloaded
-    // pre-Start stat row (base HP 0) is not the cell's conditional eat input.
     let start_tick = capture.start_baseline.as_ref().and_then(|baseline| {
         baseline["snapshot_tick"]
             .as_u64()
@@ -8423,7 +8315,6 @@ fn run_case(case: Case) {
         state.start_context = Some((play.script_start_handle(), play.named_banks()));
     }
     play.focus(&account);
-    // M0: Pause off is set explicitly; Pause on is the default (`true`).
     let m0_sink = case.is_manual_cell() && *M0_HOST_LOG_INSTALLED;
     if case.is_manual_cell() {
         play.set_pause_script_on_manual_walk_abort(case.pause_on_takeover());
@@ -8590,10 +8481,6 @@ fn run_case(case: Case) {
                 }
                 terminal_error.get_or_insert_with(|| format!("ScenarioRunner failed: {error}"));
                 if case.is_manual_cell() {
-                    // The parked Quester ends the scenario step; the M0
-                    // receipt, not the Blocked status alone, decides.
-                    // Without a takeover, the cause that the runner
-                    // recorded decides (`m0_runner_failure_outcome`).
                     if !m0.injected {
                         let (outcome, reason) = m0_runner_failure_outcome(
                             case,
@@ -8613,15 +8500,11 @@ fn run_case(case: Case) {
                         break;
                     }
                 } else if case == Case::R2 && ranged_abort_horizon_end.is_some() {
-                    // The blocked Quester ends the scenario step, not the
-                    // observer: keep sampling until the post-abort horizon.
                     if ranged_abort_horizon_end.is_some_and(|horizon_end| {
                         last_capture_tick.is_some_and(|tick| tick >= horizon_end)
                     }) {
                         break;
                     }
-                    // Leave RUNNING so the final receipt, not Blocked alone,
-                    // decides whether this expected abort is accepted.
                 } else {
                     writer.outcome = "FAIL".to_owned();
                     break;
@@ -8832,8 +8715,8 @@ fn staged_hand_in_requires_durable_completion_and_observed_green_quest() {
 fn staged_hand_in_rejects_a_close_without_the_completion_scroll_open() {
     if !api::test_support::game_data_available() {
         return;
-    } // The only CloseModal must happen while the quest completion scroll is the
-      // open main modal (quests.rs2:42-47; dialogue.rs:760-766,1043-1044).
+    }
+    // open main modal (quests.rs2:42-47; dialogue.rs:760-766,1043-1044).
     let root = completion_scroll_root();
     let mut capture = staged_hand_in_capture();
     let close = staged_hand_in_close(&capture);
@@ -8861,7 +8744,6 @@ fn staged_hand_in_rejects_a_close_before_the_final_talk() {
     if !api::test_support::game_data_available() {
         return;
     } // wizard_mizgog.rs2:1-19,39-52: the completion scroll opens after the
-      // second talk, so a close before it cannot be the hand-in's receipt.
     let mut capture = staged_hand_in_capture();
     let close = capture.actions.pop().expect("fixture completion close");
     capture.actions.insert(0, close);
@@ -9493,12 +9375,10 @@ fn repeated_tick_frames_preserve_all_no_onset_and_prayer_evidence() {
 
 #[test]
 fn magic_protection_timing_unit_controls_a_b_g_and_i() {
-    // (a) onset + 3 remains late.
     let mut late = magic_protection_capture(50, 110, 61);
     set_magic_warlord_field(&mut late, 58, "animation", json!(401));
     assert_eq!(protection_timing_receipt(&late), json!(false));
 
-    // (b) a real onset with Protect never observed on remains a failure.
     let mut never_on = magic_protection_capture(50, 110, 62);
     set_magic_warlord_field(&mut never_on, 58, "animation", json!(401));
     for frame in &mut never_on.frames {
@@ -9506,8 +9386,6 @@ fn magic_protection_timing_unit_controls_a_b_g_and_i() {
     }
     assert_eq!(protection_timing_receipt(&never_on), json!(false));
 
-    // (g) the same plan fails for an onset at 58, but passes if the first
-    // onset moves to 100 after Protect is already observed on.
     let mut early_onset = magic_protection_capture(50, 110, 62);
     set_magic_warlord_field(&mut early_onset, 58, "animation", json!(401));
     assert_eq!(protection_timing_receipt(&early_onset), json!(false));
@@ -9516,8 +9394,6 @@ fn magic_protection_timing_unit_controls_a_b_g_and_i() {
     assert_eq!(protection_timing_receipt(&late_onset), json!(true));
     assert!(magic_protection_timing_ok(&late_onset));
 
-    // (i) a protect before Fight has no restore obligation; a later control
-    // rejects a genuinely late protect after Attack.
     let mut no_terminal = magic_protection_capture(50, 110, 62);
     no_terminal.actions.pop();
     assert_eq!(
@@ -9543,8 +9419,6 @@ fn magic_protection_timing_ignores_pre_engagement_hit_but_rejects_late_protectio
 
 #[test]
 fn magic_no_onset_controls_c_through_f_require_positive_complete_evidence() {
-    // (c) rewriting every 401 to -1 cannot open N/A when the engaged NPC is
-    // at distance 1 on any frame.
     let mut missed_onset = magic_protection_capture(50, 110, 62);
     set_magic_warlord_field(&mut missed_onset, 70, "distance", json!(1));
     set_magic_warlord_field(
@@ -9555,8 +9429,6 @@ fn magic_no_onset_controls_c_through_f_require_positive_complete_evidence() {
     );
     assert_eq!(protection_timing_receipt(&missed_onset), json!(false));
 
-    // (d) both a missing interval frame and a missing exact actor are INVALID,
-    // never not-applicable.
     let mut missing_frame = magic_protection_capture(50, 110, 62);
     missing_frame
         .frames
@@ -9570,7 +9442,6 @@ fn magic_no_onset_controls_c_through_f_require_positive_complete_evidence() {
     assert!(case_invalid_reason(Case::MageAuto, &missing_actor)
         .is_some_and(|reason| reason.contains("INVALID")));
 
-    // (e) any adjacent frame refuses N/A.
     let mut adjacent = magic_protection_capture(50, 110, 62);
     set_magic_warlord_field(&mut adjacent, 90, "distance", json!(1));
     set_magic_warlord_field(
@@ -9581,8 +9452,6 @@ fn magic_no_onset_controls_c_through_f_require_positive_complete_evidence() {
     );
     assert_eq!(protection_timing_receipt(&adjacent), json!(false));
 
-    // (f) an observed HP drop fails the no-onset branch rather than becoming
-    // an INVALID missing-data classification.
     let mut hp_drop = magic_protection_capture(50, 110, 62);
     hp_drop.frames[40]["stats"][0]["effective"] = json!(39);
     assert_eq!(protection_timing_receipt(&hp_drop), json!(false));
@@ -9606,8 +9475,6 @@ fn magic_no_melee_offensive_prayer_control_h_gates_every_magic_case() {
         );
     }
 
-    // (h) either offensive button or either Attack/Strength varp activates
-    // the N1 gate for every current magic case.
     safe.actions.push(json!({
         "kind": "interaction", "tick": 63, "batch": 2, "accepted": true,
         "request": {"op": "if-button", "component_id": 5619}
@@ -9966,8 +9833,6 @@ fn ranged_abort_exhausted_escape_accepts_a_chase_until_arrival() {
     assert_eq!(safety["valid"], json!(true));
     assert!(ranged_ready(Case::R2, &capture));
 
-    // After the escape arrives (144) the product parks; a live attacker there
-    // is no longer covered by the escape.
     let mut after_arrival = ranged_food_only_chase_capture();
     let chaser = after_arrival
         .frames
@@ -10016,7 +9881,6 @@ fn ranged_abort_missing_row_before_arrival_is_no_attack_only_beyond_the_receipt_
         },
         1,
     );
-    // Player (76,100), last Warlord (89,100): footprint distance 13.
     assert_eq!(
         ranged_abort_live_attacker_or_absent(&absent, 7, Some(stopped)),
         Some(false)
@@ -10212,7 +10076,6 @@ fn ranged_wrong_ammo_safety_requires_a_live_attacker_before_and_after_abort() {
         "kind": "guard", "tick": 112, "op": "if-button", "component_id": 5623,
         "accepted": true, "snapshot": protect_snapshot
     }));
-    // The protected hold ends only after observed disengagement (123-125).
     for tick in 123..=125 {
         let mut frame = capture.frames.last().unwrap().clone();
         frame["tick"] = json!(tick);
@@ -10527,8 +10390,6 @@ fn ranged_protection_controls_a_through_i_gate_ranged_kill_cells() {
                 "h-93" => mutant.frames[20]["prayer_varps"][0]["value"] = json!(1),
                 "h-94" => mutant.frames[20]["prayer_varps"][1]["value"] = json!(1),
                 "i" => {
-                    // Exercise the Fight-only restore obligation, not a
-                    // pre-Fight Protect activation.
                     mutant.actions[1]["tick"] = json!(61);
                     mutant.actions[1]["request"]["index"] = json!(7);
                     mutant.actions.swap(0, 1);
@@ -10755,13 +10616,10 @@ fn food_oracle_discriminates_past_deadline_and_cumulative_extension() {
         }
         capture
     };
-    // Design case28's product branch: OBS20 => D24, Eat32 => D27 (past),
-    // same-plan Attack32 => next OBS33. A single-op Attack33 slips to OBS34.
     let eligible = fixture(&[20, 33], &[32]);
     assert!(m3_eat_timing_ok(&eligible));
     let delayed_attack = fixture(&[20, 34], &[32]);
     assert!(!m3_eat_timing_ok(&delayed_attack));
-    // A mutant that ignores the food's clock extension swings at13, not16.
     let ignores_deadline = fixture(&[9, 13], &[11]);
     assert_eq!(
         m3_timing_receipt(&ignores_deadline)["eats"][0]["exact"],
@@ -10775,8 +10633,6 @@ fn food_oracle_discriminates_past_deadline_and_cumulative_extension() {
         .iter()
         .all(|eat| eat["exact"] == json!(true)));
     assert_eq!(receipt["eats"][1]["old_attack_deadline"], json!(134));
-    // Moving the second input one tick late cannot retroactively suppress the
-    // output that was due at134; the independent oracle must reject this trace.
     let late_eat = fixture(&[127, 137], &[129, 134]);
     assert_eq!(
         m3_timing_receipt(&late_eat)["eats"][0]["exact"],
@@ -12258,8 +12114,6 @@ fn manual_magic_has_no_incidental_splash_or_distance_gate() {
         };
         let mut capture = magic_protection_capture(1, 10, 2);
         capture.statuses[0]["fields"]["combat_end"] = json!(end);
-        // The onset makes protection timing applicable; manual cells do not
-        // need a splash or multiple launch distances, even at melee range.
         set_magic_warlord_field(&mut capture, 5, "animation", json!(401));
         set_magic_warlord_field(&mut capture, 5, "distance", json!(1));
         capture.frames.push(json!({"tick": 50}));
@@ -12273,11 +12127,6 @@ fn manual_magic_has_no_incidental_splash_or_distance_gate() {
 
 #[test]
 fn combat_fixture_stages_stats_between_relog_and_stand() {
-    // `quester_stage` relogs before the stand teleport (a fresh-account
-    // relog resets position); the combat preparation must stay between them.
-    // The removed workarounds preserved colour-relog, seeds, stand (then the
-    // magic spawn teleport), so pin that exact between-order: every seed step
-    // sits strictly after the colour relog and strictly before the stand.
     const COLOUR_RELOG: &str = "relog so the quest tab colour matches the seeded varp";
     const STAND: &str = "stand at the quest start";
     const SPAWN: &str = "spawn local Khazard Warlord and teleport five tiles east";
@@ -12298,8 +12147,6 @@ fn combat_fixture_stages_stats_between_relog_and_stand() {
             relog < stand,
             "{case:?}: stand teleport must follow the colour relog"
         );
-        // The colour relog is the last relog: a seed between the tutorial
-        // relog and the colour relog would not survive to Start.
         assert_eq!(
             scenario
                 .steps
@@ -12381,7 +12228,6 @@ fn m0_oracle_capture(paused: bool) -> CombatCapture {
         "request": {"op": "npc", "name": "Imp", "action": "Attack", "index": 42},
     });
     let mut capture = CombatCapture::default();
-    // The arrived case: no host walking work, the native owner still live.
     let mut host_before = m0_host_state(&crate::script_runtime::NavBot::default());
     host_before["native_walk_live"] = json!(true);
     capture.statuses.push(active.clone());
@@ -12400,7 +12246,6 @@ fn m0_oracle_capture(paused: bool) -> CombatCapture {
         "slot_live_walking_operation": true,
         "host_walk_in_flight": false,
         "host_before": host_before,
-        // A Blocked native card stops its slot: live off-try1 read Idle.
         "state_after": if paused { "Paused" } else { "Idle" },
         "statuses_before": 1,
     }));
@@ -12428,7 +12273,6 @@ fn m0_oracle_capture(paused: bool) -> CombatCapture {
             "failure": "ScriptFailure { code: \"manual-movement\", message: \"cancelled by user input\" }",
             "observed_tick": 101,
         }));
-        // The order and texts of live off-try1's host log.
         lines.push(
             "quester imp: stage imp:0 recipe acquire:beads child farm-imps failed: \
              cancelled by user input"

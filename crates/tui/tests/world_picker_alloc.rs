@@ -60,7 +60,6 @@ fn a_drawn_world_picker_allocates_nothing() {
             let mut picker = WorldPicker::open(profile.clone(), current, 1..=30u16);
             let mut buf = Buffer::empty(area);
             let mut hits = Vec::new();
-            // The first draw sizes the list of clickable rows.
             picker.render(area, &mut buf, &mut hits);
             assert!(!hits.is_empty(), "{w}x{h}: {profile:?} draws its rows");
             for step in [0, 7, -3, 40] {
@@ -74,7 +73,6 @@ fn a_drawn_world_picker_allocates_nothing() {
                     "{w}x{h}: a frame of the picker for {profile:?} allocated"
                 );
             }
-            // The rows are the ones the picker was opened with.
             let screen: String = buf.content().iter().map(|cell| cell.symbol()).collect();
             assert!(screen.contains("World 30"), "{w}x{h}: {screen}");
         }

@@ -203,9 +203,6 @@ fn unpack_packed_coord_inner(token: &str) -> Result<WorldTile, CanlightError> {
             token: token.to_owned(),
         });
     }
-    // Check each product and sum: `i32::MAX * 64` wraps in release and
-    // panics in the dev profile. A tile outside the packed key range is an
-    // error, never clamped.
     Ok(WorldTile {
         x: expand_coord(map_x, local_x, token)?,
         z: expand_coord(map_z, local_z, token)?,
@@ -489,8 +486,6 @@ fn stamp_loc_footprint(
     let origin_x = square_x * SQUARE + loc.x as i32;
     let origin_z = square_z * SQUARE + loc.z as i32;
     let def = loc_defs.loc(loc.loc_id);
-    // Conservative missing-def: treat as active 1×1 so a hole in the
-    // loc table cannot become an all-allowed cell.
     let active = def.is_none_or(|d| d.active);
     if !active {
         return;

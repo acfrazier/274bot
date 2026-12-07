@@ -44,11 +44,7 @@ impl SlotSurface for PanelSurface<'_> {
             .lock()
             .expect("slot_frames lock is never poisoned")
             .insert(name.to_owned(), Arc::clone(&pixels));
-        // Raster comes from the vault profile (the same source as
-        // `bot_client_config`); a focus change never re-roles a live slot.
         let raster = profile.raster();
-        // The session-only memory choice applies to this disposable spawn
-        // profile only; it is never written to the vault.
         if let Some(lowmem) = self.memory_override {
             profile.set_lowmem(lowmem);
         }

@@ -81,8 +81,6 @@ fn transpile_failures_section(ui: &Ui, session: &mut Session) {
     }
     let named_failures = session.scripts.named_failure_output();
     if !named_failures.is_empty() {
-        // Collapsed by default: the list is long (dim catalog cards are
-        // expected misses) and pushes the script browser off screen.
         let red = ui.push_style_color(StyleColor::Text, ERROR);
         let open = ui.collapsing_header(
             format!(
@@ -158,9 +156,6 @@ fn browse_window_body(ui: &Ui, session: &mut Session) {
     #[cfg(feature = "js")]
     catalog_refresh_section(ui, session);
     let present = present_categories(session);
-    // The chips show the saved order with every other present category after
-    // it. Only a drop (`category_chip_dnd`) saves an order: a frame never
-    // does, so a failed save is never written again without a new drop.
     let order = resolve_category_order(&session.ui.script_category_order, &present);
     if !order.is_empty() {
         script_category_chips(ui, session, &order);
@@ -226,7 +221,6 @@ pub(crate) fn browse_window(ui: &Ui, session: &mut Session) {
             .build(|| browse_window_body(ui, session));
         session.script_browse_open = open;
     }
-    // A newly opened picker must appear above the Browse window that requested it.
     #[cfg(any(feature = "js", feature = "luau"))]
     file_dialog_windows(ui, session);
 }

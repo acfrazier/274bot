@@ -329,7 +329,6 @@ impl CrossTeleportDoor {
                 Ok(Flow::Out(Tick::Wait))
             }
             Err(false) => Ok(Flow::Out(Tick::Done(false))),
-            // Already at the stand: the door lookup follows in this turn.
             Err(true) => self.click(host),
         }
     }
@@ -350,8 +349,6 @@ impl CrossTeleportDoor {
         let Some(loc) = self.find_door(host) else {
             return self.no_door(host);
         };
-        // Why: a crossing prints nothing, so any game message after the click
-        // is a refusal, and the refusal can be the click's immediate answer.
         self.said = host.game_messages_mark();
         let tile = loc.tile();
         if let Some(item) = self.door.use_item {
@@ -410,8 +407,6 @@ impl CrossTeleportDoor {
             Self::say(host, &format!("{name} {id} refused the key"))?;
             return Ok(Flow::Out(Tick::Done(false)));
         }
-        // The use-item-on-loc the boat fare sends, with the door's own id
-        // so the host refuses rather than take a co-located loc.
         host.emit(InteractReq::UseOn {
             name: key.name,
             kind: "loc".into(),
@@ -488,8 +483,6 @@ impl CrossTeleportDoor {
     /// ends the crossing; `None` when no dialogue is posted.
     fn answer_page<H: Host>(&mut self, host: &mut H, facts: &Facts) -> Option<Flowed<H>> {
         if !facts.options.is_empty() {
-            // Why: a list nothing matches can't move, so waiting on it only
-            // burns the budget.
             let Some(pick) = pick_preferred(&facts.options, &self.door.prefer) else {
                 return Some(self.far_then_cross(host));
             };
@@ -519,8 +512,6 @@ impl CrossTeleportDoor {
         host: &mut H,
         kids: &mut C,
     ) -> Flow<H::Thrown> {
-        // Why: a modal root with no close button returns without changing
-        // anything, so a bare retry would spin without yielding a tick.
         match kids.start_close(host) {
             Ok(()) => {
                 self.phase = Phase::DriveBox;
@@ -580,8 +571,6 @@ impl CrossTeleportDoor {
         if self.far(host)? {
             return Ok(Flow::Out(Tick::Done(true)));
         }
-        // Why: a leftover `~mesbox` from the door's own challenge
-        // swallows the next Open click silently.
         if Facts::read(host).main_open && kids.start_close(host).is_ok() {
             self.phase = Phase::StrayBox;
             return Ok(Flow::Out(Tick::Wait));
@@ -660,8 +649,6 @@ impl CrossTeleportDoor {
         if !(self.far(host)? || self.said_since(host)? || host.bound_reached()) {
             return Ok(Flow::Out(Tick::Wait));
         }
-        // Why: a door that narrates its own crossing would otherwise
-        // be abandoned a tick early, and that costs a retry.
         if !self.far(host)? && self.said_since(host)? {
             return Ok(self.wait(NARRATED_TICKS, Then::Verdict));
         }

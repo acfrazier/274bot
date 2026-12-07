@@ -79,8 +79,6 @@ fn selected() -> (Arc<host_play::ServerProfile>, Arc<SharedClientTemplate>) {
         std::env::var("WORLD_NAV_PACK")
             .expect("WORLD_NAV_PACK must point at the local R289 navigation pack"),
     );
-    // The shared-engine convention: WORLD_GAME_PORT/WORLD_HTTP_PORT select
-    // another local engine; the defaults are this fixture's original ones.
     let port = env_port("WORLD_GAME_PORT", 45594);
     let http_port = env_port("WORLD_HTTP_PORT", 2080);
     let options = ProfileOptions {
@@ -398,8 +396,6 @@ fn toll_gate_live_refuses_without_coins() {
     let world = template.world().expect("selected nav world");
     let (name, mut client, mut snapshot, mut pump) = login_fresh(&template, "tln");
 
-    // v11 reverse geometry lands eastbound on the loc (`to == at`, dir E),
-    // not past it (`to.x > at.x` is the old far-side packing).
     let edge = world
         .graph
         .edges()
@@ -408,8 +404,10 @@ fn toll_gate_live_refuses_without_coins() {
             edge.kind == TransportKind::Door
                 && (edge.loc_id == TOLL_LEFT || edge.loc_id == TOLL_RIGHT)
                 && edge.dir == Some(DoorDir::E)
-                // NAV-FARES bakes the 10-coin fare as consumed, not held.
-                && edge.consumed_req.iter().any(|(id, n)| *id == COINS && *n >= 10)
+                && edge
+                    .consumed_req
+                    .iter()
+                    .any(|(id, n)| *id == COINS && *n >= 10)
         })
         .expect("paid eastbound Al Kharid toll Door edge");
     let stand = WorldTile {
@@ -471,7 +469,6 @@ fn toll_gate_live_refuses_without_coins() {
     };
     drop(options);
     match &outcome {
-        // The traveller's fare recheck names the consumed item and the fare.
         TravelOutcome::Blocked { why, .. }
             if why
                 .to_string()

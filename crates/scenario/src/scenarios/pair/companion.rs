@@ -191,8 +191,6 @@ fn pair_companion_relog_send(c: &mut Client, slot: &mut PairCompanionSlot, now: 
             slot.logout_session = c.gens.session;
             slot.last_action = Some(now);
             slot.stage = PairPrepStage::WaitRelog;
-            // The companion's prep relog exits here. Ask the host for the
-            // operator's explicit Login, a real one-shot command.
             slot.login_wanted = true;
         }
     }
@@ -266,9 +264,6 @@ fn pair_companion_reseed_send(
     if !send_ok(slot, now) {
         return false;
     }
-    // Fresh-account post-relog reseed: the kit-close queue has
-    // already run in the new session. The DuelPeer wields a bronze
-    // scimitar below, which needs `tutorial > 400` for the tab.
     let baseline = crate::tutorial::chat_baseline(snap);
     cheat(c, crate::tutorial::TUTORIAL_SETVAR);
     cheat(c, crate::tutorial::TUTORIAL_GETVAR);
@@ -288,9 +283,6 @@ fn pair_companion_reseed_confirm(
         Some(reseed) => match reseed.check(snap) {
             Ok(confirmed) => confirmed,
             Err(error) => {
-                // No fresh reply within the helper's bound: re-arm
-                // with a new baseline rather than wedging. The
-                // driven slot's own fresh seed still gates Start.
                 println!("{error}");
                 slot.stage = PairPrepStage::ReseedTutorial;
                 return false;
@@ -313,9 +305,6 @@ fn pair_companion_seed(c: &mut Client, slot: &mut PairCompanionSlot, now: Instan
         return false;
     }
     if !slot.seed_sent {
-        // Capture the last pre-teleport scene generation. Tile/stat
-        // updates can arrive before the teleport's scene rebuild; the
-        // paired Start barrier must not admit that transient snapshot.
         slot.seed_scene_generation = Some(c.gens.scene);
         cheat(c, "~clearinv");
         pair_companion_seed_kit(c, slot);
@@ -533,10 +522,6 @@ fn pair_companion_witnesses(
             witness.observe(slot.profile, snap);
             witness.finish_started()
         };
-        // During the safe finish the fleet's scripts are stopped, so a
-        // bank this companion still has open stays open until it is
-        // closed here. Before the finish this frame never sends a
-        // close: the running script owns its bank.
         if finish_started && snap.bank_component_id() >= 0 && send_ok(slot, now) {
             match Interactions::new(snap, c).close_modal() {
                 SendResult::Sent { .. } | SendResult::Refused { .. } => {}

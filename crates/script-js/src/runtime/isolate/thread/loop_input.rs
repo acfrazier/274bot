@@ -28,8 +28,6 @@ impl LoopState {
     }
 
     fn apply_snapshot(&mut self, snap: &crate::wire::Snapshot) {
-        // A native terminal may share this snapshot with its family's final page;
-        // make the page visible before the seat settles the promise.
         crate::scene::observed::apply(snap);
         if let Err(error) = crate::machine::on_snapshot(snap) {
             let _ = self.out.send(ThreadMsg::Log(format!("seat page: {error}")));

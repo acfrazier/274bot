@@ -36,11 +36,7 @@ impl UpgradeHome {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         seed_profile_cache(&root);
-        // What 0.1.9.x left behind: the old external pack remains untouched.
         let old_pack = seed_old_pack(&root);
-        // What the new install ships: the current-format world has reach and
-        // canlight embedded as optional pack sections; only raw flags remain
-        // beside it.
         let resources = seed_resources(&root);
         Self {
             root,

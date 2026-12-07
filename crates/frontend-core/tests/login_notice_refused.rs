@@ -123,7 +123,6 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
         std::thread::park_timeout(FRAME);
     }
 
-    // 1. Refused, then Log out: the notice stays until its 15 s.
     driver
         .submit(OperatorCommand::Login, Targets::Profile("bob"))
         .unwrap();
@@ -183,7 +182,6 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
         "the error stays as history: {history:?}"
     );
 
-    // 2. Log in and let the host retry: each refusal renews the notice.
     driver
         .submit(OperatorCommand::Login, Targets::Profile("bob"))
         .unwrap();

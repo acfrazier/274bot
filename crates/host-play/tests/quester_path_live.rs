@@ -225,13 +225,11 @@ fn arrav_smoke_pair(
             extra_items: &[],
             skills: &[],
             seed_vars: &[("blackarmgang", 0)],
-            // blackarmgang.json b-tramp: maps/m50_52.jm2:8228.
             stand: WorldTile {
                 x: 3208,
                 z: 3391,
                 level: 0,
             },
-            // PairMode owns both real roles' stop conditions.
             mode: Mode::Clean,
             before_relog: Vec::new(),
         },
@@ -346,7 +344,6 @@ fn live_quester_jonny_small_hp_planner_engine_q() {
         .find(|(item, _)| item == "lobster")
         .map(|(_, count)| *count)
         .expect("the seed carries the lobsters");
-    // The production food sizing for the Phoenix `p:8` stage.
     let sized: Vec<&String> = logs
         .iter()
         .filter(|line| line.contains("[stage p:8; Jonny the beard] computed food count"))
@@ -368,7 +365,6 @@ fn live_quester_jonny_small_hp_planner_engine_q() {
             result.as_ref().err()
         );
     }
-    // The seeded lobsters meet the target, so provisioning reports no food shortfall.
     let short: Vec<&String> = logs
         .iter()
         .filter(|line| line.contains("need unmet: Lobster"))
@@ -377,7 +373,6 @@ fn live_quester_jonny_small_hp_planner_engine_q() {
         short.is_empty(),
         "the seeded lobsters should meet the target: {short:?}"
     );
-    // Every lobster the account eats at this cap is a critical-tier bite.
     for line in logs.iter().filter(|line| {
         line.contains("survival eat owner=")
             && line.contains("heal=12 ")
@@ -723,8 +718,6 @@ fn campaign_actor_receipts(
                     .map_err(|error| format!("{}: {error}", capture_path.display()))?,
             )
             .map_err(|error| format!("{}: {error}", capture_path.display()))?;
-            // Keep raw receipts immutable. These separately sourced witnesses
-            // establish no-step settlements and counted content misses.
             actor["gap_state_evidence"] = serde_json::json!({
                 "status_log": status_path,
                 "end_capture": capture_path,
@@ -810,8 +803,6 @@ fn counted_content_misses<'a>(
         if attempt == 0 || attempt > max_attempts {
             return None;
         }
-        // A fresh native step scope starts at zero. Repeated publications of
-        // one receipt are not additional attempts; every new count must be +1.
         let previous = counts.entry((stage, step_id)).or_insert(0_u64);
         if attempt == *previous {
             continue;
@@ -862,8 +853,6 @@ fn prior_started_steps_settled(
     let mut steps = std::collections::BTreeMap::<(&str, &str), StepSettlement<'_>>::new();
     for (index, event) in events {
         let key = (event.stage.as_str(), event.step_id.as_str());
-        // Native repeat summaries flush at the park, after a wait gap began.
-        // They can only extend an original step observed before the boundary.
         if *index >= boundary && (!event.repeated || !steps.contains_key(&key)) {
             continue;
         }
@@ -904,7 +893,6 @@ fn prior_started_steps_settled(
             }
             outcome if outcome.starts_with("failed:") => return None,
             "settled" => {
-                // Progress can advance the journal stage before this event.
                 let mut pending = steps.iter().filter(|(_, step)| {
                     !step.settled
                         && step.begin.step_id == event.step_id
@@ -1151,8 +1139,6 @@ fn no_step_state_proof(
         {
             return None;
         }
-        // A journal reread resets the displayed index to zero. It is not a
-        // new begin, and neither is the published no-step Blocked status.
         if fields["needs_read"].as_str() != Some("False")
             || !matches!(
                 fields["action_state"].as_str(),
@@ -1192,9 +1178,6 @@ fn no_step_state_proof(
         }) {
             return None;
         }
-        // The runner can only leave an active step for a later selection
-        // after settling it. Failures publish last_failure/attempts and are
-        // rejected above; repeats and the bounded trace are checked too.
         prior.push(serde_json::json!({
             "stage": stage, "step_id": step_id, "kind": step["kind"],
             "settled": true, "source": "uncapped status transition",
@@ -1238,7 +1221,6 @@ fn prove_actor_gap(
     messages: &[String],
     receipt: &serde_json::Value,
 ) -> Option<serde_json::Value> {
-    // Both receipt shapes use the actor's cross-run total for `deaths`.
     if receipt["account"].as_str() != Some(account)
         || receipt["quest"].as_str() != Some(quest)
         || receipt["quest_complete"].as_bool() != Some(false)
@@ -1913,8 +1895,6 @@ mod smoke_tests {
                 "blackarmgang" => {
                     assert_eq!(row.profile, TestProfile::Base40);
                     assert_eq!(seeds.expect, vec!["p:9".to_owned()]);
-                    // p:8 has a journal predicate, not a varp hint. The content
-                    // constant phoenixgang_spoken_straven is 8, before joining.
                     assert_eq!(seed_vars, [("phoenixgang", 8)]);
                     assert_eq!(cell.start_settings["gang"], "phoenix");
                     assert_ne!(seeds.stage, seeds.expect[0]);
@@ -2036,7 +2016,6 @@ mod smoke_tests {
         }
         let _registry_guard = PATH_REGISTRY_LOCK.lock().unwrap();
         let seeds = parse_seeds(COOK_SEEDS).unwrap();
-        // Baseline from the embedded index, before any folder is published.
         let embedded_stats = cook_cell(&seeds)
             .scenario
             .steps
@@ -2052,11 +2031,6 @@ mod smoke_tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&root).unwrap();
-        // Folder-only marker: the embedded Cook carries no skill
-        // requirements, so one extra crafting gate must survive into the
-        // cell as exactly one more "stage qualification skill" step. An
-        // embedded-only read would still build the baseline cell and fail
-        // the count below.
         let mut folder_cook: serde_json::Value =
             serde_json::from_slice(script::quester::compile::path_bytes("cook").unwrap()).unwrap();
         folder_cook["quest"]["requirements"] = serde_json::json!([{
@@ -2071,8 +2045,6 @@ mod smoke_tests {
         )
         .unwrap();
         let before = registry::source();
-        // Restore the previous source on every exit; the shared registry is
-        // process-global and another test may read its bundled snapshot.
         struct SourceGuard(Option<registry::FolderSource>);
         impl Drop for SourceGuard {
             fn drop(&mut self) {
@@ -2089,8 +2061,6 @@ mod smoke_tests {
         let (path, source) = scenario::quester::load_quester_path_document("cook").unwrap();
         assert_eq!(source, "folder");
         assert_eq!(path.id.0.as_ref(), "cook");
-        // Build the cell while the folder source is still the snapshot
-        // `path_cell` reads; restoring first would test the embedded cell.
         assert_eq!(
             registry::snapshot().path_source("cook").label(),
             "folder",
@@ -2248,8 +2218,6 @@ mod campaign_gap_tests {
     }
 
     fn recorded_viking_packet() -> serde_json::Value {
-        // Oracle inputs and native messages from QUEST-CAMPAIGN/viking/gap-1,
-        // without changing its missing death alias or lean Blocked status.
         serde_json::from_str(include_str!("fixtures/campaign-viking-gap-1.json")).unwrap()
     }
 
@@ -2405,8 +2373,6 @@ mod campaign_gap_tests {
                 )),
             ]);
         }
-        // The native trace emits each distinct line once, then flushes these
-        // additional-occurrence summaries immediately before the park.
         logs.extend([
             log(&format!(
                 "quester {QUEST}: stage {STAGE} step {PRIOR_STEP} (interact) begin (repeated 2 additional times)"
@@ -2710,7 +2676,6 @@ mod campaign_gap_tests {
             park_reason: "no step for stage".into(),
             stage: Some(STAGE.into()),
         };
-        // Later conditional guide steps are skipped, so they leave no root trace.
         let logs = vec![
             log("quester viking: run start stage=viking:8"),
             log("quester viking: stage viking:8 step walk-peer-door (walk) begin"),

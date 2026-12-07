@@ -218,7 +218,6 @@ pub(super) fn exit_after_work_shutdown(code: i32) -> ! {
             1
         }
     };
-    // `exit` skips the guard of `main`: drain the stderr queue first.
     api::hostlog::exit_process(code)
 }
 

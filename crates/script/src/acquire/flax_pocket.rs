@@ -154,7 +154,6 @@ fn drop_target<S: SceneView>(scene: &S, lowered: &str, name: &str) -> Option<(St
             .to_lowercase()
             .contains(lowered)
     })?;
-    // `InvItem.interact` returns false without a Drop op.
     item_offers(row, "Drop").then(|| {
         (
             row.name().unwrap_or_default().to_owned(),
@@ -297,7 +296,6 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
         let found = host.observe(|scene| drop_target(scene, &lowered, &self.args.name));
         match found {
             Some((held, before)) => {
-                // The isolate wire carries Held by name; slot-exact Held is native-only.
                 host.emit(InteractReq::Held {
                     name: held,
                     action: "Drop".to_owned(),
@@ -325,8 +323,6 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
     /// `walls.sort(by distance to gate)[0].interact(op)` (`flaxPocket.ts:89-95`).
     fn click<H: Host>(&mut self, round: u32, mut walls: Vec<L>, host: &mut H) -> Phase<L> {
         let gate = self.args.gate;
-        // `Tile.distanceTo`: Chebyshev, plus 1_000_000 across planes. The
-        // sort is stable, so ties keep discovery order.
         walls.sort_by_key(|loc| {
             let tile = loc.tile();
             let xz = i64::from((tile.x - gate.x).abs().max((tile.z - gate.z).abs()));
@@ -400,15 +396,12 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
         host: &mut H,
         can_step: CanStep<'_>,
     ) -> Ticked<Value, H> {
-        // Settle every transition that needs no new tick; each path ends on
-        // a sent op, a back-off tick, or the end.
         loop {
             match std::mem::replace(&mut self.phase, Phase::Finished) {
                 Phase::Opened => return Self::finish_opened(host),
                 Phase::Finished => return Ok(Tick::Done(Value::Null)),
                 phase => {
                     self.phase = self.transition(phase, host, can_step);
-                    // A freshly sent op waits for the next tick before its check.
                     if matches!(
                         self.phase,
                         Phase::Dropping { .. } | Phase::Picking { .. } | Phase::Refused { .. }
@@ -450,8 +443,6 @@ impl<L: LocRow + Clone> CarveFlaxPocket<L> {
             }
             Phase::Round(round) => self.round(round, host, can_step),
             Phase::Refused { round, ticks } => {
-                // The refusal tick counts as none: `delayTicks(2)` resumes
-                // on the second tick after it.
                 if ticks <= 1 {
                     Phase::Round(round + 1)
                 } else {

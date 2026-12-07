@@ -118,7 +118,6 @@ pub fn publish_snapshot(snapshot: &mut GameSnapshot, client: &Client, result: Dr
         return;
     }
     if result.session_changed {
-        // A reconnect drain may include old-session packets before its grant.
         snapshot.reset_session(client.session_start_gens());
     }
     snapshot.rebuild_from_drain_at(

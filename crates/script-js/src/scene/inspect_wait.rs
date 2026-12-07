@@ -348,8 +348,6 @@ impl InspectSlot {
         if self.unsettled.len() >= UNSETTLED_MAX {
             return self.settle_stale_now(spec);
         }
-        // Last-seen host fullness. Not a reservation: authorize can still
-        // race a later host drain, which then posts refused_id.
         if self.host.unobserved >= UNSETTLED_MAX as u64 {
             return self.settle_stale_now(spec);
         }

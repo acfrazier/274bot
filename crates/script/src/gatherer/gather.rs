@@ -198,7 +198,6 @@ impl GatherRun {
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
             Poll::Ready(Ok(_)) => {
                 self.tend = None;
-                // Re-select and revalidate after a skill/unlock page.
                 self.finish(GatherEnd::Refused)
             }
         })
@@ -278,7 +277,6 @@ impl GatherRun {
         if len as i32 >= i32::from(capacity.value) {
             return Some(self.finish(GatherEnd::Full));
         }
-        // A live arm owns its Make menu and its content-refusal disposition.
         if self.may_tend() {
             if let Some(reason) = refusal(snapshot, &mut self.chat_since) {
                 return Some(self.finish(reason));
@@ -301,10 +299,6 @@ impl GatherRun {
         if target_state != TargetObservation::Active {
             return Some(self.finish(target_state.end()));
         }
-        // The host refused an unreachable target, or the sent click's approach
-        // stopped moving the player: the target cannot be worked from here.
-        // End it as stalled so the runner avoids it and selects another,
-        // instead of waiting out the quiet-tick bound.
         if self
             .approach_request
             .is_some_and(|request_id| cx.approach_end(request_id).is_some())
@@ -360,7 +354,6 @@ impl GatherRun {
             .as_ref()
             .is_some_and(|timing| timing.cycle.has_unresolved_requests())
         {
-            // Complete Asked requests while their real ActionHandle owner is live.
             self.pending_end = Some(end);
             return Poll::Pending;
         }

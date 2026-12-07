@@ -59,7 +59,6 @@ impl NativeMachine for Combo {
                 index: 0,
                 last: None,
                 clicks: 0,
-                // The interface's text packets may still be arriving.
                 deadline: cx.evidence().tick + BUTTON_ECHO_TICKS,
                 request_id: None,
             },
@@ -321,7 +320,6 @@ impl Combo {
         (last, clicks, deadline): (Option<i32>, u8, u64),
     ) -> Poll<Result<(), ActionError>> {
         let tick = cx.evidence().tick;
-        // A press is repeated only after its echo is overdue.
         if last == Some(current) && tick <= deadline {
             return Poll::Pending;
         }

@@ -315,10 +315,6 @@ impl ClueRuntime {
         self.generation = 0;
         self.death = None;
         self.step_id = 0;
-        // The walk memory, the live trip and the gate-toll latch are the
-        // token's own: a reset, a stop and a second begin all clear them, and
-        // nothing else does — not even a different held step, because the
-        // frozen `gateItemsTried` is per item per trail and not per step.
         self.walk_dest = None;
         self.shop = None;
         self.shopped.clear();
@@ -432,12 +428,9 @@ impl ClueRuntime {
     /// One completion step per call: `clue solved`, `grind-ready`, then `done`.
     /// The Entrana restore runs first, so a listed name blocks all three.
     fn finish(&mut self, selected: Option<&SelectedGameData>, pages: &dyn Pages) -> Value {
-        // The latch arms on the first call; a reclaim still owed starts
-        // Restoring.
         if self.completion.is_none() {
             self.completion = Some(Completion::Restoring);
         }
-        // The reclaim precedes all three completion kinds.
         if let Some(step) = self.restore(selected, pages) {
             return step;
         }
@@ -454,8 +447,6 @@ impl ClueRuntime {
                 self.completion = Some(Completion::GrindReady);
                 self.emit(GRIND_READY)
             }
-            // `GrindReady` — and any state the latch somehow is not — ends the
-            // session.
             _ => self.ended(DONE),
         }
     }
@@ -490,11 +481,9 @@ impl ClueRuntime {
         input: &Value,
         pages: &dyn Pages,
     ) -> Value {
-        // A second begin aborts the live token and emits nothing for it.
         self.abort();
         let row = match identify(selected, pages) {
             Ok(row) => row,
-            // A lone challenge scroll joins its parent talk step.
             Err(NONE_HELD) => match challenge_step(selected, pages) {
                 Some(parent) => parent,
                 None => {
@@ -508,7 +497,6 @@ impl ClueRuntime {
             }
         };
         if self.abandon_seen(Some(row.id)) {
-            // The abandoned row is still held: refuse the begin.
             return self.aborted(ABANDONED);
         }
         if row.access.as_deref() == Some(CONSTRAINED) && row.id != DUEL_CLUE_ID {
@@ -516,7 +504,6 @@ impl ClueRuntime {
         }
         self.token = self.token.wrapping_add(1);
         self.phase = Phase::Gate;
-        // Captured at begin; an omitted generation is not a mismatch.
         self.generation = input.get("generation").and_then(Value::as_u64).unwrap_or(0);
         self.step_id = row.id;
         self.baseline_compat_death(pages);
@@ -538,13 +525,10 @@ impl ClueRuntime {
         if let Some(refusal) = self.world_refusal(selected, pages, death) {
             return refusal;
         }
-        // One identify per call. `none-held` survives only on the collect arm;
-        // a lone challenge scroll joins its parent talk step.
         let row = match self.identify_row(selected, pages) {
             Ok(row) => row,
             Err(reason) => return self.aborted(reason),
         };
-        // Only clears here: the abandon terminal kills its own token.
         self.abandon_seen(row.map(|row| row.id));
         let Some(row) = row else {
             self.enter_collect();
@@ -566,7 +550,6 @@ impl ClueRuntime {
         }
         if let Some(generation) = input.get("generation").and_then(Value::as_u64) {
             if generation != self.generation {
-                // The dead token hears of a silent abort through this error.
                 return Some(self.aborted(ABORTED));
             }
         }
@@ -586,23 +569,18 @@ impl ClueRuntime {
             DeathObservation::Native(observed) => observed,
         };
         if died {
-            // A new death line is terminal before freeze and hold, even after
-            // hitpoints recover.
             return Some(self.dead());
         }
         if self.clock.frozen() {
-            // Frozen: no callback, no verb, no burn; `resume` stays unconsumed.
             return Some(self.emit("wait"));
         }
         if pages.hold() {
-            // Cooperative interrupt: the token lives, not trail completion.
             return Some(self.emit("yield"));
         }
         if pages.hitpoints_zero() {
             return Some(self.emit("wait"));
         }
         if self.completion.is_some() {
-            // The latched collect exits before any identify.
             return Some(self.finish(selected, pages));
         }
         None
@@ -632,7 +610,6 @@ impl ClueRuntime {
             return Some(self.aborted(CONSTRAINED));
         }
         if self.step_id != row.id {
-            // A different step re-arms; a carried `resume` does not answer it.
             self.clear_step();
             self.step_id = row.id;
             self.phase = Phase::Gate;
@@ -664,7 +641,6 @@ impl ClueRuntime {
             }
             Phase::Steady => self.steady_phase(row, input, selected, pages, observed_tick, combat),
             Phase::Collecting => {
-                // A step is still held: skip the collect and re-arm its gate.
                 self.clear_step();
                 self.phase = Phase::Gate;
                 self.step_id = row.id;
@@ -676,7 +652,6 @@ impl ClueRuntime {
     /// The gate: a `resume` answer starts the progress report, a false one idles.
     fn gate_phase(&mut self, row: &TrailMembershipRow, input: &Value) -> Value {
         match input.get("resume").and_then(Value::as_bool) {
-            // False idles with the token live; the next gate re-reads.
             Some(false) => self.emit("wait"),
             Some(true) => {
                 self.phase = Phase::Reporting;
@@ -701,19 +676,13 @@ impl ClueRuntime {
         observed_tick: Option<u64>,
         combat: Option<&Outcome>,
     ) -> Value {
-        // A live walk blocked by an unlatched, unheld short shops;
-        // otherwise this falls through.
         if let Some(step) = self.toll(selected, pages) {
             return step;
         }
-        // Frozen drainChat: continue a plain posted chat before any
-        // Open or step verb.
         if !count_open(pages) && continue_posted(pages) && !options_posted(pages) {
             return self.emit(CONTINUE);
         }
         match casket_name(selected, row) {
-            // The held casket opens by display name; this is also where
-            // the `hard` marker is captured from the alias.
             Some(name) => {
                 self.open = Some(row.alias.contains(HARD_MARKER));
                 json!({
@@ -723,10 +692,7 @@ impl ClueRuntime {
                     "action": OPEN,
                 })
             }
-            // Otherwise: this row's own arms.
             None => match puzzle_box(selected, row) {
-                // The row's own box while this step's latch is unset; a
-                // latched step falls through to the arms below.
                 Some((id, name)) if self.puzzle_arm(id, pages) => {
                     self.puzzle(id, name, pages, selected, observed_tick)
                 }

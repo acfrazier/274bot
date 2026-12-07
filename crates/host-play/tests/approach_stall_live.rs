@@ -93,7 +93,6 @@ impl World {
     }
 
     fn wait_for(&mut self, phase: &str, mut ready: impl FnMut(&Client, &GameSnapshot) -> bool) {
-        // Bounds the harness only; the stall bound is the engine-derived constant.
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             self.pump_once();
@@ -242,7 +241,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             .any(|line| line.text == "get tutorial: 1000")
     });
 
-    // Stand beside Hans's spawn to read his surroundings.
     world.tele(HANS_SPAWN);
     world.wait_for("Hans in view", |_, state| {
         state.npcs().iter().any(|npc| npc.r#type == Some(hans_type))
@@ -256,8 +254,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
     let scene = world.snapshot.scene().clone();
     let query = SceneQuery::new(&scene, None);
 
-    // Candidate stands the wall hides: walkable, 3 to 9 tiles from Hans,
-    // outside the region Hans can walk to.
     let mut candidates = Vec::new();
     for lx in 0..scene.width {
         for lz in 0..scene.height {
@@ -302,7 +298,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             continue;
         }
 
-        // (1) The owned path refuses the op and writes nothing.
         let checkpoint = PacketCheckpoint::capture(&world.client);
         let refused = Interactions::new(&world.snapshot, &mut world.client)
             .interact(OpTarget::Npc(&hans), ActionSpec::Label(TALK_TO.into()));
@@ -323,7 +318,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
         );
         refusal_checked += 1;
 
-        // (2) The old path: the client's native row, op sent alone.
         let before = world.snapshot.tile().expect("player tile");
         let checkpoint = PacketCheckpoint::capture(&world.client);
         let sent = Driver::dispatch_native_menu(
@@ -346,7 +340,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             continue;
         }
 
-        // (3) Watch the old path for the observed-tick window.
         let mut watch = ApproachWatch::arm(&world.snapshot, &OpTarget::Npc(&hans)).expect("watch");
         let start = world.snapshot.tick();
         let mut trace: Trace = Vec::new();
@@ -423,18 +416,11 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             break;
         }
     }
-    // The old path's silent stall is report-only: it depends on where the
-    // wandering Hans walks, which is a chance outcome the cell never gates on.
-    // The gated parts are the owned-op refusal above and the banker control.
     assert!(
         refusal_checked > 0,
         "no candidate stand read Unreachable, so the owned-op refusal was never exercised: {attempts:?}"
     );
 
-    // (4) Deterministic control: the stationary banker (`banker1`, NOMOVE,
-    // `interact_bank` content) reached from 5 to 8 tiles away on the public
-    // side. The same op is sent, the player walks to the banker's approach
-    // range and the dialogue opens; the watch never stalls.
     let banker_type = selected
         .npc_by_config("banker1")
         .expect("Engine A stationary banker config")
@@ -469,11 +455,6 @@ fn live_engine_a_unreachable_op_refused_and_stall_watched() {
             let distance = (tile.x - BANKER_HOME.x)
                 .abs()
                 .max((tile.z - BANKER_HOME.z).abs());
-            // Same row, west of the banker: the client's route search finds no
-            // stand behind the counter, so the op goes out alone and the
-            // engine's straight greedy approach along this row reaches the
-            // range-2 stand the content serves from. A stand off the row can
-            // be blocked by the counter's end and is a real stall, not a control.
             if (5..=8).contains(&distance)
                 && tile.z == BANKER_HOME.z
                 && tile.x < BANKER_HOME.x

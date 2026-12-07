@@ -34,12 +34,8 @@ fn object_stand_access(
         vec![bank.tile],
         BankStandAccess {
             bank,
-            // Catalog object tiles are walk stands; BankMachine resolves
-            // the live object row separately at that stand.
             stand_tile: bank.tile,
             kind: NativeAccessKind::Booth,
-            // Object operations are resolved against the live loc row
-            // by BankMachine immediately before dispatch.
             stand_op: 0,
             name: Some(Arc::from(operation.name)),
             choose: definition.choose.map(Arc::from),
@@ -85,8 +81,6 @@ fn stand_order_key(
 fn teller_fallback_access(bank: NamedBank) -> Option<(Vec<WorldTile>, BankStandAccess)> {
     let definition = bank.definition?;
     let npc = definition.npc?;
-    // Declared teller access uses the shared live NPC opener. This is
-    // an approach anchor, not fabricated packed stand geometry.
     Some((
         vec![bank.tile],
         BankStandAccess {

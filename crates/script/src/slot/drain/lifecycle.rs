@@ -9,9 +9,6 @@ impl SlotScript {
             .surface
             .as_ref()
             .map_or_else(Vec::new, |surface| surface.drain_lifecycle());
-        // Production surface clients carry lifecycle facts in their seat
-        // batches. Those rows reach this drain through dispatch_seat_rows,
-        // rather than the surface's separate (empty) drain_lifecycle.
         #[cfg(feature = "test-hooks")]
         if self.surface_family() == Some(SurfaceFamily::LuauV2) {
             for fact in &self.seat_lifecycle {

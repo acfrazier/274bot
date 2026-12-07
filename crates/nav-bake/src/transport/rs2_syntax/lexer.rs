@@ -34,7 +34,6 @@ pub(in crate::transport) fn strip_block_comments(text: &str) -> String {
             }
             i = end;
         } else if b[i] == b'"' {
-            // A string that never closes is left to its line's end.
             i = match scan_string(text, i) {
                 Some((end, _)) => end,
                 None => line_end(text, i),

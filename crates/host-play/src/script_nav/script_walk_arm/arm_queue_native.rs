@@ -27,8 +27,6 @@ impl ScriptWalkArm {
             return false;
         }
         self.state = Some(route_world_state(snapshot, self.state.take()));
-        // A v1 card keeps frozen danger routing on the machine-owned native
-        // walks too (Banking.open's stand walk), as on its compiled walks.
         let compat = self.native_compat_state(authority.run());
         let bank_grant = match self.native_bank_grant(bank_pick, &authority, request.target) {
             Ok(grant) => grant,
@@ -146,7 +144,6 @@ impl ScriptWalkArm {
                 .and_then(|(_, exclusions)| exclusions.as_deref()),
         );
         if let Some(grant) = bank_grant {
-            // Re-plan from current observations, under the pick's own decision.
             decision = grant.decision;
             options.zones = decision.zones();
         }

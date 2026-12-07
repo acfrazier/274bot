@@ -19,18 +19,12 @@ pub(super) fn debug_section(ui: &Ui, session: &mut Session) {
     if !section_open(ui, session, "debug") {
         return;
     }
-    // TutSkip's enablement is the core's (`OperatorSession::tutorial_skip`):
-    // drawn for a focused bot known to be in the tutorial, disabled with the
-    // core's refusal line until a play session exists.
     let tutskip_block = session.tutorial_skip().err();
     let show_tutskip = tutskip_block.is_none_or(frontend_core::TutorialSkipRefusal::shows_control);
     let main = debug_main_buttons_for(session.profile_class(), show_tutskip);
     let cheat_block = session.debug_send_target().err();
     let maxme_block = crate::debug_panel::send_block(session);
     let avail = ui.content_region_avail()[0];
-    // Packed one row even when a scrollbar trims avail below MIN_BUTTON —
-    // stacking turns DebugPanel/Lumbridge/maxme/Teles into four strip-width
-    // buttons.
     let scale = ui_scale(ui);
     let w = equal_button_width(avail / scale, main.len()) * scale;
     let blocks = DebugRowBlocks {

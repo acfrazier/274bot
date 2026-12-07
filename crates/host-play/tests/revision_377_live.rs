@@ -89,7 +89,6 @@ const GAME_HOST: &str = "127.0.0.1";
 const GAME_PORT: u16 = 43595;
 const ASSET_PORT: u16 = 81;
 const LUMBRIDGE_REGION: i32 = 50;
-// Slot-377 content: `hans`, spawned in Lumbridge's castle courtyard.
 const LUMBRIDGE_HANS_TYPE_ID: usize = 0;
 const TALK_ACTION: &str = "Talk-to";
 
@@ -139,7 +138,6 @@ fn required_path(name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-// The nightly controller owns this optional path (run_nightly.py).
 fn nightly_quiet_lock_held() -> bool {
     nightly_quiet_lock_from(|name| std::env::var_os(name))
 }
@@ -220,7 +218,6 @@ fn load_bound_377() -> Result<Bound377, String> {
         ..ProfileEnvironment::default()
     };
     let options = ProfileOptions {
-        // A saved local roster retains generated-data admission at custom ports.
         revision: Some(REVISION.to_string()),
         engine_dir: Some(engine_dir.clone()),
         cache_dir: Some(cache_dir.clone()),
@@ -1339,17 +1336,14 @@ fn direct_step_uses_loaded_collision_instead_of_the_npc_offset() {
         collision_flags: vec![0; 64 * 64],
     };
     let west = 19 * 64 + 20;
-    // A blocked first-choice tile must not prevent a clear south step.
     scene.collision_flags[west] = i32::MAX;
     let target = direct_step_toward(&scene, from, to).unwrap();
     assert_eq!(target, WorldTile { z: 3219, ..from });
     assert!(SceneQuery::new(&scene, Some(from)).can_step(from, target));
-    // A walkable tile behind a wall is not an adjacent reachable step either.
     scene.collision_flags[west] = client::dash3d::CollisionFlag::W_E;
     assert!(SceneQuery::new(&scene, Some(from)).walkable(WorldTile { x: 3219, ..from }));
     assert_eq!(direct_step_toward(&scene, from, to).unwrap(), target);
 
-    // Missing or fully blocked collision must fail closed, not guess a tile.
     scene.collision_flags.fill(i32::MAX);
     assert!(direct_step_toward(&scene, from, to).is_err());
     scene.available = false;

@@ -163,8 +163,6 @@ impl MapBakeJob {
             .ok_or(MapCacheError::Map(MapError::Invalid(
                 "producer completed units before plan",
             )))?;
-        // New writes are already recorded; sorting lets the writer adopt
-        // uncheckpointed resume files in canonical unit order.
         let mut units = units;
         units.sort_unstable_by_key(|unit| unit.key);
         for unit in units {
@@ -195,8 +193,6 @@ impl MapBakeJob {
 
     pub(in crate::map_cache) fn persist_checkpoint(&mut self) -> Result<(), MapCacheError> {
         if let Some(writer) = &mut self.writer {
-            // A catalogue has one all-or-nothing payload. Before that
-            // payload exists, an empty checkpoint preserves no work.
             if writer.artifact() == ArtifactKind::Catalogue
                 && writer.checkpoint.completed.as_slice().is_empty()
             {
@@ -233,7 +229,6 @@ impl MapBakeJob {
                         return self.fail(error);
                     }
                 }
-                // Without custody, retain the last durable batch for resume.
                 Ok(ExclusiveAcquire::Busy | ExclusiveAcquire::Stale) => {}
                 Err(error) => return self.fail(error),
             }

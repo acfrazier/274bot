@@ -519,13 +519,6 @@ impl KqFleetWitness {
             }
         };
         kq_slot_want_all(&mut want, slot);
-        // The driven slot 0 is closed by the finish step itself: its
-        // pre-close observation still shows the bank open, and the
-        // companion finish never judges it by design (`finish_ready`
-        // checks only slots 1..). Listing it here flags that expected
-        // lag as missing, so the summary skips slot 0. The real state
-        // is judged by the close step's `BankClosed` arm and the
-        // scenario's terminal proof.
         if self.finish_started && index != 0 && !slot.finish_closed {
             missing.push("finish_bank_closed".to_string());
         }

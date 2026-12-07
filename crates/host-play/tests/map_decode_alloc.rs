@@ -290,8 +290,6 @@ fn find_chunk_payload<'a>(png: &'a [u8], wanted: &[u8; 4]) -> &'a [u8] {
 }
 
 fn encode_iccp_bomb(ztxt_png: &[u8]) -> Vec<u8> {
-    // zTXt and iCCP both carry keyword/name, NUL, compression method 0, and
-    // a zlib stream; re-emit the same bounded-compression profile with a valid CRC.
     let profile = find_chunk_payload(ztxt_png, b"zTXt");
     let pixels = vec![0u8; TILE_RGBA_BYTES];
     let mut png = Vec::new();

@@ -133,8 +133,6 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.ingame() && s.scene_state() == 2
     });
-    // Reuse the gatherer fixture's local setup cheats; the only placement is
-    // the entrance inside the webs, never a cellar/route-hop teleport.
     interact::seed_at(&mut client, ORIGIN.level, ORIGIN.x, ORIGIN.z);
     for skill in [
         "attack",
@@ -377,8 +375,6 @@ fn live_viking_seer_ladder_uses_player_relative_landing() {
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.ingame() && s.attached() && s.scene_state() == 2
     });
-    // The new account is staged at the real non-anchor take-off stand; this
-    // ladder has no quest, skill, or varp gate in its content handler.
     interact::seed_at(&mut client, origin.level, origin.x, origin.z);
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.ingame()
@@ -662,8 +658,6 @@ fn live_karamja_gangplank_2084_uses_player_relative_landing() {
             .checked_add(delta.level)
             .expect("landing level fits"),
     });
-    // Headless traversal keeps rendering disabled; enable one frame so the retained
-    // arrival PNG shows the actual settled scene instead of a blank framebuffer.
     client.draw = true;
     let framebuffer = save_arrival_frame(&mut client);
     let receipt = json!({

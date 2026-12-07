@@ -231,8 +231,6 @@ impl Sherlock {
     fn sync_run(&mut self, tick: &NativeTick<'_>) {
         let run = tick.cx.run();
         if self.run != Some(run) {
-            // The reconnect hook aborts the solver's token; the next clue
-            // step must be identified from the new session, not the old goal.
             self.clue_walk = None;
             self.run = Some(run);
             self.dirty = true;
@@ -247,7 +245,6 @@ impl Sherlock {
             if self.token.is_some() {
                 self.death_pending = true;
             } else {
-                // Do not start a new clue on the same frame as a death signal.
                 self.cancel_for_death(tick.actions);
                 self.persist_death_state(tick);
                 self.publish(tick.output);
@@ -255,8 +252,6 @@ impl Sherlock {
             }
         }
         if self.death_pending {
-            // The explicit signal is terminal even on a held/loading frame;
-            // do not poll combat or emit any other work before aborting it.
             self.cancel_for_death(tick.actions);
             if self.tick_frame(tick, true) && self.token.is_none() {
                 self.death_pending = false;
@@ -285,9 +280,6 @@ impl Sherlock {
         if Self::frame_active(tick) {
             return None;
         }
-        // Inactive, held and HP-zero frames never advance clue/combat work.
-        // The latch still observes chat above, so a death while held is
-        // consumed by the terminal branch instead of being lost.
         self.publish(tick.output);
         Some(ScriptFlow::Continue)
     }
@@ -542,8 +534,6 @@ impl Sherlock {
         output.paint(Arc::new(ScriptPaint {
             title: Some(CARD.name.into()),
             lines: vec![text.to_string(), format!("Clues solved: {}", self.solved)],
-            // The host Pause and Stop controls, as a compat helper
-            // paint advertises them.
             buttons: host_control_buttons(),
             generation: run.run,
             ..Default::default()
@@ -708,8 +698,6 @@ impl Sherlock {
             }
         }
         self.clue_walk = None;
-        // Death turns prayers off. A later activation belongs to the user,
-        // not to the Combat owner that died.
         self.hygiene_owned = RaisedPrayers::empty();
         self.hygiene_pending = false;
         self.combat_id = None;

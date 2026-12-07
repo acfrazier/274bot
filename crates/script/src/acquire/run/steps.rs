@@ -119,8 +119,6 @@ impl AcquireRun {
             return Poll::Pending;
         }
         if self.open_attempts == MAX_OPEN_ATTEMPTS {
-            // The owner with its own recovery (the Gatherer) keeps the
-            // last reason a retried step recorded.
             let message = match self
                 .access_recovery
                 .as_ref()

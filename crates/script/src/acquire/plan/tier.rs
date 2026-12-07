@@ -72,9 +72,6 @@ impl Planner<'_> {
                 scan.first_unaffordable.get_or_insert((id, price));
                 continue;
             }
-            // A one-unit tool trip cannot buy a second chunk. Hold enough for
-            // the most expensive in-stock unit, without scanning an unknown
-            // bank or withdrawing extra coins for a purchase we cannot make.
             let reserve = if units == 1 && matches!(vendor, VendorChoice::Nearest) {
                 one_unit_reserve(world.data, id, world.members)
             } else {

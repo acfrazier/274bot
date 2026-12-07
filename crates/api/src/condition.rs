@@ -64,7 +64,6 @@ impl Default for BotCondition {
     }
 }
 
-// Keep the condition fact within its 64-byte allocation headroom.
 const _: () = assert!(std::mem::size_of::<BotCondition>() <= 108);
 
 /// Missing input that prevents a complete condition fact.

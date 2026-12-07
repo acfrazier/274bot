@@ -7,7 +7,6 @@ use super::*;
 /// random, the last login error while retrying, the newest operation, mem),
 /// wrapped.
 pub(super) fn status_section(ui: &Ui, session: &mut Session) {
-    // The offer must survive closing the picker (or folding the status rows).
     if let Some(notice) = session.focused_memory_notice().filter(|n| n.differs()) {
         ui.text_wrapped(notice.notice_text());
         memory_relog_button(ui, session, notice);

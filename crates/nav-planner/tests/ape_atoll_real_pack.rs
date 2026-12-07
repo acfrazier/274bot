@@ -125,7 +125,6 @@ fn the_landing_still_has_no_walk_to_garkor() {
         Some(RouteError::NoPath),
         "the main gate is monkey-only and the south dungeon is a closed cave"
     );
-    // The ladder works: the dungeon is reachable and is a dead end.
     let dungeon = route(&world, landing, tile(2764, 9103)).expect("the bamboo ladder leads down");
     assert_eq!(rope_hops(&dungeon), vec![4780]);
     assert_eq!(

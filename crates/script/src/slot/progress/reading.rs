@@ -248,7 +248,6 @@ fn progress_path_terminal(
         );
     };
     if colour == QuestListStatus::InProgress && !path.progress.rules.is_empty() {
-        // A modal owned by another quest is foreground occupancy, not a failed read.
         if progress_modal_occupied(&cx.snapshot(), prepared, path, &path.modal_close) {
             return (
                 ProgressRead::Done(ProgressPage::Refused {

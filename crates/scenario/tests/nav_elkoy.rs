@@ -63,7 +63,6 @@ fn nav_elkoy() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -109,10 +108,6 @@ fn nav_elkoy() {
             ));
         }
     }
-    // The maze-side Elkoy's tile reaches the village through his escort
-    // hop (the traveller walks no maze tiles) — the escort edge carries
-    // the Tree Gnome Village quest req, so the proof must state the quest
-    // done: the fail-closed empty state refuses the gated hop.
     let mut state = nav_planner::WorldState::empty();
     state.quests.insert("Tree Gnome Village".to_string());
     find_with(
@@ -183,8 +178,6 @@ fn nav_elkoy_follow() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // Mint a fresh per-run account: the engine auto-registers unknown
-    // names, so this run never logs the shared `test` save.
     let entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));

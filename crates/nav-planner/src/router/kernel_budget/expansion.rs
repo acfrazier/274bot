@@ -224,8 +224,6 @@ pub(super) async fn sequence_landing<B: Budget>(
         }
         if let Some(filter) = run.zones {
             let target = run.goals.is_target(arrival);
-            // This predecessor encodes a complete sequence, not
-            // an operated prefix. Ordinary walking may settle the target.
             if target && filter.destination_only_at(&run.graph.wilderness, arrival) {
                 return SequenceLanding::Impassable;
             }
@@ -259,8 +257,6 @@ pub(super) async fn expand_walk_steps<B: Budget>(
     run: &mut Expansion<'_, '_, '_, '_, '_, B>,
     collision: &WorldCollision,
 ) -> bool {
-    // Eight fixed collision steps share this expansion's work unit.
-    // Variable-length hash chains and transport lists still yield.
     for d in STEPS {
         if !step_ok(collision, run.cur, d) {
             continue;

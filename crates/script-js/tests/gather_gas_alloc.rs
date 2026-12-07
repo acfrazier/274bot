@@ -74,7 +74,6 @@ fn repeated_membership_checks_allocate_nothing_after_the_first_touch() {
         .unwrap();
     assert_eq!(iso.probe("1").unwrap(), serde_json::json!(1));
 
-    // A first tick, then warm ticks so lazy runtime state is settled.
     let (_, hits) = tick_events(&iso, 1, 1);
     assert_eq!(hits, serde_json::json!(1));
     let mut tick = 2;
@@ -83,7 +82,6 @@ fn repeated_membership_checks_allocate_nothing_after_the_first_touch() {
         tick += 1;
     }
 
-    // Per 30 consecutive ids, 21 are gas rocks (2119..=2139): 33 full cycles plus ids 2119..=2128.
     let expected_hits = 33 * 21 + 10;
     let mut control = usize::MAX;
     let mut measured = usize::MAX;
@@ -97,7 +95,6 @@ fn repeated_membership_checks_allocate_nothing_after_the_first_touch() {
     }
     iso.join();
     eprintln!("allocation events per tick: 0 checks = {control}, 1000 checks = {measured}");
-    // A per-call rebuild costs several Rust allocation events per `has`; allow only tick-to-tick noise.
     assert!(
         measured <= control + 32,
         "1000 has calls added {} allocation events over the empty tick ({control})",

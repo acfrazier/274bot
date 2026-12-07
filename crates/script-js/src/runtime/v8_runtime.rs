@@ -251,9 +251,6 @@ extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
 
 /// One V8 isolate with its context.
 pub(crate) struct Runtime {
-    // Field order is drop order: every handle goes before the isolate, and
-    // the heap guard after it. V8 holds a raw pointer to the guard from
-    // `new` until `Drop` removes the heap callback.
     context: v8::Global<v8::Context>,
     uncaught: Rc<Uncaught>,
     pub(super) loader: Rc<super::module_loader::Loader>,
@@ -287,9 +284,6 @@ impl Runtime {
             heap,
             platform: v8::V8::get_current_platform(),
         };
-        // V8 gets the guard pointer only now, from the assembled value: every
-        // exit from here on, an unwind included, drops `runtime` as a whole,
-        // and its `Drop` removes the callback before any field is released.
         runtime.isolate.add_near_heap_limit_callback(
             near_heap_limit,
             Arc::as_ptr(&runtime.heap).cast_mut().cast(),
@@ -431,7 +425,6 @@ impl Runtime {
         let uncaught = Rc::clone(&self.uncaught);
         let platform = self.platform.clone();
         scope!(scope, self);
-        // A queued task can reach the heap limit: none runs after that.
         while v8::Platform::pump_message_loop(&platform, scope, false) {
             if heap.exhausted.load(Ordering::Acquire) {
                 return Err(JsError::HeapExhausted);
@@ -545,11 +538,8 @@ fn global_function<'s>(
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        // V8 must not keep its pointer to the heap guard past this value.
         self.isolate
             .remove_near_heap_limit_callback(near_heap_limit, 0);
-        // The slots hold these too; release what they retain before the
-        // fields (and then the isolate) go.
         self.uncaught.clear();
         self.loader.clear();
     }

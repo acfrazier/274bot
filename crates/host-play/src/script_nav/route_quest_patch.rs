@@ -51,7 +51,6 @@ pub(crate) fn patch_bank_quest_evidence(
     evidence: Option<nav_planner::quest_gates::QuestEvidence>,
     context: Option<&RouteQuestContext>,
 ) -> Result<Arc<WorldState>, RouteJobError> {
-    // No matched request-time provider means no journal diagnosis authority.
     let context = context.filter(|_| evidence.is_some());
     let establishable = match context.and_then(|context| context.prereq_catalog.as_ref()) {
         Some(catalog) => journal_establishable(catalog)?,

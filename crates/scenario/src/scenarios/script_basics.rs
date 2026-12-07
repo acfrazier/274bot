@@ -16,14 +16,6 @@ pub(crate) fn bone_burier_scenario() -> Scenario {
             send: Box::new(watch_send_noop),
         },
         wait: Wait {
-            // The off-scene trip may legitimately outlast the ordinary
-            // 150-game-tick action watch. This budget was historically sized
-            // from runner dirty snapshots (~1.25–1.5 per game tick): covering
-            // the script's 120-second (200-game-tick) travel timeout needed
-            // 200 * 1.5 = 300 old dirty increments, rounded to 320. That
-            // numeric cap now allows 320 game ticks (192s). Without coins,
-            // the Lumbridge -> Al Kharid route detours north (~155 game ticks
-            // of walking); the old 240-dirty cap expired mid-walk.
             budget_ticks: if matches!(arm, Proof::BankItem { .. }) {
                 320
             } else {
@@ -99,8 +91,6 @@ pub(crate) fn bone_burier_scenario() -> Scenario {
                 },
             ),
             watch("watch the script close its bank", Proof::BankClosed),
-            // XP baselines are retained for the scenario: six normal bones
-            // yield 27 integer XP. Five seed bones alone can yield only 22.
             watch(
                 "watch a burial from the withdrawn pack",
                 Proof::StatXpGain { id: 5, min: 27 },
@@ -263,9 +253,6 @@ pub(crate) fn script_live_seed_steps() -> Vec<Step> {
                 }),
             },
             wait: Wait {
-                // Fresh reply newer than the post-relog baseline the runner
-                // latched at step start. A plain `Chat contains` can match a
-                // pre-relog line in the same tick the reseed is sent.
                 arm: Proof::FreshTutorial,
                 budget_ticks: 200,
             },
@@ -284,10 +271,6 @@ pub(crate) fn strange_plant_owned_scenario() -> Scenario {
         count: 1,
     };
     let mut steps = script_live_seed_steps();
-    // Use the existing inert TradeBot file fixture so run-prepared can retain
-    // the real post-Start macro injection while stripping every setup cheat.
-    // An empty partner makes the fixture passive; the Rust guardian owns the
-    // random lifecycle under test.
     steps.push(start_catalog_step());
     steps.push(Step {
         name: "spawn the upstream owned Strange Plant",

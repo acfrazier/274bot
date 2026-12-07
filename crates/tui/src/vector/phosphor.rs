@@ -399,7 +399,6 @@ fn xorshift32(mut x: u32) -> u32 {
 }
 
 fn u32_signed_unit(u: u32) -> f32 {
-    // (0, 1) from the top 24 bits, then to [-1, 1].
     (u >> 8) as f32 / 16_777_216.0 * 2.0 - 1.0
 }
 

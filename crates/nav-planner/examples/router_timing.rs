@@ -32,36 +32,33 @@ use std::time::Instant;
 
 const BATCHES: usize = 3;
 const ITERATIONS: usize = 11;
-// Three quiet release runs on an Apple M4 Max, 2026-11-29: maximum and
-// spread (max - min) of each case's median-of-batches p95, without padding.
-// W4 MARGINAL accepts only an excess strictly smaller than that spread.
 const CALIBRATED_BANDS: [timing::Band; 7] = [
     timing::Band {
-        baseline_max_ms: 37.33275, // reachable_lumbridge_falador
+        baseline_max_ms: 37.33275,
         baseline_spread_ms: 0.7837079999999972,
     },
     timing::Band {
-        baseline_max_ms: 340.07575, // bank_pick_all_stands
+        baseline_max_ms: 340.07575,
         baseline_spread_ms: 9.457042000000058,
     },
     timing::Band {
-        baseline_max_ms: 6.514708, // radius_walk_candidates
+        baseline_max_ms: 6.514708,
         baseline_spread_ms: 0.48237499999999933,
     },
     timing::Band {
-        baseline_max_ms: 41.6465, // teleports_on_real_state
+        baseline_max_ms: 41.6465,
         baseline_spread_ms: 3.1419169999999994,
     },
     timing::Band {
-        baseline_max_ms: 90.28520800000001, // unreachable_fail_closed
+        baseline_max_ms: 90.28520800000001,
         baseline_spread_ms: 2.862333000000021,
     },
     timing::Band {
-        baseline_max_ms: 65.151167, // taverley_catherby_zones_l126
+        baseline_max_ms: 65.151167,
         baseline_spread_ms: 1.6362920000000045,
     },
     timing::Band {
-        baseline_max_ms: 217.921875, // lumbridge_rellekka_refused_zones_l126
+        baseline_max_ms: 217.921875,
         baseline_spread_ms: 13.150291999999979,
     },
 ];
@@ -353,7 +350,6 @@ fn find_blocked_goal(world: &NavWorld, from: WorldTile) -> Result<WorldTile, Str
 }
 
 fn validate_oracles(world: &NavWorld, cases: &[Case<'_>]) -> Result<(), String> {
-    // Bank many-target costs must agree with independent single-target searches.
     let bank = &cases[1];
     let many = find_many_with(
         &world.collision,
@@ -506,7 +502,6 @@ fn parse_ceiling(args: &mut impl Iterator<Item = String>) -> Result<Option<f64>,
 }
 
 fn pack_path(receipt: &mut Value) -> Result<Option<std::path::PathBuf>, String> {
-    // A configured pack must never become a hosted skip, even if it is missing.
     match std::env::var_os("BOT_NAV_PACK") {
         Some(path) => {
             if path.is_empty() {

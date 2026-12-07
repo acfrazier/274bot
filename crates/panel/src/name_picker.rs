@@ -289,7 +289,6 @@ fn popup_content_width(
     if work_width.is_some() {
         requested_width.min(content_width_limit)
     } else {
-        // Without a usable parent width, use the picker minimum, not its max.
         requested_width.min(crate::theme::scale_px(ui, PICKER_MIN_WIDTH))
     }
 }

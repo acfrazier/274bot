@@ -115,8 +115,6 @@ impl FetchableStateCursor {
                     return Ok(true);
                 };
                 self.row += 1;
-                // Match `fetchable_state`: the first row claims the id even
-                // when its count is below one.
                 if self.has_stands && self.seen.insert(id) && count >= 1 {
                     let previous = state.inv.get(&id).copied();
                     self.undo.push((id, previous));

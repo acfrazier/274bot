@@ -205,9 +205,6 @@ pub(super) fn record(
         Some(Guard::Angle(n)) => {
             rule.by_angle.entry(*n).or_insert(outcome);
         }
-        // m8aq `record`: a `default` guard or a null guard (an unguarded
-        // statement) both land in the fallback (`guard?.kind !== 'unknown'`);
-        // only an `unknown` guard drops the outcome.
         Some(Guard::Default) | None => {
             if rule.fallback.is_none() {
                 rule.fallback = Some(outcome);

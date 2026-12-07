@@ -43,7 +43,6 @@ impl VialFillerCycle {
             self.returned |= self.withdrawn.is_some()
                 && !now.bank_open
                 && !now.bank_loaded
-                // Closing the modal advances the bank session generation.
                 && now.bank_generation > deposited.bank_generation
                 && near(now.tile, FALADOR_FOUNTAIN, 4);
         }

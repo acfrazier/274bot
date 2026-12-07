@@ -381,9 +381,6 @@ impl NavWorld {
     /// edge; the pack stores both directions, so the graph indexes `at`
     /// exactly as the grid authored them.
     pub fn from_grid(grid: &StepGrid) -> Self {
-        // The 274N grid is one level-0 plane; the 4-plane buffer keeps
-        // upper-level lookups on their own (empty) planes instead of
-        // panicking or reusing level 0.
         let plane = grid.width * grid.height;
         let mut flags = vec![0u32; 4 * plane];
         for z in 0..grid.height {

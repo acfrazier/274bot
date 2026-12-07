@@ -166,7 +166,6 @@ fn expr_calls(expr: &Expr, out: &mut Vec<String>) {
             expr_calls(a, out);
             expr_calls(b, out);
         }
-        // An argument-less proc call (`~proc` without parentheses).
         Expr::Word(w) if w.starts_with('~') => out.push(w.clone()),
         Expr::Str(calls) | Expr::Other(calls) => out.extend(calls.iter().cloned()),
         Expr::Word(_) | Expr::Num(_) => {}
@@ -345,7 +344,6 @@ impl Parser<'_> {
         let mut arms = Vec::new();
         let mut other = None;
         loop {
-            // at `if`
             self.i += 1;
             let cond = self.paren_expr()?;
             let body = self.body()?;
@@ -384,7 +382,6 @@ impl Parser<'_> {
         let toks = &all[start..end];
         match parse_expr(toks) {
             Some(Expr::Call(name, args)) => Some(Stmt::Call(name, args)),
-            // An argument-less command (`p_arrivedelay;`, `if_close;`).
             Some(Expr::Word(name)) => Some(Stmt::Call(name, vec![])),
             _ => Some(Stmt::Other(calls_in(toks))),
         }

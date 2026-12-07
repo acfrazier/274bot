@@ -249,7 +249,6 @@ impl Activity {
     /// stock. Combat stats stay at the fresh account's.
     fn seed(self, client: &mut Client) -> bool {
         let cheats: &[&str] = match self {
-            // The host-play harpoon cells' level for tuna and swordfish.
             Self::Fishing => &["setstat fishing 76", "give harpoon 1"],
             Self::Mining => &["setstat mining 1", "give bronze_pickaxe 1"],
             Self::Woodcutting => &["setstat woodcutting 1", "give bronze_axe 1"],
@@ -296,10 +295,6 @@ const fn episode_budget(oracle: Oracle) -> u32 {
         Oracle::Trap(TrapKind::Maze) => 1000,
         Oracle::Trap(TrapKind::Mime) => 700,
         Oracle::Dialog { .. } | Oracle::Pick => 500,
-        // A saved Fight ends by the kill, by the hand over to Flee or by the
-        // Guardian's whole-episode failure budget, whichever the roll gives:
-        // the window holds the longest of them and the resumption after it,
-        // not the expected length of one fight (`FIGHT_EPISODE_TICKS`).
         Oracle::Fight { .. } => FIGHT_EPISODE_TICKS,
         _ => 400,
     }
@@ -400,7 +395,6 @@ pub(crate) fn guardian_event_cell(
         settings: ScenarioSettings {
             full_rate: true,
             require_mainland_base: true,
-            // Seed, Start and first XP take about two minutes.
             deadline: episode_deadline(oracle, budget),
             start_script: Some(activity.start_script()),
             script_settings_inject: activity.inject(),
@@ -500,7 +494,6 @@ pub(crate) fn guardian_skill_lost_axe_same_kind_head_scenario() -> Scenario {
 
 /// `(scenario name, activity, event, trigger, oracle)` for every cell.
 pub(crate) const GUARDIAN_EVENT_CELLS: &[(&str, Activity, &str, Trigger, Oracle)] = &[
-    // General events (`macro_events.constant`), while fishing at Catherby.
     (
         "guardian_event_swarm",
         Activity::Fishing,
@@ -566,7 +559,6 @@ pub(crate) const GUARDIAN_EVENT_CELLS: &[(&str, Activity, &str, Trigger, Oracle)
         Trigger::General(8),
         Oracle::Trap(TrapKind::Maze),
     ),
-    // Skill events (`::skill_macro_event`), in their own activity.
     (
         "guardian_skill_big_fish",
         Activity::Fishing,

@@ -59,9 +59,6 @@ pub(super) fn toll_edges(
 ) {
     let gate_applicable = toll_gate_applicable(ids);
     let henge_applicable = ids.contains_key(SHANTAY_HENGE_LOC_NAME);
-    // The toll charge and the Shantay pass resolve by name through
-    // `pack/obj.pack`; a missing pack skips the family instead of faking
-    // an item id.
     let objs = obj_ids_by_name(content_root);
     let (Some(&coins_id), Some(&pass_id)) = (objs.get("coins"), objs.get("shantay_pass")) else {
         bump(
@@ -84,8 +81,6 @@ pub(super) fn toll_edges(
     };
     let toll_ids = parse_door_config_ids(&config, ids);
     let open_ids = parse_door_open_ids(&config, ids);
-    // Packed declared gate ids whose named openable block was not admitted.
-    // Ids that entered `toll_ids` already use SKIP_TOLL_GATE on zero-emission.
     bump_unadmitted_packed_ids(
         skipped,
         SKIP_TOLL_CONFIG,
@@ -176,7 +171,7 @@ fn toll_placement_edges(
             at,
             to,
             loc_id: crossing.loc_id,
-            option: 1, // Open (oploc1, `@find_and_talk_to_border_guard`)
+            option: 1,
             ticks: 1,
             dir: Some(dir),
             open_loc_id: crossing.open_loc_id,
@@ -246,10 +241,6 @@ pub(super) fn toll_shantay_henge_edges(
     pass_id: i32,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
-    // The free desert exit pins its operation stand one tile south of the
-    // henge placement. Other nearby stands also trigger the script's free
-    // branch, but the traveller must operate from this one so its +3z
-    // landing matches the packed `to`.
     let Some(&henge_id) = ids.get("shantay_pass_henge_doorway") else {
         return;
     };
@@ -288,7 +279,7 @@ pub(super) fn toll_shantay_henge_edges(
             at,
             to: SHANTAY_NORTH_TO,
             loc_id: henge_id,
-            option: 1, // Go-through (oploc1)
+            option: 1,
             ticks: SHANTAY_NORTH_TICKS,
             dir: None,
             open_loc_id: None,
@@ -314,7 +305,7 @@ pub(super) fn toll_shantay_henge_edges(
             at: desert_at,
             to: desert_to,
             loc_id: henge_id,
-            option: 1, // Go-through (oploc1)
+            option: 1,
             ticks: SHANTAY_SOUTH_TICKS,
             dir: None,
             open_loc_id: None,

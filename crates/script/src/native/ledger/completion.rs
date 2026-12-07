@@ -175,8 +175,6 @@ impl Ledger {
         completion: crate::native::ServerOrderedCompletion,
     ) {
         let request = authority.request_id();
-        // Cancellation can revoke authority after a committed prefix. Retain
-        // its terminal evidence, but never settle a replacement owner or run.
         if completion.dispatch.request_id != request.get()
             || completion.evidence.run != authority.run()
             || self.server_ordered_request != Some(request)

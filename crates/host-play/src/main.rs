@@ -82,8 +82,6 @@ fn flag_value(it: &mut impl Iterator<Item = String>, arg: &str) -> Result<String
 }
 
 fn main() -> ExitCode {
-    // Drains the stderr writer on every return path: a line logged right
-    // before `return ExitCode::FAILURE` must reach stderr.
     let _drain = api::hostlog::stderr_drain();
     let raw_args: Vec<String> = env::args().skip(1).collect();
     if let Some(code) = host_play::local_state::maintenance_command(
@@ -151,7 +149,6 @@ fn start_runtime() -> Result<(), ExitCode> {
             return Err(ExitCode::FAILURE);
         }
     }
-    // Before any slot starts: macOS defaults the soft limit to 256 open files.
     if let Some(line) = host_play::fd_limit::raise_at_startup() {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Info, "{line}");
     }
@@ -165,8 +162,6 @@ fn resolve_template(
     root: &StateRoot,
     roster: &ServerRoster,
 ) -> Result<(Arc<SharedClientTemplate>, Arc<ServerProfile>), ExitCode> {
-    // Resolve, prepare and decode before opening or creating a vault.
-    // Revision-specific resource and host-action checks stay fail-closed.
     let environment = host_play::profile::ProfileEnvironment::capture();
     let selection = match args
         .profile
@@ -226,7 +221,6 @@ fn unlock_and_seed_profiles(
             return Err(ExitCode::FAILURE);
         }
     };
-    // The passphrase has done its job; do not keep it through the long run.
     drop(pass);
 
     let mut profiles = Vec::new();
@@ -247,8 +241,6 @@ fn unlock_and_seed_profiles(
             }
         }
     }
-    // The vault is only needed to seed the profiles: release its derived key
-    // before the long run.
     drop(store);
     drop(vault);
     Ok(profiles)
@@ -283,9 +275,6 @@ fn launch(args: Args) -> Result<(), ExitCode> {
             profile.label()
         );
     }
-    // One writer and one connection for the process: this launch owns the
-    // root's state service, and the `Play` runs over it.
-    // The same service hydrated the launch roster and is handed to Play.
     let play = match run_with_template_and_state(
         template,
         args.mainland,

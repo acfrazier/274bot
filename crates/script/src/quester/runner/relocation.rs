@@ -72,7 +72,6 @@ impl Quester {
         let settling = self.settling;
         self.pair_admission = None;
         self.pair_admission_since = None;
-        // Dropping these guards revokes their native owners before the host can dispatch them.
         self.capture_prayer_cleanup();
         self.step = None;
         self.provisioner.cancel();
@@ -134,7 +133,6 @@ impl Quester {
             .base;
         let max = hazard.max_damage(hp_max, hp_max);
         if crate::combat::select::lines(Some(max), hp_max).eat >= hp_max {
-            // Actual selection owns the impossible-hazard stop, not a bite.
             return None;
         }
         let before = self.survival.report();
@@ -157,7 +155,6 @@ impl Quester {
         }
         self.apply_survival_want(want, tick);
         if self.survival_interrupting {
-            // The transfer keeps its owner until the provisioner drains it.
             return None;
         }
         self.publish(tick.output);

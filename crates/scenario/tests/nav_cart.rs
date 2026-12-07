@@ -63,7 +63,6 @@ fn nav_cart() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -94,8 +93,6 @@ fn nav_cart() {
     {
         fail("nav_cart: no cart edge carries the Shilo Village quest req");
     }
-    // The two carts are reachable on the pack for a state that can pay
-    // the fare (find gates every requirement fail-closed since Task 1).
     find_with(
         &world.collision,
         &world.graph,
@@ -141,8 +138,6 @@ fn nav_cart_follow() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // Mint a fresh per-run account: the engine auto-registers unknown
-    // names, so this run never logs the shared `test` save.
     let entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));

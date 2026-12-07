@@ -61,20 +61,15 @@ pub const LUMBRIDGE_DOOR_STAND: (i32, i32, i32) = (3208, 3212, 0);
 pub const LUMBRIDGE_GATE: (i32, i32, i32) = (3213, 3261, 0);
 pub const LUMBRIDGE_GATE_STAND: (i32, i32, i32) = (3213, 3260, 0);
 pub const GNOME_START: (i32, i32, i32) = (2474, 3436, 0);
-// The radius cell starts the script here, 11 tiles north of the Log balance
-// (2474,3435), so `searchRadius` 10 must leave the first obstacle alone
-// (scenario `GNOME_RADIUS_WITNESS_TILE`, agility.rs).
 pub const GNOME_RADIUS_START: (i32, i32, i32) = (2474, 3446, 0);
 pub const GNOME_AFTER_LOG: (i32, i32, i32) = (2474, 3429, 0);
 pub const GNOME_GROUND_RETURN: (i32, i32, i32) = (2487, 3420, 0);
 pub const GNOME_PIPE: (i32, i32, i32) = (2484, 3431, 0);
-// Selected 274/289 content: 86.5 XP per full lap, then 7.5 for the next log.
 pub const GNOME_SECOND_LOG_XP: i32 = 94;
 pub const WILDY_START: (i32, i32, i32) = (2998, 3916, 0);
 pub const WILDY_PIPE_DEST: (i32, i32, i32) = (3004, 3947, 0);
 pub const WILDY_ROPE_DEST: (i32, i32, i32) = (3005, 3958, 0);
 pub const WILDY_STONE_DEST: (i32, i32, i32) = (2996, 3960, 0);
-// Loc 2297 is stored on raw map plane 1, but LinkBelow exposes player plane 0.
 pub const WILDY_LOG_DEST: (i32, i32, i32) = (2994, 3945, 0);
 pub const WILDY_ROCKS_DEST: (i32, i32, i32) = (2994, 3933, 0);
 pub const WILDY_LAP_XP: i32 = 586;

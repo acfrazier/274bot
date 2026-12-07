@@ -198,7 +198,6 @@ pub(super) fn request(
         evidence: native.evidence,
         allow_air_fallback: native.request.allow_air_fallback,
         return_to: native.request.return_to,
-        // This isolated CPU replay never owns prerequisite consent.
         prereq_allow: script::native::PrereqAllow {
             dialogue: false,
             quest_start: false,

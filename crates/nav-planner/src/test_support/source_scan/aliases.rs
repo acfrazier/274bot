@@ -109,8 +109,6 @@ fn extern_crate_alias(
             .as_ref()
             .map(|(_, name)| name.to_string())
             .unwrap_or_else(|| item_extern.ident.to_string()),
-        // The empty root marks an explicit extern-crate declaration.
-        // It must not resolve back through its own local alias.
         target: if item_extern.ident == "self" {
             vec!["crate".to_owned()]
         } else {
@@ -155,8 +153,6 @@ fn declared_item_alias(name: &syn::Ident, module_path: &[String], scope: Scope) 
 }
 
 /// Builds the resolved alias map for every independent Cargo root.
-// Included files share imports and declarations with their module. Keep
-// independent Cargo roots separate, even with the same package and module path.
 pub(super) fn file_aliases(
     units: &[super::modules::Unit],
     package_name: &str,

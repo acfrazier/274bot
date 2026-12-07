@@ -146,7 +146,6 @@ use self::widgets::*;
 /// Docking on, viewports off, amber CRT, 50 fps cap. `auto_dockspace` is off: the panel owns
 /// the game/panel split. `WaitUntil` matches the client tick; `Poll` would starve the 20 ms slot.
 pub fn runner_config() -> window::PanelConfig {
-    // Viewports stay off: the panel renders into the single main viewport only.
     window::PanelConfig {
         window_title: "bot".into(),
         window_size: (BASE_WINDOW_W as f64, BASE_WINDOW_H as f64),
@@ -168,8 +167,6 @@ pub fn runner_config() -> window::PanelConfig {
 }
 
 fn render_fixture_config(redraw: RedrawMode) -> window::PanelConfig {
-    // The memory fixture opens MultiBox after startup. Keep the recorder's
-    // first frame at that final geometry instead of exercising resize drops.
     let (width, height) = os_window_size(true);
     window::PanelConfig {
         window_size: (f64::from(width), f64::from(height)),
@@ -379,8 +376,6 @@ impl PanelState {
             record: HeadedRecord::from_env(),
             walk_map: WalkMapRenderer::new(),
         };
-        // The one place the env switch reaches the settings owners: with
-        // recording off, nothing watches and nothing is recorded.
         if state.record.enabled() {
             state.session.watch_setting_events();
         }
@@ -397,7 +392,6 @@ impl PanelState {
                 .resize_with(model.rows().len(), CapLabels::default);
             for (row, labels) in model.rows().iter().zip(&mut self.fleet_labels) {
                 labels.title.clear();
-                // `###cap`: the select keeps its ID while the brief changes.
                 let _ = write!(labels.title, "{}: {}###cap", row.name(), row.brief());
                 labels.world.clear();
                 labels.world_tip.clear();

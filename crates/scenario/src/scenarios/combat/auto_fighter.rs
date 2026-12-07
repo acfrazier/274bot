@@ -6,8 +6,6 @@ pub(crate) const BONES_ID: i32 = 526;
 pub(crate) const NOTED_BONES_ID: i32 = 527;
 pub(crate) const AUTO_FIGHTER_FOOD: i32 = 8;
 const AUTO_FIGHTER_BANK_RESTOCK: i32 = 10;
-// Engine content: drop tables/configs/lootdrop.constant:1 gives 200 ticks.
-// Two extra PLAYER_INFO observations cover the ordered ground-remove update.
 const AUTO_FIGHTER_FLOOR_CLEAR_TICKS: u32 = 200 + 2;
 const AUTO_FIGHTER_MAGE_LEVEL: i32 = 13;
 const AUTO_FIGHTER_INJECT: &[ScriptSettingInject] = &[

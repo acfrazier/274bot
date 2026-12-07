@@ -27,7 +27,6 @@ pub(super) fn effects(facts: &Facts<'_>) -> Effects {
         facts,
     )
     .unwrap_or_default();
-    // Elena authors the repeated water fill by `until`, without `product`.
     if facts.text("item") == "bucket_empty" && facts.wants("bucket_water") {
         effect = exchange(&[("bucket_empty", 1)], "bucket_water");
     }

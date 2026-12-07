@@ -108,9 +108,6 @@ fn fortress_routes_require_the_complete_worn_disguise() {
         (inside, tile(3025, 3508, 0)),
         (outside, tile(3031, 3508, 1)),
     ] {
-        // The real quest uses radius-one Reach arrival, not standing on the
-        // wall-separated grate. The low-combat hole route also cannot waive
-        // the Black Knights' danger zones.
         assert_eq!(
             find_with(&world.collision, &world.graph, from, to, options, &disguise,),
             Err(RouteError::NoPath),

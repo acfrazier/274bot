@@ -126,10 +126,8 @@ pub fn quest_state_with_ranges(
     let mut snapshot = GameSnapshot::new();
     snapshot.seed_ingame(2);
     snapshot.seed_tick(1);
-    // A stage witness asserts completion only at the selected terminal value.
     let statuses = quest_statuses(&catalog, facts, colours, signals, complete_others);
     snapshot.seed_quest_statuses(statuses, true);
-    // Each canonical account starts with its first post-login quest list.
     snapshot.begin_fresh_login_quest_colours();
     let provider = quest_provider(&catalog, &snapshot, signals, stamp);
     let mut state = rich_state::rich_state();
@@ -195,7 +193,6 @@ pub fn completed_quest_state(
         .map(|quest| (*quest, nav_planner::world_state::QUEST_COMPLETE_COLOUR))
         .collect();
     let mut state = quest_state_with_colours(data, &[], &colours, false)?;
-    // Production retains every green row's name as well as quest-list evidence.
     state.quests = data
         .quest_identity()
         .ok_or("quest facts unavailable")?

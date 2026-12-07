@@ -181,8 +181,6 @@ fn file_access_is_refused_and_leaves_the_file_system_unchanged() {
 
 #[test]
 fn os_access_is_refused_and_the_process_and_run_continue() {
-    // ADR 0023 item 10: the crate never loads `os`, so a script has no clock,
-    // date, environment, locale or process exit of its own.
     let dir = scratch_dir("os");
     let sentinel = dir.join("executed");
     let sentinel_path = luau_string(&sentinel.to_string_lossy());
@@ -207,8 +205,6 @@ fn os_access_is_refused_and_the_process_and_run_continue() {
         );
     }
     assert!(!sentinel.exists(), "the script ran a command");
-    // `os.exit` neither ended the test process nor the run: the next tick runs
-    // the probes again.
     assert_eq!(tick(&mut *run, &snapshot(2)), LentOutcome::Accepted);
     assert_eq!(run.drain_logs().len(), probes.len());
     std::fs::remove_dir_all(&dir).expect("the scratch directory is removable");
@@ -247,8 +243,6 @@ fn network_access_is_refused_and_no_connection_arrives() {
         ("io.popen curl", format!("io.popen('curl ' .. {url})")),
     ];
     assert_probes_refused(&probes);
-    // A connect is synchronous: an attempt during the tick would already be in
-    // the listener's backlog.
     match listener.accept() {
         Err(error) if error.kind() == ErrorKind::WouldBlock => {}
         Ok((_, peer)) => panic!("the script connected to the listener from {peer}"),
@@ -291,11 +285,6 @@ fn process_and_code_loading_access_is_refused() {
 
 #[test]
 fn removed_and_unloaded_names_fail_even_as_builtin_fast_calls() {
-    // In a safe environment Luau runs a built-in function without a read of
-    // the global table, so the compiler, not the global table, decides whether
-    // a removed name still works. The compiler disables a built-in only for
-    // the names that one source holds, so each probe runs alone: `unpack`
-    // must fail in a source that never names `table`.
     let v = "vector.create(1, 2, 3)";
     let probes = [
         ("unpack", "unpack({1, 2, 3})".to_owned()),
@@ -329,11 +318,6 @@ fn removed_and_unloaded_names_fail_even_as_builtin_fast_calls() {
     }
 }
 
-// The compiler skips a disabled dotted built-in `lib.fn` once the source
-// writes a global named `fn`, but it still emits the fast call while `lib`
-// itself is unwritten (review R1 of SLICE-L3-1125). Each case below writes the
-// method name first; the fast call must stay off.
-
 #[test]
 fn written_method_names_do_not_reenable_off_list_fast_calls() {
     let v = "vector.create(1, 2, 3)";
@@ -366,9 +350,6 @@ fn written_method_names_do_not_reenable_off_list_fast_calls() {
 
 #[test]
 fn written_method_names_do_not_bypass_the_argument_count_guards() {
-    // `math.max`, `math.min`, `bit32.band` and `bit32.bor` are disabled fast
-    // calls because their work grows with the argument count; the prelude caps
-    // that count at N_v (8000). A fast call would skip the cap.
     let many = "table.unpack(table.create(8001, 1))";
     let cases = [
         ("max = false", ("math.max", format!("math.max({many})"))),
@@ -412,9 +393,6 @@ fn assert_each_case<const N: usize>(
 
 #[test]
 fn libraries_api_and_metatables_are_read_only_across_entries() {
-    // The first tick tries to replace or extend each shared table and the
-    // string metatable; each write raises. The second tick shows that the
-    // libraries and the API still work.
     let source = r#"
         local probes = {
             {"string field", function() string.rep = nil end},

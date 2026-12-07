@@ -32,14 +32,8 @@ fn live_draw_area_and_capture_walk() {
         return;
     }
 
-    // The same per-slot channels the panel builds in `Session::spawn_all`:
-    // one `FrameBuf` mailbox (filled while `set_draw` is on) and one
-    // `SlotInput` (drained only while capture is enabled).
     let pixels = FrameBuf::new();
     let input = SlotInput::new();
-    // Debug field: whether the capture Down actually reached the shell
-    // (`apply_mouse_down` keeps mouse_x/y/button until a move/up). This
-    // tells a blocked-walk failure apart from a dead input path.
     let mouse_applied = Arc::new(AtomicBool::new(false));
     let per_frame_mouse = Arc::clone(&mouse_applied);
 
@@ -53,8 +47,6 @@ fn live_draw_area_and_capture_walk() {
                 (None, None)
             }
         },
-        // Mirrors the panel focus `set_draw` switch: the focused slot
-        // renders every frame.
         move |c, _, _hold| {
             c.set_draw(true);
             if c.shell.mouse_button == 1
@@ -68,12 +60,6 @@ fn live_draw_area_and_capture_walk() {
 
     wait_ingame(&play, 1, Duration::from_secs(90), "panel_view");
 
-    // Renderer proof: with draw on and scene 2, the buffer must carry a
-    // non-zero frame within 10 s (an empty buffer means the set_draw/pixel
-    // path never painted). The mailbox is single-consumer: `take` the
-    // stored frame and count non-zero pixels on either variant — the GPU
-    // backend's `Texture` reads back through the client device, the CPU
-    // backend's `PixMap` packs directly.
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let non_zero = match pixels.take() {
@@ -105,11 +91,6 @@ fn live_draw_area_and_capture_walk() {
         thread::sleep(Duration::from_millis(250));
     }
 
-    // Capture on (`Session::capture_on`): attach the channel and enable
-    // the drain. Like the panel (which streams Move/Up from the ImGui
-    // mouse), park the pointer first so the minimenu rebuilds at the click
-    // point — a Down with no preceding Move fires against the stale menu
-    // built at the previous pointer position.
     let (tx, rx) = mpsc::channel();
     input.connect_rx(rx);
     input.set_enabled(true);
@@ -128,8 +109,6 @@ fn live_draw_area_and_capture_walk() {
     })
     .unwrap();
 
-    // Walk proof: the local-player tile must move. A click that does not
-    // change the tile while capture and renderer are on is a default FAIL.
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let s = play.statuses()[0].clone();

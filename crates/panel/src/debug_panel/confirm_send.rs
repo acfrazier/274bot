@@ -58,10 +58,6 @@ struct ConfirmRequest {
 }
 
 fn request_confirm_send(ui: &Ui, session: &mut Session, request: ConfirmRequest) {
-    // The buttons that get here (Send, maxme) draw disabled while `send_block`
-    // holds, so a click never reaches that guard. The rows guard only obtains
-    // the rows: a focused bot is a listed profile, and the fleet model drops
-    // a mark when its profile is gone, so an accepted scope has rows.
     if let Some(reason) = send_block(session) {
         session.debug_panel.status = Some(PanelStatus {
             success: false,

@@ -286,7 +286,6 @@ fn build_pending_zones(
         } else {
             mobile_zone_pending(&facts, &plan)?
         };
-        // Only a stationary NPC always casts from its spawn.
         let carve_visibility = facts.ap && facts.line_of_sight && facts.stationary;
         pending.push(PendingZone {
             zone,
@@ -337,10 +336,6 @@ fn queue_zone_pending(
     facts: &HuntFacts,
     plan: &ZonePlan,
 ) -> Result<(Zone, Option<u64>, Option<MobileReach>), crate::GenerationError> {
-    // The engine trigger is the huntrange square around the NPC's
-    // current south-west tile. A wanderer can leave its spawn, so the
-    // packed square also covers that wander box. No melee shape: a
-    // cleared corner is still a trigger.
     let wander = if facts.stationary || facts.never_wanders {
         0
     } else {
@@ -417,10 +412,6 @@ fn stationary_ranged_zone_pending(
                 detail,
             },
         )?;
-    // Unshaped zones must be squares around the south-west tile. A
-    // size>1 footprint makes the attack intersection wider east and
-    // north; the pack stores the smallest covering square, which
-    // includes that intersection.
     let zone = packable_stationary_ranged_zone(
         plan.tile,
         (min_x, min_z, max_x, max_z),
@@ -464,9 +455,6 @@ fn mobile_zone_pending(
             radius: acquisition.min(tether),
         }
     })?;
-    // A chase holds the NPC's footprint next to a target that is still
-    // inside the tether, and a non-wandering NPC stays wherever its last
-    // chase ended, so it can hunt from anywhere in that envelope.
     let move_radius = tether
         .checked_add(facts.size)
         .ok_or_else(|| crate::GenerationError::HunterChaseRadiusOverflow {
@@ -535,9 +523,6 @@ fn assemble_zones(
             row.zone.max_x,
             row.zone.max_z,
         );
-        // Movable door leaves are not permanent cover or walls. Keep the
-        // conservative rectangle wherever an open or closed leaf could affect
-        // LOS or the hunter's movement.
         if row.carve_visibility
             && !openable_door_within(&inputs.openable_doors, level, min_x, min_z, max_x, max_z)
             && !openable_door_within(&inputs.opened_doors, level, min_x, min_z, max_x, max_z)
@@ -553,8 +538,6 @@ fn assemble_zones(
         }
         if let Some(reach) = row.mobile_reach {
             if hunter_doors::needs_conservative_reach(inputs, &row.zone, reach) {
-                // Preserve the old upper bound near movable non-straight
-                // leaves until their complete collision footprint is known.
                 threats.push(hunter_doors::conservative_threat(
                     &row.zone,
                     reach,

@@ -171,8 +171,6 @@ impl Session {
                 self.capture_on(name);
             }
         }
-        // draw_for_slot gates on the pane; kick the focused slot so a
-        // parked thread sees the change within a frame.
         if let Some(name) = name {
             self.core.wake_slot(&name);
         }

@@ -30,8 +30,6 @@ impl ScenarioRunner {
     pub fn tick_with_hold(&mut self, client: &mut Client, hold: bool) {
         self.tick_inner(client, hold);
         if matches!(self.phase, Phase::Done) {
-            // A follow failure may still be consumed by this poll's remaining
-            // checks. Release only after all existing callbacks and evidence.
             self.snapshot = GameSnapshot::new();
         }
     }
@@ -43,11 +41,6 @@ impl ScenarioRunner {
         let Some(dirty) = self.observation_prelude(client) else {
             return;
         };
-        // `snapshot.tick()` advances once per `PLAYER_INFO` (the server's
-        // world cycle), never on a client cycle or a dirty snapshot alone.
-        // The run total credits every delta in the run block below. The step
-        // budget excludes the delta on the poll that first dispatches it.
-        // Polls that return before the run block do not count toward a step.
         let observed_game_tick = self.snapshot.tick();
         let game_tick_delta = observed_game_tick.wrapping_sub(self.last_observed_game_tick);
         self.last_observed_game_tick = observed_game_tick;
@@ -150,9 +143,6 @@ impl ScenarioRunner {
                 self.capture_delta_baselines(self.scenario.proof, client.gens.session);
             }
         }
-        // Scene-settle tracking: the wall-clock instant the scene first
-        // held `scene_state == 2`; any drop below 2 (a tele's rebuild)
-        // resets it.
         if self.snapshot.scene_state() == 2 {
             if self.scene2_since.is_none() {
                 self.scene2_since = Some(Instant::now());
@@ -165,10 +155,6 @@ impl ScenarioRunner {
             if self.snapshot.ingame() && self.snapshot.scene_state() == 2 {
                 self.seed_ready_observed = true;
             }
-            // Do not accept an unrelated scene rebuild as the hop. The
-            // mainlandAccount tele lands at this exact tile; checking it on
-            // a later observation also handles a hop whose rebuild is too
-            // fast to expose an intermediate scene_state.
             if was_ready && snapshot_tile(&self.snapshot) == Some(crate::MAINLAND_LANDING) {
                 self.seed_arrival_observed = true;
             }
@@ -221,8 +207,6 @@ impl ScenarioRunner {
             Some(started) => started,
             None => return false,
         };
-        // The dispatch poll's delta predates the dispatch. Later polls count
-        // only observed game ticks since the step started.
         if !step_wait_started_this_poll {
             self.game_ticks_waited = self.game_ticks_waited.saturating_add(ctx.game_tick_delta);
         }
@@ -261,12 +245,6 @@ impl ScenarioRunner {
     /// means the send failed and the run is finished.
     fn send_dispatch(&mut self, client: &mut Client, observed_game_tick: u32) -> Option<bool> {
         let mut step_wait_started_this_poll = false;
-        // A `Repeat` step (and the native seed deposit, which re-attempts the
-        // same way) sends at most once per observed game tick (one
-        // `PLAYER_INFO`). Frontend polls run at the client-cycle rate, so an
-        // unguarded repeat floods the engine's per-tick input budget and
-        // delays the next step's command behind the repeats. The first send
-        // of a step goes out at once (`repeat_sent_game_tick` is `None`).
         let repeat = matches!(
             self.current_step().kind,
             StepKind::Repeat { .. }
@@ -302,11 +280,6 @@ impl ScenarioRunner {
             if repeat {
                 self.repeat_sent_game_tick = Some(self.snapshot.tick());
             }
-            // A `DrainDialogs` janitor re-sends every client cycle: it
-            // answers whatever `p_choice` dialog is up (the quest-seed
-            // prompts) and closes the quest-scroll modals until its arm
-            // holds, so the send stays armed — and the step's game-tick
-            // budget keeps counting.
             self.step_sent |= !matches!(
                 self.current_step().kind,
                 StepKind::DrainDialogs { .. }
@@ -330,8 +303,6 @@ impl ScenarioRunner {
             Some(since) => since.elapsed() >= self.scene_settle,
             None => false,
         };
-        // Relog is off-world between logout and login; do not hold the
-        // scene-2 settle gate or the login never goes out.
         let relog_off_world =
             matches!(self.current_step().kind, StepKind::Relog) && !self.snapshot.ingame();
         if !settled && !relog_off_world {
@@ -339,9 +310,6 @@ impl ScenarioRunner {
         }
         if !self.engine_speed_sent {
             if let Some(ms) = self.engine_speed_ms {
-                // Record the pre-send chat mark before the command: the
-                // confirm step accepts only a confirmation newer than it,
-                // so a matching line already in the ring is stale.
                 self.speed_chat_baseline = Some(crate::quest_fast::chat_baseline(&self.snapshot));
                 self.log_step("world-speed", None);
                 if let Err(error) = crate::quest_fast::send_tick_speed(client, ms) {
@@ -353,8 +321,6 @@ impl ScenarioRunner {
             self.engine_speed_sent = true;
         }
         self.fire_poll_sustains(client);
-        // Guardian hold freezes follow only; sends/arms still run so a route
-        // armed under hold resumes when it lifts.
         if ctx.dirty && !ctx.hold {
             self.step_route(client);
         }
@@ -570,12 +536,6 @@ impl ScenarioRunner {
     /// Advance the step when its nav follow has terminated: trace the seed
     /// deposit, fire the shot sink and begin the next step.
     fn try_advance_step(&mut self, session: u64) {
-        // A nav step only advances once its follow has terminated: the
-        // arm can hold on a snapshot the traveller has not polled yet —
-        // the essence-mine entry lands mid-scene-rebuild, the settle gate
-        // skips the follow's poll, and the arm alone would advance with
-        // the traveller still watching the hop, dropping the session
-        // latch (the exit route then fails closed).
         let nav_done = match &self.current_step().kind {
             StepKind::Walk { .. }
             | StepKind::Follow { .. }

@@ -264,9 +264,6 @@ fn refusal_witness_case(world: &NavWorld, iterations: usize, state: &WorldState)
             FindOptions::default(),
             state,
         );
-        // Correctness of the refusal and its witness is held by
-        // `perf_corpus_tests` in the nav-planner test lane; this case
-        // only records what the search reported.
         let refusal = search.route().err();
         let blocked = find_blocking_zones(
             nav_planner::router::SearchEnv {
@@ -299,8 +296,6 @@ fn taverley_case(world: &NavWorld, iterations: usize, state: &WorldState) -> Val
             FindOptions::default(),
             state,
         );
-        // Route length is reported, not asserted: the monotone-in-
-        // permissions invariant lives in `perf_corpus_tests`.
         let tiles = search.route(0).ok().map(route_tile_count);
         Observation {
             outcome: format!("{:?} tiles:{tiles:?}", search.results()[0]),
@@ -600,8 +595,6 @@ fn main() -> Result<(), String> {
     let mut world = load_world(&pack)?;
     let decode_ms = decode_started.map(|started| started.elapsed().as_secs_f64() * 1000.0);
     bind_bank_facts(&mut world)?;
-    // The original FLOOR corpus predates zone policy. Keep those five
-    // controls zone-free rather than using a danger grant as a bypass.
     let zones = world.graph.zones.take();
     let empty = WorldState::empty();
     let rich = rich_state();

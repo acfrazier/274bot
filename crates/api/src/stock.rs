@@ -94,8 +94,6 @@ impl<'a> Stock<'a> {
         }
     }
 
-    // ---- counts: `None` is an unposted page / an unknown bank -------------
-
     /// Pack sum of the exact id.
     pub fn held(&self, id: i32) -> Option<i32> {
         self.pack.map(|rows| count_id(rows, id))
@@ -125,8 +123,6 @@ impl<'a> Stock<'a> {
     pub fn total(&self, id: i32) -> Option<i32> {
         Some(self.carried(id)?.saturating_add(self.banked(id)?))
     }
-
-    // ---- predicates: tri-state, never a guess -----------------------------
 
     /// Carried at least `qty`: kit, tools and quest items count worn.
     pub fn has(&self, id: i32, qty: i32) -> Truth {
@@ -158,8 +154,6 @@ impl<'a> Stock<'a> {
         truth(self.banked(id), qty)
     }
 
-    // ---- held-target planning --------------------------------------------
-
     /// What the pack is short of a final held count of `target`.
     pub fn shortfall(&self, id: i32, target: i32) -> Option<i32> {
         self.held(id).map(|held| target.saturating_sub(held).max(0))
@@ -183,8 +177,6 @@ impl<'a> Stock<'a> {
         }
         Ok(WithdrawPlan { target, take })
     }
-
-    // ---- slots: the one policy -------------------------------------------
 
     /// Taken pack slots: rows with a positive count.
     pub fn occupied(&self) -> Option<i32> {
@@ -219,8 +211,6 @@ impl<'a> Stock<'a> {
         Self::slots_for(held.saturating_add(take), stackable)
             .saturating_sub(Self::slots_for(held, stackable))
     }
-
-    // ---- forms --------------------------------------------------------------
 
     /// Both obj ids of the item `id` names, whichever form `id` is. An id
     /// the table does not know is its own unnoted form with no note.

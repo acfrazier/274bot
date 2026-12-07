@@ -111,8 +111,6 @@ fn clamp_energy_min(number: f64) -> RunEnergyMin {
     } else if number >= 100.0 {
         RunEnergyMin::Floor(100)
     } else {
-        // Client energy is integral, so ceil preserves the frozen `>= floor`
-        // comparison for fractional values.
         RunEnergyMin::Floor(number.ceil() as i32)
     }
 }

@@ -398,8 +398,6 @@ impl MallocInfoParse {
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn glibc_native_allocator_sample() -> Option<serde_json::Value> {
-    // malloc_info is available since glibc 2.10; the project's Linux release
-    // runtime floor is glibc 2.39. Unlike mallinfo2, it reports every arena.
     let mut buffer = std::ptr::null_mut();
     let mut length = 0;
     // SAFETY: open_memstream initializes the output pointer/length and returns

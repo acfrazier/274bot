@@ -170,9 +170,6 @@ fn missing_search_terms(
 ) -> (usize, usize, usize) {
     let missing = preflights.missing.reservation();
     let missing_route = preflights.missing_route.reservation();
-    // New diagnoses end the current search job before either row cursor can
-    // advance; retain the largest admitted one, since Hint overlay rows can
-    // survive a later, smaller diagnosis.
     let plan_item_rows = required_plan_rows.min(
         missing
             .max_plan_item_rows
@@ -573,8 +570,6 @@ impl RouteSubmission {
         let risk = RiskBytes::measure(request, lease, budget.candidate_capacity)?;
         let basis_avoid_bytes = arc_slice_heap_bytes::<AvoidRect>(budget.avoid_capacity)
             .ok_or(RouteJobError::Budget)?;
-        // Candidate storage is retained across stages. Reserve it once as
-        // input rather than again beside each search's scratch.
         let candidate_bytes = budget
             .candidate_capacity
             .checked_mul(std::mem::size_of::<WorldTile>());

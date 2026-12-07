@@ -86,7 +86,6 @@ fn merge_loc_line(line: &str, row: &mut LocFacts, src: &Sources) {
     if let Some(value) = line.strip_prefix("category=") {
         let value = value.trim();
         if row.category.as_deref().is_some_and(|old| old != value) {
-            // An unusable category cannot accidentally match a fallback handler.
             row.category = Some(String::new());
         } else {
             row.category = Some(value.to_owned());

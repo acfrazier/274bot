@@ -51,8 +51,6 @@ fn bank_operation_tail_group(
         Operation::Pace => BankSeatOperation::Pace,
         Operation::BackpackReady => BankSeatOperation::BackpackReady,
         Operation::Sort => BankSeatOperation::Sort,
-        // Unreachable for current operations: the open and item groups above
-        // cover every other variant, so this arm only guards future additions.
         _ => BankSeatOperation::None,
     }
 }

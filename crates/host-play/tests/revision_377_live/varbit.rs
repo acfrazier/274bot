@@ -16,7 +16,6 @@ const LEVER_TILE: (i32, i32, i32) = (3108, 9745, 0);
 const STAND: (i32, i32, i32) = (3107, 9745, 0);
 // ClientCheatHandler.ts:577-610 takes level,mapsquare-x,mapsquare-z,local-x,local-z.
 const TELEPORT_STAND: &str = "tele 0,48,152,35,17";
-// all.varbit:4881-4884 and all.varp:1129 define a private, untransmitted base.
 const PRIVATE_ID: i32 = 997;
 const PRIVATE_BASE: i32 = 562;
 
@@ -357,7 +356,6 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
             }),
         )?;
 
-        // The first ordinary Pull supplies the observed BEFORE value for the second Pull.
         let before_witness = pull_lever(&mut client, &mut snapshot, &mut pump, 2, &mut log)?;
         let before = candidate(&snapshot, &client, KNOWN_ID, BASE_ID, (1, 1))?;
         if before.value != 1 {

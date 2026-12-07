@@ -103,7 +103,6 @@ impl Run {
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Poll<Result<StepOutcome, ActionError>> {
-        // Finish an in-flight run-off; the step never turns run on.
         if self.run_toggle.is_some() {
             if let Err(error) = std::task::ready!(self.run_off(cx)) {
                 self.policy = None;
@@ -227,8 +226,6 @@ impl Run {
         ) else {
             return Poll::Pending;
         };
-        // The tile beside the NPC on the player's side; the NPC walks away
-        // from it, so the click can arrive exactly.
         let target = WorldTile {
             x: npc.x - (npc.x - here.x).signum(),
             z: npc.z - (npc.z - here.z).signum(),
@@ -289,8 +286,6 @@ impl Run {
             let error = self.retry_error();
             return self.finish(cx, Err(error));
         }
-        // A bounded pass is one progress window. NPC motion alone, including
-        // a walk home, is not progress and must not reset the runner watchdog.
         if self.completed_push
             && self.pushed.is_none()
             && self
@@ -337,8 +332,6 @@ impl Run {
             chat_since: self.chat_since,
             outcome: None,
         }) == Truth::True;
-        // An unconditional settle (All([])) cannot replace the NPC's area
-        // goal. Only a newly observed content signal can end the native run.
         if !settled {
             self.signal_armed = true;
         }

@@ -255,9 +255,6 @@ fn build_quest_fixture(
             }
             (value, false)
         }
-        // No authored hint (released Cook/Sheep/Rune/Romeo/Imp): accept one
-        // explicit operator seed naming the stage varp, recorded below like
-        // every other cheat. Anything else still fails closed.
         None => (
             explicit_stage_seed(extra_vars, stage_varp, request.stage)?,
             true,
@@ -266,8 +263,6 @@ fn build_quest_fixture(
     let mut seed_vars = Vec::with_capacity(extra_vars.len() + 1);
     seed_vars.push((stage_varp, value));
     if used_explicit {
-        // The explicit stage seed is already pushed; re-adding it would trip
-        // the unique-alias check in `build_fixture`.
         seed_vars.extend(
             extra_vars
                 .iter()
@@ -433,8 +428,6 @@ fn push_relog_step(steps: &mut Vec<Step>) {
 }
 
 fn push_tutorial_reseed_step(steps: &mut Vec<Step>) {
-    // The fixture's final relog can reset tutorial to 1 again. The shared
-    // seed already reseeded it before this login, so require a fresh reply.
     steps.push(Step {
         name: "reseed tutorial after the fixture relog",
         kind: StepKind::Repeat {
@@ -593,8 +586,6 @@ fn seed_reset_steps(
         Proof::SideTabAvailable { index: 3 },
     );
     for stat in stats {
-        // Proof::Stat slot 16 means run energy, not Agility. The full
-        // direct-snapshot Await below checks every actual skill slot.
         push(
             "stage qualification skill",
             format!(

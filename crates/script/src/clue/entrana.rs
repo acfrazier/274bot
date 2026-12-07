@@ -311,9 +311,6 @@ impl ClueRuntime {
         if self.stripped.is_empty() {
             return None;
         }
-        // Every listed name is worn again: the frozen list empties and the
-        // caller's own completion step may go out. Read before the attempt, so
-        // a page that came back on its own needs no verb at all.
         if self.stripped.iter().all(|name| worn_name(pages, name)) {
             self.stripped.clear();
             self.restore = None;
@@ -323,7 +320,6 @@ impl ClueRuntime {
         let mut state = match self.restore.take() {
             Some(state) => state,
             None => {
-                // A fresh attempt: the previous one's window is not this one's.
                 self.clock.arm(ENTRANA_WAIT_MS);
                 Restore::default()
             }
@@ -346,11 +342,6 @@ impl ClueRuntime {
             return step;
         }
         Self::settle_sent(pages, state);
-        // The claims: the names this call's posted pack page does not hold
-        // either. One in flight at a time — a claim this call no longer reads as
-        // missing has landed, and one that is still missing was not observed to
-        // land, so this attempt gives up on that name. The next attempt starts
-        // with an empty tried list and claims it again.
         let claim = self
             .stripped
             .iter()
@@ -358,17 +349,10 @@ impl ClueRuntime {
             .cloned();
         match claim {
             Some(name) => self.claim_step(selected, pages, state, name),
-            None if bank_open(pages) => {
-                // Nothing left to claim and the interface is still up: the close
-                // is this call's verb, and the names that did not come back are
-                // read on the call after it.
-                Step {
-                    value: Some(close_verb(self.token)),
-                    carry: true,
-                }
-            }
-            // Nothing left to claim with the interface down: the attempt is
-            // over and the names that are still missing are the named log.
+            None if bank_open(pages) => Step {
+                value: Some(close_verb(self.token)),
+                carry: true,
+            },
             None => Step {
                 value: Some(self.incomplete(pages)),
                 carry: false,
@@ -418,19 +402,12 @@ impl ClueRuntime {
         state: &mut Restore,
         name: String,
     ) -> Step {
-        // The bank this claim needs is the shared approach: the walk to
-        // the nearest stand, the posted booth's own open, and then the
-        // claim itself.
         if let Some(step) = self.bank_approach(&mut state.bank, pages) {
             return Step {
                 carry: step.get("kind").and_then(Value::as_str) != Some("aborted"),
                 value: Some(step),
             };
         }
-        // The frozen make-room deposit, between the open bank and the
-        // claim: a pack that cannot take the withdrawn name banks what
-        // the frozen predicate takes first, so a pack that filled up
-        // over the trail does not make the reclaim wait forever.
         if let Some(step) = self.make_room(selected, state, pages) {
             return Step {
                 value: Some(step),
@@ -472,8 +449,6 @@ impl ClueRuntime {
         state: &mut Restore,
         pages: &dyn Pages,
     ) -> Option<Value> {
-        // The row this attempt's deposit went out for: a page that still holds
-        // it did not observe it land, so this attempt does not send it again.
         if let Some(sent) = state.room_sent.take() {
             if pack_holds_name(pages, &sent) {
                 state.room_tried.push(sent);
@@ -572,20 +547,12 @@ impl ClueRuntime {
                 carry: true,
             };
         }
-        // The unequip pass. The verb repeats while the row stays on the posted
-        // page — the host fails closed on an item that is already gone — and a
-        // whole window of that is the frozen `still holding …` line with a
-        // fresh attempt behind it.
         if let Some(worn) = pick_worn(selected, pages) {
             return self.unequip_step(&worn);
         }
-        // The deposit pass selects every posted pack row in a restricted
-        // category, whether it was just unequipped or was already carried.
         if let Some(name) = pick_pack_restricted(selected, pages) {
             return self.deposit_step(pages, &name, state);
         }
-        // The exit: the interface closes once while it is up, and then the row's
-        // own arms run for the rest of the step.
         if bank_open(pages) {
             return Step {
                 value: Some(close_verb(self.token)),
@@ -668,8 +635,6 @@ impl ClueRuntime {
             }
             return None;
         }
-        // A closed bank after a proved open starts another restore claim
-        // cycle; unchanged closed evidence before success stays latched.
         if bank.opened {
             bank.opened = false;
             bank.open_issued = false;
@@ -722,9 +687,6 @@ impl ClueRuntime {
             }
             None
         } else if booth_arrival(booth, pages) == Arrival::Arrived {
-            // Older compatibility pages do not carry the native-only
-            // approach projection. Keep their existing admission rule,
-            // but still latch and bound the one open request.
             bank.open_issued = true;
             self.clock.arm(crate::bank::compat::BANK_READY_MS);
             Some(open_booth_verb(booth, self.token))

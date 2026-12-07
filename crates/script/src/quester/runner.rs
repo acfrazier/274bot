@@ -40,8 +40,6 @@ use self::reasons::*;
 use self::status_fields::*;
 use self::trace::*;
 
-// A read has at most three transactions (each can emit at most one row
-// click). Adoption consumes a transaction too, but never adds a click.
 const JOURNAL_READ_ATTEMPTS: u8 = 3;
 const JOURNAL_RETRY_QUIET_TICKS: u64 = 3;
 /// Completed steps one tick may carry into the next settle, read and selection.
@@ -159,13 +157,9 @@ fn npc_in_scene(tick: &NativeTick<'_>, index: u16) -> bool {
     }
 }
 
-// Continue drains a single progress read may spend on chat pages no step
-// owns, and the active time they may take together. A page that reopens past
-// either parks with its root and text.
 const JOURNAL_CONTINUE_DRAINS: u8 = 3;
 const JOURNAL_DRAIN_WINDOW: Duration = Duration::from_secs(30);
 const QUEUE_QUEST_STATUS_WAIT: Duration = Duration::from_secs(30);
-// Pair admission uses the broker's ten-minute inactivity budget in active time.
 const PAIR_ADMISSION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const JOURNAL_RETRY_LIMIT_BUSY: &str =
     "journal read retry limit reached (journal remained busy during read)";

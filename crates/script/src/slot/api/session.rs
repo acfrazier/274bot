@@ -30,7 +30,6 @@ impl SlotScript {
             GatherSeat::AwaitingAdmission { user_input, .. }
             | GatherSeat::Preparing { user_input, .. } => *user_input = true,
             GatherSeat::Running { .. } => {
-                // The Gatherer blocks `manual-movement`, as for a cancelled walk.
                 self.signal_api_gather(|script| script.user_input());
             }
         }
@@ -302,8 +301,6 @@ impl SlotScript {
                 self.pending_logs.push(error);
             }
         }
-        // Unfinished packets remain contained by PreparationResult/ScriptOwner.
-        // Dropping a JoinHandle never waits in the host pump.
         let _ = catch_unwind(AssertUnwindSafe(|| drop(seat)));
     }
 

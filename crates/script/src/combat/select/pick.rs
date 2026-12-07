@@ -148,11 +148,6 @@ fn pick_npc(
     seed: u64,
     filter: NpcPick<'_>,
 ) -> Option<ActorRef> {
-    // Walk to the stand first: a target near the stand is not
-    // engageable from wherever the player happens to be, and a
-    // melee click from outside its walls or fence never lands. The stand
-    // gates starting an engagement: an NPC that already hits the bot needs
-    // neither the stand nor a route, because it reached the bot.
     if !filter.attackers_only && stand_pending(request, frame) {
         return None;
     }
@@ -194,9 +189,6 @@ fn pick_reach<'a>(
     executable_style: Style,
     filter: &NpcPick<'_>,
 ) -> Option<Option<&'a api::query::ReachQueryView>> {
-    // Melee uses the posted reach flood when it starts at the
-    // network tile. A stale posted flood gives no pick this poll.
-    // Only a missing flood keeps straight-line picks.
     if filter.unlisted {
         return Some(crate::reach_rules::flood::live(
             frame.reach,
@@ -279,9 +271,6 @@ fn candidate_distance(
     route_steps: Option<u32>,
 ) -> u64 {
     if filter.attackers_only {
-        // The NPC that attacked last comes first: it holds the single-way
-        // lock, because every other NPC is refused while it attacks. Then
-        // the NPC in combat with the bot, then the nearest to the bot.
         let age = filter
             .evidence
             .map_or(0, |set| evidence_age(set, frame.tick, actor));
@@ -365,7 +354,6 @@ pub fn single_way_attacker(
             .filter(|threat| actor_attackable(frame, threat.actor))
             .max_by_key(|threat| strongest_key(threat, frame.tick))
             .map(|threat| threat.actor),
-        // The exact actor is the only legal target: a refusal never retargets.
         Target::Attacker { npcs: false, .. } | Target::Player { .. } | Target::ExactNpc { .. } => {
             None
         }

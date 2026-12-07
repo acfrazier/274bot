@@ -41,8 +41,6 @@ pub(crate) enum ClientAdapterObjectShape {
     ModalCloseState,
     ModalCloseObservation,
     ItemIconPixels,
-    // Posted-snapshot objects (`runtime/snapshot.rs`): built from these templates so every row
-    // is born with fast properties.
     SnapshotFacts,
     SnapshotModalTexts,
     SnapshotWidgetRow,
@@ -196,26 +194,19 @@ pub(super) fn action<'s>(
     let snapshot = snapshot(scope)?;
     let facts = property(scope, snapshot, "client_adapter")?;
     match method.as_str() {
-        // The trimmed text, once the client is attached.
         "sayPublic" => say_public(scope, facts, arg0),
-        // The posted continue component, when there is one.
         "continueDialog" => continue_dialog(scope, facts),
-        // Whether any main or chat modal is open.
         "closeModal" => {
             let main = modal_id(scope, snapshot, "main_modal_id")?;
             let chat = modal_id(scope, snapshot, "chat_modal_id")?;
             Ok(v8::Boolean::new(scope, main != -1.0 || chat != -1.0).into())
         }
-        // The world tile of a scene-local tile, when the scene is posted and
-        // contains it.
         "walkTo" => walk_to_tile(scope, snapshot, arg0, arg1),
-        // Whether a count dialog is open and the count is a non-negative i32.
         "answerCountDialog" => {
             let valid = matches!(js_i32(scope, arg0)?, Some(value) if value >= 0);
             let open = bool_property(scope, snapshot, "count_dialog_open")?;
             Ok(v8::Boolean::new(scope, valid && open).into())
         }
-        // The combat-tab button that selects the style, once the tab is posted.
         "selectCombatMode" => select_combat_mode(scope, snapshot, facts, arg0),
         other => Err(format!("unsupported ClientAdapter action: {other}")),
     }

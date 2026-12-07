@@ -9,10 +9,8 @@ use scenario::{
 };
 use std::io::Write;
 
-// Selected 377 content: pack/loc.pack and maps/m52_51.jm2 (0 52 4).
 const CRATE_ID: i32 = 356;
 const CRATE_TILE: (i32, i32, i32) = (3380, 3268, 0);
-// Outside the fighting rings, inside the selected Duel Arena challenge zone.
 const START_TILES: [(i32, i32, i32); 2] = [(3383, 3269, 0), (3383, 3270, 0)];
 
 pub(super) struct Peer {
@@ -279,7 +277,6 @@ fn player_option_row<'a>(
 
 #[test]
 fn recorded_player_menu_selects_the_exact_partner_not_a_leftover() {
-    // Recorded client row format, with account names anonymized.
     let rows = [
         "Trade with @whi@Earlier 0@yel@ (level-3)",
         "Trade with @whi@Partner 0@yel@ (level-3)",
@@ -390,7 +387,6 @@ fn observe(
         for peer in peers.iter_mut() {
             peer.tick();
         }
-        // Retain the pointer. The client, not this test, rebuilds the rows.
         peers[0].render();
         runner.tick(&mut peers[0].client);
         match runner.status() {
@@ -468,7 +464,6 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
                 peer.snapshot.tile() == Some((3220, 3220, 0)) && peer.snapshot.scene_state() == 2
             })
         })?;
-        // A clean relog publishes the mainland appearance after the tutorial fixture.
         for peer in &mut peers {
             let ifaces = Arc::clone(&peer.client.ifaces);
             if !interact::logout(&mut peer.client, ifaces.as_slice()) {

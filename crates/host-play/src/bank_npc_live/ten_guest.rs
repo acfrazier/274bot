@@ -157,8 +157,6 @@ pub fn live_ten_guest_shared_bank_pick_full_retry_burst() {
 
 /// Installs the Sherlock holder card when JS is compiled in; otherwise the native Gatherer card.
 fn install_holder_card() -> script::CompiledId {
-    // Keep Sherlock as the full-build holder. Without JS, the real Gatherer
-    // card's empty settings bag below supplies its compiled defaults.
     #[cfg(feature = "js")]
     script_js::install_cards()
         .expect("install canonical Sherlock card for native preparation burst");

@@ -46,8 +46,6 @@ impl ScenarioRunner {
                 .script_receipts
                 .iter()
                 .any(|row| row.starts_with(prefix)),
-            // Freshness needs the runner's pre-send baseline; a bare
-            // snapshot check would accept a stale matching line.
             Proof::WorldSpeedChanged { ms } => self.speed_chat_baseline.is_some_and(|baseline| {
                 crate::quest_fast::tick_speed_confirmed(&self.snapshot, baseline, ms)
             }),

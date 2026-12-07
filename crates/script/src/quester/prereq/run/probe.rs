@@ -68,7 +68,6 @@ impl PrereqRun {
                 .iter()
                 .any(|entry| entry.crossing.takeoff != self.gate.crossing.takeoff);
         let here = cx.snapshot().here().map(|here| here.value);
-        // Settle an in-flight candidate walk before binding its receipt goal.
         let candidates = Candidates::of(alternatives, &handle);
         let settled = self.settled_crossing(row, here, candidates);
         if let Some(crossing) = settled {
@@ -265,7 +264,6 @@ impl PrereqRun {
                 drop(run);
                 self.begin_probe_page(actions, cx, row)
             }
-            // Movement alone is not pass evidence; retain its initial tile watermark.
             ProbeReply::Keep(current) => {
                 self.phase = Phase::Probe {
                     run,
@@ -452,7 +450,6 @@ impl PrereqRun {
                 StepOutcome::Continue
             }
             Err(ActionError::BudgetExhausted) => {
-                // The op was accepted; never click it again on a transition limit.
                 self.phase = Phase::ProbeDrain(ChatDrive::unstarted(true));
                 StepOutcome::Pending
             }

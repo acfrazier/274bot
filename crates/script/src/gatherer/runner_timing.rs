@@ -78,8 +78,6 @@ impl Gatherer {
         spec: CycleSpec,
         cx: &crate::native::ActionContext<'_>,
     ) -> TickCycle {
-        // A parked cycle carries the facts of the method it served; one resource can span methods with
-        // different tick behaviour (delayed against immediate yield), so only an identical spec may continue.
         let parked = self
             .parked_cycle
             .take()

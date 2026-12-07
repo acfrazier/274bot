@@ -22,7 +22,6 @@ fn stderr_stays_usable_after_a_host_log_line() {
         api::hostlog::Level::Error,
         "reviewer probe line"
     );
-    // Give a lazily started writer time to run.
     std::thread::sleep(Duration::from_millis(500));
     let flush = probe("io::stderr().flush()", || {
         let _ = std::io::stderr().flush();

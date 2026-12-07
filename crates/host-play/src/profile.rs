@@ -136,7 +136,6 @@ pub struct ServerProfile {
     class: ProfileClass,
     client: Arc<ClientSessionProfile>,
     cache: CacheAvailability,
-    // Keeps owned packs/snapshot alive across every clone and bot.
     runtime_cache: Option<Arc<client::unpack::PreparedRuntimeCache>>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
     game_data_status: GameDataStatus,
@@ -301,8 +300,6 @@ impl ServerProfile {
 
 fn require_bot_operation(revision: ClientRevision) -> Result<(), String> {
     match revision {
-        // Resource and selected-fact gates remain mandatory for every admitted
-        // revision. Future revisions must make an explicit dispatch choice.
         ClientRevision::R274 | ClientRevision::R289 | ClientRevision::R377 => Ok(()),
     }
 }

@@ -153,8 +153,6 @@ pub(super) fn walk_arrived(cx: &ActionContext<'_>, target: WorldTile, radius: i3
     let Some(here) = snapshot.here() else {
         return false;
     };
-    // Frozen bank walks use anchor arrival even when reach is unknown.
-    // A booth click still needs the separate live operation-approach check.
     let unavailable = api::query::ReachQueryView::unavailable();
     api::query::is_arrived(here.value, target, radius, || match snapshot.reach() {
         Some(reach) => reach.value,

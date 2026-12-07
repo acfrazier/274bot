@@ -60,7 +60,6 @@ pub(in crate::session) fn apply_path_camera(client: &mut Client, sampled: Option
     let (yaw, v) = nav_planner::camera::ease_yaw(client.orbit_camera_yaw, target, hold.vel);
     hold.vel = v;
     client.orbit_camera_yaw = yaw;
-    // Keycam must not also integrate our ease velocity.
     client.orbit_camera_yaw_velocity = 0;
 }
 

@@ -33,9 +33,6 @@ pub fn bootstrap_v8_platform() -> Result<(), LoadIsolateError> {
 /// Hand V8 its ICU data and platform, once per process. One worker thread
 /// and idle-task support, as every release before.
 fn initialize_v8(platform: v8::UniqueRef<v8::Platform>) {
-    // The data crate tracks the ICU release of the pinned `v8`; a mismatch
-    // leaves `Intl`, locale formatting and time zones without data, which V8
-    // answers by aborting the process on first use.
     v8::icu::set_common_data_78(deno_core_icudata::ICU_DATA)
         .expect("the embedded ICU data matches the ICU release V8 was built with");
     v8::V8::initialize_platform(platform.make_shared());
@@ -50,8 +47,6 @@ fn on_process_main_thread() -> bool {
     }
     #[cfg(not(target_os = "linux"))]
     {
-        // Other supported targets' Rust process entry names its main thread.
-        // An unknown name refuses bootstrap rather than initializing too late.
         std::thread::current().name() == Some("main")
     }
 }

@@ -106,7 +106,6 @@ pub(crate) fn draw_canvas(
         apply_drag(ui, scale);
         return Some((min, max));
     }
-    // Vertical wheel zooms toward the cursor. Horizontal wheel still pans.
     handle_wheel(ui, min, scale, size);
     Some((min, max))
 }
@@ -125,7 +124,6 @@ fn canvas_child(
     let size = ui.content_region_avail();
     ui.invisible_button("##walkto-hit", size);
     let (min, max) = (origin, [origin[0] + size[0], origin[1] + size[1]]);
-    // A town list open over the canvas takes its clicks and wheel.
     hit.hovered = !area.covered && ui.is_mouse_hovering_rect(min, max);
     if hit.hovered
         && ui.is_mouse_clicked(MouseButton::Left)
@@ -149,8 +147,6 @@ fn canvas_child(
     let colors = overlay_colors(&layers_nav);
     let here_tile = focused_tile(draw.session);
     let here = here_tile.map(tile_to_world);
-    // Only an armed walk draws the dest cross; a pending selection
-    // keeps its own outline (`pending_highlight`).
     let dest_tile = draw.session.map_desk.walk_dest();
     let dest = dest_tile.map(tile_to_world);
     paint_overlay(
@@ -222,8 +218,6 @@ fn paint_overlay(
     } else {
         Vec::new()
     };
-    // Empty demand (layer off or no seeds) releases the flood cache; close uses
-    // `release_map_leases`.
     let floods = flood_sets_for_ref(draw.world, &seeds);
     if paint.layers.flood {
         if let (Some(h), Some(d)) = (paint.here, paint.dest) {

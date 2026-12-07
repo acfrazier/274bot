@@ -116,9 +116,6 @@ fn declarations_list_exactly_the_registered_members_with_their_signatures() {
         "declared in luau-api-v2.d.luau but not registered: {extra:?}"
     );
     for (path, signature) in &registered {
-        // The runtime names `Tile` for a tile argument whose `level` may be
-        // missing (`api.route.inspect`); the declarations name that input
-        // type `TileInput`, and keep `Tile` for the tiles that are returned.
         let declared = declared[path].replace("TileInput", "Tile");
         assert_eq!(
             &declared, signature,
@@ -164,7 +161,6 @@ fn the_reference_lists_exactly_the_registered_members_with_their_call_classes() 
             .get(member)
             .unwrap_or_else(|| panic!("the reference lists api.{member}, which does not exist"));
         assert!(listed.insert(member), "api.{member} is listed twice");
-        // The status table has no class column: its rows all read.
         let class = match cells.get(1).copied() {
             Some("Read") => Some(Kind::Read),
             Some("Request") => Some(Kind::Request),
@@ -274,8 +270,6 @@ fn the_declared_setting_types_and_fields_are_the_ones_that_the_reader_accepts() 
         "the declarations list optional fields"
     );
     for field in every_field {
-        // An accepted field may still fail for its value or its type; only an
-        // unknown field is the failure that proves the declaration wrong.
         let source = setting(&format!("type = \"string\", default = \"a\", {field} = 1"));
         let outcome = read_manifest(&source).err().map(|error| error.code());
         assert_ne!(

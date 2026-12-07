@@ -295,9 +295,6 @@ pub(crate) fn require_members_guards(
             errors.push(unresolved_source_error(edge, &candidates));
             continue;
         };
-        // The shared source interpreter proves directional paths as well as
-        // leading guards. Its witness is exact-edge-bound and was recorded
-        // only after observable gate conversion, never guessed from an op name.
         if audit.proves_member_path(edge) {
             continue;
         }

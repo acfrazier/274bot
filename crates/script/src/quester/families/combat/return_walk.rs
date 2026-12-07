@@ -50,7 +50,6 @@ impl CombatRun {
             return self.rebegin_combat(cx, true);
         }
         match settle_walk(&mut self.return_recovery, receipt, &cx.tick.cx) {
-            // The episode sends its fresh plan from `retry_return_to_stand` on a later tick.
             Poll::Pending => Poll::Pending,
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
             Poll::Ready(Ok(_)) => self.rebegin_combat(cx, true),
@@ -72,7 +71,6 @@ impl CombatRun {
         };
         match crate::native::defer_budget(self.begin_return_to_stand(stand, attempt, cx)) {
             Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-            // A tick that spent its event sends the same attempt on the next one.
             Poll::Pending | Poll::Ready(Ok(())) => Poll::Pending,
         }
     }

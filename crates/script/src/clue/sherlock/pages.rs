@@ -98,8 +98,6 @@ impl Pages for SherlockPages<'_> {
                 .flatten()
                 .find(|action| action.eq_ignore_ascii_case("Use-quickly"))
                 .map(String::as_str),
-            // Native pages always carry the approach projection; the reach
-            // flood itself never crosses the lens.
             approach_present: true,
             approach: None,
         };
@@ -251,8 +249,6 @@ impl Pages for SherlockPages<'_> {
             return;
         };
         for (index, option) in snapshot.chat_options().iter().enumerate() {
-            // The empty rows keep the original 1-based slots so a dropped row
-            // does not renumber the ones around it.
             if !option.text.is_empty() && f(Some(index as i32 + 1), &option.text).is_break() {
                 break;
             }
@@ -294,9 +290,6 @@ impl Pages for SherlockPages<'_> {
     }
 
     fn observe_chat_death(&self, _latch: &mut crate::native::death::DeathLatch) -> bool {
-        // Native death authority is the typed `death_observed` argument the
-        // card passes to `next_native`; the machine never runs the
-        // compatibility chat scan on a native call.
         false
     }
 }

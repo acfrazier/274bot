@@ -150,8 +150,6 @@ fn status_reads_return_the_lent_frame() {
         ]
     );
 
-    // An unknown tile is no value and a missing name is nil. The next frame
-    // is read, not a copy of the first.
     let mut later = snapshot(8);
     later.ingame = false;
     assert_eq!(tick(&mut *run, &later), LentOutcome::Accepted);
@@ -248,7 +246,6 @@ fn settings_read_the_bag_with_js_v2_fallbacks() {
     assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
     assert_eq!(run.drain_logs(), expected, "tick entry");
 
-    // A posted bag replaces the bag of the Start.
     let mut posted = settings();
     posted.insert("name".to_owned(), serde_json::json!("bob"));
     run.post_settings_bag(&posted);
@@ -331,7 +328,6 @@ fn walk_to_queues_one_walk_row_and_resumes_with_its_outcome() {
         }
     ));
 
-    // No outcome yet: the invocation stays suspended and logs nothing.
     let mut waiting = snapshot(2);
     waiting.user_move_intent_seq = 4;
     assert_eq!(tick(&mut *run, &waiting), LentOutcome::Accepted);
@@ -415,8 +411,6 @@ fn walk_near_reports_a_failed_outcome_and_a_manual_cancel() {
         )]
     );
 
-    // The tick ran to its end, so the next tick starts a new walk. A manual
-    // movement after the request cancels it with the typed reason.
     assert_eq!(tick(&mut *run, &snapshot(3)), LentOutcome::Accepted);
     let id = walk_id(&queued_walk(&*run));
     let mut moved = snapshot(4);
@@ -567,7 +561,6 @@ fn the_vm_exposes_exactly_the_binding_table() {
     );
     let logged = run.drain_logs();
     let mut names = logged[0].split(',').map(str::to_owned).collect::<Vec<_>>();
-    // The `__test` tree exists only in builds with the test hooks.
     names.retain(|name| !name.starts_with("__test."));
     assert_eq!(names, expected, "rule T8: no hidden binding");
 }
@@ -1168,7 +1161,6 @@ fn combat_fight_queues_typed_start_and_resumes_with_combat_outcomes() {
     assert!(req2.fallback_spells);
     assert_eq!(req2.area.len(), 2);
 
-    // Manual movement revokes the combat seat with AbortReason::UserInput.
     let results2 = [seat_result(
         id2,
         2,
@@ -1224,7 +1216,6 @@ fn combat_fight_queues_typed_start_and_resumes_with_combat_outcomes() {
     assert_eq!(req4.target, TargetSpec::Player(Arc::from("bob")));
     assert!(req4.pvp);
 
-    // Session reset aborts the awaited fight with the CombatOutcome abort shape.
     run.reset_session_work(None);
     assert_eq!(tick(&mut *run, &snapshot(5)), LentOutcome::Accepted);
     assert_eq!(run.drain_logs(), ["fourth\taborted\treset"]);
@@ -1468,7 +1459,6 @@ fn quest_status_reads_lent_rows_and_matches_shared_error_contract() {
         &["api.questStatus: game input is lent only to tick and onPaint"],
     );
 
-    // L4c Test 3: `quest_statuses: None` in the lent frame returns `quest-tab-unbound`.
     assert_eq!(tick(&mut *run, &snapshot(10)), LentOutcome::Accepted);
     let logs = run.drain_logs();
     assert_eq!(logs[0], "a\tfalse\tnil\tnil\tquest-tab-unbound");
@@ -1482,7 +1472,6 @@ fn quest_status_reads_lent_rows_and_matches_shared_error_contract() {
         ],
     );
 
-    // L4c Test 4: an empty `Some(&[])` returns `not-on-tab`.
     assert_eq!(
         tick_with(
             &mut *run,
@@ -1497,7 +1486,6 @@ fn quest_status_reads_lent_rows_and_matches_shared_error_contract() {
     let logs = run.drain_logs();
     assert_eq!(logs[0], "a\tfalse\tnil\tnil\tnot-on-tab");
 
-    // First legal row wins with ASCII folding and `as_of_sequence == snap_tick`.
     let rows = [
         QuestStatusInput {
             name: "Cook's Assistant",

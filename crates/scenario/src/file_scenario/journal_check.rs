@@ -224,8 +224,6 @@ fn record_matches(record: &JournalRecord, matcher: MatcherRef<'_>, exact: Exactn
                     before.map(|item| item.id),
                     after.map(|item| item.id),
                 )
-                // A delta needs an observed prior state; an unknown packet
-                // baseline is never read as an empty slot.
                 && inventory_delta_matches(
                     matcher.delta.as_ref(),
                     *baseline,
@@ -651,9 +649,6 @@ pub(super) fn var_check(
     journal: &FileJournal,
     session: u64,
 ) -> Result<Option<Vec<u64>>, String> {
-    // A seed, server_var or relog releases the provider; varp packets it did
-    // not observe may have changed the value, so only a record after the
-    // newest gap is a current witness.
     let floor = journal.packet_gap_serial(RecordKind::Varp).unwrap_or(0);
     let latest = journal
         .records_after(RecordKind::Varp, floor)

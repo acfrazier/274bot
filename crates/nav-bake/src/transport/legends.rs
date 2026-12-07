@@ -31,7 +31,6 @@ const LEGENDS_GATE_LOCATIONS: [GateLoc; 2] = [
     },
 ];
 
-// Trees roll after five ticks; bushes roll after three ticks.
 const JUNGLE_LOCS: [JungleLoc; 5] = [
     JungleLoc {
         name: "kharazi_jungle_tree_logs",
@@ -206,7 +205,6 @@ fn gate_edges(
         bump(skipped, SKIP_GATE_CONFIG, 1);
         return;
     };
-    // Varp 139 is not sent to the live client. Require typed progress evidence.
     let Ok(quest_gates) = QuestGates::new([QuestGate::Window(api::selected::StageWindow {
         quest: quest.quest.clone(),
         signal: quest.signal.clone(),

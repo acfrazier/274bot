@@ -20,7 +20,6 @@ fn main() {
         "catalog-watch-{}",
         std::process::id()
     ));
-    // Isolate mutable stores while retaining the explicitly selected catalog.
     if let Some(root) = catalog_root {
         stores.set_catalog_root(&root);
     }

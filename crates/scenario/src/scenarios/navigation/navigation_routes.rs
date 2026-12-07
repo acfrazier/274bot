@@ -4,7 +4,6 @@ use super::*;
 /// `transport-heavy.routes.json` / boat table so we hit walk, stairs,
 /// doors, Karamja fare, slashable web, and gnome glider. Teleports off.
 pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
-    // HARD COMMUTE-14-R
     (
         "Seers bank → RockCrab field",
         WorldTile {
@@ -18,7 +17,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // HARD WALK-5-4
     (
         "Taverley → Rellekka",
         WorldTile {
@@ -32,7 +30,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // HARD WALK-3-10
     (
         "Ardougne → Yanille",
         WorldTile {
@@ -46,7 +43,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // HARD BOT-ClueSolver-8-6 (stairs, upstairs houses)
     (
         "Falador house → Rimmington house",
         WorldTile {
@@ -60,7 +56,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 1,
         },
     ),
-    // Boat: Port Sarim seaman (npc 378 @ 3026,3217) 30-coin fare → Musa dock.
     (
         "Port Sarim → Musa Point",
         WorldTile {
@@ -74,7 +69,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // Boat back: customs officer @ 2955,3146.
     (
         "Musa Point → Port Sarim",
         WorldTile {
@@ -102,7 +96,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // TH-glider-gandius-hub (varp grandtree >= 160).
     (
         "Gandius glider → Grand Tree hub",
         WorldTile {
@@ -116,7 +109,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 3,
         },
     ),
-    // TH-glider-hub-karhewo.
     (
         "Grand Tree hub → Kar-Hewo",
         WorldTile {
@@ -130,7 +122,6 @@ pub(crate) const NAV_ROUTES: &[(&str, WorldTile, WorldTile)] = &[
             level: 0,
         },
     ),
-    // Live door we just proved.
     (
         "Catherby range-house door",
         WorldTile {

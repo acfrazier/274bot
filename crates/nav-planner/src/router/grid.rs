@@ -4,11 +4,6 @@ use std::collections::{BinaryHeap, HashMap};
 use crate::grid::{DoorEdge, StepGrid};
 use crate::tile::{chebyshev, Tile};
 
-// ---------------------------------------------------------------------------
-// Legacy step-grid A* (the pre-Task-13 router), retained for fixture
-// compatibility. Production travel uses the collision+transport router.
-// ---------------------------------------------------------------------------
-
 /// One leg of a step-grid route: a walk segment or a door crossing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GridLeg {
@@ -101,7 +96,6 @@ pub fn find_on_grid(grid: &StepGrid, from: Tile, to: Tile) -> Result<GridRoute, 
 /// start tile is reached, and that tile is already the last element of the
 /// final walk segment.
 fn reconstruct_on_grid(cur: Tile, came_from: &HashMap<Tile, GridBack>) -> Vec<GridLeg> {
-    // Walk tiles accumulated in reverse order (cur-side first).
     let mut walk_rev = vec![cur];
     let mut t = cur;
     let mut legs_rev: Vec<GridLeg> = Vec::new();
@@ -120,7 +114,6 @@ fn reconstruct_on_grid(cur: Tile, came_from: &HashMap<Tile, GridBack>) -> Vec<Gr
                     from: d.from,
                     to: d.to,
                 });
-                // The next walk segment runs up to this door's `from`.
                 walk_rev = vec![d.from];
                 t = d.from;
             }

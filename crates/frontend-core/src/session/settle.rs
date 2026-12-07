@@ -71,8 +71,6 @@ impl<Io> OperatorSession<Io> {
         let member = pending.member.clone();
         let (newest, committed) = self.settle_durable_rows(op, durable, &member);
         if pending.copy_abandoned {
-            // The copy wait already failed. Still reconcile a late writer's
-            // durable result, but do not deliver or announce a second result.
             if result.is_err() {
                 if let Some(vault) = self.vault_for_write() {
                     for (name, durable) in newest {
@@ -96,8 +94,6 @@ impl<Io> OperatorSession<Io> {
             newest,
         };
         let settings = self.settle_write_result(&mut settlement);
-        // The Remember row with a run takes its own delivery path and
-        // never reports through the settings queues.
         if let Some(settings) = settings {
             self.record_settled_write(&mut settlement, report, settings);
         }
@@ -112,8 +108,6 @@ impl<Io> OperatorSession<Io> {
         durable: Vec<(String, Option<Profile>)>,
         member: &str,
     ) -> (Vec<(String, Option<Profile>)>, Option<Profile>) {
-        // Profiles whose newest queued write this is: only those may be put
-        // back on failure, so an older failure cannot undo a newer edit.
         let mut newest = Vec::new();
         let mut committed = None;
         for (name, durable) in durable {
@@ -125,7 +119,6 @@ impl<Io> OperatorSession<Io> {
                 self.durable.remove(&name);
                 newest.push((name, durable));
             } else if let Some(held) = self.durable.get_mut(&name) {
-                // A newer write is still queued: track what is durable now.
                 held.clone_from(&durable);
             }
         }
@@ -171,7 +164,6 @@ impl<Io> OperatorSession<Io> {
         let settles_successfully = settlement.result.is_ok()
             && !settlement.pending.copy_abandoned
             && (!settlement.superseded || own_setting);
-        // Audit lines use the writer's pre-commit value and the committed row.
         let setting_log = if settles_successfully {
             setting_log_for(
                 settlement.script_settings_log.take(),
@@ -190,8 +182,6 @@ impl<Io> OperatorSession<Io> {
         } else {
             None
         };
-        // Form saves use this operation's commit result, even when a later
-        // write in the same commit also updates the profile.
         let tracked = self.saves.tracks(settlement.op);
         let durable_row = settlement.committed.is_some();
         let commit_error = settlement
@@ -221,7 +211,6 @@ impl<Io> OperatorSession<Io> {
         self.operations
             .set(settlement.op, &settlement.member, Outcome::CANCELLED);
         if facts.tracked {
-            // Reported once, through the write that owns the row.
             let result = match facts.commit_error {
                 Some(error) => SaveResult::failed(WriteFailure::new(
                     settlement.op,
@@ -288,9 +277,6 @@ impl<Io> OperatorSession<Io> {
         if self.remember_row(settlement) {
             return None;
         }
-        // Operation IDs order profile saves across commits, not just
-        // within a writer batch. A late memory completion must never
-        // re-arm a mode the operator has since cancelled.
         let delivery = if matches!(&settlement.pending.mirror.0, ArmMirrorKind::Memory(_))
             && !settlement
                 .newest
@@ -337,9 +323,6 @@ impl<Io> OperatorSession<Io> {
     ) -> SettingsResult {
         let op = settlement.op;
         let tracked = self.saves.tracks(op);
-        // A failed memory toggle put the arm ahead of the restored
-        // durable row: pull it back so the next handshake sends the
-        // restored value, never the refused one.
         let reset_lowmem = match &settlement.pending.mirror.0 {
             ArmMirrorKind::Memory(_) => settlement
                 .newest

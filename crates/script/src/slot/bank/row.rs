@@ -241,17 +241,11 @@ impl Job {
                 Job::ResumeTransfer { kind, handle }
             }
             Job::ReturnWalk { walk, deadline } => {
-                // The old logical walk belongs to the dropped session. Retain
-                // the trip's return cursor and deadline, then revalidate a
-                // fresh follow.
                 drop(walk);
                 Job::Return {
                     deadline: Some(deadline),
                 }
             }
-            // A sort keeps its progress: the resumed machine sees the dropped
-            // bank session and settles as a closed-bank round with the moves
-            // it already sent.
             Job::Sort(handle) | Job::ResumeSort { handle, .. } => Job::ResumeSort { kind, handle },
             job => job,
         }

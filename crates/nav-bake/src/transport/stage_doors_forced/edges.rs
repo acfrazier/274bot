@@ -125,8 +125,6 @@ pub(in super::super) fn forced_move_edges(
     }
     let mut locs: Vec<_> = content.positions.keys().copied().collect();
     locs.sort_unstable();
-    // Existing dedicated producers retain their explicitly supported classes.
-    // Their edges are not duplicated by the newly inferred class producer.
     let covered = covered_shortcuts(graph);
     for id in locs {
         let Some(Some(loc_facts)) = facts.locs.get(&id) else {
@@ -375,9 +373,6 @@ impl<'a> EdgeScan<'a> {
             return false;
         }
         let gated = motion.gate_read && has_requirement(&motion.base.needs);
-        // Ungated evidence is useful only when a supported,
-        // straight-line forced walk crosses a barrier that
-        // ordinary route expansion cannot cross.
         if !gated
             && (tool.is_some()
                 || !motion.straight_line(&handler.body)

@@ -90,8 +90,6 @@ impl Session {
         if self.preferences_ready {
             return;
         }
-        // The core adopts the durable snapshot into the draw policy, the
-        // bake gate and the Quester source before the panel's own view does.
         self.follow_core_preferences();
         let Ok(document) = self.preferences.document() else {
             return;
@@ -228,9 +226,6 @@ impl Session {
         let Some(document) = document else {
             return;
         };
-        // The server revision the next session binds with follows a durable
-        // value another process saved (while this panel has no choice of its
-        // own pending and no profile is bound).
         let durable = document
             .get("server_revision")
             .and_then(serde_json::Value::as_u64)
@@ -268,7 +263,6 @@ impl Session {
             .iter_mut()
             .find(|shown| shown.path == member.path && shown.owner == member.owner)
         {
-            // A newer request's failure already shows: it stays.
             Some(shown) if shown.request > request => {}
             Some(shown) => {
                 shown.request = request;

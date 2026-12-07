@@ -40,8 +40,6 @@ fn frame_pumps_inner(
     let wrote_shots = pump_shots(state);
     pump_record(state);
     state.session.pump_status();
-    // Memory completion retires Play before the asynchronous encoder finishes.
-    // Keep polling that owner even when no benchmark or live runner can tick.
     if state.record.is_finalizing()
         || terminal_failure
             .lock()
@@ -82,7 +80,6 @@ fn pump_memory_run(
     let result = run.poll(&state.session.core);
     match result {
         Ok(true) => {
-            // Quit joins workers before the GPU window and driver close.
             state.session.retire_play();
             if !state.record.is_finalizing() {
                 eprintln!("PASS: memory panel observation complete");
@@ -136,8 +133,6 @@ fn pump_live_run(
         wrote_shots,
     );
     if let Some(code) = live_exit_code(live, failure.as_deref()) {
-        // Keep submitting UI frames until the supervisor reports its
-        // terminal outcome, without waiting for a writer on this thread.
         if code == 1 {
             if let Some(msg) = failure.as_deref().or_else(|| live.failure()) {
                 eprintln!("FAIL: {msg}");
@@ -169,8 +164,6 @@ pub(super) fn ui_frame(
     if frame_pumps(state, terminal_failure) {
         return true;
     }
-    // F12 enqueues one shot per rising edge. Harness runs keep their own keys: a manual
-    // shot during `--smoke` would pass the watch early.
     if state.live.is_none() && ui.is_key_pressed_with_repeat(Key::F12, false) {
         enqueue_manual_shot(state);
     }

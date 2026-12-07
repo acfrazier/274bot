@@ -63,9 +63,6 @@ impl Session {
         if let Ok(document) = self.preferences.document() {
             self.clear_cached_nav_members(&document);
             self.adopt_panel_preferences(&document);
-            // Every later durable version rebases the panel-owned members over the new document,
-            // keeping pending previews. Focus changes rebase too, so the controls show the saved
-            // document at once.
             if self.preferences_ready {
                 let version = self
                     .preferences
@@ -78,9 +75,6 @@ impl Session {
                     self.rebase_panel_members();
                 }
             }
-            // Startup selection is a between-command effect. Lazy policy
-            // reads may adopt preferences, but must not replace a command's
-            // captured profile or map context.
             if self.startup_focus_pending.is_some() && self.core.prepare_startup() {
                 if let Some(focus) = self.startup_focus_pending.take() {
                     self.apply_startup_focus(focus);
@@ -234,8 +228,6 @@ impl Session {
     fn apply_launch_effect(&mut self, effect: LaunchEffect) {
         match effect {
             LaunchEffect::ServerRevision(revision) => {
-                // A profile bound while the save was pending keeps what it
-                // bound with: the revision changes only for the next session.
                 if self.launcher.bound().is_none() {
                     self.ui.server_revision = revision;
                     self.launcher.bump_generation();
@@ -255,7 +247,6 @@ impl Session {
         effect: Option<LaunchEffect>,
     ) -> Result<PanelSubmit, String> {
         let member = self.build_panel_member(path, value.clone(), effect.as_ref());
-        // A new write of the member is the action that resolves its failure.
         self.clear_resolved_member_failures(&member);
         self.pending_panel_members.push(member.clone());
         let patch = match PreferencePatch::member(path, value) {
@@ -266,7 +257,6 @@ impl Session {
             }
         };
         if patch.is_empty() {
-            // The document already holds the value: there is nothing to wait for.
             self.pending_panel_members
                 .retain(|pending| pending.request != member.request);
             if let Some(effect) = effect {

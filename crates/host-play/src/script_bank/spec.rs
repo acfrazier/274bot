@@ -43,8 +43,6 @@ impl WorkFamilySpec for BankPickSpec {
     }
 }
 
-// Keep only scalar ticket data in seam state. The WorkTicket marker contains
-// a function pointer, so reconstruct its exact type for each service operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BankPickTicketRef {
     pub(crate) identity: WorkIdentity,

@@ -123,7 +123,6 @@ fn mage_teller_metadata(facts: &api::named_banks::NamedBankFacts) -> Result<(), 
     let npc = definition
         .npc
         .ok_or("Mage Arena bank definition has no teller NPC")?;
-    // Native dialogue comes from the packed access, not catalogue wording.
     if npc.name != MAGE_NPC_NAME || npc.op != "Talk-to" {
         return Err(format!(
             "unexpected Mage Arena teller metadata: npc={npc:?}"
@@ -268,8 +267,6 @@ fn save_teller_evidence(
             color: PngColor::Rgba,
             sidecar: Some(sidecar),
         })),
-        // Render needs the client, so its failure is reported inline; the
-        // sidecar still lands with the error recorded, as before.
         Err(error) => Err(write_failure_sidecar(sidecar, &error)),
     }
 }
@@ -312,9 +309,6 @@ fn teller_frame(client: &mut Client, shared: &Mutex<TellerLive>, account: &str) 
             }
         }
     }
-    // The driver loop already polls `capture_written` under the cell
-    // deadline; this marks it only once the background writer has the PNG
-    // and sidecar durable, which is the bounded cell-end flush.
     poll_teller_capture(shared);
 }
 

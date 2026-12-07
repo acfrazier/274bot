@@ -1,9 +1,5 @@
 //! Crossing directions and landing tiles of straight wall doors.
 
-// ---------------------------------------------------------------------------
-// Doors.
-// ---------------------------------------------------------------------------
-
 use super::*;
 
 /// `DoorDir` for a placement angle (0=west, 1=north, 2=east, 3=south —

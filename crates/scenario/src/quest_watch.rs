@@ -560,8 +560,6 @@ fn push_bank_proof_steps(
             budget_ticks: 200,
         },
     });
-    // Close the bank before the relog: a logout press behind the open
-    // bank modal can be swallowed once, and the runner never re-presses.
     steps.push(Step {
         name: "close the bank",
         kind: StepKind::Perform {

@@ -65,8 +65,6 @@ impl Planner<'_> {
                 "provision withdrawal exceeds the bank batch",
             )));
         }
-        // An admitted tier need keeps its primary name while live stock can
-        // select another id. Dispatch validates the chosen id and name.
         let name = if id == item {
             Arc::clone(name)
         } else {

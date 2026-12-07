@@ -128,8 +128,6 @@ impl<R> GameplaySeat<R> {
                         && !result.authority_revoked
                 }) =>
             {
-                // A new post-completion push is a root action. Rows emitted
-                // before a same-batch terminal pinned their lease at ingress.
                 Ok(root_admission())
             }
             EmissionSource::Owner(_)

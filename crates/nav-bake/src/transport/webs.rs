@@ -153,8 +153,6 @@ pub(super) fn slash_weapon_ids(content_root: &Path, objs: &HashMap<String, i32>)
     ids
 }
 
-// Web footprint traversal retains its existing behavior in this wall-door
-// correction; webs are not shape-0 wall doors and need separate validation.
 pub(super) fn web_far_side(
     at: WorldTile,
     dir: DoorDir,

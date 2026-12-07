@@ -116,7 +116,6 @@ impl NavBot {
         } else {
             None
         };
-        // At most one advisory is current: the one the slot last queued.
         for kind in [from_ticket, from_pending].into_iter().flatten() {
             if let RouteDemandKind::Advisory {
                 authority,
@@ -298,8 +297,6 @@ impl NavBot {
         allow_teleports: bool,
         outcome: RouteOutcome,
     ) {
-        // Superseded workers and aborted/restarted runs keep a newer
-        // route_generation. A late NoPath for the same dest must not publish.
         if self.route_generation != generation {
             log_walk_arm_bot(|| {
                 format!(
@@ -356,8 +353,6 @@ impl NavBot {
                         self.note_no_path(generation, request_id, to, radius, allow_teleports);
                     }
                 }
-                // The retained route belongs to the previous request. A later
-                // request for this failed destination must be allowed to retry.
                 self.requested_route = None;
                 return;
             }

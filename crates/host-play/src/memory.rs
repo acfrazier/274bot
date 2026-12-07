@@ -131,8 +131,6 @@ fn update_stable_all_ingame(
     if ready == wanted {
         let since = *all_ready_since.get_or_insert(now);
         if all_ingame.is_none() && now.duration_since(since) >= READY_SETTLE {
-            // Record when the stable interval began, not the end of the
-            // settle hold.
             *all_ingame = Some(since);
         }
     } else {

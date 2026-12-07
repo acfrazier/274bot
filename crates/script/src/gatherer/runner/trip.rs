@@ -367,8 +367,6 @@ impl Gatherer {
     }
 
     fn validate_trip(&mut self, tick: &mut NativeTick<'_>) {
-        // V-resume derives the observed tool after the core's settled
-        // Close and Wear steps, before the resource-return boundary.
         if self.needs_validate {
             return;
         }
@@ -397,8 +395,6 @@ impl Gatherer {
             crate::acquire::run::plan_current(&request, &tick.cx)
         };
         let plan = match planned {
-            // A chained supply request must close the already-open bank even
-            // when no transfer or wear is left to do.
             Ok(AcquireVerdict::Satisfied) => AcquirePlan::empty(),
             Ok(AcquireVerdict::Plan(plan)) => plan,
             Ok(AcquireVerdict::Blocked(block)) => {

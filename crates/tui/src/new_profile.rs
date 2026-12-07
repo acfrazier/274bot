@@ -67,7 +67,6 @@ impl NewProfileView {
         let width = usize::from(popup_width.saturating_sub(2));
         let field_width = width.saturating_sub(11);
         let lines = self.form_lines(field_width);
-        // Keep the full refusal and save notice above the fixed footer.
         let extra_error_rows = self.error.as_deref().map_or(0, |error| {
             wrapped_rows(error, width.max(1)).saturating_sub(1)
         });

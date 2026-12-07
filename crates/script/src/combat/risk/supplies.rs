@@ -510,7 +510,6 @@ fn apply_event(
     let (hit_zero, hit_positive) = if event.kind == EventKind::Attack {
         let positive = hit / (f64::from(event.amount) + 1.0);
         let zero = 1.0 - hit + positive;
-        // One division, one subtraction, one addition in the event kernel.
         add_visits(visits, 3)?;
         (zero, positive)
     } else {

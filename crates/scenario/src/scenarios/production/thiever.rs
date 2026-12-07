@@ -8,8 +8,6 @@ const THIEVER_INJECT: &[ScriptSettingInject] = &[
         id: "loot",
         value: ScriptInjectValue::Str(""),
     },
-    // Catalog food name comes from the selected loadout. The matching
-    // fixture loadout is posted only at harness catalog Start.
     ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Memory food"),
@@ -132,7 +130,6 @@ const THIEVER_NO_BANK_INJECT: &[ScriptSettingInject] = &[
         id: "loot",
         value: ScriptInjectValue::Str(""),
     },
-    // Same fixture loadout as `thiever`: it names Lobster as the food.
     ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Memory food"),

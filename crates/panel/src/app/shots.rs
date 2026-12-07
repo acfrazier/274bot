@@ -62,8 +62,6 @@ fn manual_shot_snapshot(
 }
 
 fn shot_evidence_writer() -> &'static frontend_core::live::EvidenceWriter {
-    // Process ownership prevents Drop from joining a blocked writer on the
-    // UI thread. The readback permit admits only one raw image to this path.
     static WRITER: std::sync::LazyLock<frontend_core::live::EvidenceWriter> =
         std::sync::LazyLock::new(|| {
             frontend_core::live::EvidenceWriter::with_config(

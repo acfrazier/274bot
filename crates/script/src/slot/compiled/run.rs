@@ -179,8 +179,6 @@ impl CompiledRun {
                     },
                 },
             };
-            // Take the queue back even after a card panic, then let SlotScript
-            // revoke/discard it before the host can drain any partial effects.
             let result = catch_unwind(AssertUnwindSafe(|| self.script.tick(&mut tick)));
             let interacts = tick.frame.compiled.interacts.take();
             (result, interacts)

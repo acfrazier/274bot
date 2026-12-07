@@ -55,7 +55,6 @@ impl BakeWriter {
 
     /// Receipt the checkpoint recorded for `key`, if it is complete.
     pub fn completed_receipt(&self, key: UnitKey) -> Option<PayloadReceipt> {
-        // Verified completed units remain sorted as holes are regenerated.
         let completed = self.checkpoint.completed.as_slice();
         completed
             .binary_search_by(|unit| unit.key.cmp(&key))
@@ -85,8 +84,6 @@ impl BakeWriter {
             return Ok(false);
         };
         self.validate_unit(key, payload)?;
-        // The manifest parent sync commits the catalogue payload rename after
-        // the payload file-data sync.
         self.write_counted(
             &self.partial.join(unit_relative_path(key)?),
             payload,
@@ -142,7 +139,6 @@ impl BakeWriter {
             return Ok(false);
         };
         if matches!(key, UnitKey::Terrain { .. }) {
-            // Windows requires a writable handle to flush file buffers.
             OpenOptions::new()
                 .write(true)
                 .open(self.partial.join(unit_relative_path(key)?))?
@@ -267,9 +263,7 @@ impl BakeWriter {
             .map_err(|_| MapCacheError::Map(MapError::Path))?;
         let mut components = relative.components();
         match (components.next(), components.next(), components.next()) {
-            (None, None, None) => {
-                // The checkpoint parent sync commits the new terrain directory.
-            }
+            (None, None, None) => {}
             (Some(Component::Normal(name)), None, None) if name == "terrain" => {
                 self.pending_image_terrain_parent = true;
             }
@@ -394,12 +388,6 @@ impl BakeWriter {
         if !self.checkpoint_dirty {
             return Ok(());
         }
-        // Each PNG file is synced before complete_unit records its receipt.
-        // Sync changed tile directories and new parents from children upward.
-        // The checkpoint parent sync also commits the new terrain directory.
-        // A queued cancellation can drop the cursor without another step.
-        // Treat it like a crash: resume verifies this durable batch, then
-        // verifies or regenerates every uncheckpointed tile before publication.
         self.sync_image_directories()?;
         let bytes = self.checkpoint.encode()?;
         self.write_counted(&self.partial.join("checkpoint.json"), &bytes, true)?;
@@ -452,9 +440,6 @@ impl BakeWriter {
                 "incomplete map artifact",
             )));
         }
-        // A catalogue's completion manifest commits its single payload in this
-        // invocation. A publishing checkpoint would be immediately superseded.
-        // Cancellation and incomplete work still persist their checkpoint above.
         if matches!(self.identity, ArtifactIdentity::Image(_)) {
             self.checkpoint.stage = BakeStage::Publishing;
             self.checkpoint_dirty = true;

@@ -61,9 +61,6 @@ pub(super) fn dispatch_open_booth(
         ),
         _ => false,
     };
-    // The interaction supersedes any earlier scripted walk.
-    // Cancel after validation/dispatch only: rejected or malformed requests
-    // must not disturb an armed route.
     if accepted {
         retire_logical_walk(
             owner_slot,
@@ -117,9 +114,6 @@ pub(super) fn dispatch_deposit(
     name: &str,
     id: Option<i32>,
 ) -> bool {
-    // The content's Deposit All operation moves every held copy of this item,
-    // including copies in other inventory slots. A selected id takes only that
-    // item type, never another row of the same name.
     let mut found = None;
     for item in context.snapshot.bank_side() {
         if !deposit_matches(context, item, name, id) {
@@ -166,8 +160,6 @@ pub(super) fn dispatch_bank_drag(
     snapshot: &GameSnapshot,
     args: BankDragArgs,
 ) -> bool {
-    // The exact posted bank row in the same bank session; the api re-checks
-    // the grid and the target slot before sending.
     if !bank_session_matches(snapshot, args.bank_generation) {
         return false;
     }
@@ -186,9 +178,6 @@ pub(super) fn dispatch_shop_button(
     snapshot: &GameSnapshot,
     args: ShopButtonArgs<'_>,
 ) -> bool {
-    // Sell acts on the shop's own player pack and Buy on its stock: never the
-    // other container, never the backpack. The exact posted row must still be
-    // there (no same-name fallback), then the api op re-resolves and sends it.
     let rows: &[api::snapshot::ItemView] = if args.kind == "sell" {
         &snapshot.shop().player
     } else {
@@ -227,8 +216,6 @@ pub(super) fn dispatch_make_panel(
     component: i32,
     operation: i32,
 ) -> bool {
-    // Anvil/main skill-multi identity only. Do not fall back to
-    // another same-name row, the backpack, or a count dialog.
     let Some(item) = find_exact_item(snapshot.main_make(), id, item_slot, component) else {
         return false;
     };
@@ -302,9 +289,6 @@ pub(super) fn dispatch_loc(
     action: String,
     id: Option<i32>,
 ) -> bool {
-    // Selected `id` must match a current row at this tile. Do not fall back
-    // to another co-located loc. Absent id keeps the previous first-row
-    // coordinate match.
     let Some(loc) = context
         .snapshot
         .locs()
@@ -476,9 +460,6 @@ pub(super) fn dispatch_open_stand(
         "npc" => open_stand_npc(ix, context.snapshot, tile, name, stand_op),
         _ => false,
     };
-    // The interaction supersedes any earlier scripted walk.
-    // Cancel after validation/dispatch only: rejected or malformed requests
-    // must not disturb an armed route.
     if accepted {
         retire_logical_walk(
             owner_slot,

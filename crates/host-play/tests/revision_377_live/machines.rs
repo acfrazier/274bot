@@ -513,7 +513,6 @@ impl LiveState {
             }
             return Ok(());
         }
-        // Establish the poison owner's clean-prefix observation before poisoning.
         if matches!(self.case, Case::Eat | Case::Cure)
             && self
                 .ready_tick

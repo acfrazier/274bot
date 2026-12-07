@@ -171,8 +171,6 @@ fn loc_actions(loc: &SceneRow) -> Vec<&str> {
 }
 
 pub(super) fn selected_stall(locs: &[SceneRow]) -> Option<SelectedLoc> {
-    // `select_baker_stall` only takes the pinned loc id, so only those rows
-    // are viewed.
     let pinned: Vec<&SceneRow> = locs
         .iter()
         .filter(|loc| loc.id == BAKER_STALL.loc_id)

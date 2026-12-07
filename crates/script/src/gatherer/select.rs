@@ -35,10 +35,7 @@ const MAX_AVOID: usize = 8;
 const HAZARD_WAIT_TICKS: u64 = 60;
 const NO_NPC_INDEX: i32 = -1;
 pub const RESOURCE_APPROACH_RADIUS: u16 = 1;
-// NPC_INFO streams nearby actors, not every NPC in the 104-tile map build.
-// The selected 289 engine uses a 15-tile Chebyshev view radius.
 const NPC_VIEW_RADIUS: u32 = 15;
-// Leave enough view margin for the resource observation walk settlement.
 const OBSERVATION_RADIUS: i32 = NPC_VIEW_RADIUS as i32 - RESOURCE_APPROACH_RADIUS as i32;
 const OBSERVATION_WIDTH: i32 = OBSERVATION_RADIUS * 2 + 1;
 const OBSERVATION_WINDOW_TICKS: u64 = 100;

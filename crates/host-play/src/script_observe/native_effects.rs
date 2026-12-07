@@ -413,8 +413,6 @@ pub(super) fn deliver_native_walk_end(slot: &mut script::SlotScript, bot: &mut N
     let Some(owner) = bot.native_walk.as_ref() else {
         return;
     };
-    // Compatibility walks and native actions can reuse request ids. Only
-    // the current route generation can complete the owner's walk.
     if !owner.live()
         || bot.walk_outcome_seq == 0
         || bot.native_receipt_seq == bot.walk_outcome_seq

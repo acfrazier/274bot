@@ -280,8 +280,6 @@ impl NativeMachine for Slide {
             return self.closed(cx, tick);
         }
         self.seen_open = true;
-        // The rows are read straight from the borrowed widget items: no
-        // per-poll buffer.
         self.board_turn(cx, tick, &view)
     }
 

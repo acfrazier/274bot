@@ -99,8 +99,6 @@ impl WalkGuard {
                 };
                 match self.tables.food(row.def.id) {
                     Some(food) => food.message_delay.is_some(),
-                    // Not food of the table: the cure fruit, which locks as a
-                    // drink does.
                     None => true,
                 }
             }
@@ -142,7 +140,6 @@ impl WalkGuard {
         let Some(food) = self.tables.food(self.eat_id) else {
             return Some(eat::Outcome::NoHeal);
         };
-        // The server runs the click in the tick after its send.
         match eat::heal(self.eat_hp, hp, since.saturating_sub(1), food) {
             eat::Heal::Pending => None,
             eat::Heal::Rose => Some(eat::Outcome::Healed),
@@ -222,8 +219,6 @@ impl WalkGuard {
         if let Some(choice) = &eat_choice {
             self.eat_basis = choice.basis;
         }
-        // Emergency: the old one-volley line, or the bite's critical floor
-        // when the damage that can land before it takes effect is more.
         let lines = select::lines(danger, stats.hp_max).with_poison(poison_fire);
         if (danger != Some(0) || poison_fire > 0)
             && stats.hp

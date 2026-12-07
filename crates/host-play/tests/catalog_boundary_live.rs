@@ -583,8 +583,6 @@ fn prepare_catalog_card(
 
     let scenario_settings = scenario::settings_inject_map(scenario_inject).unwrap_or_default();
     let explicit = explicit_settings(&card.settings_schema)?;
-    // Required order for this controlled proof: schema defaults, scenario
-    // injections, then explicit one-cell settings. Nothing is persisted.
     let settings = script::merge_bag(&card.settings_schema, &scenario_settings, Some(&explicit));
     let siblings = script_js::resolve_sibling_modules(
         &card.path,
@@ -1250,7 +1248,6 @@ mod tests {
         assert!(witness(CoreCase::BoneBurier, &baseline, observations)
             .qualify()
             .is_ok());
-        // An inventory rise without the observed bank transfer is insufficient.
         assert!(witness(
             CoreCase::BoneBurier,
             &baseline,
@@ -1348,7 +1345,6 @@ mod tests {
         let mut further = chicken_bank_obs(FALADOR_CHICKENS, &[], &[], 108);
         further.bank_generation = 2;
 
-        // No Feather drop is needed for the guaranteed Bones bank trip.
         assert!(witness(
             CoreCase::ChickenKillerBank,
             &baseline,
@@ -1446,7 +1442,6 @@ mod tests {
         .qualify()
         .is_err());
 
-        // XP earned before the return cannot qualify as further combat.
         let mut xp_before_return = returned.clone();
         xp_before_return.xp.insert("strength".into(), 108);
         assert!(witness(
@@ -1457,7 +1452,6 @@ mod tests {
         .qualify()
         .is_err());
 
-        // A fabricated closed snapshot without a new modal generation is stale.
         let mut unclosed_return = returned.clone();
         unclosed_return.bank_generation = deposited.bank_generation;
         let mut unclosed_further = further.clone();
@@ -1738,7 +1732,6 @@ mod tests {
         )
         .qualify()
         .is_err());
-        // Stale bank rows and a changed bank session cannot prove transfer.
         deposited.bank_loaded = false;
         assert!(witness(
             CoreCase::BankFletcher,
@@ -3082,11 +3075,6 @@ export default class NativeStop extends LoopingBot {{
             obj_names: None,
             compiled: script::CompiledTick::default(),
         };
-        // Isolate setup (V8 platform + compile) is the slow part under load:
-        // it shares nothing with the stop tick. Wait for the real Starting →
-        // Running transition on its own bounded deadline (steady-state setup
-        // is well under a second; the wait exits the moment the slot runs),
-        // then give the stop tick itself a fresh, tight deadline.
         let setup_deadline = Instant::now() + Duration::from_secs(30);
         while slot.state() == script::RunState::Starting && slot.lifecycle_receipt().is_none() {
             slot.on_game_tick(&mut ctx);
@@ -4029,7 +4017,6 @@ export default class NativeStop extends LoopingBot {{
                 .is_err()
         );
 
-        // A fabricated closed snapshot without a new modal generation is stale.
         let mut unclosed_return = returned.clone();
         unclosed_return.bank_generation = deposited.bank_generation;
         let mut unclosed_further = further.clone();
@@ -4373,7 +4360,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_err());
 
-            // A fabricated closed snapshot without a new modal generation is stale.
             let mut unclosed_return = returned.clone();
             unclosed_return.bank_generation = deposited.bank_generation;
             let mut unclosed_further = further.clone();
@@ -9269,7 +9255,6 @@ export default class NativeStop extends LoopingBot {{
             true,
             Some(5),
         );
-        // Death frame may still carry local target / combat flags on the corpse.
         let mut corpse_npc = combat_npc(5, "Guard", 0, true, ARDY_THIEVER_STAND);
         corpse_npc.animation = 401;
         let death = combat_obs(
@@ -9318,7 +9303,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // Genuine continued work: second living target after the defeat.
         let second_life = combat_obs(
             ARDY_THIEVER_STAND,
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
@@ -9469,8 +9453,6 @@ export default class NativeStop extends LoopingBot {{
             ROCK_CRAB_SAFE_STAND.0 - BASE.0,
             ROCK_CRAB_SAFE_STAND.1 - BASE.1,
         );
-        // One published frame: a real client with the local player on the
-        // stand and the given `(slot, type, world tile, face target)` NPCs.
         type NpcRow = (usize, usize, (i32, i32, i32), i32);
         let frame = |npcs: &[NpcRow]| {
             let mut client = Client::new(ClientConfig {
@@ -9512,7 +9494,6 @@ export default class NativeStop extends LoopingBot {{
                     r#type: Some(*type_id),
                     ..Default::default()
                 };
-                // The actor tile is un-scaled from these pixel coords.
                 npc.entity.x = (tile.0 - BASE.0) * 128 + npc.entity.size * 64;
                 npc.entity.z = (tile.1 - BASE.1) * 128 + npc.entity.size * 64;
                 npc.entity.combat_cycle = client.loop_cycle + 10;
@@ -9524,8 +9505,6 @@ export default class NativeStop extends LoopingBot {{
             }
             client.npc_count = npcs.len() as i32;
             client.bump_gens(ServerProt::NPC_INFO);
-            // One frame per tick: the local player's own update moves the
-            // player family, which is what publishes `self_slot`.
             client.bump_gens(ServerProt::PLAYER_INFO);
             let mut snapshot = GameSnapshot::new();
             snapshot.rebuild(&client);
@@ -9535,8 +9514,6 @@ export default class NativeStop extends LoopingBot {{
         let names = ObjNames::default();
         let spec = combat_spec(CoreCase::RockCrab).expect("rock crab combat spec");
 
-        // The scoped rock is 19 tiles from the stand: outside the combat
-        // window, inside the supported field.
         let dormant =
             Observation::from_snapshot(&frame(&[(7, NPC_ROCKS, ROCK_CRAB_SPOT, -1)]), &names);
         assert!(dormant.dormant_rocks_seen, "{dormant:?}");
@@ -9549,9 +9526,6 @@ export default class NativeStop extends LoopingBot {{
         assert_eq!(rock.tile, ROCK_CRAB_SPOT);
         assert_eq!(rock.distance, 19);
 
-        // The rock wakes on its own slot and walks the stand's way: the
-        // projection sees the crab, and the cycle already holds the rock's
-        // identity from the earlier frame.
         let woke = Observation::from_snapshot(
             &frame(&[(
                 7,
@@ -9574,8 +9548,6 @@ export default class NativeStop extends LoopingBot {{
         cycle.observe(spec, &dormant, &woke);
         assert!(cycle.activated, "{cycle:?}");
 
-        // A crab that was never projected as a rock cannot qualify on its own,
-        // even while it fights the local player.
         let stranger = Observation::from_snapshot(
             &frame(&[
                 (7, NPC_ROCKS, ROCK_CRAB_SPOT, -1),
@@ -10811,10 +10783,6 @@ export default class NativeStop extends LoopingBot {{
             CoreCase::Firemaker,
             CoreCase::FiremakerOak,
         ] {
-            // ClimbingBoots is deliberately absent from this loop: it asserts
-            // catalog support for 100ad/8e7, and the card only exists from the
-            // 964 reference (see
-            // climbing_boots_injects_match_the_frozen_reference_card_schema).
             validate_case_catalog(case, CATALOG_COMMIT_A).unwrap();
             validate_case_catalog(case, CATALOG_COMMIT_B).unwrap();
         }
@@ -10897,8 +10865,6 @@ export default class NativeStop extends LoopingBot {{
             assert_eq!(spec.projectile, Some(r289_item_id("bronze_arrow")));
         }
 
-        // A melee loadout, a low Ranged level, or a missing half of the ranged
-        // pair must all refuse the Start baseline.
         let crab_baseline = branch_obs(
             ROCK_CRAB_SAFE_STAND,
             &[(r289_item_id("lobster"), ROCK_CRAB_FOOD)],
@@ -10939,8 +10905,6 @@ export default class NativeStop extends LoopingBot {{
         awake_rocks.dormant_rocks_seen = false;
         assert!(validate_case_baseline(crab_case, &awake_rocks).is_err());
 
-        // Rocks into a crab, rapid mode, and a stack that actually shrinks: the
-        // real sweep branch qualifies.
         let rocks = ROCK_CRAB_SPOT;
         let first = branch_obs(
             ROCK_CRAB_SAFE_STAND,
@@ -10988,9 +10952,6 @@ export default class NativeStop extends LoopingBot {{
                 .is_ok()
         );
 
-        // The witness only accumulates positive transitions, so a flaw has to
-        // hold in every observed frame — a later frame that restores the
-        // transition would mask a real false positive.
         fn flawed(
             first: &Observation,
             defeat: &Observation,
@@ -11003,7 +10964,6 @@ export default class NativeStop extends LoopingBot {{
             frames
         }
 
-        // Strength XP instead of Ranged: the melee substitution this cell excludes.
         let melee_xp = flawed(&first, &defeat, &|frame| {
             frame.xp.insert("strength".into(), 40);
             frame.xp.insert("ranged".into(), 0);
@@ -11011,14 +10971,12 @@ export default class NativeStop extends LoopingBot {{
         assert!(witness(crab_case, &crab_baseline, melee_xp.iter())
             .qualify()
             .is_err());
-        // A non-rapid combat mode never proves the source selected `rapid`.
         let slow_mode = flawed(&first, &defeat, &|frame| {
             frame.varps.insert(COMBAT_MODE_VARP, 0);
         });
         assert!(witness(crab_case, &crab_baseline, slow_mode.iter())
             .qualify()
             .is_err());
-        // A stack that never shrinks is carried ammunition, not an arrow fired.
         let no_spend = flawed(&first, &defeat, &|frame| {
             frame
                 .equipment_ids
@@ -11028,7 +10986,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_err());
 
-        // AutoFighter's Guard branch shares the ranged witness, not the crab one.
         let guard_baseline = branch_obs(
             ARDY_THIEVER_STAND,
             &[(r289_item_id("trout"), AUTO_FIGHTER_FOOD)],
@@ -11074,8 +11031,6 @@ export default class NativeStop extends LoopingBot {{
         );
         validate_case_baseline(case, &baseline).unwrap();
 
-        // A weapon with no special, a shield-only kit, or an already-armed bar
-        // cannot start this branch.
         let mut scimitar = baseline.clone();
         scimitar.equipment_ids.clear();
         scimitar
@@ -11131,9 +11086,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_ok());
 
-        // A queued bar with no payment, or a payment with no arming, fails: the
-        // flaw has to hold in every frame, because the witness only accumulates
-        // positive transitions.
         let armed_but_unpaid = |frame: &mut Observation| {
             frame.varps.insert(SA_ARMED_VARP, SA_ARMED_VALUE);
             frame.varps.insert(SA_ENERGY_VARP, 1000);
@@ -11195,8 +11147,6 @@ export default class NativeStop extends LoopingBot {{
         );
         validate_case_baseline(case, &baseline).unwrap();
 
-        // A seeded two-dose flask, a pre-existing boost, or a mage kit is not a
-        // prepared potion branch.
         let mut seeded_dose = baseline.clone();
         seeded_dose.item_ids.insert(r289_item_id("2dose2attack"), 1);
         assert!(validate_case_baseline(case, &seeded_dose).is_err());
@@ -11254,9 +11204,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_ok());
 
-        // A dose with no boost, and a boost with no dose, both fail: the flaw has
-        // to hold in every frame, because the witness only accumulates positive
-        // transitions.
         let no_boost = |frame: &mut Observation| {
             frame.effective_levels.insert("attack".into(), 40);
         };
@@ -11413,7 +11360,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // Warrior name is the Yanille identity; Tower must keep Chaos druid.
         let mut warrior_first = tower_first.clone();
         warrior_first.npc_facts = vec![combat_npc(
             2,
@@ -11434,7 +11380,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Style XP without selected loot cannot qualify the tower cell.
         let mut no_loot = tower_second;
         no_loot.item_ids.remove(&r289_item_id("unidentified_guam"));
         assert!(witness(
@@ -11518,7 +11463,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // Non-warrior Chaos druid identity fails Yanille.
         let mut plain_first = yanille_first;
         plain_first.npc_facts = vec![combat_npc(
             3,
@@ -11633,11 +11577,9 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // Steal alone is the Flee core shape; Fight needs the kill.
         assert!(witness(CoreCase::ArdyCakesFight, &cakes_base, [&stolen])
             .qualify()
             .is_err());
-        // Landing on the Flee kite tile fails this branch.
         let mut fled = killed.clone();
         fled.tile = Some(ARDY_FLEE_TILE);
         assert!(witness(
@@ -11647,7 +11589,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Chocolate cake is not stall food.
         let mut wrong = stolen;
         wrong.item_ids.insert(r289_item_id("chocolate_cake"), 1);
         assert!(witness(
@@ -11778,7 +11719,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // Flee kite before the kill fails the Fight branch even if banking completes.
         let mut fled_mid = fight;
         fled_mid.tile = Some(ARDY_FLEE_TILE);
         assert!(witness(
@@ -11795,7 +11735,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Bank cycle without a kill is the Flee cell, not Fight.
         assert!(witness(
             CoreCase::ArdyThieverFight,
             &thiever_base,
@@ -11804,8 +11743,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // The prepared Guard fight can finish before the first pickpocket:
-        // the kill counts from Start.
         let stall_fight = ardy_fight_obs(
             ARDY_CAKES_STAND,
             &[(r289_item_id("cake"), 1)],
@@ -11845,7 +11782,6 @@ export default class NativeStop extends LoopingBot {{
                 .qualify()
                 .is_ok()
         );
-        // The Flee kite counts from Start too, even before the first coins.
         let mut fled_early = stall_fight.clone();
         fled_early.tile = Some(ARDY_FLEE_TILE);
         assert!(witness(
@@ -11862,7 +11798,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A kill still has to be followed by coins and their deposit.
         assert!(witness(
             CoreCase::ArdyThieverFight,
             &thiever_base,
@@ -11870,8 +11805,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Coins from the dead Guard's drop, picked up with no Thieving XP, are
-        // not a pickpocket: the bank cycle on them does not qualify.
         let mut looted = stall_kill.clone();
         looted.item_ids.insert(r289_item_id("coins"), 30);
         assert!(witness(
@@ -12067,8 +12000,6 @@ export default class NativeStop extends LoopingBot {{
                                  candidate_bank_food: i32,
                                  candidate_generation: u64,
                                  candidate_loaded: bool| {
-            // The live baseline deliberately has no loaded bank rows even
-            // though the native seed has stocked the server-side bank.
             let baseline = bank_obs(
                 case,
                 GREEN_DRAGON_FIELD,
@@ -12188,7 +12119,6 @@ export default class NativeStop extends LoopingBot {{
     }
 
     fn bank_cells_require_their_own_deposit_restock_close_return_and_further_work_checks() {
-        // --- auto_fighter_bank: `banking=Auto`, East Ardougne, trout restock.
         let case = CoreCase::parse("auto_fighter_bank").expect("bank case registered");
         assert_eq!(case.card_name(), "AutoFighter");
         let baseline = bank_obs(
@@ -12208,8 +12138,6 @@ export default class NativeStop extends LoopingBot {{
             },
         );
         validate_case_baseline(case, &baseline).unwrap();
-        // The class item has to be a looted Guard drop: seeded Bones fail the
-        // baseline (mirrors moss_giant_bank's seeded bones).
         let mut seeded_loot = baseline.clone();
         seeded_loot.item_ids.insert(r289_item_id("bones"), 1);
         assert!(validate_case_baseline(case, &seeded_loot).is_err());
@@ -12257,9 +12185,6 @@ export default class NativeStop extends LoopingBot {{
                 open: false,
             },
         );
-        // The kill's guaranteed Bones land in the pack: burial is off, the
-        // class only exists because the script looted it, and
-        // `bankAtLootSlots=1` ends the trip on it.
         let looted = bank_obs(
             case,
             ARDY_THIEVER_STAND,
@@ -12359,8 +12284,6 @@ export default class NativeStop extends LoopingBot {{
                 open: false,
             },
         );
-        // The live trip: looted Bones, fresh East Ardougne deposit, trout
-        // restock, close, return and further Strength XP.
         let trip = witness(
             case,
             &baseline,
@@ -12372,7 +12295,6 @@ export default class NativeStop extends LoopingBot {{
         if let Err(error) = trip.qualify() {
             panic!("looted Bones banked at East Ardougne must qualify: {error}");
         }
-        // The bank never took the pack stock: no deposit, nothing to qualify.
         assert!(witness(
             case,
             &baseline,
@@ -12380,8 +12302,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A bank whose class stock appears without the pack ever holding one
-        // has no kill-fed loot behind it and fails the core witness.
         let phantom_bank = bank_obs(
             case,
             ARDOUGNE_EAST_BANK,
@@ -12413,8 +12333,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A bank that only ever opened (readiness/seed) fails: same pack loot,
-        // no deposit move, no close, no return.
         let open_only = bank_obs(
             case,
             ARDOUGNE_EAST_BANK,
@@ -12441,7 +12359,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A loaded booth away from the card's own bank fails the cell.
         let wrong_bank = bank_obs(
             case,
             ARDY_THIEVER_STAND,
@@ -12474,7 +12391,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // The return without further work is not a completed trip.
         assert!(witness(
             case,
             &baseline,
@@ -12482,8 +12398,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A Guard drop outside the card's injected `loot=[Bones]` is not the
-        // trip's loot: looting and banking iron ore cannot stand in for it.
         let with_ore = |obs: &Observation| {
             let mut obs = obs.clone();
             if let Some(count) = obs.item_ids.remove(&r289_item_id("bones")) {
@@ -12503,7 +12417,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_err());
 
-        // --- moss_giant_bank: food-gone trip end, Ardougne West, lobster restock.
         let case = CoreCase::parse("moss_giant_bank").expect("bank case registered");
         assert_eq!(case.card_name(), "MossGiant");
         let baseline = bank_obs(
@@ -12669,7 +12582,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // A trip with no close/return is not the declared bank round trip.
         assert!(witness(
             case,
             &baseline,
@@ -12677,7 +12589,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Depositing without restocking the card's food line fails the cell.
         let loot_only_bank = bank_obs(
             case,
             MOSS_GIANT_BANK,
@@ -12713,7 +12624,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // --- hill_giant_bank: `lootSlots=1` trip end, Varrock West, trout restock.
         let case = CoreCase::parse("hill_giant_bank").expect("bank case registered");
         assert_eq!(case.card_name(), "HillGiant");
         let baseline = bank_obs(
@@ -12901,7 +12811,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // A banked drop with no return to the pit is incomplete.
         assert!(witness(
             case,
             &baseline,
@@ -12909,7 +12818,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Every pit spot is a legitimate return; a surface bank tile is not.
         let mut surface_return = returned;
         surface_return.tile = Some(HILL_GIANT_BANK);
         assert!(witness(
@@ -12928,7 +12836,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // --- chaos_druid_bank: `prepare-trip` end, Edgeville booth and trapdoor.
         let case = CoreCase::parse("chaos_druid_bank").expect("bank case registered");
         assert_eq!(case.card_name(), "ChaosDruidKiller");
         let baseline = bank_obs(
@@ -13090,7 +12997,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // Depositing the pack but never withdrawing the food back fails.
         let no_restock = bank_obs(
             case,
             CHAOS_DRUID_BANK,
@@ -13127,7 +13033,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // --- ardy_fighter_bank: `bankStrategy=Loot count` PeriodicBank.
         let case = CoreCase::parse("ardy_fighter_bank").expect("bank case registered");
         assert_eq!(case.card_name(), "ArdyFighter");
         let baseline = bank_obs(
@@ -13150,8 +13055,6 @@ export default class NativeStop extends LoopingBot {{
         let mut seeded_cake = baseline.clone();
         seeded_cake.item_ids.insert(r289_item_id("cake"), 1);
         assert!(validate_case_baseline(case, &seeded_cake).is_err());
-        // A pre-Start Guard drop would fire `bankEveryItems=1` without a
-        // kill-fed pickup.
         let mut seeded_loot = baseline.clone();
         seeded_loot.item_ids.insert(r289_item_id("iron_ore"), 1);
         assert!(validate_case_baseline(case, &seeded_loot).is_err());
@@ -13287,14 +13190,11 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_ok());
-        // The stall steal alone (no Guard kill, no trip) is the Flee/Off core,
-        // not this bank cell.
         assert!(
             witness(case, &baseline, [&stolen, &stolen, &stolen, &stolen])
                 .qualify()
                 .is_err()
         );
-        // A deposit that never closes and returns is not the declared trip.
         assert!(witness(
             case,
             &baseline,
@@ -13302,7 +13202,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // Loot left in the pack (no deposit move) fails even with a close.
         let no_deposit = bank_obs(
             case,
             ARDY_BANK,
@@ -13334,8 +13233,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // A bank whose class stock appears without the pack ever holding one
-        // has no kill-fed loot behind it and fails the core witness.
         let defeat = bank_obs(
             case,
             ARDY_THIEVER_STAND,
@@ -13465,9 +13362,6 @@ export default class NativeStop extends LoopingBot {{
                         "{name}: {card} at {commit} does not declare setting {id:?}"
                     );
                 }
-                // Settings.list only accepts a JSON array; a CSV string falls
-                // back to AutoFighter's DEFAULT_LOOT (gems+clue), which Guards
-                // cannot feed. merge_bag must keep the injected Bones list.
                 if name == "auto_fighter_bank" {
                     let schema = script_js::settings_schema_from_source(&source);
                     let loot = schema
@@ -13505,9 +13399,6 @@ export default class NativeStop extends LoopingBot {{
             ("hitpoints", COMBAT_ATTACK_LEVEL),
         ];
 
-        // --- green_dragon_tele (the prepared fixture): Varrock Magic XP +
-        // land, then Edgeville restock. A south-walk booth without the
-        // teleport cannot qualify.
         let case = CoreCase::parse("green_dragon_tele").expect("green tele registered");
         assert_eq!(case.card_name(), "GreenDragon");
         let mut baseline = bank_obs(
@@ -13613,7 +13504,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // --- fire_giant_approach: raft Start, then z>=9000 and Strength XP.
         let case = CoreCase::parse("fire_giant_approach").expect("approach registered");
         assert_eq!(case.card_name(), "FireGiant");
         let raft = combat_obs(
@@ -13841,8 +13731,6 @@ export default class NativeStop extends LoopingBot {{
             "below Magic 37 the frozen script walks, so the cell is not ready"
         );
 
-        // A boots gain with no framed Tenzing and no sherpa line is a seed
-        // artefact, never a purchase: both are needed for the honest smoke.
         let tenzing = combat_npc(1, "Tenzing", 10, false, TENZING_INSIDE);
         let bought = climbing_boots_bought(&walk_baseline, 28);
         assert!(witness(walk, &walk_baseline, [&bought]).qualify().is_err());
@@ -13859,9 +13747,6 @@ export default class NativeStop extends LoopingBot {{
             "a purchase alone must never qualify as the full cycle"
         );
 
-        // Walk cell: buy (first pair then the peak pack), walk to Falador
-        // West, open an empty boot bank, deposit the earned quantity, restock,
-        // reopen, buy.
         let walk_frames = climbing_boots_frames(&walk_baseline, &tenzing, 28, false);
         let walk_ok = witness(walk, &walk_baseline, walk_frames.iter());
         assert_eq!(walk_ok.cycles.climbing_boots_cycle.bought_pairs, 1);
@@ -13872,7 +13757,6 @@ export default class NativeStop extends LoopingBot {{
         );
         assert!(walk_ok.cycles.climbing_boots_cycle.cast.is_none());
         assert!(walk_ok.qualify().is_ok());
-        // A partial cycle (no departure/further) fails closed.
         assert!(witness(
             walk,
             &walk_baseline,
@@ -13880,7 +13764,6 @@ export default class NativeStop extends LoopingBot {{
         )
         .qualify()
         .is_err());
-        // The teleport cell must show the real post-purchase cast: walking frames fail.
         assert!(witness(teleport, &tele_baseline, walk_frames.iter())
             .qualify()
             .is_err());
@@ -13901,15 +13784,9 @@ export default class NativeStop extends LoopingBot {{
         );
         assert!(tele_ok.qualify().is_ok());
 
-        // Accepted teleport baseline: a pre-purchase Falador-shaped cast plus
-        // a later walk-home must not qualify. The unordered helper used to
-        // emit that cast first and still PASS.
         let early_cast = climbing_boots_cast(&tele_baseline);
         let mut pre_purchase_cast = vec![early_cast.clone()];
         let mut later_walk = climbing_boots_frames(&tele_baseline, &tenzing, 25, false);
-        // Preserve the consumed resources and XP from the early cast through
-        // the purchase and walk. Walking through the landing area later is
-        // not another cast, even when carrying the purchased pack.
         for frame in &mut later_walk {
             frame
                 .xp
@@ -13933,7 +13810,6 @@ export default class NativeStop extends LoopingBot {{
         );
         assert!(pre_cast.qualify().is_err());
 
-        // 1-of-N deposit against the peak pack fails.
         let mut partial_deposit = climbing_boots_frames(&walk_baseline, &tenzing, 28, false);
         let deposit_at = partial_deposit.len() - 4;
         partial_deposit[deposit_at]
@@ -13946,8 +13822,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_err());
 
-        // First loaded bank already holding leftover boots fails even if the
-        // earned pack is later added on top.
         let mut leftover_deposit = climbing_boots_frames(&walk_baseline, &tenzing, 28, false);
         let opened_at = leftover_deposit.len() - 5;
         leftover_deposit[opened_at]
@@ -14272,7 +14146,6 @@ export default class NativeStop extends LoopingBot {{
         );
         retained.qualify().unwrap();
 
-        // Sold-out SKU is absence while another posted row keeps the shop open.
         let mut sold_opened = frames.opened.clone();
         sold_opened.shop_stock = vec![
             shop_row(r289_item_id("vial_empty"), 5),
@@ -14325,8 +14198,6 @@ export default class NativeStop extends LoopingBot {{
             "no-delta shop replay must not manufacture a purchase"
         );
 
-        // first 5, peak 27, only 5 deposited. Later frames keep bank 5 so a
-        // first-delta deposit rule would still let the rest of the cycle pass.
         let mut partial = frames.deposited.clone();
         partial.bank_ids.insert(r289_item_id("vial_empty"), 5);
         let mut partial_top_up = frames.top_up.clone();
@@ -14372,7 +14243,6 @@ export default class NativeStop extends LoopingBot {{
         );
         assert!(partial_w.qualify().is_err());
 
-        // First loaded bank already holds leftover stock; +5 is not the peak.
         let mut preseed_loaded = frames.loaded.clone();
         preseed_loaded
             .bank_ids
@@ -14407,7 +14277,6 @@ export default class NativeStop extends LoopingBot {{
         );
         assert!(preseed_w.qualify().is_err());
 
-        // First loaded bank already empty-pack: no pre-deposit baseline.
         let miss_w = witness(
             case,
             &baseline,
@@ -14525,8 +14394,6 @@ export default class NativeStop extends LoopingBot {{
     }
 
     fn noncombat_core_cells_require_source_cycles_and_refuse_seed_only_paths_checks() {
-        // aio_teleport: Magic XP + Varrock land + law spend, then bank restock
-        // and a further tele. Walking or a seeded land without XP fails.
         let case = CoreCase::parse("aio_teleport").unwrap();
         assert_eq!(case.card_name(), "AIO Teleport");
         let baseline = noncombat_obs(
@@ -14576,7 +14443,6 @@ export default class NativeStop extends LoopingBot {{
             .qualify()
             .is_err());
 
-        // aio_teleport_falador: Falador land + packed Air, not already there.
         let case = CoreCase::parse("aio_teleport_falador").unwrap();
         let baseline = noncombat_obs(
             LUMBRIDGE_BANK,
@@ -14594,7 +14460,6 @@ export default class NativeStop extends LoopingBot {{
         no_air.item_ids.remove(&r289_item_id("airrune"));
         assert!(validate_case_baseline(case, &no_air).is_err());
 
-        // aio_teleport_no_staff: covering air staff must not satisfy Air.
         let case = CoreCase::parse("aio_teleport_no_staff").unwrap();
         let baseline = noncombat_obs(
             LUMBRIDGE_BANK,
@@ -14615,10 +14480,6 @@ export default class NativeStop extends LoopingBot {{
             .insert(r289_item_id("staff_of_air"), 1);
         assert!(validate_case_baseline(case, &staffed).is_err());
 
-        // shop_buyout cycle/baseline assertions live in
-        // shop_buyout_cycle_requires_peak_earned_load_and_same_tick_progress.
-
-        // smithing_bot: anvil panel row, not chat make.
         let case = CoreCase::parse("smithing_bot").unwrap();
         assert_eq!(case.card_name(), "SmithingBot");
         let baseline = noncombat_obs(
@@ -14696,7 +14557,6 @@ export default class NativeStop extends LoopingBot {{
         );
         validate_case_baseline(case, &ready).unwrap();
 
-        // leather_crafter: selected 2311/8636 interface.
         let case = CoreCase::parse("leather_crafter").unwrap();
         assert_eq!(case.card_name(), "LeatherCrafter");
         let baseline = noncombat_obs(
@@ -14756,7 +14616,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // leather_crafter_hard_body: no-modal burst; 2311 fails this cell.
         let case = CoreCase::parse("leather_crafter_hard_body").unwrap();
         let baseline = noncombat_obs(
             AL_KHARID_BANK,
@@ -14814,7 +14673,6 @@ export default class NativeStop extends LoopingBot {{
         .qualify()
         .is_err());
 
-        // firemaker: Fire loc in posted AABB, not walking the bank tile.
         let case = CoreCase::parse("firemaker").unwrap();
         assert_eq!(case.card_name(), "Firemaker");
         let baseline = noncombat_obs(

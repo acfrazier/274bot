@@ -153,7 +153,6 @@ fn count_catalog_source_file(source_files: &mut usize) -> Result<(), String> {
     Ok(())
 }
 
-// Returns whether the source was added; a missing or unreadable file is skipped.
 fn read_catalog_source_into(
     path: &Path,
     relative: &str,

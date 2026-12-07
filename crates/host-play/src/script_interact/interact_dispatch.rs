@@ -63,9 +63,6 @@ pub(crate) fn dispatch_native_server_ordered(
     };
     use script::surface::ServerOrderedPayload;
 
-    // Dispatch uses the raw Client PLAYER_INFO generation shared by the snapshot
-    // and input observer. The session-relative snapshot tick and Play's native
-    // completion tick are separate clocks, including after relogs.
     let dispatch_tick = context.snapshot.gens().player_info;
     let request_id = authority.request_id().get();
     let row_count = match envelope.payload() {
@@ -81,8 +78,6 @@ pub(crate) fn dispatch_native_server_ordered(
             ServerOrderedError::ObservationUnavailable,
         );
     };
-    // A legacy encoder can leave its last variable-length packet open. Observe
-    // it under its original lineage before capturing this request's input proof.
     driver.finish_pending_packet();
     let observed = input.with_server_ordered_input(|state| state.snapshot());
     let mut live = || {
@@ -223,7 +218,6 @@ where
             _ => None,
         })
         .collect();
-    // The slot's own session revision selects the duel controls it accepts.
     let revision = driver.revision();
     let mut ix = api::interact::Interactions::new(snapshot, driver);
     if api::hostlog::enabled(Category::InteractTrace) {

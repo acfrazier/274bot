@@ -264,7 +264,6 @@ impl BankSeatArgs {
         if self.deposit_all {
             fields |= F_DEPOSIT_ALL;
         }
-        // `common_junk` defaults to true on the wire and in `new`.
         if !self.common_junk {
             fields |= F_COMMON_JUNK;
         }

@@ -158,8 +158,6 @@ pub(super) fn rangingguild_parse_opener(content_root: &Path) -> Option<RangingGu
         return None;
     }
     let body = rangingguild_strip_line_comments(&body);
-    // The leading `if` arm is the exit, modelled by name; the half-plane
-    // condition itself is not read.
     let (_, exit_arm, enter_arm) = rangingguild_split_leading_if(&body)?;
     let exit_flat = rangingguild_flatten(&exit_arm);
     let enter_flat = rangingguild_flatten(&enter_arm);

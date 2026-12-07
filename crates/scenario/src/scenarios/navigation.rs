@@ -404,9 +404,6 @@ pub(crate) fn nav_tele_scenario() -> Scenario {
                 name: "relog so the inventory tab binds",
                 kind: StepKind::Relog,
                 wait: Wait {
-                    // mainlandAccount tele+setvar does not relog; side icons
-                    // stay tutorial-locked. The jewellery hop reads
-                    // snapshot.inventory(), which needs side tab 3.
                     arm: Proof::SideTabAvailable { index: 3 },
                     budget_ticks: 600,
                 },
@@ -415,19 +412,11 @@ pub(crate) fn nav_tele_scenario() -> Scenario {
                 name: "clear the backpack and give the charged dueling ring",
                 kind: StepKind::Perform {
                     send: Box::new(|c, _| {
-                        // The persistent `test` slot's backpack fills up
-                        // across prior live twins, so the give silently
-                        // drops when there is no room — clear the default
-                        // inventory first (`[debugproc,clearinv]`).
                         cheat(c, "~clearinv");
                         cheat(c, "give ring_of_dueling_8 1");
                         true
                     }),
                 },
-                // The arm waits for the ring to actually land in the
-                // inventory: the WorldState of the follow step then proves
-                // the packed rub edge's `item_req`, or the router falls
-                // back to the walk.
                 wait: Wait {
                     arm: Proof::Item {
                         name: "Ring of dueling(8)",

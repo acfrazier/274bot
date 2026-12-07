@@ -349,8 +349,6 @@ pub(super) fn dispatch_held(
         slot,
         target_item_id,
     } = args;
-    // An explicit id requires the exact id/slot pair. Requests without one
-    // retain the legacy name rule, constrained by an optional native-only slot.
     let item = if target_item_id.is_some() {
         resolve_inventory_item(snapshot, obj_names, Some(name), target_item_id, slot)
     } else {
@@ -427,9 +425,6 @@ pub(super) fn dispatch_inv_button(
         operation,
         bank_generation,
     } = args;
-    // Selected bank withdraw or bank-side deposit identity, or the open trade
-    // offer/side row. Exact id/slot/component only — no same-name fallback, no
-    // count-dialog answer.
     let matches_row = |item: &&api::snapshot::ItemView| {
         item.def.id == id && item.slot == slot && item.component_id == component
     };
@@ -636,9 +631,6 @@ pub(super) fn dispatch_puzzle_move(
         component,
         generation,
     } = args;
-    // The posted board's own row under its own session generation: never a
-    // name, never a co-located widget, and never the bank session. A refused
-    // or stale move sends nothing and closes nothing.
     let board = snapshot.puzzle_board();
     if component < 0 || board.component_id != component {
         return false;
@@ -667,15 +659,8 @@ pub(super) fn dispatch_puzzle_move(
     };
     let target = OpTarget::Item(&view);
     let action = if api::interact::operation_of(&target, "Move").is_some() {
-        // The frozen click's labelled path: `Move` wins wherever the obj
-        // table has it, and `interact` re-resolves the same slot.
         ActionSpec::Label("Move".into())
     } else {
-        // Every piece defines `iop5=Move` (the frozen click's no-label
-        // path), but `cache_held_ops` pads a `Drop` into the fifth slot
-        // when the obj table has none and `offers_operation(5)` treats that
-        // default as usable. Only a def-defined, non-drop fifth op is the
-        // index-5 fallback; the padded default is never sent as OPHELD5.
         let fifth = cache
             .objs
             .get(id as usize)

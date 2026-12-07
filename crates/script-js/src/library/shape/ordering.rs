@@ -32,9 +32,6 @@ fn sibling_dependencies(
 ) -> HashMap<String, Vec<String>> {
     let mut deps: HashMap<String, Vec<String>> = HashMap::new();
     for (rel, _, js, _) in nodes {
-        // Order by emitted runtime imports. Type-only edges in the TypeScript
-        // origin disappear during transpilation and must not manufacture a
-        // dependency cycle (JiveKQ route ↔ party is one such graph).
         let needed: Vec<String> = sibling_js_imports(js)
             .into_iter()
             .filter(|imp| rels.contains(imp) && imp != rel)

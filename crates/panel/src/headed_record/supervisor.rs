@@ -207,7 +207,6 @@ impl Supervisor {
             }) => {
                 self.deadline = Some(finish_deadline);
                 self.finish_received = true;
-                // Include disconnect work and supervisor poll granularity.
                 #[cfg(feature = "render-diagnostics")]
                 {
                     self.disconnected_at = Some(Instant::now());

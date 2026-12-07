@@ -54,7 +54,6 @@ impl<Io> OperatorSession<Io> {
         submitted: &mut Submitted,
     ) {
         let names = self.admitted_names(request);
-        // A planned command runs over its plan's frozen marks and card.
         let planned_marks = self.planned_marks();
         let planned_card = self.planned_card();
         let mut models = surface.models();
@@ -114,7 +113,6 @@ impl<Io> OperatorSession<Io> {
         scope: RowScope<'_>,
     ) {
         if scope.planned {
-            // A planned copy applies the scope its plan prepared.
             scripts.stage_settings_sync_apply();
         }
         for (name, applied) in dispatch_settings_sync(self, scripts, kind, scope) {
@@ -398,8 +396,6 @@ fn paint_input<Io>(
         return Applied::Rejected(Rejection::NoHost, None);
     }
     match input.0 {
-        // A host control id is never a script click: it reaches the run
-        // only as its own lifecycle row.
         PaintAction::Click { id, .. } if crate::scripts::is_host_control(&id) => {
             return Applied::Rejected(
                 Rejection::NotApplicable,
@@ -412,8 +408,6 @@ fn paint_input<Io>(
             name,
             generation,
         } => core.script_paint_select(profile, &key, &name, generation),
-        // The seam routes a holding binding to its own row before dispatch;
-        // one that reaches this row was refused.
         PaintAction::Refused(reason) => {
             return Applied::Rejected(Rejection::NotApplicable, Some(reason.into()));
         }

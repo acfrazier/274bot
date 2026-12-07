@@ -70,7 +70,6 @@ fn windows_memory_counters() -> Option<(usize, usize)> {
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
-    // GetCurrentProcess returns a pseudo-handle; do not CloseHandle it.
     unsafe {
         let mut pmc: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
         pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
@@ -152,7 +151,6 @@ pub(crate) fn windows_cpu_user_kernel() -> Option<(f64, f64)> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
-    // GetCurrentProcess pseudo-handle — do not close.
     unsafe {
         let mut creation: FILETIME = std::mem::zeroed();
         let mut exit: FILETIME = std::mem::zeroed();
@@ -185,8 +183,6 @@ pub fn sample_process() -> (u64, f64) {
     }
     #[cfg(windows)]
     {
-        // First field = PeakWorkingSetSize (lifetime peak WS).
-        // Either sampler fail → full (0, 0.0) sentinel (panel joint check).
         let peak = windows_memory_counters().and_then(|(_, peak)| nonzero_resident(peak));
         let cpu = windows_cpu_seconds_total();
         combine_windows_sample(peak, cpu)
@@ -226,8 +222,6 @@ fn macos_task_vm_footprint(
 /// A kernel that returns only REV1 or REV2 supplies no footprint peak.
 #[cfg(target_os = "macos")]
 pub fn current_footprint_and_peak_bytes() -> (Option<u64>, Option<u64>) {
-    // mach/task_info.h: REV3 has 84 integer_t cells. phys_footprint starts
-    // at cell 36 (u64 index 18), ledger_phys_footprint_peak at cell 42 (index 21).
     let mut info = [0_u64; 42];
     let mut count = TASK_VM_INFO_REV3_COUNT;
     #[expect(
@@ -240,7 +234,7 @@ pub fn current_footprint_and_peak_bytes() -> (Option<u64>, Option<u64>) {
     let kr = unsafe {
         libc::task_info(
             libc::mach_task_self(),
-            22, // TASK_VM_INFO
+            22,
             info.as_mut_ptr().cast::<libc::integer_t>(),
             &mut count,
         )
@@ -282,8 +276,6 @@ fn read_linux_rss(
 /// Current RSS and lifetime RSS high-water mark from one Linux status read.
 #[cfg(target_os = "linux")]
 pub fn current_rss_and_peak_bytes() -> (Option<u64>, Option<u64>) {
-    // Linux fs/proc/task_mmu.c task_mem derives VmRSS and VmHWM from the
-    // same exact counter sum, with VmHWM at least VmRSS.
     read_linux_rss(|| std::fs::read_to_string("/proc/self/status"))
 }
 

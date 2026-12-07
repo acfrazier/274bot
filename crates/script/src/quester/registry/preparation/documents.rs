@@ -305,9 +305,6 @@ impl<'a> RegistryPreparation<'a> {
         let document = pending.document.as_ref().expect("document was parsed");
         let gathering = pending.gathering.clone();
         let digest = compile::digest_bytes(bytes.as_slice());
-        // Validation judges the document's own content: operator loadout rows
-        // only override a compiled kit by name at a slot's compile, so none
-        // are consulted here.
         let operator = crate::local_state::OperatorLoadouts::absent();
         let Some(partner) = &document.partner else {
             return compile::compile_uncached(

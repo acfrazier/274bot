@@ -41,8 +41,6 @@ async fn crossing_conditions_hold<'a>(
     edge: EdgeFactsRef<'a>,
     actions_last_to_first: impl Iterator<Item = Option<&'a OperateAction>> + Clone,
 ) -> bool {
-    // Variants of this crossing have the same loc conditions. Resolve each
-    // once, using the latest preceding operate value when there is one.
     for condition in edge.conditions() {
         let Condition::State(term) = condition;
         let mut planned = None;
@@ -223,8 +221,6 @@ pub(crate) fn missing_item_reqs_over<'a, E: EdgeFacts<'a>>(
     let mut required = HashMap::<i32, i32>::new();
     let mut missing = Vec::new();
     for (edge, carried_too) in edges_last_to_first {
-        // Work backwards so a balance-dependent debit has one exact
-        // inverse and earlier charge returns reduce only later demand.
         apply_edge_demands(&mut required, edge);
         if !edge.worn_req().is_empty() && !edge.worn_req().iter().any(|id| state.worn.contains(id))
         {
@@ -504,8 +500,6 @@ impl MissingReqAccumulator {
         max_worn_ids: usize,
         edge_count: usize,
     ) -> Result<Self, SearchCursorError> {
-        // Each traversed edge contributes at most one WearAny entry.
-        // Carried requirements are folded into one row per item ID.
         let max_requests = max_requests.min(
             max_carry_ids
                 .checked_add(edge_count)

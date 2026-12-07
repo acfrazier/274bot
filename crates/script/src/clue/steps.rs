@@ -15,15 +15,9 @@ impl ClueRuntime {
         selected: Option<&SelectedGameData>,
         combat: Option<&Outcome>,
     ) -> Value {
-        // The duel crossing precedes every other arm: a selected duel clue
-        // waits for the crossing before its own dig.
         if let Some(step) = duel_travel(row, input) {
             return step;
         }
-        // The Entrana strip precedes every `Steady` arm and the walk this row
-        // would otherwise make. Its selected coordinate chooses the box row;
-        // the selected item categories choose the restricted inventory and
-        // worn rows before search, dig, talk, or walking.
         if let Some(step) = self.strip(row, pages, selected) {
             return step;
         }
@@ -102,11 +96,9 @@ impl ClueRuntime {
     /// from this pass's posted scene.
     pub(super) fn search(&mut self, row: &TrailMembershipRow, pages: &dyn Pages) -> Value {
         let Some(tile) = search_tile(row) else {
-            // Not a search membership.
             return self.emit("wait");
         };
         let Some(here) = pages.here() else {
-            // No posted tile: no arrival claim, so wait.
             return self.emit("wait");
         };
         let pick = pick_loc(pages, tile);
@@ -131,10 +123,8 @@ impl ClueRuntime {
                 "z": pick.tile.z,
                 "level": pick.tile.level,
                 "action": pick.action,
-                // The posted scene id the host matches; a stale one is refused.
                 "id": pick.id,
             }),
-            // Nothing to search yet: wait, keep the token, re-pick next call.
             None => self.emit("wait"),
         }
     }
@@ -199,13 +189,11 @@ impl ClueRuntime {
         pages: &dyn Pages,
     ) -> Value {
         if self.full_no_food {
-            // The warning was the last word: run the completion exit.
             return self.finish(selected, pages);
         }
         if let Some(step) = self.settled_take_log(pages) {
             return step;
         }
-        // An open main modal (-1 or absent means closed) is closed.
         if pages.main_modal_id().is_some_and(|id| id != -1) {
             return self.emit("close-modal");
         }
@@ -226,14 +214,11 @@ impl ClueRuntime {
     /// room, otherwise drop one food row to make room for it.
     fn loot(&mut self, selected: Option<&SelectedGameData>, pages: &dyn Pages) -> Value {
         let Some(here) = pages.here() else {
-            // No posted tile: nothing to take this call.
             return self.empty(selected, pages);
         };
         let Some(drop) = pick_ground(pages, here, &self.discarded) else {
             return self.empty(selected, pages);
         };
-        // A page that posted no `inv_size` waits; the client's 28 is not
-        // invented.
         let Some(size) = pages.inv_size() else {
             return self.emit("wait");
         };
@@ -252,7 +237,6 @@ impl ClueRuntime {
         ground_name: &str,
     ) -> Value {
         let Some((id, name)) = drop_row(selected, pages, self.hard()) else {
-            // Frozen pack-full warning; the next call finishes.
             self.full_no_food = true;
             return json!({
                 "kind": "callback.log",
@@ -260,7 +244,6 @@ impl ClueRuntime {
                 "message": pack_full_warning(ground_name, self.hard()),
             });
         };
-        // One Drop per call; the id joins `discarded`.
         self.discarded.push(id);
         json!({
             "kind": "held",

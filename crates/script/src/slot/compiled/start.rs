@@ -224,15 +224,9 @@ impl SlotScript {
             run: generation,
             session: self.work_epoch,
         };
-        // Only the accepted configuration is effective; pending edits must not
-        // become active merely because the watchdog recreates the instance.
-        // An accepted pending revision is not dropped: the new instance is
-        // offered it again below, as a settings edit would offer it.
         let snapshot = RestartSnapshot::capture(current);
         let retained = Arc::clone(self.retained.as_ref().ok_or("no retained memory")?);
         let (input, slot) = restart_input(generation, run, &snapshot)?;
-        // Do not tear down the running identity until replacement admission
-        // actually succeeds. Full retains one retry demand on this slot.
         let worker = preparation::submit(
             PreparationKind::Card,
             api::identity::Scope::Slot(slot),
@@ -326,7 +320,6 @@ impl SlotScript {
         }
         let job = self.preparing.take().expect("finished preparation");
         if job.generation != self.control_generation {
-            // Joining also avoids leaving a finished packet to JoinHandle::drop.
             let _ = job.join();
             return;
         }

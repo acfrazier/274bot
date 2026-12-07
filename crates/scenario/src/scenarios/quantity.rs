@@ -12,7 +12,6 @@ const MAKE_X_PROOF: &[Proof] = &[
     },
     Proof::XpDelta {
         id: FLETCHING_STAT_ID,
-        // UPDATE_STAT publishes whole XP, not the server's XP-tenths.
         min: 10,
     },
 ];

@@ -57,7 +57,6 @@ fn sample() -> Sample {
             &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t,
         );
         let mut stats: libc::malloc_statistics_t = std::mem::zeroed();
-        // A null zone sums every registered zone.
         libc::malloc_zone_statistics(std::ptr::null_mut(), &mut stats);
         Sample {
             footprint: if rc == 0 { info.ri_phys_footprint } else { 0 },
@@ -274,8 +273,6 @@ fn run() -> Result<(), String> {
             let _ = std::io::stdin().read_line(&mut String::new());
         }
     };
-    // stdout allocates its line buffer on the first print; do that before the
-    // baseline so it doesn't read as a map allocation.
     println!("{{\"phase\":\"start\",\"pid\":{}}}", std::process::id());
     let base = settled();
     emit("baseline", base, base, "");

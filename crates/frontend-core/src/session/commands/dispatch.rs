@@ -494,8 +494,6 @@ impl<Io> OperatorSession<Io> {
     ) {
         let names = self.admitted_names(request);
         for name in &names {
-            // Today's toggle: Resume when Paused, otherwise Pause (the run
-            // owner settles a Pause with no running script as skipped).
             let paused = self
                 .play
                 .as_ref()
@@ -534,8 +532,6 @@ impl<Io> OperatorSession<Io> {
             self.cancel_waiting_starts(request, command, &mut names, surface, submitted);
         }
         match (targets, names.as_slice()) {
-            // One member: today's single Stop, which settles when the run
-            // owner reports the slot idle.
             (Targets::Profile(_) | Targets::Selected, [name]) => {
                 submitted.operation = Some(self.stop_script(name));
             }

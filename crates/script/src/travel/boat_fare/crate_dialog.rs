@@ -27,7 +27,6 @@ pub(super) fn read_crate_messages(text: &str, capacity: i32) -> Option<CrateStat
             bananas: capacity,
         });
     }
-    // `/the crate has (\d+) bananas? inside/`
     let mut rest = text.as_str();
     while let Some(at) = rest.find("the crate has ") {
         let after = &rest[at + "the crate has ".len()..];

@@ -12,8 +12,6 @@ impl Gatherer {
         tick: &mut NativeTick<'_>,
     ) {
         let stage = run.progress().2;
-        // Cancellation moves the core to Done, so retain the failing stage
-        // before releasing its native children.
         run.cancel(tick.actions);
         let cx = &tick.cx;
         if let Some((request, block)) = run.into_blocked() {
@@ -30,7 +28,6 @@ impl Gatherer {
         }
         if let ActionError::Blocked(message) = &error {
             if matches!(stage, "Select" | "Access") {
-                // The pick's own detail and the last access-walk failure.
                 self.fail("bank-unavailable", Arc::clone(message));
                 return;
             }

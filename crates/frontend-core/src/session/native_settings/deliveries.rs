@@ -52,8 +52,6 @@ impl<Io> OperatorSession<Io> {
                         if wait {
                             blocked_on_admission = true;
                         }
-                        // Keep later receipts moving: joining one releases
-                        // its retained WorkAdmission charge.
                         index += 1;
                         continue;
                     }
@@ -74,7 +72,6 @@ impl<Io> OperatorSession<Io> {
             if !wait || !blocked_on_admission {
                 return;
             }
-            // Retry admissions only after later receipts have been consumed.
             std::thread::park_timeout(Duration::from_millis(5));
         }
     }

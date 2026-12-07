@@ -248,7 +248,6 @@ impl MagicState {
         self.cursor = 0;
         self.armed = false;
         self.rune_seen = false;
-        // Keep the initial observation one-shot across target changes in this machine.
     }
     /// Keep the order's place across the engagement of a blocker.
     fn park_cursor(&mut self) {
@@ -277,26 +276,18 @@ pub struct Combat {
     counters: Counters,
     style_state: StyleState,
     plan: TickPlan,
-    // Receipt id for the emitted plan.
     plan_first_id: u64,
     pending: [PendingRow; 5],
-    // Bits 0-4 stage dispatch slots.
     staged_pending: u8,
-    // Three-tick deadlines are retired every observed tick, before byte wrap.
     prayer_ready: [u8; 15],
     prayer_ready_mask: u16,
-    // Bit 15 marks readiness; the low 15 bits protect the complete user baseline.
     baseline_on: u16,
     raised_prayers: RaisedPrayers,
     eat_ready: u16,
     food_total: u16,
-    // The Hitpoints and danger floor of the plan that last held a bite: the
-    // stale-HP rule and the survival log line read them.
     eat_hp: i16,
     eat_basis: eat::Basis,
 
-    // Fourteen wear slots: two failure bits and one Prep-origin bit each.
-    // Bits 42–55 hold Prep-origin and skipped boost-family masks.
     prep_failures: u64,
     approach_recovery: ReturnStallRecovery,
     approach_walk_pending: bool,
@@ -407,19 +398,6 @@ const SINGLE_WAY_NPC_LINES: [&str; 2] = ["I'm already under attack!", "I'm alrea
 const DUEL_WAIT_END: u8 = 3;
 const POTION_PREP_SHIFT: u32 = 42;
 const POTION_SKIP_SHIFT: u32 = 49;
-// Size guards. `Combat` measures 560 B on arm64 macOS (552 B before the
-// single-way blocker fight, 520 B before PvP); the ceiling is measured + 64 B =
-// 624 B (AGENTS.md "Memory per bot"). The blocker fight added `suspended`
-// and `suspended_type` to the inline struct. It also added `parked_cursor` to
-// the boxed `MagicState`, which the inline size does not show: `MagicState`
-// measures 292 B and its ceiling is 356 B (measured + 64 B). Tests check the
-// same two ceilings (`machine_tests.rs`, `switch_machine_tests.rs`).
-// V1 +8: pvp_source 1, pvp_hold_until 2, oos_retries 1, single_way_lines 1,
-// duel_wait_lines 1, flags2 2. V2 +24: rhand_pick 4 to 12 (+8), active 1,
-// switch 8, and switches/switch_failed/failed_styles/opp_protect/
-// opp_protect_prev/last_switch_mask/reach_ticks 1 each. Compiler field records:
-// BATCH-029-INT/r2-pvp-v2-{linux,mac}-layout-1 (the PvP notes above date from
-// the 552 B state).
 const _: usize = 624 - std::mem::size_of::<Combat>();
 const _: usize = 356 - std::mem::size_of::<MagicState>();
 const BASELINE_READY: u16 = 1 << api::prayer::PRAYER_COUNT;

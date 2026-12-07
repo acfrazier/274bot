@@ -4883,9 +4883,6 @@ mod tests {
         );
     }
 
-    // The full B and C fixtures below deliberately create cycle-by-cycle
-    // receipts and PLAYER_INFO snapshots. They are deterministic checker inputs,
-    // not claims that a live server produced these events.
     fn loopback_ports() -> LoopbackPorts {
         LoopbackPorts {
             game: Endpoint {
@@ -6602,8 +6599,6 @@ mod tests {
             .find(|receipt| receipt.tile == anchor)
             .unwrap();
         respawn.cycle = removal_cycle + gap;
-        // Test the lifecycle boundary directly, including a matching later
-        // client-output sample when the deliberately wrong event is late.
         fresh.server_cycle = Some(fresh.server_cycle.unwrap().max(respawn.cycle));
         fresh.object_turn = Some(
             cycle(&trace.cycles, fresh.server_cycle.unwrap())

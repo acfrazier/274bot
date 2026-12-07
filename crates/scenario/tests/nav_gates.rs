@@ -41,7 +41,6 @@ fn nav_gates() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;

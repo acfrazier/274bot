@@ -148,12 +148,6 @@ pub(in crate::runtime) fn dispatch_native_events(
             .set(scope, key, arr.into())
             .ok_or_else(|| "v8 set batch failed".to_string())?;
     }
-    // Append in a loop rather than with `q.push(...b)`: a large batch
-    // must not become that many call arguments. The queue is capped at
-    // 256 because its only drain is the compat runner's per-tick flush
-    // — a flush that stalls must not grow the isolate heap without
-    // bound. The oldest entries fall off first, matching the flush's
-    // in-order drain.
     crate::materialize::lineage_v8::eval::<()>(
         runtime,
         "(() => {

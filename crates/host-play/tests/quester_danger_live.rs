@@ -268,8 +268,6 @@ fn run_keep_stairs(
     watch.wait.arm = final_proof;
     scenario.proof = final_proof;
     scenario.settings.deadline = Duration::from_secs(180);
-    // The global override is a user setting: with it on, the walk needs no
-    // declaration at all.
     scenario.settings.nav.allow_danger_zones = global_override_without_declaration;
     let cell = Cell {
         quest: "arthur",

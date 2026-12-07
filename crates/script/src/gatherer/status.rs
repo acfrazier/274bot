@@ -264,8 +264,6 @@ pub fn paint(data: &StatusData) -> Arc<ScriptPaint> {
             format!("tool {} · {}", data.tool, data.target),
             format!("last event: {}", data.last_event),
         ],
-        // The host Pause and Stop controls, as a compat helper paint
-        // advertises them.
         buttons: host_control_buttons(),
         ..ScriptPaint::default()
     })
@@ -295,8 +293,6 @@ fn bank_seen_text_at(seen: BankSeen, now: std::time::SystemTime) -> Arc<str> {
         Origin::Hint => "Hint (saved)",
         Origin::Unknown => return Arc::from("unknown"),
     };
-    // Match the core's relative-age rule, including future/overflow fallback.
-    // This text is fixed at publication; G2 owns typed clock presentation.
     let age = std::time::UNIX_EPOCH
         .checked_add(std::time::Duration::from_secs(seen.observed_at_unix))
         .and_then(|observed| now.duration_since(observed).ok());

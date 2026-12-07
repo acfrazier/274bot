@@ -94,7 +94,6 @@ impl Role {
         ) {
             return Err(format!("capture side tab {tab} is unavailable"));
         }
-        // The capture must present a frame after this tab selection.
         shot.request.tick = u64::from(snapshot.tick());
         shot.visible = true;
         Ok(())
@@ -118,8 +117,6 @@ impl Role {
         let (presented_tick, path) = result?;
         state.record(json!({"shot":shot.request.label,"request":shot.request.id,"session":shot.request.session,"tab":shot.options.tab,"presented_tick":presented_tick,"path":path}))?;
         if let (Some(_), None) = (shot.options.again_after, shot.later_from) {
-            // The first capture is written; the `-later` capture has its own
-            // request, presented frame and write identity.
             shot.later_from = Some(Instant::now());
             shot.visible = false;
             shot.request.label.push_str("-later");

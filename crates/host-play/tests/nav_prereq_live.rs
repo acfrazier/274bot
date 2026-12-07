@@ -170,8 +170,6 @@ fn quest_varp(quests: &api::quest_facts::QuestCatalog, quest: &str) -> String {
 }
 
 fn live_globals(dialogue: bool, quest_start: bool) -> WalkGlobals {
-    // Serde keeps this test source compatible with the shared WalkGlobals
-    // projection while exercising the two persisted consent fields.
     let mut value = serde_json::to_value(WalkGlobals::default()).expect("serialize walk globals");
     assert!(
         value.get("allow_prereq_dialogue").is_some(),
@@ -218,8 +216,6 @@ fn wrong_memory(quest: &str, run: RunKey, stage: i32) -> Fact {
         possible: range(stage),
         after: range(stage),
         refused: None,
-        // This is deliberately seeded fixture memory, not evidence from this
-        // live server run. The refusal must replace it before any repair path.
         source: FactSource::Page { row: 0, line: 0 },
         observed: EvidenceStamp {
             run,
@@ -402,9 +398,6 @@ fn make_fixture_with_seed_commands(
     let snapshot = Arc::new(Mutex::new(GameSnapshot::new()));
     let frame_snapshot = Arc::clone(&snapshot);
     let frame_seeded = Arc::clone(&seeded);
-    // Set by the frame when it logs the fixture account out; the waiting
-    // thread then posts a real one-shot Login once. An unlatched slot with
-    // auto-login would also reconnect by itself.
     let logged_out = Arc::new(AtomicBool::new(false));
     let frame_logged_out = Arc::clone(&logged_out);
     let frame_name = seed_name.clone();
@@ -514,7 +507,6 @@ fn make_fixture_with_seed_commands(
                             *phase = FixtureSeedPhase::SeedPosition;
                         }
                     }
-                    // Queue each seed packet only after the previous frame output has flushed.
                     FixtureSeedPhase::SeedPosition if client.out.pos == 0 => {
                         send_seed_command(
                             client,
@@ -1116,8 +1108,6 @@ fn wait_for_manual_walk_run(fixture: &LiveFixture) -> RunKey {
         "manual WalkTo card start",
         Duration::from_secs(30),
         |play| {
-            // The internal WalkTo card emits no ScriptStatus.
-            // Require its new native owner, not an optional status payload.
             let session = play.arm(&fixture.name)?.session_key()?;
             play.script_native_run(&fixture.name).filter(|run| {
                 run.slot == fixture.seed_run.slot
@@ -1526,8 +1516,6 @@ fn wait_for_live_approach(fixture: &LiveFixture) -> (u64, serde_json::Value) {
 }
 
 fn wait_for_chat_steady(fixture: &LiveFixture) -> (ChatWitness, ChatWitness) {
-    // A Continue admitted before AbortWalk can still return its page.
-    // The trace oracle rejects every page action after the accepted AbortWalk.
     let mut baseline = None::<ChatWitness>;
     wait_for_snapshot(
         fixture,

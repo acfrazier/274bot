@@ -603,7 +603,6 @@ globalThis.__stop = () => ScriptRunner.stop('frame census stop');
     assert_eq!(iso.probe("__frames").unwrap(), 4);
 
     iso.probe("__stop()").unwrap();
-    // The stopping run drains on tick 2 and retires at the next tick boundary.
     iso.on_game_tick(2);
     iso.on_game_tick(3);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -714,7 +713,6 @@ export default class T extends LoopingBot {
     let _ = iso.drain_logs();
 
     iso.pause();
-    // Commands run in order, so the hook ran before this probe answers.
     iso.probe("true").unwrap();
     let paused = iso.drain_logs();
     assert_eq!(
@@ -1506,7 +1504,6 @@ fn assert_tick_ends_the_run_at_the_heap_cap(iso: &LoadIsolate, tick: u64) {
     let _ = iso.drain_logs();
     let _ = iso.take_interact_wire_for_test();
     iso.on_game_tick(tick);
-    // Commands run in order: this one is refused once the isolate retired.
     iso.probe("true")
         .expect_err("a runtime at its heap cap serves no command");
     assert_eq!(

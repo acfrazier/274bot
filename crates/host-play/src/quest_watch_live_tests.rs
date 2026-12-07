@@ -329,8 +329,6 @@ fn live_quest_watch_seed() {
     let _ = run_seed_cell();
 }
 
-// ---- the offline fixture-vault builder ------------------------------------
-
 #[derive(serde::Deserialize)]
 struct HomeSpec {
     vault_path: String,
@@ -385,11 +383,6 @@ fn build_quest_watch_home() {
         };
         let mut bag = Map::new();
         bag.insert("quests".into(), json!([row.quest]));
-        // Watch-fixture walk permissions: a staged Path may route
-        // through a danger zone or the wilderness, and the runner
-        // parks instead of crossing without permission (proved live
-        // on mortton, whose first walk crosses Afflicted zones). The
-        // morning run watches the guides run, so all three are on.
         bag.insert("allow_teleports".into(), json!(true));
         bag.insert("allow_wilderness".into(), json!(true));
         bag.insert("allow_danger_zones".into(), json!(true));
@@ -404,9 +397,6 @@ fn build_quest_watch_home() {
             );
             bag.insert("gang".into(), json!(gang));
         }
-        // Compiled cards store a versioned envelope, not the bare bag
-        // (`vault::CompiledSettingsRecord`); the Quester card's schema
-        // version is 3 (`script::quester::card::CARD`).
         let entry = vault::CompiledSettingsRecord {
             schema_version: 3,
             values: bag,

@@ -22,8 +22,6 @@ impl Combat {
         let Some(food) = self.tables.food(id) else {
             return Some(eat::Outcome::NoHeal);
         };
-        // A bite sent in tick T runs in T + 1 at the earliest, where its age
-        // is 0.
         match eat::heal(
             self.eat_hp,
             arbiter::stat(frame, 3).0,
@@ -121,8 +119,6 @@ impl Combat {
                 cx.poison_unknown_pulse(),
             )
         });
-        // A cure drink the escape can need before it starts locks input for
-        // three ticks (`Schedule::admitted`).
         let cure_lock = i32::from(poisoned.is_some() && cx.cure_poison() != CurePoison::Never) * 3;
         let interval = self
             .threats
@@ -202,7 +198,6 @@ impl Combat {
             } else {
                 0
             };
-        // A clearing row also reserves server-effect storage for its Attack.
         if usize::from(plan.len) + 1 + usize::from(reserve != 0) > free {
             return false;
         }
@@ -523,7 +518,6 @@ impl Combat {
         base: i32,
         observation: &PrayerObservation,
     ) -> Option<&api::game_data::PrayerFact> {
-        // A user's tier wins even when Combat can afford a stronger one.
         self.held_offensive_tier(role, observation)
             .or_else(|| self.affordable_offensive_tier(role, base))
     }

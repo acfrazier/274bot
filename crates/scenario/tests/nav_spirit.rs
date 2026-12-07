@@ -43,7 +43,6 @@ fn nav_spirit() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -65,7 +64,6 @@ fn nav_spirit() {
             trees.len()
         ));
     }
-    // The two trees are reachable on the pack (walk and/or spirit-tree hop).
     find(
         &world.collision,
         &world.graph,

@@ -142,10 +142,6 @@ impl ScriptWalkArm {
         let Some(mut walk) = self.draft_walk(&mut ask, snapshot, completion) else {
             return false;
         };
-        // Resolve live-scene geometry only after this request passes the
-        // refusal/coalescing gates, but outside the process-wide nav mutex.
-        // The second gate in `admit_walk` closes the race with another arming
-        // thread.
         if let Some(result) = self.gate_walk_now(&walk) {
             return result;
         }

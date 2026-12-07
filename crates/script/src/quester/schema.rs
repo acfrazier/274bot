@@ -170,8 +170,6 @@ impl schemars::JsonSchema for super::path::PredicateDocument {
     }
 }
 
-// Schemars emits Rust-specific numeric formats (for example, "uint8" and "float")
-// that strict JSON Schema validators need not recognize. The numeric type and bounds suffice.
 #[cfg(feature = "path-schema")]
 fn strip_numeric_formats(schema: &mut serde_json::Value) {
     use serde_json::Value;

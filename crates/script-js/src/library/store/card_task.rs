@@ -20,8 +20,6 @@ pub(super) enum CardPreparationPhase {
     Complete,
 }
 
-// Keep the owned snapshot inline: boxing each card would add an allocation
-// solely to shrink the already boxed preparation job's enum footprint.
 #[expect(
     clippy::large_enum_variant,
     reason = "Keep the owned snapshot inline; boxing each card adds an allocation to the already boxed preparation job"

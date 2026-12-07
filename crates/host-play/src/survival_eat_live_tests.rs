@@ -59,9 +59,6 @@ const COMBAT_CELL_WALL_LIMIT: Duration = Duration::from_secs(300);
 const CELL_TICK_LIMIT: u32 = 100;
 const POISON_LINE: &str = "You have been poisoned!";
 
-// KI 33 (a): the route guard's emergency Eat while a level-up page is open.
-// Engine and content references are the Engine-A 289 sources (engine 574f10f,
-// content a6080908).
 const LEVEL_UP_CELL: &str = "L-EAT-LEVEL-UP-PAGE-WALK";
 /// `::advancestat` sets the stat back to level 1 and then adds the XP of the
 /// named level (ClientCheatHandler.ts:486-502). `addXp` sees the level gain
@@ -923,8 +920,6 @@ fn capture_sample(
     last_tick: &mut Option<u32>,
     frames: &mut Vec<ObservedFrame>,
 ) -> Vec<Value> {
-    // Samples within one condition tick share a PLAYER_INFO generation. Keep
-    // only that generation's latest sample for poison-mark adjudication.
     let actions = captured_actions(capture);
     if *last_tick == Some(frame.tick) {
         if let Some(last_frame) = frames.last_mut() {
@@ -1058,8 +1053,6 @@ fn poison_marks(frames: &[ObservedFrame]) -> Vec<&ObservedFrame> {
     marks
 }
 
-// Poison damage can arrive as a hitmark before its HP stat packet. Preserve the
-// mark's original tick and use its first sample that has left the pre-hit HP.
 fn settled_poison_mark_hp(
     frames: &[ObservedFrame],
     mark: &ObservedFrame,
@@ -1620,8 +1613,6 @@ fn evaluate_level_up(
     let first = guard
         .iter()
         .find(|action| ActionSnapshotTick::from_capture(action) >= open_tick);
-    // A guard action other than Eat while the page is open is the old
-    // automatic Continue (or another upkeep op) taking the bite's place.
     if let Some(first) = first.filter(|action| !is_eat(action)) {
         let tick = ActionSnapshotTick::from_capture(first)
             .0
@@ -1643,8 +1634,6 @@ fn evaluate_level_up(
     };
     let low = &rows[low_index];
     if low.chat_root != open.chat_root {
-        // Something other than a guard action (a walk click) closed the page
-        // before the drain: the bite was never due with the page open.
         return OracleDecision::Fail(format!(
             "fixture: HP {LEVEL_UP_HP} was first visible at tick {} after the level-up page (root {}, opened at tick {}) had closed",
             low.tick, open.chat_root, open.tick
@@ -2976,8 +2965,6 @@ mod oracle_tests {
         }
     }
 
-    // Historical receipts contain PoisonState's exact Debug representation.
-    // Parse that representation strictly; never infer poison from HP or timing.
     fn saved_poison_state(text: &str) -> Option<PoisonState> {
         let state = if text == "Clear" {
             PoisonState::Clear
@@ -3579,7 +3566,6 @@ mod oracle_tests {
             evaluate_level_up(69, 101, &rows, &frames, &actions),
             OracleDecision::Pass
         );
-        // Page and HP 2 in one snapshot is also a valid seed.
         let same_tick = vec![
             page_row(101, 10, 5, -1),
             page_row(102, 2, 5, PAGE_ROOT),
@@ -3617,8 +3603,6 @@ mod oracle_tests {
 
     #[test]
     fn level_up_oracle_rejects_the_old_continue_before_the_eat() {
-        // Guard before df1a50cda: Continue on the first snapshot with the page,
-        // so the page closes before the drain and the Eat comes after it.
         let rows = vec![
             page_row(101, 10, 5, -1),
             page_row(102, 10, 5, PAGE_ROOT),
@@ -3635,7 +3619,6 @@ mod oracle_tests {
             reason.starts_with("product:") && reason.contains("`close-dialogue` at tick 102"),
             "{reason}"
         );
-        // The same Continue with HP 2 already visible is the same failure.
         let late_continue = vec![
             guard_action("close-dialogue", 103, 2, 5, PAGE_ROOT),
             guard_action("eat", 104, 2, 5, -1),
@@ -3714,7 +3697,6 @@ mod oracle_tests {
     #[test]
     fn level_up_oracle_classifies_seed_order_and_interference_as_non_product() {
         let (frames, rows, actions) = level_up_receipt();
-        // KI33A-CELL-1120 run1: HP 2 one frame before the page in tick 33.
         let drop_first = vec![
             page_row(32, 10, 5, -1),
             page_row(33, 2, 5, -1),
@@ -3731,7 +3713,6 @@ mod oracle_tests {
             other => panic!("expected a failure, got {other:?}"),
         };
         assert!(order.starts_with("fixture:"), "{order}");
-        // A walk click closed the page before the drain was read.
         let walk_closed = vec![
             page_row(101, 10, 5, -1),
             page_row(102, 10, 5, PAGE_ROOT),

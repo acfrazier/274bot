@@ -85,8 +85,6 @@ pub(super) fn trajectory(input: TrajectoryInputs<'_>) -> Option<Trajectory> {
         level: input.placement.level,
     };
     let above = if input.complete { input.above } else { &[] };
-    // NPC and wall-scenery presence are universally quantified within one
-    // typed progress alternative. Disjoint progress windows stay separate.
     let mut result: Option<Trajectory> = None;
     for presence_mask in 0..(1usize << (input.npc.len() + input.scenery.len())) {
         let npc_mask = presence_mask & ((1usize << input.npc.len()) - 1);

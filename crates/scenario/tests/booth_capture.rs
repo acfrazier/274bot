@@ -68,7 +68,6 @@ fn capture_bank_sweep() {
     wait_ingame(&play, 1, Duration::from_secs(90), "booth_capture");
     thread::sleep(Duration::from_secs(3));
 
-    // Take the initial frame.
     let take = |idx: usize| {
         let path = std::env::temp_dir()
             .join(format!("booth_{idx:02}.ppm"))
@@ -96,7 +95,6 @@ fn capture_bank_sweep() {
 
     take(0);
 
-    // Rotate left ~45 degrees per step (ArrowLeft ch=1), capture each step.
     for i in 1..8 {
         for _ in 0..3 {
             tx.send(InputEv::Key { down: true, ch: 1 }).unwrap();
@@ -239,7 +237,6 @@ fn dump_bank_locs() {
     );
 
     wait_ingame(&play, 1, Duration::from_secs(90), "dump_bank_locs");
-    // Let one rebuild land in the hook.
     thread::sleep(Duration::from_secs(2));
     if !dumped.load(Ordering::Relaxed) {
         eprintln!("WARN: loc dump did not run (scene never 2 in the hook)");

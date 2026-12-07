@@ -404,10 +404,6 @@ pub fn capture_excluding(
         if let Some(frame) = Frame::borrow(SnapshotView::new(Some(snapshot), stamp)) {
             let mut threats = ThreatSet::default();
             threats.observe(&frame, &tables, frame.tick);
-            // The cluster bound needs proof that no damage this account
-            // started earlier is pending: a unique non-complete cannon quest
-            // row and the condition observer's quiet and poison clocks.
-            // Missing evidence proves nothing, so the all-summed bound applies.
             let own = script::combat::risk::OwnActivity::observe(
                 &tables,
                 snapshot.quest_statuses(),
@@ -550,9 +546,6 @@ pub(crate) fn permits_view(
     if !admission.decision.enforce || admission.decision.policy == RiskPolicy::Proceed {
         return true;
     }
-    // A failed or unavailable assessment (for example `Unknown(Overflow)`)
-    // carries an empty, incomplete plan. That is not evidence of a safe-only
-    // route, and replaying its empty plan would certify nothing.
     if !assessment.plan.complete {
         return false;
     }
@@ -619,15 +612,12 @@ where
 }
 
 pub fn fresh(assessment: &RouteAssessment, input: RiskInput) -> bool {
-    // The replay prices protection from immunity on its absolute clock.
     if assessment.input.tick != input.tick
         && matches!(assessment.input.poison, PoisonState::Immune { .. })
     {
         return false;
     }
     let mut assessed = assessment.input;
-    // Clock age alone is not a changed loadout. Position, actor/due identity,
-    // poison, carried counts, locks and off-debt are all compared exactly.
     assessed.tick = input.tick;
     assessed == input
 }
@@ -723,7 +713,6 @@ pub(crate) fn assessment_keys(world: &NavWorld, assessment: &RouteAssessment) ->
     let Ok(Some(zones)) = producer::zones_view(world) else {
         return Vec::new();
     };
-    // A key from another pack cannot name a row here; it is not reported.
     let mut keys: Vec<_> = assessment
         .plan
         .intervals

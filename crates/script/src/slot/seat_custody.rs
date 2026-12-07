@@ -212,8 +212,6 @@ impl SlotScript {
             return;
         }
         if self.seat.as_ref().is_some_and(|seat| seat.held()) {
-            // Held: the owner waits (see `admit_waiting_compiled_owner`).
-            // No request id is minted for a Start the seat cannot take.
             return;
         }
         let kind = crate::registry::compiled_card(card).map(|card| card.native_kind);

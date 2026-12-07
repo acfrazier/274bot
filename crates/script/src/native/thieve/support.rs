@@ -99,10 +99,6 @@ pub(super) fn select_target<'a>(
 ) -> Option<&'a Target> {
     let area = reach::Area::new(anchor, i32::from(radius));
     let avoid = reach::Avoid::default().at(cx.evidence().tick);
-    // The thieving type, level gate and radius are chooser inputs: the
-    // shared chooser ranks eligible matches by walking distance inside the
-    // same anchor area. Fall back to any match so a level refusal still
-    // surfaces through the core's required-level gate.
     if let Some(npc) = reach::choose_npc_matching(cx, area, &avoid, |npc| {
         ready_target_matches(npc, targets, effective_level)
     })

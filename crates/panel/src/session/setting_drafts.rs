@@ -131,8 +131,6 @@ impl Session {
             }
         }
         if !self.quester_paths_folder_dirty && self.quester_folder_submitted.is_none() {
-            // A clean field shows the saved folder: another process's save
-            // reaches it. Typed or submitted text stays.
             let folder = self.quester_paths.settings().folder();
             if Path::new(&self.quester_paths_folder_edit) != folder {
                 self.quester_paths_folder_edit = folder.to_string_lossy().into_owned();
@@ -164,9 +162,6 @@ impl Session {
                 .get(frontend_core::session::RENDER_ALL_WARNING_ACK_KEY)
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
-            // The two shared Nav members the panel holds beside the walk
-            // grants follow the saved value (when a new version arrived)
-            // unless the operator's own change of them is still pending.
             let version = self
                 .preferences
                 .snapshot()
@@ -232,8 +227,6 @@ impl Session {
         } else {
             self.capture_off();
         }
-        // The channel is attached after the core woke the slot; kick it
-        // again so the drain change lands within a frame.
         if let Some(name) = name {
             self.core.wake_slot(&name);
         }

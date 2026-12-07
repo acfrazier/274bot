@@ -77,7 +77,6 @@ fn use_loc(
         .locs()
         .iter()
         .filter(|row| row.name.as_deref() == Some(label))
-        // 377 wheat_tall (5583) advertises Pick but has no script trigger.
         .filter(|row| label != "Wheat" || row.id != 5583)
         .min_by_key(|row| row.distance)
     else {
@@ -127,8 +126,6 @@ fn dialogue(name: &'static str, proof: Proof, readback: Option<&'static str>) ->
         name,
         kind: StepKind::RepeatInteraction {
             send: Box::new(move |client, snapshot| {
-                // Completion can arrive before the old chat widget is retired.
-                // Once the requested product proof holds, do not send a stale continue.
                 if proof.check(snapshot, None) {
                     return Ok(());
                 }

@@ -171,7 +171,6 @@ fn wall_clears(shape: i32, angle: i32) -> Option<&'static [(i32, i32, i32)]> {
     const SOUTH_WEST: i32 = 0x40;
     const WEST_EDGE: i32 = 0x80;
 
-    // One row per angle, in `WEST, NORTH, EAST, SOUTH` order.
     let by_angle: [&'static [(i32, i32, i32)]; 4] = match shape {
         WALL_STRAIGHT => [
             &[(0, 0, WEST_EDGE), (-1, 0, EAST_EDGE)],

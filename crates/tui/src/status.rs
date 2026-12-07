@@ -74,7 +74,6 @@ impl<'a> StatusPane<'a> {
     /// click there opens the whole text), `None` when it is whole or off the
     /// pane.
     pub fn reason_hit(&self, area: Rect) -> Option<Rect> {
-        // Most frames have no cut reason: say so before building any line.
         let cut = self
             .detail
             .and_then(SlotDetail::script_phase)
@@ -143,8 +142,6 @@ fn detail_lines<'b>(
 /// The login notice or last error, the last operation, random, survival
 /// and welcome rows.
 fn slot_facts<'b>(d: &'b SlotDetail, lines: &mut Vec<Line<'b>>) {
-    // The current login notice takes the history row's place
-    // while it stands (the panel's status rows do the same).
     if let Some(notice) = d.login_notice_line() {
         lines.push(Line::styled(notice, Style::default().fg(Color::Red)));
     } else if let Some(error) = d.row().last_error() {
@@ -221,8 +218,6 @@ fn script_lines<'b>(
         lines.push(Line::from(format!("phase: {phase}")));
     }
     if let Some(reason) = script.reason() {
-        // One row: at most `SUMMARY_MAX` characters, then
-        // the cells left. The whole text is one click away.
         const LABEL: &str = "reason: ";
         let room = usize::from(width).saturating_sub(LABEL.len());
         if reason.is_cut() {

@@ -51,7 +51,6 @@ impl FlaxPickerCycle {
         if let Some(deposited) = &self.deposited {
             self.returned |= !now.bank_open
                 && !now.bank_loaded
-                // Closing the modal advances the bank session generation.
                 && now.bank_generation > deposited.bank_generation
                 && near(now.tile, FLAX_FIELD, 12);
         }

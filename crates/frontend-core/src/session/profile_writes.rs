@@ -71,8 +71,6 @@ impl<Io> OperatorSession<Io> {
         assignment_action: &'static str,
     ) -> Result<OperationId, String> {
         self.refuse_existing(&profile.username, label)?;
-        // The next order reconcile appends this profile in creation
-        // sequence with its batch (an import submits in file order).
         self.created_since_reconcile.push(profile.uid);
         self.save_profile_with_log_action(profile, mirror, label, assignment_action)
     }
@@ -238,8 +236,6 @@ impl<Io> OperatorSession<Io> {
         label: &'static str,
         assignment_action: &'static str,
     ) {
-        // The operation's member is the profile the edit is about (a
-        // rename's new name).
         let member = changes[0].username().to_string();
         self.operations.set(op, &member, Outcome::PENDING);
         for change in &changes {

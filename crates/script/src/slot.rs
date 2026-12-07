@@ -57,8 +57,6 @@ use crate::surface::{
 use crate::watchdog::{ProgressWatchdog, Tile as WatchdogTile, WatchdogAction};
 use api::random::FightCancel;
 
-// The seat's host ids occupy the high host range. Other process services
-// currently mint from HOST_FIRST; no separate seat instance can reuse an id.
 static SEAT_REQUEST_IDS: RequestIdMinter = match RequestIdMinter::starting_at(1 << 63) {
     Ok(ids) => ids,
     Err(_) => panic!("host request namespace is too small"),
@@ -310,11 +308,8 @@ pub struct SlotScript {
     recovery_hints: Arc<RecoveryHintsCell>,
 }
 
-// Keep this layout check active in both production and test-hooks builds;
-// integration tests enable test-hooks through a dev-dependency.
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 const _: () = assert!(std::mem::size_of::<SlotScript>() <= 1624 + 64);
-// macOS aarch64 measured 1672 B (1688 B with test-hooks) on 2026-12-05.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const _: () = assert!(std::mem::size_of::<SlotScript>() <= 1672 + 64);
 
@@ -551,8 +546,6 @@ impl SlotScript {
                     run: self.runtime_generation,
                     session: self.work_epoch,
                 });
-        // A scene-only down observation advances the work epoch, not this
-        // logical route. Actual owner boundaries clear the retained run.
         let manual_current = self.manual_route_run() == Some(run) && current.slot == run.slot;
         if (current != run && !manual_current) || observation.fact.observed.run != run {
             return false;
@@ -623,9 +616,6 @@ impl SlotScript {
             self.align_api_session(run.session);
 
             if let Some(isolate) = &self.surface {
-                // The local work epoch can have advanced on transient down
-                // observations before F0 mints this session. The carrier's
-                // pending Starts must use the owner's actual execution key.
                 isolate.align_execution(ExecutionId::first(run));
             }
         }
@@ -635,8 +625,6 @@ impl SlotScript {
     /// when the host suppresses the compiled tick itself.
     pub fn seat_guardian_hold(&mut self, held: bool) {
         if held != self.guardian_held {
-            // The edges tell native machines that a hold interrupted them
-            // ([`crate::native::NativeMachine::after_hold`]).
             if held {
                 self.native_runtime.budget.hold_begin();
             } else {

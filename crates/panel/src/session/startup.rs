@@ -13,8 +13,6 @@ impl Session {
             audio: Arc::clone(&self.audio),
             nav_publish: Arc::clone(&self.nav_publish),
             nav_paint_cache: Mutex::new(crate::nav_paint_cache::Cache::default()),
-            // Last failed device-open `(slot, when)`; a machine without an
-            // audio device must not re-open cpal (or re-log) every frame.
             audio_fail: Mutex::new(None),
             live_runner: self.core.live_runner().share(),
             scatter_template: self.launcher.template().map(ProfileTemplate::share),
@@ -32,8 +30,6 @@ impl Session {
         path: &Path,
         pass: &str,
     ) -> Result<(), (UnlockStage, String)> {
-        // Preload before any slot exists, so the title song never reads the SoundFont
-        // on a slot thread.
         client::sound::midi::preload_sound_font_async(self.launcher.play_config().cache_dir());
         let hook = self.panel_frame_hook();
         let launch = self.launcher.take_launch().keeping_world_state();

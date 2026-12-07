@@ -31,15 +31,11 @@ const PACKED_LOOKUP_CACHE_SIZE: usize = 1024;
 
 pub(crate) struct PackedSearchTable {
     slots: SearchBuffer<PackedSearchSlot>,
-    // Bucket heads and tagged next links share one allocation. A fingerprint
-    // mismatch skips the record read without changing chain order.
     links: SearchBuffer<[u8; 3]>,
     buckets: usize,
     next_unused: usize,
     free_head: u32,
     link_id_mask: u32,
-    // Cached IDs carry a ten-bit hash tag in their unused upper bits.
-    // Matching tags still require full key equality. Removal invalidates IDs.
     cached_ids: [u32; PACKED_LOOKUP_CACHE_SIZE],
 }
 
@@ -190,8 +186,6 @@ impl PackedSearchTable {
         self.links = links;
         self.buckets = buckets;
         self.link_id_mask = link_id_mask;
-        // Record ids never move. Settled and queued parents, including the
-        // caller's currently expanding node, remain valid after growth.
         Ok(true)
     }
 
@@ -220,7 +214,6 @@ impl PackedSearchTable {
         if let Some(id) = self.cached_key(hash, tile, balance) {
             return Ok(PackedLookup::Found(id));
         }
-        // Keep the chain scan in this caller, not an outlined Option closure.
         if let Some(id) = self.locate_hashed(tile, balance, hash) {
             self.cached_ids[hash as usize & (PACKED_LOOKUP_CACHE_SIZE - 1)] =
                 id | (hash & !PACKED_ID_MASK);
@@ -258,8 +251,6 @@ impl PackedSearchTable {
                 }
             }
             link = read_u24(self.links[self.buckets + id as usize]);
-            // The first fixed key check belongs to the caller's expansion
-            // or transport unit. Every additional collision yields.
             if link & self.link_id_mask != 0 {
                 work_unit().await;
             }

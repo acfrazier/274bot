@@ -47,8 +47,6 @@ impl Play {
         if visited == self.slots.arms.len() {
             return;
         }
-        // A spawn publishes its row at once, so this scan is for arms
-        // attached without a worker (fixtures) only.
         for (name, arm) in &self.slots.arms {
             if !statuses.iter().any(|row| &row.username == name) {
                 visit(LiveSlot {

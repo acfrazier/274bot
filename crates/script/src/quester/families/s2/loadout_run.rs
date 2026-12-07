@@ -142,8 +142,6 @@ impl LoadoutRun {
                 return self.wear_survival_piece(cx, item.id, Arc::clone(&item.name));
             }
             let stock = snapshot.stock();
-            // Session memory is authoritative: the caller can report this
-            // optional kit piece as unmet instead of blocking provisioning.
             if stock.banked_origin() == Origin::Session
                 && stock.banked(item.id).is_some_and(|count| count <= 0)
             {
@@ -388,8 +386,6 @@ impl StepRun for LoadoutRun {
         if self.survival.is_some() {
             return self.poll_survival(cx);
         }
-        // Exclusive stripping follows the trip without a separate Close. On
-        // 289, Unequip/Strip is accepted while open and closes the bank itself.
         std::task::ready!(self.poll_exclusive(cx))?;
         if self.strip && !self.stripped {
             self.begin_equipment(

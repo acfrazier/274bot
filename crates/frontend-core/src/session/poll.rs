@@ -46,8 +46,6 @@ impl<Io> OperatorSession<Io> {
         #[cfg(feature = "live-harness")]
         self.service_live_relog_logins();
         self.sync_snapshot();
-        // The saved Load order follows the vault before anything reads it
-        // (both halves of a split poll reach here).
         self.reconcile_profile_order();
         self.poll_order_writes();
         self.refresh_fleet_result();
@@ -56,8 +54,6 @@ impl<Io> OperatorSession<Io> {
         self.take_preparations(false);
         self.take_writes();
         self.take_native_deliveries(false);
-        // Commands dispatched since the last poll come before the status
-        // changes they caused; settlements follow them.
         self.log_operations();
         if let Some(play) = self.play.as_ref() {
             play.pump_script_lifecycles();
@@ -178,8 +174,6 @@ impl<Io> OperatorSession<Io> {
                     assignment.display_name.as_str()
                 }
             });
-        // Map before arm, the order every walk-arm user takes; an arm its
-        // slot thread holds is not waited on (see `views::update_row`).
         let walks = Some(
             self.frames
                 .walk_arms()
@@ -205,8 +199,6 @@ impl<Io> OperatorSession<Io> {
     pub(super) fn log_poll(&mut self) {
         let log = crate::log::global();
         for change in &self.transitions {
-            // Region rebuilds drop `ingame` and the scene state. On a stream already in
-            // game those flips are rebuilds (Debug); a stream's first sight stays Info.
             let routine = self.slot_stream_routine(&change.slot);
             let scene_level = if routine { Level::Debug } else { Level::Info };
             let (source, level, text) =
@@ -264,8 +256,6 @@ impl<Io> OperatorSession<Io> {
                 };
                 (Source::Login, Level::Error, line)
             }
-            // Info by default on a new stream, so a stuck bot's story reads at a
-            // glance; the host's LoadingScene/Ready phase lines repeat it at Debug.
             TransitionKind::Ingame => (Source::Login, scene_level, "ingame".into()),
             TransitionKind::Scene => {
                 let scene = change.transition.state().unwrap_or_default();
@@ -330,9 +320,6 @@ impl<Io> OperatorSession<Io> {
             .is_some_and(|arm| Arc::ptr_eq(arm, &pending.arm));
         let disconnected = !play.is_some_and(|p| p.slot_connected(name));
         let timed_out = now.saturating_duration_since(pending.started) >= SLOT_REMOVE_TIMEOUT;
-        // A missing arm means the pending lifetime ended by itself: retire its
-        // terminal row. A different arm is a replacement: drop the stale entry and
-        // never stop the replacement.
         (
             name.to_string(),
             current_arm.is_none() || (owns_current_lifetime && (disconnected || timed_out)),
@@ -379,11 +366,8 @@ impl<Io> OperatorSession<Io> {
             let Some(spawn) = self.deferred.remove(&name) else {
                 continue;
             };
-            // A replacement worker has its own mailbox and session; the
-            // previous lifetime's pending notice cannot follow it.
             self.mem_relog.remove(&name);
             self.old_lifetime_retired(&name);
-            // Deleted while it waited: nothing to spawn.
             let Some(mut profile) = self.durable_profile(&name).cloned() else {
                 continue;
             };
@@ -416,7 +400,6 @@ impl<Io> OperatorSession<Io> {
                 script::StartPoll::Settled(outcome) => {
                     settled.push((name.clone(), *op, Some(outcome)))
                 }
-                // The slot was removed (its Stop cancelled the Start).
                 script::StartPoll::NotOwed => settled.push((name.clone(), *op, None)),
             }
         }
@@ -473,8 +456,6 @@ impl<Io> OperatorSession<Io> {
             }
             ActionKind::ScriptPause => Self::settle_script_pause(play, slot),
             ActionKind::ScriptResume => Self::settle_script_resume(play, slot),
-            // Settled at dispatch (Load, Select), by poll_starts, or by
-            // the profile writer.
             ActionKind::Select
             | ActionKind::Load
             | ActionKind::ScriptStart
@@ -508,8 +489,6 @@ impl<Io> OperatorSession<Io> {
                 row.error.clone().unwrap_or_else(|| "worker ended".into()),
             ))
         } else if arm.as_ref().is_some_and(|arm| arm.login_latched()) {
-            // The arm, not the row: a row published before the
-            // Log in may still show the old latch.
             Some(Outcome::CANCELLED)
         } else {
             None
@@ -545,7 +524,6 @@ fn record_transitions(
 ) {
     for (index, s) in current.iter().enumerate() {
         let name = s.username.as_str();
-        // Rows keep their order between polls: check the same index first.
         let before = previous
             .get(index)
             .filter(|p| p.username == s.username)

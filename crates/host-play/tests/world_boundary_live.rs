@@ -320,8 +320,6 @@ fn door(snapshot: &GameSnapshot) -> Option<(api::snapshot::WorldTile, i32)> {
 }
 
 fn prepare_door(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut CellPump) {
-    // Reuse the production nav_door tele fixture, but do not use its closer
-    // companion. This puts the single account at the outside stand.
     assert!(interact::cheat(client, "tele 0,43,53,61,44").is_sent());
     wait_for(
         client,
@@ -375,29 +373,18 @@ fn run_nav(
 
     let mut scenario = scenario::get(case).expect("registered navigation scenario");
     scenario.settings.require_mainland_base = true;
-    // No `::speed` request: the engine keeps the tick the run claims for the
-    // whole cell, and the receipt checks that claim against the measurement.
     scenario.settings.nav.engine_speed_ms = None;
     if case == "nav_door" {
         scenario.seed.profiles.truncate(1);
         scenario.companions.clear();
         scenario.settings.full_rate = false;
         prepare_door(&mut client, &mut snapshot, &mut pump);
-        // prepare_mainland already proved the exact mainland landing and
-        // logout/relogin. The runner's legacy x >= 3000 seed heuristic
-        // cannot be applied after the fixture tele to Catherby (x = 2813).
         scenario.settings.require_mainland_base = false;
-        // The first production step is only the outside tele; preparation
-        // above already established that fixture, so proof starts at Follow.
         scenario.steps.remove(0);
     }
-    // The runner is the start action; the preparation above is not proof.
     begin_proof(&mut client, &mut snapshot, &mut pump);
     let mut runner = ScenarioRunner::with_world(scenario, template.world());
     runner.set_map_members(profile.map_members());
-    // Preparation above independently proved the exact mainland landing;
-    // this runner starts from that preseeded fixture rather than issuing the
-    // production mainland hop again.
     runner.no_mainland_gate();
     runner.set_live_names(std::slice::from_ref(&name));
     runner.set_shot_sink(Box::new(|_, _| {}));
@@ -483,7 +470,6 @@ fn follow_to(
         },
     }];
     scenario.proof = arrival;
-    // The exact mainland seed/relogin was observed before Catherby prep.
     scenario.settings.require_mainland_base = false;
     scenario.settings.nav.engine_speed_ms = None;
     scenario.settings.deadline = Duration::from_secs(60);
@@ -603,7 +589,6 @@ fn run_bank_return(template: Arc<SharedClientTemplate>, profile: Arc<host_play::
         },
     );
     let inventory_before = snapshot.inv().to_vec();
-    // The bank trip is the proof; the seeding and tele above are not.
     begin_proof(&mut client, &mut snapshot, &mut pump);
     follow_to(
         &mut client,
@@ -709,7 +694,6 @@ fn run_guardian(template: Arc<SharedClientTemplate>, profile: Arc<host_play::Ser
     let mut snapshot = GameSnapshot::new();
     let mut pump = CellPump::new();
     prepare_mainland(&mut client, &mut snapshot, &mut pump, &name);
-    // The lamp the cell gives is its start action.
     begin_proof(&mut client, &mut snapshot, &mut pump);
     assert!(
         interact::cheat(&mut client, "give macro_genilamp").is_sent(),
@@ -780,10 +764,6 @@ fn run_guardian(template: Arc<SharedClientTemplate>, profile: Arc<host_play::Ser
                 json!({"inventory_before": inventory_before, "xp_before": xp_before, "interface": saw_interface, "hold": saw_hold, "consumed": saw_consumed, "xp_gain": saw_xp_gain, "resumed_from": resumed_from, "walk_to": walk_target}),
             );
         }
-        // The lamp sequence can satisfy every functional check inside the
-        // engine-speed minimum span. Keep the live client pumping after the
-        // goal, up to the case deadline, until the proof window is measured;
-        // only then does the cell take its speed receipt.
         if goal.is_some() && pump.has_measured_speed() {
             let mut proof = goal.take().expect("guardian_lamp goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_lamp");
@@ -835,7 +815,6 @@ fn run_guardian_lamp_pair(
     let mut snapshot = GameSnapshot::new();
     let mut pump = CellPump::new();
     prepare_mainland(&mut client, &mut snapshot, &mut pump, &name);
-    // The lamps the cell gives are its start action.
     begin_proof(&mut client, &mut snapshot, &mut pump);
     assert!(
         interact::cheat(&mut client, "give macro_genilamp 2").is_sent(),
@@ -895,10 +874,6 @@ fn run_guardian_lamp_pair(
                 json!({"skill": SKILL, "xp_before": xp_before, "xp_after": xp, "interface_opens": opens, "hold_seen": hold_seen, "lamps_after": lamps}),
             );
         }
-        // Both lamps can be redeemed inside the engine-speed minimum span.
-        // Keep the live client pumping after the goal, up to the case
-        // deadline, until the proof window is measured; only then does the
-        // cell take its speed receipt.
         if goal.is_some() && pump.has_measured_speed() {
             let mut proof = goal.take().expect("guardian_lamp_pair goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_lamp_pair");
@@ -938,9 +913,6 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host_play
     let mut snapshot = GameSnapshot::new();
     let mut pump = CellPump::new();
     prepare_mainland(&mut client, &mut snapshot, &mut pump, &name);
-    // The content's own `[debugproc,maze]`: the same teleport, reward and
-    // briefing as `start_macro_maze`, without waiting for the RNG.
-    // The maze the cell starts is its start action.
     begin_proof(&mut client, &mut snapshot, &mut pump);
     assert!(
         interact::cheat(&mut client, "~maze").is_sent(),
@@ -983,10 +955,6 @@ fn run_guardian_maze(template: Arc<SharedClientTemplate>, profile: Arc<host_play
         if goal.is_none() && saw_hold && !in_maze(snapshot.tile()) && snapshot.scene_state() == 2 {
             goal = Some(json!({"spawn": spawn, "returned_to": snapshot.tile(), "hold": saw_hold}));
         }
-        // The release can land inside the engine-speed minimum span. Keep
-        // the live client pumping after the goal, up to the case deadline,
-        // until the proof window is measured; only then does the cell take
-        // its speed receipt.
         if goal.is_some() && pump.has_measured_speed() {
             let mut proof = goal.take().expect("guardian_maze goal evidence");
             proof["engine_speed"] = pump.counted_speed("guardian_maze");

@@ -45,7 +45,6 @@ impl WorkFamilySpec for DecodeSpec {
             .png
             .len()
             .saturating_add(WALK_MAP_DECODE_INPUT_OVERHEAD);
-        // This charge bounds each accepted decode job's PNG input, scratch, and RGBA result.
         WorkCharge::new(
             input_bytes,
             WALK_MAP_DECODE_SCRATCH_LIMIT,
@@ -60,8 +59,6 @@ impl WorkFamilySpec for DecodeSpec {
 }
 
 struct ActiveDecode {
-    // WorkTicket has a function-pointer marker, so store its identity and
-    // revision. Rebuild the exact typed ticket for each service call.
     identity: WorkIdentity,
     generation: u64,
     revision: InputRevision,

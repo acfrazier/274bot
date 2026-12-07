@@ -113,7 +113,6 @@ pub(super) fn dispatch_single_interact_req(
                 cross,
             },
         ),
-        // Not a game packet: the follow stops, nothing is written.
         InteractReq::AbortWalk { request_id } => {
             retire_logical_walk(
                 owner_slot,
@@ -194,7 +193,6 @@ fn dispatch_bank_req(
         InteractReq::Withdraw { name, action } => {
             dispatch_withdraw(ix, context.snapshot, context.obj_names, &name, &action)
         }
-        // Direct callers cannot safely create host pending state.
         InteractReq::WithdrawX { .. } => false,
         InteractReq::Held {
             name,
@@ -462,20 +460,13 @@ fn dispatch_settings_req(
             finish_bank_send(ix.set_note_mode(on), format_args!("note mode on={on}"))
         }
         InteractReq::Key { down, key, .. } => ix.apply_amount_key(down, &key),
-        InteractReq::RunPolicyOverride { .. } => {
-            // Applied only through Host's generation-fenced policy sink.
-            false
-        }
+        InteractReq::RunPolicyOverride { .. } => false,
         InteractReq::GatherRun { .. }
         | InteractReq::GatherStop { .. }
         | InteractReq::CombatFight { .. }
         | InteractReq::CombatStop { .. }
         | InteractReq::CastNpc { .. }
-        | InteractReq::ProgressRead { .. } => {
-            // Host-local controls and typed native starts are consumed by the slot before game
-            // dispatch; none can authorize a Driver packet here.
-            false
-        }
+        | InteractReq::ProgressRead { .. } => false,
         InteractReq::Mouse { .. }
         | InteractReq::KeyGesture { .. }
         | InteractReq::SetCameraYaw { .. }

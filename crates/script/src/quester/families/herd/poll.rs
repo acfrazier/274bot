@@ -150,10 +150,6 @@ impl Run {
                 )),
             ));
         }
-        // This recovery lasts through the next complete distance window,
-        // not the separate 25-tick approach-failure budget. This rule
-        // also decides an escaped timer return: the home wait below
-        // suspends the 25-tick bound until the NPC stops.
         api::host_log!(
             api::hostlog::Category::NavTrace,
             api::hostlog::Level::Debug,
@@ -259,13 +255,9 @@ impl Run {
             );
             self.home_wait = None;
             if self.npc_stepped {
-                // The walk outlasted the bound from its first tile. Bound the
-                // rest of it from the tile it reached; R2-1 and max_ticks end
-                // the pass if the NPC keeps walking.
                 self.start_home_wait(tile, now);
                 return Some(self.follow(cx, here, tile, now));
             }
-            // Approach afresh from the observed tiles.
             self.walk = None;
             None
         } else if self.npc_homeward {
@@ -364,7 +356,6 @@ impl Run {
             return Poll::Pending;
         };
         let goal_signal = self.signal_armed && distance(&self.plan.boxes, tile) == Some(0);
-        // Do not defer the gate Prod to a new timer cycle.
         if steps == 1 && !goal_signal && self.timer.pace_stand(now) {
             api::host_log!(
                 api::hostlog::Category::NavTrace,

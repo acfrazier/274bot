@@ -181,7 +181,6 @@ impl CardMenu {
     /// when the resolved order does not hold it.
     fn push_entry(&mut self, card: BrowseCard<'_>, shared_name: bool) {
         let category = display_category(card.category());
-        // The resolved order holds every present category.
         let slot = match self.order.iter().position(|known| known == category) {
             Some(slot) => slot,
             None => {

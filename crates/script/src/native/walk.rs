@@ -122,8 +122,6 @@ pub fn step_off_candidates(from: api::WorldTile, away: (i32, i32)) -> [api::Worl
 }
 
 pub struct Walk {
-    // Retain only fields missing from the correlation core, which already
-    // owns the target, radius and request ID ([`WalkSlot::request`]).
     replay: Box<WalkReplay>,
     quest_list_wait_since: Option<u64>,
     quest_list_retry_used: bool,
@@ -273,7 +271,7 @@ impl Observation for Frame<'_> {
     }
 
     fn cancelled(&self) -> bool {
-        false // The action owner fence rejects revoked polls before entry.
+        false
     }
 
     fn arrived(&self, key: WalkKey) -> bool {
@@ -292,7 +290,6 @@ impl Observation for Frame<'_> {
         let Some(player) = self.snapshot.local_player() else {
             return false;
         };
-        // Arrival is a server-coordinate fact, not render interpolation.
         let here = player.value.player.network;
         match (self.arrival, self.loc_id) {
             (ArrivalKind::Area, None) => {
@@ -515,9 +512,6 @@ enum QuestWait {
 
 impl Walk {
     fn track_progress(&mut self, cx: &ActionContext<'_>, request_id: u64) {
-        // Each start of an enforced clock in the follower is a progress post
-        // with the eligible count of the post itself, so a late read of the
-        // post does not stretch the deadline.
         if let Some((seq, baseline, clock)) = cx.walk_progress(request_id) {
             if self.progress_seq != seq {
                 self.progress_seq = seq;
@@ -589,8 +583,6 @@ impl Walk {
         let started = *self.quest_list_wait_since.get_or_insert(tick);
         let snapshot = cx.snapshot();
         let quest_rows = snapshot.quest_statuses().map(|statuses| statuses.value);
-        // The catalog is prepared off-pump. This access only borrows its
-        // cached rows and uses the provider's canonical ID-to-display match.
         let data = api::game_data::for_revision(cx.revision())
             .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?;
         let quests = data.try_quests();
@@ -653,9 +645,6 @@ impl Walk {
                 return Poll::Ready(Ok(receipt.clone()));
             }
         }
-        // An arrival on a new level or in a rebuilt build area is reported on
-        // the next tick: this tick's locs can still be the old ones, and the
-        // owner's next click would choose from them.
         if cx.entered_scene() {
             return pending_or_expire(cx, request_id, expired);
         }

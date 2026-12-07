@@ -124,10 +124,6 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
                     continue;
                 }
                 let escaping = !run.avoid.is_empty() && tile_in_any_avoid(label.cur, run.avoid);
-                // One additional label observes whether work exists past the
-                // logical budget. FirstGoals needs that ordinal to distinguish
-                // a spent fallback from an exhausted component. It is never
-                // expanded.
                 let pending_limit = run
                     .policy
                     .budget

@@ -299,7 +299,6 @@ fn create_rows_at<'s>(
 ) -> Option<bool> {
     for (offset, row) in accepted.iter().enumerate() {
         let index = start + offset as u32;
-        // Define an own array index to bypass inherited numeric setters.
         let key = v8::Integer::new_from_unsigned(scope, index).to_string(scope)?;
         let row = v8::Local::new(scope, row.as_ref()?);
         if !rows.create_data_property(scope, key.into(), row.into())? {

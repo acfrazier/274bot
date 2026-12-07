@@ -70,8 +70,6 @@ impl CombatRun {
         let engaged = report
             .engaged
             .and_then(|engaged| engaged_threat(engaged, report.engaged_npc_type, snapshot));
-        // An engaged actor that is no longer observed cannot steer the
-        // retreat; run from whichever live attacker remains instead.
         engaged.or_else(|| self.heaviest_live_attacker(snapshot))
     }
 
@@ -163,8 +161,6 @@ impl CombatRun {
     ) -> Option<EscapeGoals> {
         let snapshot = cx.tick.cx.snapshot();
         snapshot.here()?;
-        // Retreat geometry compares packet-time network tiles. Rendered poses
-        // interpolate and can point the retreat toward the attacker.
         let here = snapshot.local_player()?.value.player.network;
         let reference = self.abort_reference(report, &snapshot);
         // The chase envelope from the NPC's current tile is up to
@@ -226,8 +222,6 @@ impl CombatRun {
         attempt: WalkAttempt,
         cx: &mut StepContext<'_, '_>,
     ) -> Result<(), ActionError> {
-        // A retry the tick cannot admit waits before it takes a tier: the tiers and the allowance
-        // are spent only by requests that were sent.
         if attempt != WalkAttempt::Initial && !cx.tick.cx.may_begin_this_tick() {
             return Err(ActionError::BudgetExhausted);
         }
@@ -337,7 +331,6 @@ impl CombatRun {
     ) -> Poll<Result<StepOutcome, ActionError>> {
         match self.begin_abort_walk(report, attempt, cx) {
             Ok(()) => Poll::Pending,
-            // A retry the tick could not admit tries again on the next one.
             Err(ActionError::BudgetExhausted) if attempt != WalkAttempt::Initial => Poll::Pending,
             Err(error @ (ActionError::UserInput | ActionError::Cancelled)) => {
                 Poll::Ready(Err(error))

@@ -77,8 +77,6 @@ pub const FIXTURE_PROFILES: &[QuestFixtureProfile] = &[
         display: "Vampire Slayer",
         profile: TestProfile::Base40,
     },
-    // PATHS-OVERNIGHT folder Paths. Base40 unless the operator names Base60
-    // or a recorded live run establishes the need.
     QuestFixtureProfile {
         quest: "arthur",
         display: "Merlin's Crystal",
@@ -174,7 +172,6 @@ pub const FIXTURE_PROFILES: &[QuestFixtureProfile] = &[
         display: "Digsite Quest",
         profile: TestProfile::Base40,
     },
-    // Operator-mandated Base60 quests (README, Q-RESET qualification floor).
     QuestFixtureProfile {
         quest: "dragon",
         display: "Dragon Slayer",

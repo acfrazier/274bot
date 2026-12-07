@@ -46,7 +46,6 @@ fn driver_packet_scope_for_test<T>(client: &mut Client, write: impl FnOnce(&mut 
             DRIVER_PACKET_SCOPE.set(self.0);
         }
     }
-    // A deferred packet belongs to its original producer, not this call.
     client.out.finish_packet();
     let _scope = RestoreScope(DRIVER_PACKET_SCOPE.replace(true));
     let result = write(client);
@@ -430,9 +429,6 @@ impl Driver for Client {
     }
 
     fn click_side_tab(&mut self, tab: i32) -> bool {
-        // `iconLoop`/`handle_tab_clicks` (client-ts 2787): a tab is only
-        // clickable when it has a bound interface; the click selects it
-        // and redraws the side panel and icon strips.
         let Some(&bound) = self.side_icon.get(tab as usize) else {
             return false;
         };

@@ -211,17 +211,12 @@ fn hold_next_effect(rt: &mut HoldRuntime, proj: &Projection, reply: Option<&Valu
     if rt.scene_epoch != epoch {
         rt.scene_epoch = epoch;
         if matches!(rt.mode, HoldMode::NeedAck | HoldMode::Waiting) {
-            // The old session's Walk is gameplay, not a reconnect-carried
-            // release. Its host route is discarded under the Session seat;
-            // mint a new walk wait and emit a fresh, seat-admitted Walk.
             rt.mode = HoldMode::NeedWalk;
             rt.walk_token = None;
             rt.after_sustain = false;
             rt.deferred_effect = None;
         }
     }
-    // Resume the deferred mode effect on the protect's ack. In particular,
-    // Waiting never sees queued, and NeedAck keeps its own walkToken reply.
     if let Some(effect) = rt.deferred_effect.take() {
         return effect;
     }

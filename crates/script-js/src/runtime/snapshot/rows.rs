@@ -134,8 +134,6 @@ pub(super) fn widget_text_array<'s, 'a>(
     for (i, row) in rows.into_iter().flat_map(|rows| rows.iter()).enumerate() {
         let o = v8::Object::new(scope);
         set_num(scope, o, "component_id", row.component_id() as f64)?;
-        // An inventory component (a posted item count) has no text: frozen
-        // `reader.ifText` reads null for it, never ''.
         let row_text = row.text().unwrap_or_default();
         let text = if row.item_count() >= 0 && row_text.is_empty() {
             v8::null(scope).into()
@@ -158,8 +156,6 @@ pub(super) fn quest_status_array<'s, 'a>(
         let o = v8::Object::new(scope);
         set_str(scope, o, "name", row.name().unwrap_or_default())?;
         set_str(scope, o, "status", row.status().unwrap_or("unknown"))?;
-        // Only a posted id becomes a property. An absent slot is "no click
-        // target" — not `0`, and not a sentinel the page could click.
         if let Some(component_id) = row.component_id() {
             set_num(scope, o, "component_id", component_id as f64)?;
         }

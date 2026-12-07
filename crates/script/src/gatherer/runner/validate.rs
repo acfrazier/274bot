@@ -28,8 +28,6 @@ impl Gatherer {
     }
 
     pub(super) fn apply_pending(&mut self, disposal_due: bool) -> Option<u64> {
-        // A hold revokes the machine, not its full-batch reserve target.
-        // Keep both the plan and its configuration stable until settlement.
         let parked = self.scratch.parked.is_some();
         if !parked && self.scratch.needs.is_some() {
             return None;
@@ -37,8 +35,6 @@ impl Gatherer {
         let next = self.pending.as_ref()?.get::<Arc<Prepared>>()?;
         let current = self.settings();
         let changed_bank = current.bank != next.settings.bank;
-        // A bag is atomic: a disposition+bank edit is admitted together at
-        // the disposal boundary that starts (or disables) the next bank trip.
         let next_disposal = disposal_due
             && self.trip == TripStep::Idle
             && current.disposition != next.settings.disposition;
@@ -83,9 +79,6 @@ impl Gatherer {
             return Validation::Pending;
         }
 
-        // Only watchdog-restamping admissions get a fresh gameplay baseline.
-        // Widening and other revalidation must preserve the idle wait cap.
-        // An existing wait deadline remains fixed, including across Resume.
         if self.rebaseline_gameplay {
             self.last_gameplay_tick = cx.evidence().tick;
             self.rebaseline_gameplay = false;
@@ -354,15 +347,12 @@ impl Gatherer {
     /// The admission checks that hand the frame straight to its owner, not
     /// to a new supply trip.
     fn admission_skipped(&self, cx: &crate::native::ActionContext<'_>) -> bool {
-        // Recovery owns supply/equip admission until its observed step 4.
         if matches!(
             self.retained.recovery,
             RecoveryState::Pending { step: 1..=3 | 5 }
         ) {
             return true;
         }
-        // Resume revalidates the area and account facts, not the retained
-        // trip's supply/equipment boundary. Never equip inside an open bank.
         if self.trip != TripStep::Idle && self.trip != TripStep::Validate {
             return true;
         }
@@ -375,8 +365,6 @@ impl Gatherer {
         if self.trip == TripStep::Idle && self.hazard_escape.is_some() {
             return true;
         }
-        // A full-pack haul is deposited before a known supply shortage can
-        // refuse the second request at the open bank.
         self.trip == TripStep::Idle
             && self.settings().disposition.eq_ignore_ascii_case("Bank")
             && cx.snapshot().stock().pack_full() == Some(true)

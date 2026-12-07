@@ -115,8 +115,6 @@ fn ask(
 /// end of input before any byte, a line longer than [`MAX_PASSPHRASE_BYTES`],
 /// and text that is not UTF-8. Only the first line is consumed.
 pub fn read_line_from(reader: impl BufRead) -> Result<Secret, String> {
-    // Room for the longest passphrase and its `\r\n`, reserved up front: a
-    // buffer that grew would leave freed, unwiped copies of the text behind.
     let mut raw = Zeroizing::new(Vec::with_capacity(MAX_PASSPHRASE_BYTES + 2));
     reader
         .take(MAX_PASSPHRASE_BYTES as u64 + 2)
@@ -171,7 +169,6 @@ fn read_hidden(prompt: &str) -> Result<Secret, String> {
     let _ = write!(err, "{prompt}");
     let _ = err.flush();
 
-    // Reserved at the limit and never grown past it (see `apply_key`).
     let mut typed = Secret::with_capacity(MAX_PASSPHRASE_BYTES);
     let outcome = loop {
         let (code, modifiers) = match next_key_press() {
@@ -186,8 +183,6 @@ fn read_hidden(prompt: &str) -> Result<Secret, String> {
     let _ = write!(err, "\r\n");
     let _ = err.flush();
     let carriage_return = outcome?;
-    // A CRLF pair arrives as two events; swallow the second so it is
-    // not left to whatever reads the terminal next.
     if carriage_return && poll(Duration::from_millis(10)).unwrap_or(false) {
         let _ = read();
     }
@@ -220,7 +215,6 @@ fn apply_key(
 ) -> Option<Result<bool, String>> {
     use crossterm::event::{KeyCode, KeyModifiers};
 
-    // AltGr arrives as Ctrl+Alt on Windows and types a character.
     let ctrl = modifiers.contains(KeyModifiers::CONTROL) && !modifiers.contains(KeyModifiers::ALT);
     match code {
         KeyCode::Enter => Some(Ok(true)),
@@ -235,8 +229,6 @@ fn apply_key(
             typed.pop();
             None
         }
-        // Input past the limit is ignored: growing the buffer would leave
-        // an unwiped copy of the text in freed memory.
         KeyCode::Char(c) if !ctrl && typed.len() + c.len_utf8() <= MAX_PASSPHRASE_BYTES => {
             typed.push(c);
             None

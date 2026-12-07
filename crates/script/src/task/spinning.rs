@@ -110,8 +110,6 @@ impl RideSpinningWheel {
                 return Ok(Some(Tick::Done(true)));
             }
         }
-        // The source helper rechecks both predicates immediately
-        // after each observation, before waiting for another tick.
         self.phase = Phase::Check;
         Ok(None)
     }

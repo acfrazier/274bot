@@ -16,8 +16,6 @@ pub(crate) enum Predecessors {
     Tiles(PackedSearchTable),
     Resources {
         tree: PackedSearchTable,
-        // The map key already holds the tile. Retain only its first settled
-        // resource balance, not another copy of the same coordinates.
         reached: HashMap<WorldTile, u32>,
     },
 }

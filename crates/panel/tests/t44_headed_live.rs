@@ -340,8 +340,6 @@ impl RenderTestControl for LiveControl {
         let Some(deadline) = Instant::now().checked_add(held.duration) else {
             return;
         };
-        // This is a real admission in the one process-wide budget. It
-        // deliberately holds no staging buffer and claims no GPU latency.
         let readback = if held.hold_readback {
             match ReadbackBudget::process().try_acquire(CaptureGeometry::new(1, 1), deadline) {
                 Ok(permit) => Some(permit),

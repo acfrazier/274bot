@@ -35,10 +35,7 @@ fn run_with_calibration(args: panel::PanelArgs) -> Result<(), panel::window::Pan
 }
 
 fn main() -> std::process::ExitCode {
-    // Drains the stderr writer on every return path.
     let _drain = api::hostlog::stderr_drain();
-    // `state preferences …` maintenance commands run before any frontend,
-    // vault or Play startup, and exit.
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) =
         frontend_core::prefs::maintenance_command(frontend_core::prefs::StateFrontend::Panel, &argv)
@@ -55,8 +52,6 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     }
     let args = parse_args();
-    // Before any slot starts: a Finder-launched app gets 256 open files.
-    // The session log records the result when it opens.
     frontend_core::process::raise_fd_limit();
     frontend_core::frame_watch::arm("panel");
     frontend_core::launch::warn_legacy_passphrase_env("panel-play");

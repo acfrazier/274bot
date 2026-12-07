@@ -17,15 +17,9 @@ impl Proof {
     ) -> bool {
         match self {
             Proof::Item { name, count } => {
-                // Sum every inv stack whose def name matches. `by_name`
-                // returns the *lowest* id (a stub "Coins" at id 0/1), so
-                // a 5000-stack of obj 995 would fail closed.
                 inv_name_total(snap, names, name).is_some_and(|got| got >= *count)
             }
             Proof::ItemAtMost { name, count } => {
-                // Same name resolution as `Item`: fail closed without an
-                // obj table, never a fake 0 (a run with no table could
-                // otherwise "consume" everything).
                 inv_name_total(snap, names, name).is_some_and(|got| got <= *count)
             }
             Proof::ItemId { id, count } => inv_id_count(snap, *id) >= *count,

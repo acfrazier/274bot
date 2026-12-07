@@ -135,7 +135,6 @@ impl<K: Kind> Family for Hunt<K> {
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {
         match self.drive(cx) {
             Ok(step) => step,
-            // The host ends the row; the stepper's state goes with it.
             Err(Ended) => {
                 self.abort(AbortReason::Terminated);
                 Step::Wait
@@ -318,14 +317,12 @@ impl<K: Kind> Hunt<K> {
             "yield" | "aborted" | "failed" | "wait" | "delay-ticks" => {
                 Some(self.flow(kind, effect))
             }
-            // Frozen `await host.eatOnce()`: a host without it throws.
             "eat" => Some(self.call(hook::EAT_ONCE, Waiting::Eat)),
             "arm-special" if cx.has(hook::ARM_SPECIAL) => {
                 Some(self.call(hook::ARM_SPECIAL, Waiting::Plain))
             }
             "sustain" if cx.has(hook::SUSTAIN) => Some(self.call(hook::SUSTAIN, Waiting::Plain)),
             "arm-special" | "sustain" => None,
-            // A bank run's own `opts.leave`, else the leave family.
             "leave" if cx.has(hook::LEAVE) => Some(self.call(hook::LEAVE, Waiting::Leave)),
             "bury" | "walk-to" | "walk" | "walk-near" | "continue" | "if-button" | "answer"
             | "close-modal" => {
@@ -345,8 +342,6 @@ impl<K: Kind> Hunt<K> {
                 self.done(Some(value))
             }
             "aborted" | "failed" => {
-                // The stepper will not run this token again: a session
-                // continues on a fresh one, as the old JS re-bind did.
                 if K::SESSION {
                     K::renew(self.token);
                 }

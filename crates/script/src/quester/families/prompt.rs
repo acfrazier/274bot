@@ -252,8 +252,6 @@ impl Prompt {
         cx: &mut ActionContext<'_>,
         tick: u64,
     ) -> Poll<Result<EvidenceStamp, ActionError>> {
-        // A spell press is sent from the cast's own readiness: its component
-        // is on the magic side tab, not under an open interface root.
         let request = match &self.cast {
             Some(cast) => match cast.readiness(cx) {
                 Readiness::Blocked(reason) => return Poll::Ready(Err(ActionError::Failed(reason))),

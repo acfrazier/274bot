@@ -18,8 +18,6 @@ const MAX_SEVERITY: usize = u8::MAX as usize * SEVERITY_PER_PULSE as usize;
 const MAX_STATES: usize = 2 * (MAX_SEVERITY + 1);
 const MAX_PHASE_LEGS: usize = super::geometry::MAX_ROUTE_LEGS + 1;
 
-// Two dense working frontiers and sparse predecessor rows. Include the old
-// allocation alongside the new one during bounded vector growth.
 pub(super) const SCRATCH_HEAP_BYTES: usize = 2 * MAX_STATES * size_of::<Option<Label>>()
     + 2 * MAX_EVENTS * (size_of::<Application>() + size_of::<Mark>() + size_of::<Trace>());
 
@@ -118,8 +116,6 @@ fn pulse(value: u16) -> u8 {
     value.div_ceil(SEVERITY_PER_PULSE) as u8
 }
 
-// A single refresh at the candidate tile: every phase is dominated by
-// +1,+31,... for this isolated application. Count only marks before escape.
 pub(super) fn escape_damage(ticks: i32, account: u8, application: u8) -> Result<i32, UnknownWhy> {
     let count = ticks / POISON_PERIOD + i32::from(ticks % POISON_PERIOD != 0);
     let excess = u16::from(application.saturating_sub(account)) * SEVERITY_PER_PULSE;
@@ -303,8 +299,6 @@ impl<'a> Exposure<'a> {
         U: Future<Output = ()>,
     {
         if !self.hits.is_empty() {
-            // A non-poisonous attack can still extend the interval over which
-            // the account and content share their poison timer.
             for row in plan.intervals.iter().filter(|row| row.poison() == 0) {
                 self.timeline_end = self.timeline_end.max(self.path.interval_end_tick(row)?);
                 checkpoint(checkpoint_fn).await;
@@ -324,7 +318,6 @@ impl<'a> Exposure<'a> {
         U: Future<Output = ()>,
     {
         if self.hits.is_empty() {
-            // Keep the existing account-only schedule, including its attack tail.
             return Ok(Charge {
                 account,
                 first_periodic: (account != 0).then_some(first_account_mark),
@@ -395,8 +388,6 @@ impl State {
     }
 
     fn key(self) -> u16 {
-        // A nonzero queued mark was fired on the preceding tick. Its amount
-        // is max(account, ceil((v+1)/5)), including v=0 (fire at zero or one).
         2 * self.value + u16::from(self.queued != 0)
     }
 }
@@ -428,8 +419,6 @@ impl Leg<'_> {
         let first_fire = i32::from(self.start) + i32::from(phase) - 1;
         for fire in (first_fire..i32::from(self.end)).step_by(POISON_PERIOD as usize) {
             let fire = fire as u16;
-            // Capture the arrival value before firing in that tick. Attacks
-            // in the tail still share this leg's phase and contribute damage.
             if fire >= arrival && at_arrival.is_none() {
                 apply_hits_through(&mut state, &mut hits, arrival);
                 at_arrival = Some((state.value, state.source));
@@ -558,7 +547,6 @@ where
     for (index, leg) in legs(hits, ends).enumerate() {
         let incoming = if index == 0 { &root[..] } else { &current };
         if !leg.last {
-            // Allocate dense scratch only at a real transport boundary.
             next.resize(stride, None);
             next.fill(None);
         }
@@ -616,8 +604,6 @@ impl Compose {
             };
             for phase in 1..=POISON_PERIOD as u8 {
                 let mut state = label.state;
-                // An account mark already due at capture came from a
-                // preceding fire whose residue is the last one.
                 if self.queued_account && first && i32::from(phase) == POISON_PERIOD {
                     state.queued = self.account;
                 }

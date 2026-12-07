@@ -84,8 +84,6 @@ impl Script for WalkTo {
                     && self.relocations < MAX_RELOCATION_REPLANS
                     && self.walk.replan() =>
             {
-                // The server moved the player: the goal is still the user's, the
-                // route from the old position is not. Plan again from here.
                 self.relocations += 1;
                 Ok(ScriptFlow::Continue)
             }

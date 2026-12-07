@@ -68,14 +68,10 @@ fn ordinary_search_outcome(snapshot: &GameSnapshot) -> Option<&'static str> {
     if !snapshot.ingame() || snapshot.scene_state() != 2 || !snapshot.inventory_ready() {
         return None;
     }
-    // The easy-clue draw includes the seeded ID. Only the engine's result
-    // dialog can distinguish that draw from a search that did not progress.
     if held(snapshot, SEARCH_CLUE) != 0 {
         return next_clue_dialog(snapshot).then_some("same_clue_redrawn");
     }
     trail_item_outcome(snapshot, SEARCH_CLUE).or_else(|| {
-        // The pre-Start fixture requires a pack with only the seeded clue.
-        // Completion can post in chat before the engine transfers the loot.
         (trail_completion_chat(snapshot) && snapshot.inv().iter().any(|&(_, count)| count > 0))
             .then_some("trail_completed")
     })
@@ -247,10 +243,6 @@ fn reseed_after_relog(scenario: &mut scenario::Scenario) {
                 }),
             },
             wait: Wait {
-                // Post-relog: only a reply newer than this step's baseline
-                // proves the new session. A pre-relog `get tutorial: 1000`
-                // line retained in the ring must not pass it (the
-                // `FreshTutorial` rule in `scenario/src/tutorial.rs`).
                 arm: Proof::FreshTutorial,
                 budget_ticks: 200,
             },
@@ -344,7 +336,6 @@ fn live_sherlock_entrana_walk_arrive() {
         Box::new(move |snapshot, _, _| {
             stripped |= snapshot.tile().is_some_and(|(x, z, level)| (3088..=3095).contains(&x) && (3240..=3245).contains(&z) && level == 0) && held(snapshot, SWORD) == 0 && held(snapshot, ENTRANA_CLUE) == 1;
             boarded |= snapshot.tile().is_some_and(|(x, z, level)| (2802..=2878).contains(&x) && (3329..=3393).contains(&z) && (0..=1).contains(&level));
-            // drawers2's east-only approach rotates north at placement angle 3.
             let replaced = clue_replaced(snapshot, ENTRANA_CLUE);
             north_search |= replaced && snapshot.tile() == Some((2818, 3352, 0));
             if entrana_proved(stripped, boarded, north_search, replaced) {
@@ -430,8 +421,6 @@ fn live_sherlock_ordinary_search_walk_arrive() {
         }),
         summary: None,
     };
-    // Await records the outcome on the game frame that proves it. A modal or
-    // trail item can disappear before the family observer reads that receipt.
     watch.wait.arm = Proof::IngameScene2;
     fixture.proof = Proof::IngameScene2;
     quester_live::run_family(

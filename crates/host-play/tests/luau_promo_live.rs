@@ -44,8 +44,6 @@ const DRAYNOR_BANK_CENTER: WorldTile = WorldTile {
     level: 0,
 };
 
-// Engine A obj.pack:1352-1353 (`bronze_axe`, `cert_bronze_axe`), varp.pack:116 (`bankcert`),
-// obj.pack:2796 (`trail_clue_hard_riddle014_puzzlebox`).
 const BRONZE_AXE: i32 = 1351;
 const BRONZE_AXE_NOTED: i32 = 1352;
 const VARP_BANKCERT: usize = 115;
@@ -722,7 +720,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
     fixture.lock().unwrap().started = true;
     let mut logs = Vec::new();
 
-    // 1. walk-nearest-bank: from Draynor road (10 tiles out) to Draynor Bank.
     let walk_tick = run_luau_step(
         &play,
         &account,
@@ -744,7 +741,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         .nearby_booth
         .expect("Draynor Bank booth");
 
-    // 2. open-booth: open exact booth loc by tile, id, name and action.
     let open_booth_tick = run_luau_step(
         &play,
         &account,
@@ -761,7 +757,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         state.bank_open && state.bank_loaded
     });
 
-    // 3. close: fire-and-forget NativeOp:close closes the bank modal.
     let close_tick = run_luau_step(
         &play,
         &account,
@@ -774,7 +769,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         !fixture.lock().unwrap().bank_open
     });
 
-    // 4. open-stand: reopen the packed booth stand.
     let open_stand_tick = run_luau_step(
         &play,
         &account,
@@ -806,7 +800,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         .unwrap_or(0);
     assert!(seeded_axes >= 5, "seeded_axes={seeded_axes}");
 
-    // 5. deposit: deposit all Bronze axes by name.
     let deposit_tick = run_luau_step(
         &play,
         &account,
@@ -835,7 +828,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         fixture.lock().unwrap().bankcert_varp == 1
     });
 
-    // 7. withdraw: withdraw 1 Bronze axe while noted mode is on -> lands as cert_bronze_axe (1352).
     let withdraw_tick = run_luau_step(
         &play,
         &account,
@@ -869,7 +861,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
         fixture.lock().unwrap().bankcert_varp == 0
     });
 
-    // 9. withdraw-x: read live bank.generation() in Luau and withdraw exactly 3 unnoted axes.
     let withdraw_x_tick = run_luau_step(
         &play,
         &account,
@@ -887,7 +878,6 @@ fn luau_bank_ops_and_walk_nearest_bank() {
                 == bank_axes_before + seeded_axes - 4
     });
 
-    // Close bank cleanly.
     let final_close_tick = run_luau_step(
         &play,
         &account,
@@ -943,7 +933,6 @@ fn luau_held_by_name_and_puzzle_move() {
     fixture.lock().unwrap().started = true;
     let mut logs = Vec::new();
 
-    // 1. held (NativeOp:held): open the seeded Puzzle box by name and action only.
     let held_tick = run_luau_step(
         &play,
         &account,
@@ -957,8 +946,6 @@ fn luau_held_by_name_and_puzzle_move() {
         state.puzzle_component >= 0 && state.puzzle_size == 25 && state.puzzle_slots.len() == 24
     });
 
-    // 2. puzzle-move (NativeOp:puzzle-move): read the live 5x5 board in Luau,
-    // pick an orthogonal neighbor of the empty slot, and slide it.
     let move_body = r#"
 local board = api.puzzle.board()
 assert(board ~= nil and board.component_id >= 0 and board.size == 25 and board.generation > 0, "expected open 5x5 puzzle board")

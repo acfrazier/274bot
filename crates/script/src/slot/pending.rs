@@ -101,9 +101,6 @@ impl PendingBankOp {
         let remaining = Duration::from_millis(match kind {
             PendingBankOpKind::Deposit => 2000,
             PendingBankOpKind::Withdraw => 4000,
-            // The acknowledgment lands on the next observe pass; this bound
-            // only backstops a stalled session, so it keeps the ordinary
-            // withdrawal bound rather than inventing a new one.
             PendingBankOpKind::WithdrawXAction => 4000,
         });
         Self {

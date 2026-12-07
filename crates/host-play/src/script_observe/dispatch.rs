@@ -23,15 +23,6 @@ pub(super) fn dispatch_observed_slot_actions(
     observed_slot: Option<&Arc<Mutex<SlotScript>>>,
     pass: &mut ObservePassState,
 ) -> bool {
-    // Dispatch the shim's interact requests through the slot's own Driver
-    // (open/deposit/withdraw) and the shared walk arm (bank-stand walks
-    // with default FindOptions, so wilderness/quest gates fail closed).
-    // The guardian's hold drops them: the script's parked wait stays
-    // frozen, and a later retry re-queues what still matters.
-    // The card's own work goes out outside every hold. The Guardian's Fight
-    // child goes out under the Guardian's hold, and only its rows do.
-    // An armed approach watch needs each pass's snapshot to see the silent
-    // wait after its click went out, so it opens the gate with no queued row.
     let ordinary_gate = frame.up
         && !frame.hold
         && (!pass.interact.is_empty() || pass.has_native_actions || pass.has_approach_watch);
@@ -87,10 +78,6 @@ fn dispatch_admitted_slot(
 ) {
     let compatibility_work_scope = slot.work_scope();
     sync_nav_bot_slot_state(frame, slot, true);
-    // The native seat encodes release rows ahead of gameplay,
-    // but its two host consumers drain separately. Deliver JS
-    // Walk releases before the native action loop as well, so
-    // a fresh native drive cannot overtake a reserved stop.
     if card_open
         && pass
             .interact
@@ -111,8 +98,6 @@ fn dispatch_admitted_slot(
             release_reqs,
         );
     }
-    // Count observed server ticks of an armed approach watch
-    // from this pass's snapshot before the pass dispatches.
     slot.observe_native_approach(snapshot, frame.tick);
     dispatch_native_actions(
         frame,
@@ -164,13 +149,8 @@ fn settle_unadmitted_slot(
     pass: &mut ObservePassState,
 ) {
     if same_lifetime && Some(slot.work_epoch()) != pass.slot_work_epoch && pass.has_native_actions {
-        // The existing session-work revocation owns stale
-        // outbox cleanup. Do not leave an admitted batch to be
-        // dispatched against a later observation key.
         slot.reset_session_work();
     } else if !same_lifetime && pass.has_native_actions {
-        // A replacement slot must not inherit the old object's
-        // admitted batch rows; revoke through its lifecycle path.
         if let Some(stale_slot) = observed_slot {
             if let Ok(mut stale_slot) = stale_slot.lock() {
                 stale_slot.reset_session_work();
@@ -448,8 +428,6 @@ fn dispatch_native_walk(
         pass.walk_permissions,
     );
     slot.capture_native_walk_prereq_allow(&authority, prereq_allow);
-    // A refusal reaches the owner as a typed `Refused` receipt on
-    // the next observation.
     frame.walk_arm().queue_native_route(
         snapshot,
         request,

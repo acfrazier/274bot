@@ -18,7 +18,6 @@ use codec::*;
 
 const DOMAIN: &str = "catalogue-references";
 const PIECE: usize = 32 * 1024;
-// Replacing the largest value includes its old pages, B-tree splits and ledgers.
 const PAGES: u64 = 2 * (MAX_CATALOGUE_FILE_BYTES as u64 / sql::PAGE_SIZE) + 64;
 
 pub(super) const SCHEMA: &str = "

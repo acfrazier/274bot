@@ -153,8 +153,6 @@ fn card_footer(ui: &Ui, card: BrowseCard<'_>, flags: CardFlags) {
         let _wrap = ui.push_text_wrap_pos(0.0);
         ui.text_wrapped(tags.join(", "));
     }
-    // The selected card shows every detail row. A card sharing its name with another shows
-    // where it came from, so the pair can be told apart. Capabilities are information only.
     if flags.selected {
         let _dim = ui.push_style_color(StyleColor::Text, TEXT_DIM);
         let _wrap = ui.push_text_wrap_pos(0.0);

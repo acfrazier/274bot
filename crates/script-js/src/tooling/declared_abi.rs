@@ -237,7 +237,6 @@ fn jsdoc_internal_before(src: &str, block_start: usize, member_start: usize) -> 
             continue;
         }
         if i >= 1 && src.as_bytes()[i] == b'/' && src.as_bytes()[i - 1] == b'*' {
-            // Walk back to /*
             let mut j = i - 1;
             while j > block_start {
                 if src.as_bytes()[j] == b'*' && j > 0 && src.as_bytes()[j - 1] == b'/' {
@@ -270,8 +269,6 @@ fn skip_member_tail(src: &str, mut i: usize, end: usize) -> usize {
             i = close + 1;
         }
         i = skip_trivia(src, i);
-        // Return type may contain `{` / `(` — skip until `;` or next member at depth 0 of this object…
-        // Members are separated by `;` or newline-then-ident. Consume until `;` at paren/brace depth 0.
         return skip_until_semi_or_member(src, i, end);
     }
     if i < end && src.as_bytes()[i] == b':' {

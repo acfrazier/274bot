@@ -352,7 +352,6 @@ impl EatSelectedFood {
             )
         });
         let before_count = bite.map(|(name, count)| {
-            // The isolate wire carries Held by name; slot-exact Held is native-only.
             host.emit(InteractReq::Held {
                 name,
                 action: "Eat".to_owned(),

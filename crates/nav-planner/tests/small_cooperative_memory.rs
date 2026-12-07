@@ -20,9 +20,6 @@ use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
 const MAX_SLICES: usize = 140_000;
-// The Linux system-allocator probe measured a 2,441,216-byte peak delta.
-// macOS measures phys_footprint, including retained or compressed dirty pages.
-// The same four-MiB ceiling applies across eleven searches in one process.
 const RESIDENT_DELTA_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -62,8 +59,6 @@ fn vm_rss_bytes() -> usize {
         fn task_info(task: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
     }
 
-    // TASK_VM_INFO_REV1 is 38 integer_t cells. Its last two cells are the
-    // 64-bit phys_footprint field; all earlier fields occupy 18 u64 words.
     let mut info = [0_u64; 19];
     let mut count = 38;
     // SAFETY: mach_task_self_ names this live process. The output has exactly
@@ -115,7 +110,6 @@ fn run_search(
     let mut slices = 0;
 
     for slice in 1..=MAX_SLICES {
-        // The cursor remains active at this point, including after each yield.
         peak_rss_bytes = peak_rss_bytes.max(vm_rss_bytes());
         let budget = SliceBudget::new(
             units_per_slice,

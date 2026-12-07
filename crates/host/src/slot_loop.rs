@@ -211,8 +211,6 @@ impl SlotLoop {
             return;
         };
         let due = now.saturating_duration_since(last).as_nanos() / FRAME_MS.as_nanos();
-        // mainloop supplies the current cycle. One second is the longest
-        // intentional park; longer scheduler stalls must stay bounded too.
         let missed = due
             .saturating_sub(1)
             .min(WATCH_PARK_MS.as_nanos() / FRAME_MS.as_nanos()) as u32;
@@ -226,8 +224,6 @@ impl SlotLoop {
                 *cycle = cycle.wrapping_add(1);
             }
         }
-        // Retain fractional periods and account for early control wakes.
-        // Do not carry capped stall debt across newly received packets.
         self.entity_cycle_at = Some(if due > u128::from(missed + 1) {
             now
         } else {
@@ -278,14 +274,11 @@ impl SlotLoop {
     }
 
     pub(crate) fn apply_auto_run(&mut self, client: &mut Client) {
-        // Live client field: UPDATE_RUNENERGY writes here. Snapshot energy
-        // can stay 0 if a stat-family rebuild ran before the energy packet.
         let energy = client.runenergy;
         if let Some(echo) = run_echo(client) {
             self.run_on = echo;
         }
         if energy == 0 {
-            // Cannot be running; wins over a stale run-on echo.
             self.run_on = false;
         }
         let policy = self.run_policy.resolved();

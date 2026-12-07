@@ -173,8 +173,6 @@ impl Clone for MapDemandHandle {
 impl MapDemandHandle {
     pub(in crate::map_cache) fn clone_demand(&self) -> Self {
         if let Some(lease) = &self.lease {
-            // A cloned UI view shares one cancellation lease.  The original
-            // and clone therefore cannot accidentally cancel each other twice.
             Self {
                 manager: self.manager.clone(),
                 descriptor: self.descriptor.clone(),

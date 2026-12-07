@@ -35,8 +35,6 @@ impl Quester {
         if !self.poll_provision(tick) {
             return Some(self.idle(tick));
         }
-        // A receipt may settle on a wake after this tick's event or on
-        // scene entry. Fresh selection waits until both fences are clear.
         if !tick.cx.may_continue_this_tick() {
             return Some(self.idle(tick));
         }
@@ -70,8 +68,6 @@ impl Quester {
             return Ok(Some(flow));
         }
         self.begin_selected_step(tick, prelude, index);
-        // A begun step is polled on its begin tick unless the begin already
-        // spent the tick's event.
         if self.step.is_none() || !tick.cx.may_continue_this_tick() {
             return Ok(Some(self.idle(tick)));
         }
@@ -102,11 +98,6 @@ impl Quester {
 
     fn select_next_step(&mut self, tick: &mut NativeTick<'_>) -> StepSelectOutcome {
         let (selected, skipped_to) = self.run_selector(tick);
-        // Every sequence step the selector passed over had a proven-true
-        // skip_if, so those skips commit to the ordered cursor whether the
-        // selection then started a step, blocked on Unknown evidence, or
-        // ran out of steps: a skipped prefix never re-runs without a
-        // reset. Prelude skips never move it.
         if let Some(cursor) = skipped_to {
             self.cursor = cursor;
         }
@@ -272,7 +263,6 @@ impl Quester {
         if requires_bank && !bank_known(tick) {
             self.start_predicate_bank_scan(tick);
             self.selection_since = None;
-            // The scan trip starts on this tick.
             if tick.cx.may_continue_this_tick() {
                 self.poll_provision(tick);
             }

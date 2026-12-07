@@ -79,8 +79,6 @@ pub(super) fn compile_worn(
     let mut worn = Vec::with_capacity(row.worn.len());
     let (mut two_hander, mut shield) = (false, false);
     for (slot, item) in &row.worn {
-        // The wear position the server uses (`quiver` is 13, `legs` 7), not the
-        // slot name's index in the loadout's own list.
         let slot = WornSlot::from_id(&slot.to_ascii_lowercase())
             .and_then(|slot| u8::try_from(slot.wearpos()).ok())
             .ok_or_else(|| CompileError::code("invalid-loadout-slot"))?;
@@ -104,9 +102,6 @@ pub(super) fn compile_carry(
     row: &Loadout,
     cx: &CompileContext<'_>,
 ) -> Result<Vec<(i32, u32)>, CompileError> {
-    // Carry ids come from the compiled loadout rows the native consumers use:
-    // shared display names can collide (e.g. `Coins` is both 617 and 995),
-    // while the compiled rows retain the authored alias identity.
     let compiled_carry = compile_loadout_carry(qualified, row, cx)?;
     let mut carry = Vec::with_capacity(compiled_carry.len());
     for entry in compiled_carry.iter() {

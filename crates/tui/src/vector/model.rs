@@ -185,9 +185,6 @@ pub fn boot_local_snapshot(cache_dir: &Path, unpack_dir: &Path) -> Result<usize,
 pub fn unpack_npcs(cache_dir: &Path) -> Result<Vec<NpcType>, String> {
     let bytes = std::fs::read(cache_dir.join("config"))
         .map_err(|e| format!("config archive {}: {e}", cache_dir.display()))?;
-    // `JagFile::new` and the config decoders keep the client's panic
-    // contract for corrupt archives. The demo is a read-only inspection
-    // tool, so a bad `--cache` must be an error, not a crash.
     let cache = catch_cache_panic(|| Cache::unpack(&JagFile::new(bytes))).map_err(|()| {
         format!(
             "config archive {}: invalid or unsupported cache data",
@@ -426,7 +423,6 @@ fn append_model(model: &Model, vertices: &mut Vec<[f32; 3]>, faces: &mut Vec<[u3
     let base = vertices.len() as u32;
     vertices.reserve(n);
     for i in 0..n {
-        // Model Y is up-negative; NDC Y is up-positive.
         vertices.push([px[i] as f32, -(py[i] as f32), pz[i] as f32]);
     }
 
@@ -480,8 +476,6 @@ fn build_wireframe(mut vertices: Vec<[f32; 3]>, faces: Vec<[u32; 3]>) -> Wirefra
         let (f1, feature) = match run {
             [_, (_, f1)] => {
                 let (n0, n1) = (normals[f0 as usize], normals[*f1 as usize]);
-                // RS meshes mix CW and CCW winding, so a normal's sign is
-                // noise: compare the fold angle, not the orientation.
                 let cos = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2];
                 (*f1, cos.abs() < crease_cos)
             }

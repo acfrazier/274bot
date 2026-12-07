@@ -537,8 +537,6 @@ fn danger_cases(corpus: &Corpus) -> Vec<Value> {
 }
 
 fn waterfall_cases(corpus: &Corpus) -> Vec<Value> {
-    // The Waterfall account needs no glory for the wilderness-allowed route.
-    // Keep both goal shapes to detect first-goal-only completeness gaps.
     let waterfall = WorldState {
         inv: HashMap::from([(954, 1), (995, 60)]),
         worn: HashSet::from([1163, 1333, 1113, 1201, 1079]),

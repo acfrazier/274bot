@@ -12,8 +12,6 @@ const TASK_VM_INFO: u32 = 22;
 const REV1_COUNT: u32 = 38;
 const INTERVAL: Duration = Duration::from_millis(1);
 
-// Darwin task_vm_info revision 1 has 36 integer_t words before phys_footprint.
-// Mach's 4-byte ABI packing applies even though the last field is a u64.
 #[repr(C, packed(4))]
 struct TaskVmInfoRev1 {
     _prefix: [u32; 36],
@@ -118,7 +116,6 @@ fn sample_worker(
     start_rx: mpsc::Receiver<()>,
     worker_stop: Arc<AtomicBool>,
 ) -> Result<Measurement, String> {
-    // Fault the native sampling path and worker stack before baseline.
     let initial = bytes();
     let supported = initial.is_ok();
     ready_tx
@@ -174,7 +171,6 @@ fn sample_until_stop(worker_stop: &AtomicBool) -> Result<(u64, u64, Duration), S
 impl Drop for Sampler {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        // Dropping a not-yet-used sender also releases the pre-baseline receiver.
         self.start.take();
         if let Some(worker) = self.worker.take() {
             worker.thread().unpark();

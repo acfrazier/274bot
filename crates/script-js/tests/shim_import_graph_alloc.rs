@@ -123,8 +123,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         "/rs2b0t/bot/runtime/Settings.js",
         "/rs2b0t/bot/shim/_kernel.js",
     ];
-    // The allocation and closure assertions below describe one frozen catalog,
-    // even when the rest of the compat run is testing a newer catalog.
     let asset = if std::env::var_os("RS2B0T_FROZEN").is_some_and(|value| !value.is_empty()) {
         "RS2B0T_FROZEN"
     } else {
@@ -167,7 +165,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         .map(|card| card.name.clone())
         .collect::<Vec<_>>();
     bright_names.sort_unstable();
-    // Native ToolAcquire made the GatheringBot cards (EssMiner, Fisher, Miner, Woodcutter) load.
     assert_eq!(bright_names.len(), 67, "pinned catalog loadable card count");
 
     let formerly_ungated = [
@@ -304,10 +301,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
             max_bytes = allocation.bytes_total;
             max_name = name.clone();
         }
-        // Woodcutter is the largest card: measured 5,516,290 B per start. Its GatheringBot closure
-        // is 347,035 B of source, 2.5 times AccountLeveler's (2,607,838 B per start), and the gate
-        // parses every sibling. The ceiling is that plus the default headroom above 1 MiB
-        // (min(1 %, 64 KiB) = 55,163 B, rounded up to 8 B), so it is a tripwire for real growth.
         const PER_START_LIMIT: u64 = 5_571_456;
         if allocation.bytes_total > PER_START_LIMIT {
             failures.push(format!(

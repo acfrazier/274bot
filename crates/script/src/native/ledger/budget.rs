@@ -174,8 +174,6 @@ impl TickBudget {
             self.transitions = 0;
             self.events = 0;
             self.scene.next_tick();
-            // Each new observed tick moves a finished hold one step on: the
-            // first is the settle tick, the next one resumes.
             match self.hold & HOLD_PHASE_MASK {
                 HOLD_ENDED => self.set_hold_phase(HOLD_SETTLE),
                 HOLD_SETTLE => self.set_hold_phase(HOLD_RESUME),
@@ -247,8 +245,6 @@ impl TickBudget {
         let watching = matches!(self.hold & HOLD_PHASE_MASK, HOLD_HELD | HOLD_ENDED);
         if self.fix != 0 && watching {
             let elapsed = tick.wrapping_sub(self.fix_tick);
-            // A wrapped (negative) elapsed count is a restarted tick clock,
-            // not time that passed.
             if elapsed < u32::MAX / 2 && is_teleport(unpack_fix(self.fix), unpack_fix(fix), elapsed)
             {
                 self.hold |= HOLD_TELEPORTED;

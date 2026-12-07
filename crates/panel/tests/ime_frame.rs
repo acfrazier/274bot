@@ -56,7 +56,6 @@ fn exercise_ime(window: Arc<Window>) -> Result<ImeObservation, WinitPlatformErro
     let mut context = imgui::Context::create();
     let _ = context.set_ini_filename(None::<String>);
     let mut platform = ime::attach_platform(&mut context, &window)?;
-    // This test exercises native input, not GPU drawing.
     context
         .font_atlas()
         .try_claim_legacy_renderer()
@@ -141,18 +140,12 @@ fn main() {
         println!("ime_frame skipped: no desktop display; run under Xvfb to exercise winit");
         return;
     }
-    // Every macOS run of a windowless AppKit process registers its binary in
-    // System Settings' background-app list, and cargo's hashed test names make
-    // each build a new entry. Run it on a dev Mac only on request (a Tart guest
-    // is the usual place); CI runs it under Xvfb.
     #[cfg(target_os = "macos")]
     if std::env::var_os("PANEL_GUI_TESTS").is_none() {
         println!("ime_frame skipped: set PANEL_GUI_TESTS=1 to open a winit window on macOS");
         return;
     }
     let mut builder = EventLoop::builder();
-    // A bare test binary would otherwise launch as a Regular app: a Dock
-    // icon, a menu bar, and focus taken from whatever the user is doing.
     #[cfg(target_os = "macos")]
     {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -166,7 +159,6 @@ fn main() {
     event_loop
         .run_app(&mut app)
         .expect("IME test event loop run");
-    // Assert outside the macOS delegate's non-unwinding FFI boundary.
     let observed = app
         .result
         .expect("event loop ran the IME regression")

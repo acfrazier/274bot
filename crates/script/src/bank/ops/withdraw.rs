@@ -2,8 +2,6 @@
 
 use super::*;
 
-// --- withdraw click vs completion -------------------------------------------
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompletePolicy {
     /// Native `Withdraw` / `WithdrawAny` / BankBudget: `target` is the exact

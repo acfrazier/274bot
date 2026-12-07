@@ -178,7 +178,6 @@ fn record_start<'s>(
 ) -> JsResult<'s, ()> {
     let activity_id = data.child_id;
     if let Err(error) = context.start_activity(activity_id) {
-        // The message each variant carries is the text ScriptActivity scripts read.
         return Err(Throw::Value(error_value(scope, &error.to_string())?));
     }
     if !context.begin_activity_start(activity_id) {

@@ -13,8 +13,6 @@ impl Host {
                 Outcome::Aborted(AbortReason::Reset),
             ));
         }
-        // A destructive boundary clears every stamp: the result sequence
-        // starts again at 1, so an old stamp could qualify for a new floor.
         for entry in &mut self.settled {
             entry.seat_seq = 0;
         }

@@ -206,7 +206,6 @@ fn same_slot_watchdog_restart_preserves_hint_cell_and_anchor() {
     assert!(hints.pending());
     assert!(original.stop_called());
 
-    // Stub stop receipts are synchronous. Lifecycle polling resolves the queued restart.
     let _ = slot.poll_start();
     let replacement = factory.run(1).expect("restart spawned a replacement run");
     assert_eq!(factory.spawn_attempts(), 2);

@@ -123,8 +123,6 @@ pub(super) fn lever_gate(lever: &str, body: &str) -> Option<LeverGate> {
     while let Some(stmt) = iter.next() {
         scan.statement(stmt, &mut iter)?;
     }
-    // The action ticks include every delay parsed before the wall effect.
-    // A zero-length delay is one tick, matching `delay_ticks`.
     scan.found
 }
 

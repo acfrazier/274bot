@@ -12,13 +12,9 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-// Item names: skill_combat/configs/magic/staves.obj:161-162 and
-// skill_magic/configs/runes.obj:87-88.
 pub const NATURE_RUNE: &str = "Nature rune";
 pub const FIRE_STAFF: &str = "Staff of fire";
 
-// Card policy, `api/magic/BankMagicBot.ts`: the same-level shortcut (:37), the
-// walk (:39), the bank list wait (:50) and the wieldable wait (:60).
 const NEAR_TILES: f64 = 4.0;
 const WALK_RADIUS: u32 = 3;
 const WALK_ATTEMPTS: u32 = 4;

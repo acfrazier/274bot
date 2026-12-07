@@ -135,7 +135,6 @@ pub fn find_missing_item_reqs_with_avoid_bounded(
             Relax::CarryWorn,
         ));
     }
-    // Only an `Unknown` stage gate can make the combined search differ.
     if !graph
         .edges()
         .chain(graph.teleports())

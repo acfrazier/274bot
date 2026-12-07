@@ -84,8 +84,6 @@ impl<S> AudioGate<S> {
         let mut g = self.inner.lock().expect("inner mutex poisoned");
         if should_own(name, focused, music_on) {
             if g.owner.as_deref() != Some(name) {
-                // Retarget: any open speaker belonged to a slot that lost
-                // the focus (or a failed open); replace it with ours.
                 g.speaker = None;
                 g.owner = None;
                 if let Some(s) = open() {

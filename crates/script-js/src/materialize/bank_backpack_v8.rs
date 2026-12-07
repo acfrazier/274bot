@@ -142,8 +142,6 @@ fn bank_items_result<'s>(
             cached.key = Some(key);
             cached.rows = Some(v8::Global::new(scope, rows));
         } else {
-            // An open bank without an item-generation token is never
-            // reusable: a later post may replace its rows without a key.
             cached.key = None;
             cached.rows = None;
         }

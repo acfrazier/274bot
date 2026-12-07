@@ -377,7 +377,6 @@ fn ack_walk(rt: &mut LeaveRuntime, proj: &LeaveProj, reply: Option<&Value>) -> V
     match rt.walk_purpose {
         WalkPurpose::GatelessOut | WalkPurpose::PostGateOut => ack_walk_out(rt, &facts),
         WalkPurpose::GateExact => ack_gate_exact(rt, &facts),
-        // Frozen `walkNear` before the loc read: its result is not checked.
         WalkPurpose::GateFallback | WalkPurpose::ExitStand => {
             ack_stand_walk(rt, rt.walk_purpose, &facts)
         }

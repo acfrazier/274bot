@@ -283,8 +283,6 @@ pub(super) fn take_matcher_list<T>(
     let Some(value) = args.remove(field) else {
         return Ok(Vec::new());
     };
-    // Appendix C shorthand: `inventories = true` selects the carried and worn
-    // inventories.
     let value = match value {
         Value::Bool(true) if field == "inventories" => {
             Value::Array(vec![Value::from("inventory"), Value::from("worn")])

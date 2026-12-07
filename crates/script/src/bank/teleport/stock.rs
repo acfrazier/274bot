@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- stock ----
-
 #[derive(Deserialize)]
 pub struct StockArgs {
     name: String,
@@ -56,7 +54,6 @@ impl Stock {
                 return Ok(Tick::Done(()));
             };
             self.next += 1;
-            // Each rune's shortfall is read after the previous withdraw was awaited.
             let missing =
                 i64::from(need.count) - host.observe(|scene| inventory_count(scene, &need.item));
             if missing > 0 {

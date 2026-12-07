@@ -12,12 +12,9 @@ const CAPACITY_PACK_SLOTS: usize = 28;
 /// for a product sweep, or the capacity plan's bounded inline row snapshot.
 pub(super) enum ProtectedCounts {
     Products(Vec<BankCount>),
-    // Zero-count entries are empty. The complete keep set stays in the request.
     Capacity([BankCount; CAPACITY_PACK_SLOTS]),
 }
 
-// Measured at 232 B; the 64 B headroom retains the bounded inline 28-row
-// protected-count snapshot without per-check allocation.
 const _: () = assert!(std::mem::size_of::<ProtectedCounts>() <= 296);
 
 fn unavailable(message: &'static str) -> ActionError {

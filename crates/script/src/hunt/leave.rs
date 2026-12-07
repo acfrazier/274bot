@@ -77,9 +77,6 @@ pub fn dispatch(data: Option<&SelectedGameData>, input: &Value) -> Value {
             }
         }
         "end" => {
-            // The invocation is over: drop the row. Unknown token is a no-op —
-            // JS ends on every return, including one after a session reset
-            // already cleared the map.
             let token = token_of(input);
             let _ = LEAVE_RUNTIMES.with(|m| m.borrow_mut().remove(&token));
             json!({ "kind": "ok", "token": token })

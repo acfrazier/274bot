@@ -9,13 +9,9 @@ use deno_ast::swc::{
 use deno_ast::{MediaType, ParseParams, ProgramRef};
 
 const EAGER_MODULE_PATHS: [&str; 4] = [
-    // Isolate and lifecycle code call Execution globals without an import.
     "/rs2b0t/bot/api/execution/Execution.js",
-    // The prelude settings getter reads this helper through globalThis.
     "/rs2b0t/bot/geometry/Tile.js",
-    // Native TreeBot code reads the BranchTask constructor through globalThis.
     "/rs2b0t/bot/api/bot/Bot.js",
-    // Scheduler reads this context view through globalThis.
     "/rs2b0t/bot/runtime/ScriptRunner.js",
 ];
 
@@ -177,9 +173,6 @@ impl Visit for DynamicDependencyVisitor {
             Callee::Expr(callee)
                 if is_identifier(callee, "eval") || is_identifier(callee, "Function") =>
             {
-                // Keep the existing direct-call fallback as a fast path.
-                // The import provider below handles every served module that
-                // dynamic code reaches but this narrow scan cannot see.
                 self.has_dynamic_code = true;
             }
             _ => {}
@@ -315,8 +308,6 @@ fn needed_modules<'a>(
         };
         pending.push_back(index);
     }
-    // load_modules evaluates every supplied side module. Include all modules
-    // that remain eager as roots, as well as the script and its siblings.
     pending.extend(
         graph
             .gated

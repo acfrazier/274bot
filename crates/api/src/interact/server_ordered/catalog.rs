@@ -231,9 +231,6 @@ impl CatalogWire {
             if !root_matches(root, component) {
                 return Err(ContractError::WrongRoot);
             }
-            // Content: player_kit.if:733-738 and bank_main.if:744-749.
-            // Accept submits IDK_SAVEDESIGN before IF_BUTTON; the bank inventory
-            // carries the selected client's bank content code.
             if component.client_code != expected_client_code(component.alias.as_str())
                 || !component.properties.matches(component.component_type)
             {

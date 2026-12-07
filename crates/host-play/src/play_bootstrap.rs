@@ -406,7 +406,6 @@ fn named_banks_of(
     world
         .map(|world| {
             if let Some(data) = game_data {
-                // A profile world may already be shared by another Play.
                 let _ = world.bind_named_bank_facts(data);
                 let _ = world.bind_shop_keeper_facts(data);
             }
@@ -461,7 +460,6 @@ fn nav_state(
     world: Option<Arc<NavWorld>>,
     wilderness_rules: Arc<dyn script::surface::WildernessLevels>,
 ) -> PlayNav {
-    // Only the js Start path reads the rules.
     #[cfg(not(feature = "js"))]
     let _ = wilderness_rules;
     PlayNav {

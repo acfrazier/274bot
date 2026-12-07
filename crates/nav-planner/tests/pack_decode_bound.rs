@@ -80,7 +80,6 @@ fn pack_with_short_walk(width: u32, height: u32) -> Vec<u8> {
     for (index, section) in REQUIRED_SECTIONS.iter().enumerate() {
         let offset = bytes.len().next_multiple_of(8);
         bytes.resize(offset, 0);
-        // WALK is short. The decoder rejects it before using later bodies.
         let body: &[u8] = if section.id == SectionId::GEOM {
             &geometry
         } else {

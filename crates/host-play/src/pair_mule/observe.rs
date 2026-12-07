@@ -124,12 +124,6 @@ impl MuleSlotRecord {
     /// The partner's confirm screen: it starts the transfer when it lands on the
     /// gap tick or the one after it.
     fn confirm_modal_step(&mut self, observation: &AirObservation) {
-        // The offer-to-confirm interface swap can post
-        // inactive snapshots for a tick before the confirm
-        // screen (the flax witness's gap rule,
-        // `pair_flax.rs` `confirm_belongs_to_episode`):
-        // a confirm on the gap tick or the one after it
-        // still belongs to this episode.
         let after_gap = self.confirm_gap_tick.is_none_or(|gap_tick| {
             observation.tick >= gap_tick && observation.tick.saturating_sub(gap_tick) <= 1
         });

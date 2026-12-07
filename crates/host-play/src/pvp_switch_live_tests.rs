@@ -449,8 +449,6 @@ impl Script for SwitchFight {
             {
                 shared.advance(Phase::Away, now)
             }
-            // The third completed switch is the out-of-reach one; a later return to
-            // melee (the chaser is adjacent again) is the machine behaving.
             Phase::Away if switches >= 3 => shared.advance(Phase::Done, now),
             Phase::Hold | Phase::Drop | Phase::Away if waited > PHASE_TICKS => {
                 shared.failure = Some(format!(
@@ -543,8 +541,6 @@ fn partner_step(
             else {
                 return;
             };
-            // Two legs: the pen's far end along its long side, then the far end
-            // of that wall, so a runner outpaces a walker for long enough.
             let (first, second) = *state.legs.get_or_insert_with(|| {
                 let x = if own.0 - min_x > max_x - own.0 {
                     min_x + 1
@@ -557,7 +553,6 @@ fn partner_step(
                     max_z - 1
                 };
                 let tile = |z| api::snapshot::WorldTile { x, z, level: own.2 };
-                // A tile on the pen's own edge row is not walkable: stay inside it.
                 (tile(own.1.clamp(min_z + 1, max_z - 1)), tile(z))
             });
             let arrived = (own.0 - first.x).abs().max((own.1 - first.z).abs()) <= 1;
@@ -728,8 +723,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
     let hook_shared = Arc::clone(&shared);
     let hook_partner = Arc::clone(&partner_state);
     let hook_walk_set = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    // The fixture relogs scriptless bots before any script starts, so each
-    // account owns the arm that posts the operator Login after its own logout.
     let arms = [
         SlotArm::new(274_279_501, true),
         SlotArm::new(274_279_502, true),
@@ -774,7 +767,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
                     && client.scene_state == 2
                     && !hook_walk_set.swap(true, std::sync::atomic::Ordering::Relaxed)
                 {
-                    // The machine's account walks, so a runner can leave its reach.
                     let mut snapshot = api::snapshot::GameSnapshot::new();
                     snapshot.rebuild(client);
                     let _ = api::interact::Interactions::new(&snapshot, client).set_run(false);
@@ -872,7 +864,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
         },
     );
     wait_mutual_visibility(&observed, [&holder, &fighter], &drives, "api-pvp-switch");
-    // The machine's request: sword kit and bow kit, melee preferred.
     let data = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
     let tables = CombatTables::build(Arc::clone(&data)).expect("combat tables");
     let id = |alias: &str| data.item_by_alias(alias).unwrap().id;
@@ -916,7 +907,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
         Ok(_) => play.wake(&fighter),
         Err(error) => panic!("start the fighter's native script: {error}"),
     }
-    // Phases are measured in observed ticks against the first poll's tick.
     let limit = Instant::now() + Duration::from_millis((PHASE_TICKS * 3 + 60) * 600);
     loop {
         {
@@ -956,7 +946,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
         }
         thread::sleep(Duration::from_millis(100));
     }
-    // Let the last frames land, then write the receipt.
     thread::sleep(Duration::from_secs(2));
     let shared = shared.lock().expect("shared lock");
     let refusals = partner_state.lock().expect("partner lock").refusals.clone();
@@ -966,8 +955,6 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
         bow: id("maple_shortbow"),
         arrows: id("iron_arrow"),
     };
-    // T4's window is `2 * rate` observed ticks (design §4.3): the rate is the
-    // melee weapon's content attack rate, read from the selected game data.
     let rate = data
         .weapon_styles()
         .iter()
@@ -1225,7 +1212,6 @@ mod receipt_tests {
 
     #[test]
     fn a_switch_that_wears_nothing_fails() {
-        // The counters and causes are right, but no bow is ever worn.
         let (mut rows, mut samples) = correct();
         for row in &mut rows {
             row.worn = SWORD_ONLY.to_vec();
@@ -1253,8 +1239,6 @@ mod receipt_tests {
 
     #[test]
     fn an_early_t4_switch_fails() {
-        // The machine starts after four distant ticks and the bow is worn at 47,
-        // two ticks before the eight-tick window is complete.
         let (mut rows, mut samples) = correct();
         for row in &mut rows {
             match row.tick {
@@ -1295,8 +1279,6 @@ mod receipt_tests {
 
     #[test]
     fn a_nonconsecutive_distance_series_fails() {
-        // One tick inside the window with the holder back in reach: the machine
-        // switched at 49 all the same.
         let (rows, mut samples) = correct();
         sample_mut(&mut samples, 45).distance = 1;
         let verdict = verdict(&rows, &samples);
@@ -1341,8 +1323,6 @@ mod receipt_tests {
 
     #[test]
     fn a_missing_tick_breaks_the_run() {
-        // Tick 44 was never observed: the ticks around it are not consecutive, so
-        // the window ends at 52 and a machine that started at 50 counted too early.
         let (mut rows, mut samples) = correct();
         samples.retain(|sample| sample.tick != 44);
         t4_at(&mut rows, &mut samples, 50);
@@ -1365,7 +1345,6 @@ mod receipt_tests {
 
     #[test]
     fn a_start_on_the_last_tick_of_the_window_passes() {
-        // The bound is tight, not loose: a start at the window's end is correct.
         let (mut rows, mut samples) = correct();
         t4_at(&mut rows, &mut samples, 49);
         let verdict = verdict(&rows, &samples);

@@ -28,8 +28,6 @@ impl SlotScript {
             compiled,
             seat_compiled_owner,
         } = sources;
-        // Reborrow the copied facts at this call's scope, which also owns
-        // the seat detail and result arrays appended below.
         let mut native = crate::native::snapshot_source::NativeFactsInput { ..*native };
         Self::lend_api_pages(&mut native, api);
         let details = seat.map(|seat| seat_live_details(seat, api, compiled, seat_compiled_owner));
@@ -216,9 +214,6 @@ impl SlotScript {
         now: std::time::Instant,
         tick: u64,
     ) -> Option<InteractionWait> {
-        // Modal-wait lease numbers and request ids are separate sequences that
-        // count up from one; the tag keeps their keys apart. Compatibility
-        // journal keys have the top bit.
         const MODAL_WAIT_KEY_TAG: u64 = 1 << 62;
         const COMPAT_JOURNAL_KEY_TAG: u64 = 1 << 63;
         if let Some((lease, deadline_tick)) = self.native_runtime.modal_wait_tick(now, tick) {
@@ -234,9 +229,6 @@ impl SlotScript {
             });
         }
         let journal = self.surface.as_ref()?.journal_wait(now)?;
-        // The read's transaction identity: the token counts every begin of the
-        // run and the generation every work reset, so the next read (even one
-        // that begins before any free sample) has a new key.
         Some(InteractionWait {
             key: COMPAT_JOURNAL_KEY_TAG
                 | (((journal.generation << 32) ^ journal.token) & !COMPAT_JOURNAL_KEY_TAG),
@@ -288,8 +280,6 @@ impl SlotScript {
     }
 
     pub fn note_manual_walk_takeover(&mut self, intent_seq: u64, tick: u64) {
-        // A deliberate takeover is gameplay progress, even if the human
-        // clicked an unwalkable tile and no player-info movement follows.
         self.watchdog.stamp_gameplay(Instant::now());
 
         if let Some(isolate) = &self.surface {
@@ -300,8 +290,6 @@ impl SlotScript {
         let Some(ledger) = self.native_runtime.ledger.as_mut() else {
             return;
         };
-        // A queued native walk has not reached NavBot yet; settle the same
-        // owned request directly and leave its owner live to consume UserInput.
         if let Some(action) = ledger.outbox.iter().find(|action| {
             action.live() && matches!(action.effect, crate::native::HostEffect::Walk(_))
         }) {

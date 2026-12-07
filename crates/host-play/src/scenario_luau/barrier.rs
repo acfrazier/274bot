@@ -90,7 +90,6 @@ impl Barrier {
             }
         }
         if self.queries.len() == 1 {
-            // The reply above is applied in this snapshot: only now queue query 2.
             self.send(client, snapshot)?;
             return Ok(false);
         }

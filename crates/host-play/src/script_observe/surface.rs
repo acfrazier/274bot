@@ -103,8 +103,6 @@ fn snapshot_nav_state(
             let inspect_posted = b.inspect.posted();
             #[cfg(not(feature = "js"))]
             let inspect_posted = route_inspect::PostedInspect::default();
-            // The live refusal guard is released only once the isolate accepts
-            // the snapshot carrying this outcome (`post_script_snapshot`).
             PostedNavState {
                 teleports_enabled: b.allow_teleports,
                 walk: PostedWalkOutcome {
@@ -200,11 +198,6 @@ pub(super) fn post_surface_page(
     };
     let (withdraw_x_result_seq, withdraw_x_result) = slot.withdraw_x_result();
     let (bank_op_result_seq, bank_op_result) = slot.bank_op_result();
-    // The published failure's shopping list, as the isolate reads
-    // it: the diagnosis' own ids and counts, with the host obj
-    // table's display name beside them when it has one. Always
-    // supplied — an empty list is the observed "no named short",
-    // so a clear is never omitted.
     let carry_rows: Vec<script::native::snapshot_source::CarryInput<'_>> = posted_nav
         .walk_missing_carry
         .iter()

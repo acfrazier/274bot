@@ -268,8 +268,6 @@ async fn merge_partition_pass(
     )
     .await;
     if merged.preferred.is_ok() {
-        // The final result suppresses fallback whenever preferred wins.
-        // Release that obsolete trace before the next partition search.
         merged.fallback = None;
     } else if let Some(answer) = pass.fallback {
         merge_first_fallback(&mut merged.fallback, answer);

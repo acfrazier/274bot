@@ -213,7 +213,6 @@ struct BatchFacts {
 }
 
 fn run(rx: Receiver<Job>) {
-    // Validation admission stays occupied through a credited quarantine.
     let mut retiring: Option<Receiver<StopCompletion>> = None;
     for job in rx {
         if job.cancelled.load(Ordering::Acquire) {
@@ -263,8 +262,6 @@ fn retiring_pending(retiring: &mut Option<Receiver<StopCompletion>>) -> bool {
             *retiring = None;
             false
         }
-        // The supervisor sends a receipt only after physical join. A closed
-        // receipt channel is not evidence that the isolate joined.
         Some(Err(TryRecvError::Empty | TryRecvError::Disconnected)) => true,
         None => false,
     }
@@ -313,9 +310,6 @@ fn validate_one(
     match done_rx.recv_timeout(JOIN_TIMEOUT + Duration::from_millis(250)) {
         Ok(_) => result,
         Err(_) => {
-            // Setup readiness is the validation result. Keep the seat
-            // quarantined until join, but do not turn a ready card into a
-            // validation failure merely because teardown is still pending.
             *retiring = Some(done_rx);
             result
         }

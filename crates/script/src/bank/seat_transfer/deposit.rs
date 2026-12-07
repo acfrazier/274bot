@@ -259,7 +259,6 @@ impl DepositLoop {
             predicate_hit: None,
         };
         if !enabled {
-            // With no predicate, BankNearest can still apply its common-loot rule.
             return self.match_row(snapshot, 0, None, None);
         }
         DepositStep::Continue

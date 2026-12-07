@@ -115,8 +115,6 @@ fn unchanged_armed_window_polls_allocate_nothing_on_the_producer_thread() {
                 runner.status(),
                 scenario::RunnerStatus::Running { .. }
             ));
-            // Construction, first snapshot, bounded window/event growth and NPC
-            // disclosure may allocate. Unchanged armed samples may not.
             let counts = allocation_counter::measure(|| {
                 for _ in 0..1000 {
                     runner.tick(std::hint::black_box(&mut client));
@@ -160,13 +158,9 @@ fn measured_combat_owner_has_fixed_state_size() {
         std::mem::size_of::<Option<Box<scenario::actor::ActorObserver>>>(),
         std::mem::size_of::<Option<Box<scenario::actor::ActorEvidence>>>()
     );
-    // Measured 8 / 128 / 216 B; each ceiling leaves 64 B.
     assert!(std::mem::size_of::<Option<Box<CombatObserver>>>() <= 72);
     assert!(std::mem::size_of::<CombatSample>() <= 192);
     assert!(std::mem::size_of::<CombatObserver>() <= 280);
-    // Measured 328 B, including eleven fixed u64 receive intervals (88 B).
     assert!(std::mem::size_of::<api::tick_health::TickHealth>() <= 328);
-    // Measured 6,368 B + 64 B headroom. GameSnapshot owns its fixed-size
-    // TickHealth state inline; the optional actor owners stay unallocated.
     assert!(std::mem::size_of::<scenario::ScenarioRunner>() <= 6_432);
 }

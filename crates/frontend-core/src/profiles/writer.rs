@@ -25,8 +25,6 @@ pub(super) fn run_writer(
         let _batch = gate.lock().unwrap_or_else(PoisonError::into_inner);
         let mut batch = vec![first];
         batch.extend(inbox.try_iter());
-        // Renames commit alone; the jobs between them commit as
-        // one write, in submission order.
         let mut start = 0;
         while start < batch.len() {
             let end = next_segment_end(&batch, start);

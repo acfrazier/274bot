@@ -171,9 +171,6 @@ impl WalkRequest<'_> {
         }
         if let Err(reason) = outcome.as_ref() {
             emit_walk_rejected(self.slot, self.destination, self.origin, reason);
-            // The one writer of the refusal's detail (every blocking zone, the
-            // whole route text): the receipts above carry only the tag, and
-            // the front ends show only the summary.
             api::hostlog::emit_packed(
                 api::hostlog::Emit {
                     category: api::hostlog::Category::NavEvent,
@@ -205,7 +202,6 @@ impl WalkRequest<'_> {
                 .map(|name| observed_origin(statuses.as_deref().map(Vec::as_slice), name))
                 .collect()
         };
-        // A sink may read slot status itself; never invoke it under that lock.
         for (name, origin) in names.iter().zip(origins) {
             let _ = WalkRequest {
                 slot: Some(name),

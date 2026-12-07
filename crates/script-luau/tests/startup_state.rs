@@ -70,8 +70,6 @@ fn use_tree_idents(tree: &syn::UseTree, out: &mut Vec<String>) {
 
 impl<'ast> Visit<'ast> for Scan {
     fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        // Test-only fixtures may create their own VMs; the production startup
-        // rule applies to the compiled runtime, not to test bodies.
         if item.attrs.iter().any(|attribute| {
             attribute.path().is_ident("cfg")
                 && attribute

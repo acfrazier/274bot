@@ -59,8 +59,6 @@ fn observed_hitmarks(client: &Client) -> Value {
 }
 
 fn mainland_relog_runner() -> ScenarioRunner {
-    // A real clean relog posts the mainland inventory/side-tab observations.
-    // It neither walks nor supplies poison-clear evidence.
     let proof = Proof::SideTabAvailable { index: 3 };
     ScenarioRunner::with_world(
         Scenario {
@@ -156,8 +154,6 @@ fn compat_corridor_fixture(
     state: &WorldState,
     input: RiskInput,
 ) -> (WorldTile, WorldTile) {
-    // Canonical raw Ice Dungeon ladder -> blurite-side geometry is also
-    // exercised by nav/tests/ice_dungeon_real_pack.rs. No movement preflight.
     let origin = WorldTile {
         x: 3008,
         z: 9551,
@@ -284,7 +280,6 @@ impl CompatLive {
                 self.phase = 2;
             }
             3 if input.hp == self.base_hp && food == 6 && !input.missing_facts() => {
-                // Real account-only debug damage. No client/snapshot HP replacement.
                 assert!(interact::cheat(
                     client,
                     &format!("~hit {}", self.base_hp - self.initial_hp)

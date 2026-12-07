@@ -208,7 +208,6 @@ impl EntityOp {
         if truthy(value) {
             return self.dispatched(cx);
         }
-        // Not dispatched: one tick, then the caller decides.
         self.phase = Phase::RetryTick;
         Next::Wait
     }

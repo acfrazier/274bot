@@ -117,9 +117,6 @@ pub(super) fn sync_nav_bot_slot_state(
     for_dispatch: bool,
 ) {
     let mut navs = frame.navs.lock().expect("navs mutex poisoned");
-    // The bot exists on every steady frame; `entry` would build an
-    // owned key per observe. Borrow it first, and pay for the key
-    // only on the one path that inserts.
     let bot = match navs.get_mut(frame.name) {
         Some(bot) => bot,
         None => navs.entry(frame.name.to_owned()).or_default(),
@@ -177,8 +174,6 @@ fn tend_recovery_walk(
             abort_script_walk(frame.navs, frame.name);
         }
     } else if slot.watchdog().recovering_anchor().is_some() {
-        // A recovery Resume re-entered is idle until `feed_watchdog`
-        // re-arms its walk below: that is not a failed walk.
         if far_from_recovery_anchor(frame.here, slot)
             && !slot.watchdog().rearm_pending()
             && recovery_walk_idle(frame.navs, frame.name)
@@ -236,8 +231,6 @@ fn apply_watchdog_action(
         }
         script::WatchdogAction::RequestAnchor => slot.request_recovery_anchor(),
         script::WatchdogAction::WarnHungLoop => {
-            // The slot stages its own "watchdog: hung loop" line, which
-            // the operator session moves onto the slot log.
             host_log!(
                 Category::Echo,
                 Level::Warn,
@@ -282,9 +275,6 @@ pub(super) fn step_slot_watchdog(
     slot: &mut SlotScript,
     interact: &mut Vec<script::interact::QueuedInteract>,
 ) -> Option<Instant> {
-    // Ordinary Pause leaves the isolate queue untouched. Guardian hold
-    // has already discarded gameplay and bounded repeated control pages.
-    // Running frames drain those controls through the seat below.
     if !(slot.surface_active() || slot.native_run().is_some()) {
         return None;
     }

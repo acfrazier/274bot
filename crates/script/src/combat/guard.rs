@@ -171,8 +171,6 @@ const FLAG_FOOD_ONLY: u8 = 16;
 const FLAG_CURE_FRUIT: u8 = 32;
 const FLAG_DEFER_LOCKS: u8 = 64;
 
-// The 64-bit baseline measured 264 bytes; Path food reserves add a 16-byte
-// Arc slice handle, and a 344-byte cap preserves at least 64 bytes of headroom.
 const _: () = assert!(std::mem::size_of::<WalkGuard>() <= 344);
 
 fn build_tables(revision: ClientRevision) -> Option<Arc<CombatTables>> {
@@ -452,8 +450,6 @@ impl WalkGuard {
     }
 
     fn observe_protect(&mut self, frame: &Frame<'_>) {
-        // A late on observation may belong to a user, not the admitted click.
-        // Expire even without a wanted threat, before adopting any protect.
         if self
             .pending_protect_tick()
             .is_some_and(|tick| elapsed(frame.tick, tick) > GUARD_PRAYER_WINDOW_TICKS)

@@ -194,7 +194,6 @@ impl Push {
             })));
         }
         if now > dispatch_tick {
-            // Exact goalward motion, not persistent overhead text, proves a push.
             self.push_motion_seen |= tile == self.push_tile;
             let timer_return = !self.push_motion_seen
                 && npc.overhead_text.as_deref() == Some(TIMER_SAY)

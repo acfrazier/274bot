@@ -235,8 +235,10 @@ pub(crate) fn step_script_walk_guard(
         any(feature = "live-harness", feature = "test-support")
     ))]
     let input_held = input_held
-        // A File walk is only authorized to emit its audited follow inputs.
-        || bot.file_walk.as_ref().is_some_and(|trace| trace.request == bot.walk_request_id);
+        || bot
+            .file_walk
+            .as_ref()
+            .is_some_and(|trace| trace.request == bot.walk_request_id);
     let input = if input_held {
         WalkInput::ObserveOnly
     } else {

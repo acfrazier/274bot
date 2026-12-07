@@ -50,7 +50,6 @@ pub use talk::TalkReceipt;
 
 pub(super) use common::{manual_movement_message, validate_tile, MANUAL_MOVEMENT_MESSAGE};
 
-// Family modules reach these through `super::`.
 use approach::{loc_needs_approach, settle_walk, walk_attempt, walk_failure};
 use common::{anchor_tile, offered, resolve_npc, resolve_obj, truth, AnchorArg, NoArgs};
 use dialogue_plan::{

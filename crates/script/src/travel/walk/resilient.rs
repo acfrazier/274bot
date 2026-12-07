@@ -333,7 +333,6 @@ impl Resilient {
                 self.phase = Phase::BoatFare(recover);
                 None
             }
-            // Frozen `return WalkExecutor.walkTo(dest, opts)`.
             Some(true) => self.kick_walk(host),
             Some(false) => self.after_baked_ladder(host),
         }
@@ -412,7 +411,6 @@ impl Resilient {
     }
 
     pub(in crate::travel) fn after_baked(&mut self, host: &mut dyn Host) -> Option<bool> {
-        // Frozen next-loop order: pending, then withinRadius (N5/N6).
         if interrupted(host) {
             set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
             self.logs
@@ -536,10 +534,6 @@ impl Resilient {
     }
 
     pub(in crate::travel) fn after_displaced_walk(&mut self, host: &mut dyn Host) -> Option<bool> {
-        // Another native walk replaced this wait before its deadline. The
-        // timed-out Walk emitted only its fenced AbortWalk; skip the unfenced
-        // scene click for this pass. The legacy pass/backoff behavior below
-        // may later re-arm, exactly as it did before this scene phase existed.
         self.after_no_progress_pass(host)
     }
 
@@ -613,8 +607,6 @@ impl Resilient {
         routed: bool,
         host: &mut dyn Host,
     ) -> Option<bool> {
-        // The host router settles on `dest` itself: a routed probe's
-        // terminal is `dest`.
         let terminal = routed.then_some(self.dest);
         let fresh = terminal.is_some() && terminal != self.last_probe_terminal;
         if let Some(terminal) = terminal {

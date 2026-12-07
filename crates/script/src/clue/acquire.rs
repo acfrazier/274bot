@@ -265,16 +265,10 @@ impl ClueRuntime {
         tool: Tool,
         pages: &dyn Pages,
     ) -> Value {
-        // This tool's own state: a call whose first missing tool is a later one
-        // has watched the earlier tool's item land, so the stop index rebases to
-        // that tool's first giver rather than carrying the old position over.
         let ready = dialog_ready(pages);
         let stop_index = self.advance_stop(tool, ready);
         let stop = stop_of(givers, tool, stop_index);
         let Some(spawn) = stop.row.spawn.as_ref() else {
-            // The entry filter publishes a spawn for every giver this arm walks;
-            // a selected family that stops doing so waits rather than walking to
-            // an invented tile.
             return self.emit("wait");
         };
         let tile = Tile {
@@ -283,11 +277,8 @@ impl ClueRuntime {
             level: spawn.plane,
         };
         match arrival(tile, pages) {
-            // No posted `here`: no arrival claim to make and no walk to measure.
             Arrival::Unknown => self.emit("wait"),
             Arrival::Walking => self.walk(tile, None),
-            // Arrived behind an open chat: the answer, the continue, or nothing
-            // this arm may send.
             Arrival::Arrived if ready => self.chat(&stop, pages),
             Arrival::Arrived => self.talk_giver_at_spawn(&stop, tile, pages),
         }
@@ -306,9 +297,6 @@ impl ClueRuntime {
             },
         };
         if state.open && !ready {
-            // The stop's own chat closed after it was posted open: this stop is
-            // done, so the chain moves to that tool's next giver — its own last
-            // one once the list is exhausted.
             state.stop = (state.stop + 1).min(last_stop(tool));
         }
         state.open = ready;
@@ -320,15 +308,10 @@ impl ClueRuntime {
     /// tile with no chat open.
     fn talk_giver_at_spawn(&mut self, stop: &Stop<'_>, tile: Tile, pages: &dyn Pages) -> Value {
         if !pages.has_npcs() {
-            // No posted npc page this call: no giver can be observed, so
-            // there is nothing to Talk-to.
             return self.emit("wait");
         }
         match pick_at_spawn(&NpcIdentity::Giver(stop.row), pages, tile, pages.here()) {
             Some(pick) => self.npc_verb(&pick),
-            // Arrived with no posted row of this giver's identity on the
-            // tile: stay there and wait, never chase a wanderer, never
-            // Clear and never take a second target.
             None => self.emit("wait"),
         }
     }

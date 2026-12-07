@@ -159,8 +159,6 @@ pub(super) fn obj_record_rows<'s>(
             }
         }
     }
-    // `new_with_elements` writes own elements, so a setter that a script put on
-    // `Array.prototype` cannot drop a row from the rebuild.
     let rows = crate::compat::market_catalog::records(data.items())
         .map(|(item, name)| obj_record_row(scope, item, name).map(Into::into))
         .collect::<Result<Vec<v8::Local<'s, v8::Value>>, String>>()?;
@@ -249,8 +247,6 @@ fn listed_items<'s>(
         let row = by_id
             .get(scope, id.into())
             .ok_or_else(|| "selected facts catalog item".to_string())?;
-        // `Map::get` gives `undefined` for a missing key: a script rewrote the
-        // `id` of a listed row, so fail here instead of in a later catalog walk.
         if row.is_undefined() {
             return Err("selected facts catalog item is not a row".to_string());
         }

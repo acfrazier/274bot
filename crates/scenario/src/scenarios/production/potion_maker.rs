@@ -85,8 +85,6 @@ fn potion_maker_live_seed_steps() -> Vec<Step> {
             kind: StepKind::Perform {
                 send: Box::new(|c, _| {
                     cheat(c, "setvar tutorial 1000");
-                    // Frozen quest def: druidquest is the server-only
-                    // permanent varp; COMPLETE = 4. Relog paints the journal.
                     cheat(c, "setvar druidquest 4");
                     cheat(c, "getvar tutorial");
                     true

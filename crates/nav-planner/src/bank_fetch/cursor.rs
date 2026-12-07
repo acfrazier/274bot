@@ -160,8 +160,6 @@ impl BankFetchCursor {
             retained = retained.checked_add(bytes)?;
             overlap = overlap.max(bytes);
         }
-        // The vectors grow sequentially, so only one predecessor allocation
-        // can overlap the final retained buffers.
         retained.checked_add(overlap)
     }
 
@@ -233,8 +231,6 @@ impl BankFetchCursor {
 
     fn advance_bank(&mut self, bank: &[(i32, i32)]) {
         if let Some(&(id, count)) = bank.get(self.index) {
-            // The legacy planner uses the first row, including a
-            // nonpositive first row followed by a positive duplicate.
             if let Err(at) = self.bank_counts.binary_search_by_key(&id, |row| row.0) {
                 if reserve_growth(&mut self.bank_counts, 1, self.bank_rows_limit) {
                     self.bank_counts.push((id, count.max(0)));
@@ -481,8 +477,6 @@ impl BankFetchCursor {
                 overlap = overlap.max(old);
             }
         }
-        // Buffers grow sequentially. At most one old allocation is still
-        // alive beside the final buffers during an allocator's copy.
         self.peak_bytes = self.peak_bytes.max(retained.saturating_add(overlap));
     }
 

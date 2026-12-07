@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Wilderness levers: the Ardougne↔wilderness teleport pair.
-// ---------------------------------------------------------------------------
-
 /// Wilderness lever edges from `scripts/areas/area_ardougne_east/scripts/
 /// wilderness_lever.rs2` plus the folder's `wilderness_lever.constant`:
 /// each `[oploc1,<loc>]` block's `~player_teleport_normal(^…_coord)` call
@@ -59,8 +55,6 @@ pub(super) fn lever_edges(
             bump(skipped, SKIP_LEVER_ROUTE, 1);
         }
     }
-    // Packed declared names whose `[oploc1,name]` block never appeared.
-    // Visited names already used SKIP_LEVER_ROUTE on zero-emission.
     for name in WILDERNESS_LEVER_LOC_NAMES {
         if ids.contains_key(*name) && !visited_oploc1.contains(*name) {
             bump(skipped, SKIP_LEVER_ROUTE, 1);
@@ -70,8 +64,6 @@ pub(super) fn lever_edges(
 
 /// Teleport tile of every `^name = coord` line in `wilderness_lever.constant`.
 fn lever_destinations(constants: &str) -> HashMap<String, WorldTile> {
-    // `^name` → the teleport tile (`0_mx_mz_lx_lz`, decoded like every
-    // other coord literal).
     let mut lever_dests: HashMap<String, WorldTile> = HashMap::new();
     for raw in constants.lines() {
         let line = raw.trim();
@@ -130,7 +122,7 @@ fn push_lever_loc_edges(
                 at,
                 to: *to,
                 loc_id,
-                option: 1, // Pull (oploc1)
+                option: 1,
                 ticks: LEVER_TICKS,
                 dir: None,
                 open_loc_id: None,

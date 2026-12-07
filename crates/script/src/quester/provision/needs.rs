@@ -150,8 +150,6 @@ pub(super) fn add_recipe_and_acquirable_hints(
                     .saturating_add(fit.safe_slots)
                     .saturating_sub(immediate)
             {
-                // An optional later-stage hint must not park a runnable Path.
-                // Its authored steps still acquire it when it is needed.
                 needs.note_unmet(UnmetNeed {
                     item: Arc::clone(&item.name),
                     need: target,
@@ -204,13 +202,9 @@ fn require_path_items(
 ) -> Result<(), ActionError> {
     for item in plan.items.iter().filter(|_| !plan.owns_inventory) {
         if !item_due(item, current) {
-            // The quest has not reached this item's stage yet: no need,
-            // and no Unknown-bank scan, until it is due.
             continue;
         }
         if item.kind == CompiledItemKind::Acquirable && item.acquire.is_none() {
-            // Authored steps may gather or transform these goals in stages.
-            // Consider their bank hints only after the immediate needs.
             continue;
         }
         let target = i32::try_from(item.qty)
@@ -240,9 +234,6 @@ pub(super) fn add_survival_food_needs(
     fit: &PrepareFitContext<'_>,
     needs: &mut Planner<'_>,
 ) -> Result<(), ActionError> {
-    // Gear is now worn and required quest items have reserved their slots.
-    // Food takes only the space left; an optional shortfall never grants or
-    // refuses movement. Route admission owns that decision.
     let Some(target) = survival else {
         return Ok(());
     };
@@ -294,8 +285,6 @@ fn require_survival_food(
         .max(held);
     let fits = count.min(room);
     if fits > 0 || stock.banked(item.id).is_none() {
-        // Draw the attainable target. Record one shortfall below,
-        // rather than a second target from Planner::require.
         let attainable = stock.total(item.id).map_or(fits, |have| fits.min(have));
         needs.require(&bank_need(
             item.id,
@@ -428,10 +417,6 @@ fn require_gather_need(
     if ready {
         return Ok(());
     }
-    // The banked candidate is the withdrawal; otherwise the first
-    // stat-legal tool carries the need to `require`, whose origin
-    // rule decides: an `Unknown` bank scans once; a `Hint` or `Session`
-    // bank without a usable tool leaves the optional need alone.
     if let Some(item) = banked_tool.or(first_tool) {
         needs.require(&bank_need(
             item.id,

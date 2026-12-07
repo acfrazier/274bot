@@ -105,12 +105,10 @@ const RULES: [Rule; 9] = [
         stage: DragonStage::Complete,
         all: &["quest complete!"],
     },
-    // `:70-80`: the last line of the sailed-to-Crandor journal.
     Rule {
         stage: DragonStage::SailedToCrandor,
         all: &["all i need to do is kill the"],
     },
-    // `:61-68`: the last line after Ned has the map.
     Rule {
         stage: DragonStage::NedGivenMap,
         all: &["set sail for"],
@@ -125,27 +123,22 @@ const RULES: [Rule; 9] = [
             "i have repaired my ship using wooden planks",
         ],
     },
-    // `:37-49`: the captain line without the repaired line.
     Rule {
         stage: DragonStage::BoughtShip,
         all: &["i still need to find a captain"],
     },
-    // `:25-35`: stage 2 once Oziach's three hints are known.
     Rule {
         stage: DragonStage::SpokenOziach,
         all: &["i should see if there is a ship for sale"],
     },
-    // `:27`, `:39`: stage 2, or stage 3 before the hints are known.
     Rule {
         stage: DragonStage::SpokenOziach,
         all: &["i should return to oziach for more detailed instructions"],
     },
-    // `:21-23`.
     Rule {
         stage: DragonStage::SpokenGuildmaster,
         all: &["i should speak to oziach"],
     },
-    // `:4-14`.
     Rule {
         stage: DragonStage::NotStarted,
         all: &["i can start this quest"],

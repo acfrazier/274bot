@@ -95,8 +95,6 @@ fn game_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
     }
     let (draw, capture, capture_enabled) = game_pane_focus(state);
     let name = state.session.focused_name().unwrap_or_default();
-    // A head the render service refused (its cap is full) draws nothing:
-    // say so in this cell instead of showing a stale picture.
     let refused = draw
         .then(|| state.session.focused_pixels())
         .flatten()
@@ -154,10 +152,6 @@ fn game_draw_body(
     capture_view: &mut GameCaptureView,
 ) {
     let buf = state.session.focused_pixels();
-    // One consumer per `FrameBuf`: `take` moves the frame out (a `Texture` hands its view off
-    // once). `present` routes either variant: `Texture` binds the client's view directly
-    // (shared device, no read-back); `PixMap` uploads the CPU pixels. `None` from `take` means
-    // no new frame since the last upload.
     let gen = buf.as_ref().map(|p| p.generation()).unwrap_or(0);
     let dirty = state.last_upload.as_ref() != Some(&(name.to_string(), gen));
     #[cfg(feature = "scenario-luau")]
@@ -179,9 +173,6 @@ fn game_draw_body(
     let view = state.game_view.as_ref().expect("game view initialized");
     ui.image(view.texture_id(), size);
     confirm_actor_capture(view, &state.shot_state, name);
-    // The capture gate and anchor belong to the Image item. Read
-    // them now: after the overlays the last submitted item is no
-    // longer guaranteed to be the Image.
     let min = ui.item_rect_min();
     capture_view.image_min = min;
     capture_view.image_hovered = ui.is_item_hovered();
@@ -260,13 +251,8 @@ fn game_draw_overlays(
         buf,
         capture_view,
     } = view;
-    // Queue-card overlay: the armed route's remaining tiles are
-    // painted by the client's 3D renderer and on the pack map, so the
-    // Image only carries the displayed slot's own queue card.
     let queue = state.session.queue_for(name);
     state.overlay.frame(ui, queue, min, size);
-    // Script-paint overlay: the focused slot's paint renders in an
-    // ImGui window over the chatbox rect — never on the game texture.
     let paint = focused_paint(&state.session);
     if let Some(fault) = buf.as_ref().and_then(|pixels| pixels.render_fault()) {
         ui.text_disabled(format!("render fault: {fault}"));
@@ -445,7 +431,6 @@ fn grid_cell_frame<'a>(
     if marked != model.is_marked(index) {
         *ctx.clicked = Some(TileClick::Mark(index, marked));
     }
-    // The preview fold's saved state, inside the cell under its cap.
     rail_preview_feedback_line(ctx.ui, &state.session, name, cx, cw);
     rail_refusal_line(ctx.ui, row, cx, cw);
     let cell_view = GridCellView {
@@ -517,9 +502,6 @@ fn grid_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
         grid_empty(state, gpu, ui, gate);
         return;
     }
-    // The cells read the model's rows while their clicks need the session:
-    // lend the rows out for the frame (no allocation) and apply the one
-    // clicked action once they are back.
     let model = std::mem::take(&mut state.session.fleet_model);
     let labels = std::mem::take(&mut state.fleet_labels);
     let cells = grid_cells(shown, avail);
@@ -535,7 +517,6 @@ fn grid_pane(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, avail: [f32; 2]) {
     }
     let debug_actions = state.session.debug_ui();
     let switch_world = state.session.can_switch_world();
-    // Only the focused cell paints the script overlay (an `Arc`, no copy).
     let mut focused_paint = focused_paint(&state.session);
     let mut capture_view = GameCaptureView::default();
     let mut clicked = None;
@@ -633,9 +614,6 @@ fn grid_cell_preview(
         after[1] + ((remain_h - size[1]) * 0.5).max(0.0),
     ]);
     let body_clicked = cell_body(ui, gpu, state, name, size, draw);
-    // As in the single-bot pane: the capture gate and anchor
-    // belong to the cell's Image item, read before the
-    // overlays draw over it.
     let cell_image_min = ui.item_rect_min();
     if is_focused {
         capture_view.image_min = cell_image_min;
@@ -645,8 +623,6 @@ fn grid_cell_preview(
     state
         .queue_cards
         .frame(ui, name, row.queue(), cell_image_min);
-    // Only the focused cell writes the paint flag: a later open
-    // cell must not clear the value the capture gate reads.
     if is_focused {
         capture_view.pointer_in_paint =
             overlay_script_paint(ui, gpu, state, focused_paint.take(), cell_image_min, size);
@@ -719,11 +695,8 @@ fn grid_empty(state: &mut PanelState, gpu: &mut Gpu, ui: &Ui, gate: CaptureGate)
         "no wall members"
     });
     state.paint.release_canvas(gpu);
-    // No cell paints: free the tile views the cells held (the rail,
-    // which also disposes them, is not drawn in Grid).
     let model = &state.session.fleet_model;
     dispose_idle_views(&mut state.views, gpu, |name| tile_shown(model, name));
-    // A filtered Grid can hide its cells while a focused game press remains held.
     capture_game_mouse(
         ui,
         &state.session.core,

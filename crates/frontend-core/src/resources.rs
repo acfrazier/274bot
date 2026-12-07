@@ -269,7 +269,6 @@ pub fn probe_process() -> ProcessProbe {
     let (rss_peak, cpu_seconds) = host_play::sample_process();
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let peak = (rss_peak > 0).then_some(rss_peak);
-    // The host CPU/RSS sampler's joint failure sentinel is `(0, 0.0)`.
     if rss_peak == 0 && cpu_seconds == 0.0 {
         return ProcessProbe::Failed;
     }
@@ -382,9 +381,6 @@ fn process_metrics(
                     let now = format_bytes(resident);
                     let ram = match peak {
                         Some(peak) => {
-                            // xnu osfmk/kern/ledger.c:1279-1287 credits the ledger
-                            // before updating its lifetime maximum (1133-1137).
-                            // A concurrent footprint credit can briefly lead its peak.
                             #[cfg(target_os = "macos")]
                             let peak = peak.max(resident);
                             format!("{now} {PROCESS_MEMORY_LABEL}, peak {}", format_bytes(peak))
@@ -486,7 +482,6 @@ impl Default for Resources {
 
 impl Drop for Resources {
     fn drop(&mut self) {
-        // The thread exits at its next wake; nothing here waits for it.
         self.shared.stop.store(true, Ordering::Release);
         if let Some(worker) = &self.worker {
             worker.thread().unpark();

@@ -180,7 +180,6 @@ pub(super) fn function_table() -> Vec<ExtensionFunction> {
                 .iter()
                 .map(|&(name, _)| ExtensionFunction::new(name, Await)),
         );
-        // Path scenarios only: admission refuses it without a loaded pack.
         functions.push(ExtensionFunction::new("seed.ext", Await));
         functions
     }

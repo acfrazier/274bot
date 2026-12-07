@@ -42,15 +42,12 @@ pub struct ClimbingBootsSpec {
 
 pub fn climbing_boots_spec(case: CoreCase) -> Option<ClimbingBootsSpec> {
     match case {
-        // Walking cell: 28 boots * 12 coins, no runes, no Magic requirement.
         CoreCase::ClimbingBoots => Some(ClimbingBootsSpec {
             use_teleport: false,
             coins: CLIMBING_BOOTS_WALK_PACK_COINS,
             landing: FALADOR_TELE_LAND,
             bank: FALADOR_WEST_BANK,
         }),
-        // Teleport cell: the `tripQty` is 28 minus the carried rune stacks
-        // (Law, Air, Water), so the ready-to-buy money is 25 pairs.
         CoreCase::ClimbingBootsTeleport => Some(ClimbingBootsSpec {
             use_teleport: true,
             coins: CLIMBING_BOOTS_TELE_PACK_COINS,
@@ -98,10 +95,6 @@ impl ClimbingBootsCycle {
 
     /// The purchase, after Start, with the framed Tenzing and dialogue evidence.
     fn observe_purchase(&mut self, baseline: &Observation, now: &Observation) {
-        // The purchase: same player after Start, boots up, exactly 12 coins a
-        // pair gone, with the framed Tenzing/dialogue evidence. The first
-        // matching frame is typically one pair; earned_boots tracks the peak
-        // pack after that until deposit.
         if self.tenzing.is_some() && self.dialogue {
             if self.bought.is_none() {
                 let gained = now.inventory_count("death_climbingboots")
@@ -122,13 +115,6 @@ impl ClimbingBootsCycle {
 
     /// The real cast after the purchase, once the teleport cell's landing is reached.
     fn observe_cast(&mut self, now: &Observation, landing: (i32, i32, i32)) {
-        // A real cast, not the option: magic XP plus the whole Falador cost
-        // (Law, Air and Water, no staff assumed) and the landing. Only after
-        // the purchase, on a frame that still carries the earned pack, so a
-        // pre-purchase Falador-shaped cast cannot satisfy the teleport cell.
-        // Compare with the purchase snapshot: Start-relative deltas could
-        // count an earlier cast when the earned pack later walks through here.
-        // Recorded for either cell, so a walking cell that cast fails closed.
         if self.cast.is_none()
             && self.earned_boots >= 1
             && now.inventory_count("death_climbingboots") >= self.earned_boots
@@ -152,10 +138,6 @@ impl ClimbingBootsCycle {
         use_teleport: bool,
         bank: (i32, i32, i32),
     ) {
-        // Return is genuine position after the purchase (the first arrival can
-        // still be inside the baseline bank generation), never a generation
-        // counter that would demand a second bank trip. Teleport return must
-        // follow the post-purchase cast, still carrying the earned pack.
         if self.bought.is_some()
             && self.returned.is_none()
             && !now.bank_open
@@ -169,8 +151,6 @@ impl ClimbingBootsCycle {
         if now.bank_open && now.bank_loaded && self.boot_bank_empty.is_none() {
             self.boot_bank_empty = Some(now.bank_count("death_climbingboots") == 0);
         }
-        // Deposit the earned peak against a verified empty boot bank, not the
-        // first 1-pair bought sample and not leftover bank stock.
         if self.returned.is_some()
             && self.deposited.is_none()
             && now.bank_open
@@ -200,7 +180,6 @@ impl ClimbingBootsCycle {
                 self.restocked = Some(now.clone());
             }
         }
-        // Departure: a later bank session closed with the restocked pack.
         if let Some(restocked) = &self.restocked {
             if self.departed.is_none()
                 && !now.bank_open
@@ -211,7 +190,6 @@ impl ClimbingBootsCycle {
                 self.departed = Some(now.clone());
             }
         }
-        // A further pair bought back at Tenzing's hut after the departure.
         if let Some(departed) = &self.departed {
             let gained = now.inventory_count("death_climbingboots")
                 - departed.inventory_count("death_climbingboots");
@@ -232,7 +210,6 @@ impl ClimbingBootsCycle {
         let branch = if spec.use_teleport {
             self.cast.is_some()
         } else {
-            // A walking cell must not silently run the teleport branch.
             self.cast.is_none()
         };
         branch

@@ -189,8 +189,6 @@ fn wait_live(play: &Play, heads: &[Head]) -> Vec<Observation> {
 
 fn set_policy(play: &Play, heads: &[Head], policy: &str, focus: usize) {
     assert!(matches!(policy, "full" | "focus1"));
-    // Both arms expose the cadence input. The comparator predates the separate
-    // pane-focus priority input, so this headless comparison does not set it.
     for (index, head) in heads.iter().enumerate() {
         head.input.set_full_rate(policy == "full" || index == focus);
         play.wake(&head.name);
@@ -206,7 +204,6 @@ fn sample(
     heads: &[Head],
     attached: bool,
 ) {
-    // Read requested Rust live before allocating the transient sample object.
     let before = rust_allocator_counts();
     let rss = current_resident_bytes();
     let native = native_allocator_sample();
@@ -361,7 +358,6 @@ fn diagnostic_allocations_without_drawing() {
     let before = rust_allocator_counts();
     let control = Control::new();
     draw_memory_case::install(&control);
-    // Include a lazy first-lock platform mutex allocation in the cold owned sample.
     assert!(control.latest().is_none());
     let allocated = rust_allocator_counts();
     for _ in 0..100 {

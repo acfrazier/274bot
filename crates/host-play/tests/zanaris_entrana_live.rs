@@ -15,7 +15,6 @@ const QUEST: &str = "zanaris";
 const DISPLAY: &str = "Lost City";
 const STAGE: &str = "zanaris:1";
 const NEXT_STAGE: &str = "zanaris:2";
-// R289 content defines `^zanaris_started = 1` in `scripts/quests/quest_zanaris/configs/quest_zanaris.constant`.
 const STAGE_VALUE: i32 = 1;
 const BASE40_LEVEL: i32 = scenario::quester::TestProfile::Base40.combat_level() as i32;
 const BASE40_STATS: [(u8, i32); 7] = [
@@ -29,10 +28,7 @@ const BASE40_STATS: [(u8, i32); 7] = [
 ];
 // R289 content checks Woodcutting 36 at `scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:28-40`.
 // It checks Crafting 31 at the same file's lines 77-87.
-const ZANARIS_CONTENT_STATS: [(u8, i32); 2] = [
-    (8, 36),  // `Skill::names[8]` is Woodcutting.
-    (12, 31), // `Skill::names[12]` is Crafting.
-];
+const ZANARIS_CONTENT_STATS: [(u8, i32); 2] = [(8, 36), (12, 31)];
 // The R289 Path estimates these buys at base stock (`zanaris.json:196-198,289-291`).
 // Shop purchases recalculate each unit at live stock (`shop.rs2:65-75`):
 // axe cost 16, stock 10, multiplier 1000/delta 20
@@ -266,9 +262,6 @@ fn zanaris_navigation_cell() -> Result<Cell, String> {
     let start_settings = Map::from_iter([("quests".into(), json!([QUEST]))]);
     scenario.settings.script_settings_overrides = Some(start_settings.clone());
 
-    // This cell proves one navigation leg, not Zanaris qualification.
-    // Keep Zanaris out of the qualified-quest profile table.
-    // Seed Base40 combat and the required R289 path skills locally.
     let observe_start = Box::new(move |snapshot: &GameSnapshot| {
         if !snapshot.ingame() || snapshot.scene_state() != 2 {
             return Err("account seed was not observed in an active game".into());

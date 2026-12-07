@@ -66,8 +66,6 @@ impl Provisioner {
             .as_mut()
             .expect("acquire poll has a run")
             .poll(cx);
-        // Keep the finished run until the caller drains its final trace events.
-        // The next poll drops it before starting any other preparation work.
         self.acquire_finished = result.is_ready();
         match result {
             Poll::Pending => Poll::Pending,

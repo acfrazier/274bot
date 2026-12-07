@@ -40,7 +40,6 @@ pub fn raise_open_file_limit() -> std::io::Result<Option<OpenFileLimit>> {
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
-    // rlim_t is u64 on every Unix target the host ships (macOS, Linux x64).
     let before: u64 = lim.rlim_cur;
     let Some(want) = soft_target(before, lim.rlim_max, per_process_cap()) else {
         return Ok(None);
@@ -57,7 +56,6 @@ pub fn raise_open_file_limit() -> std::io::Result<Option<OpenFileLimit>> {
     };
     let after = match set(want) {
         Ok(after) => after,
-        // Older macOS refuses a soft limit above OPEN_MAX (10240) with EINVAL.
         #[cfg(target_os = "macos")]
         Err(e) if e.raw_os_error() == Some(libc::EINVAL) && want > 10_240 && before < 10_240 => {
             set(10_240).map_err(|_| e)?

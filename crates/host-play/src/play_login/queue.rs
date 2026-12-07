@@ -296,7 +296,6 @@ pub(crate) fn wait_for_permit(
         world_generation: arm.world_generation(),
     };
     loop {
-        // Retire the old FIFO wait without withdrawing its replacement intent.
         if waiter.replaced() {
             drop_queue_place(queue, statuses, username, arm.queue_owner);
             return PermitWait::Cancelled;
@@ -305,16 +304,12 @@ pub(crate) fn wait_for_permit(
             waiter.withdraw();
             return PermitWait::Cancelled;
         }
-        // A cancelled release observation drops only its pacing, not the
-        // slot's FIFO place. Reaffirming login/password edits keep both.
         let release_wait = arm.has_clean_release();
         if !release_wait {
             queue.lock().clear_owner_defer(arm.queue_owner);
         }
         let (polled, event) = waiter.poll();
         waiter.publish(event);
-        // LoginCancel can close a socket and must never run under the queue
-        // mutex; the retiring flight keeps admission occupied until return.
         for cancel in polled.cancels {
             cancel.cancel();
         }
@@ -326,8 +321,6 @@ pub(crate) fn wait_for_permit(
             }
             Permit::Wait(wait) => wait,
         };
-        // A window-blocked head can sleep a whole deadline. Wake in short
-        // intervals for cancellation and refresh its published place.
         waiter.wait_slice(Instant::now() + wait, release_wait, frames);
     }
 }

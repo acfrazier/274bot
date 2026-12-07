@@ -225,7 +225,6 @@ fn periodic_due<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     opts: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, bool> {
-    // The shim's absent strategy is 'off'.
     let first = match call_option(scope, opts, "strategy")? {
         None => return Ok(false),
         Some(value) => value,
@@ -344,8 +343,6 @@ fn death_due<'s>(
         call_option(scope, opts, "onDeath")?;
     }
     if let Some(home) = observed.check_from {
-        // Frozen `near(home, this.opts.anchor, this.opts.radius ?? 6)`:
-        // level must match, and both coordinates use the execute radius rule.
         let anchor = cb::get(scope, opts, "anchor")?;
         let radius = cb::get(scope, opts, "radius")?;
         let radius = if radius.is_null_or_undefined() || !radius.is_number() {
@@ -527,7 +524,6 @@ fn bank_answer<'s>(
     }
     match operation {
         "count" => {
-            // The public reduction starts at positive zero, even with no matches.
             let name = name.unwrap_or_default();
             let mut total: f64 = 0.0;
             for row in rows {
@@ -580,7 +576,6 @@ fn bank_state_answer<'s>(
         .into(),
         "snapshotReady" => v8::Boolean::new(scope, latest.bank_loaded().unwrap_or(false)).into(),
         "snapshotGeneration" => {
-            // A generation below zero (none posted) reads as -1.
             let generation = latest.bank_snapshot_generation().unwrap_or(-1);
             cb::num(scope, generation.max(-1) as f64)
         }

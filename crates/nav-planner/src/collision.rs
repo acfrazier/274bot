@@ -235,7 +235,6 @@ impl WorldCollision {
         let idx = plane * self.plane_cells() + lz * self.width + lx;
         match &self.flags {
             Some(flags) => flags[idx] & SQ_BLOCKED == 0,
-            // The packed blocked bit is exactly the SQ_BLOCKED presence.
             None => !self.cell_blocked(idx),
         }
     }

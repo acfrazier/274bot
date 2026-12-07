@@ -279,7 +279,6 @@ pub(crate) fn brimhaven_agility_scenario() -> Scenario {
         ),
         (
             "watch entry to the Brimhaven arena after the paid Climb-Down",
-            // The engine lands in map square 43_149; the script can move before the next observation.
             Proof::VisitedWithin {
                 min_x: 2752,
                 max_x: 2815,
@@ -294,10 +293,6 @@ pub(crate) fn brimhaven_agility_scenario() -> Scenario {
         ),
         (
             "watch the first Tag prompt for the next pillar",
-            // The content sends this prompt as two consecutive messages and
-            // can send it while the preceding obstacle-XP watch still runs,
-            // so the baseline comes from that watch's start, not this
-            // step's. A prompt from before the XP watch stays stale.
             Proof::FreshChatSincePreviousStep {
                 needle: "tag the next",
             },
@@ -319,10 +314,6 @@ pub(crate) fn brimhaven_agility_scenario() -> Scenario {
     ] {
         steps.push(bank_fletcher_watch(name, arm));
     }
-    // A valid second tag can land up to 196 game ticks after the
-    // first under the arena period timers, so this one watch keeps
-    // the wider content-derived budget (see
-    // `BRIMHAVEN_TICKET_WATCH_TICKS`).
     steps.push(bank_fletcher_watch_with_ticks(
         "watch a later Tag grant the first ticket",
         Proof::ItemId {
@@ -391,8 +382,6 @@ fn gnome_course_variant(
     };
     if radius_witness {
         let off_course = GNOME_RADIUS_WITNESS_TILE;
-        // The first tele keeps the budget of the plain cell's: both leave the
-        // seed's landing tile, so the arrival may wait for a scene load.
         steps.push(gnome_tele_step(
             "tele off the course, 11 tiles from the Log balance, before Start",
             off_course,
@@ -405,8 +394,6 @@ fn gnome_course_variant(
         ));
         steps.push(start_catalog_step());
         steps.push(gnome_radius_witness_step());
-        // Arrival shows on the PLAYER_INFO of the tick that applies the cheat,
-        // so the standing post-Start watch budget is only a miss detector.
         steps.push(gnome_tele_step(
             "tele to the gnome course start after the witness",
             start,
@@ -590,8 +577,6 @@ impl GnomeRadiusWitness {
         self.last_observed_game_tick = Some(snapshot.tick());
         let tile = GNOME_RADIUS_WITNESS_TILE;
         if (x, z, level) != (tile.x, tile.z, tile.level) {
-            // Before the first game tick on the tile this is the teleport still
-            // landing. After it, the bot has walked away.
             self.refused = self.xp.is_some();
             self.still_game_ticks = 0;
             return Err(if self.refused {

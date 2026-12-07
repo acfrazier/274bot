@@ -106,8 +106,6 @@ fn add_matching_candidates(
         let Some(name) = candidate.name.as_deref() else {
             continue;
         };
-        // Name resolution can scan aliases and ambiguous display rows. Only
-        // candidates that match this loadout need that canonicality check.
         let relevant = carry.iter().any(|entry| entry.item.id == candidate.id)
             || worn_items.iter().any(|(slot, wanted)| {
                 wanted.id == candidate.id
@@ -142,7 +140,6 @@ pub(in crate::quester::families) fn compile_loadout_carry(
     if let Some(carry) = cx.loadout_carry.get(qualified) {
         return Ok(Arc::clone(carry));
     }
-    // Operator-only rows have no authored Path carry to reuse.
     row.carry
         .iter()
         .map(|entry| {
@@ -218,8 +215,6 @@ impl LoadoutPlan {
                     &mut bank_actions,
                 )?);
             }
-            // No `Close` here: the trip leaves the bank open for the next
-            // step's run to reuse (design-bank-snapshot §4 F3).
         }
         Ok(LoadoutRun {
             bank: (!bank_actions.is_empty()).then(|| {
@@ -308,7 +303,6 @@ impl LoadoutPlan {
             .iter()
             .map(|name| self.resolve_item(name))
             .collect::<Result<Vec<_>, _>>()?;
-        // Only a session observation fixes a tier before the bank opens.
         let carried = items
             .iter()
             .any(|item| stock.has(item.id, 1) == Truth::True);

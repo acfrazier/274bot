@@ -31,7 +31,6 @@ pub(super) fn gate(
     if obs.hold || obs.ours || !obs.ingame {
         return Some(rt.yield_value(false));
     }
-    // Frozen `leaveCell(h)` takes no site: only the door matters.
     if proj.leave_only {
         return None;
     }
@@ -82,7 +81,6 @@ fn emit_walk(
 
 pub(super) fn fail_attempt(rt: &mut CellRuntime, proj: &CellProj) -> Value {
     if rt.failing || rt.attempts >= proj.max_attempts {
-        // Frozen `fetchFromVelrak` ends every attempt back in the corridor.
         if rt.leave_context != LeaveContext::Spent && in_cell(&observation()) {
             rt.clock.deadline = None;
             rt.walk_token = None;
@@ -105,7 +103,6 @@ pub(super) fn fail_attempt(rt: &mut CellRuntime, proj: &CellProj) -> Value {
 fn leave_failed(rt: &mut CellRuntime, proj: &CellProj) -> Value {
     match rt.leave_context {
         LeaveContext::Pump | LeaveContext::Only | LeaveContext::Spent => rt.yield_value(false),
-        // The leave was this attempt's last leg: no second door try.
         LeaveContext::Attempt if rt.attempts >= proj.max_attempts => rt.yield_value(false),
         LeaveContext::Attempt => fail_attempt(rt, proj),
     }

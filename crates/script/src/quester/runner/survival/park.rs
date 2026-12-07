@@ -153,8 +153,6 @@ impl Quester {
                 return true;
             }
         };
-        // Anchor the click's delays on the frame that showed its effect
-        // (`SurvivalStep::record_settled`).
         self.survival.record_settled(applied, &tick.cx);
         self.survival_action = None;
         self.survival_deferred = true;

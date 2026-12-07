@@ -363,8 +363,6 @@ impl<'a> Scan<'a> {
         spot: &'a GatherSpot,
     ) -> Option<(PlacementClass, WorldTile)> {
         let bounds = movement_bounds(spot).expect("eligible fishing movement");
-        // Quest gather keeps only Live targets and discards any computed observation stand.
-        // Do not scan collision for a stand that will not be chosen.
         if self.quest.is_some() {
             return None;
         }
@@ -373,8 +371,6 @@ impl<'a> Scan<'a> {
         let survey = self.obs.fishing.placement(method_index, spot.id.0);
         survey.observe(bounds, self.obs.world, here, now);
         if survey.approaches >= MAX_FISHING_APPROACHES {
-            // Budget exhaustion is not proof of absence. Bound the
-            // unseen spot without another rectangle search.
             return Some((PlacementClass::Avoided, spot.origin));
         }
         if let Some(next) = next_fishing_stand(
@@ -458,7 +454,6 @@ impl<'a> Scan<'a> {
                 self.wait.record(until);
             }
             PlacementClass::Absent => self.absent = self.absent.saturating_add(1),
-            // Allowed live placements were returned in the live pass.
             PlacementClass::Live => {}
         }
     }
@@ -542,8 +537,6 @@ impl<'a> Scan<'a> {
                 absent: self.absent,
             });
         }
-        // A shunned target must not hide another placement's finite respawn or
-        // temporary absence. Report permanent exhaustion only when nothing can return.
         let wait_until = if !non_absent && self.wait.permanently_excluded {
             u64::from(u32::MAX)
         } else {

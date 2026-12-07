@@ -54,8 +54,6 @@ impl RootUse {
     /// independent startup or maintenance lock holds it exclusive.
     pub fn shared(root: &StateRoot) -> io::Result<Option<Self>> {
         let file = open(root)?;
-        // Without another validated lease, inspect the schema while no
-        // product connection can be using the database.
         match file.try_lock() {
             Ok(()) => {
                 check_format(root)?;
@@ -92,8 +90,6 @@ impl RootUse {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        // The last holder releases the lock explicitly: a child that
-        // briefly inherited the descriptor must not keep the root in use.
         let _ = self.file.unlock();
     }
 }

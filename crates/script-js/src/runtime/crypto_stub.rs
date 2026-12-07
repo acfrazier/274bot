@@ -85,7 +85,6 @@ fn get_random_values<'s>(
         );
         return throw_dom_exception(scope, "QuotaExceededError", &message);
     }
-    // A zero-length or detached view has nothing to fill.
     if let Some(store) = view.get_backing_store().filter(|_| length != 0) {
         let offset = view.byte_offset();
         let Some(target) = store.get(offset..offset + length) else {

@@ -149,19 +149,16 @@ fn held_box_oracle_requires_sharks_deposit_then_fish_catch_with_boxes_held() {
         ..Observations::default()
     };
     assert!(correct_outcome(&valid, NativePhase::Working, None));
-    // Seeding alone never passes.
     assert!(!correct_outcome(
         &Observations::default(),
         NativePhase::Working,
         None
     ));
-    // No deposit, even with the bank open.
     let no_deposit = Observations {
         bank_opened: true,
         ..Observations::default()
     };
     assert!(!correct_outcome(&no_deposit, NativePhase::Working, None));
-    // Deposit without any later catch.
     let no_catch = Observations {
         bank_opened: true,
         sharks_banked: true,
@@ -169,8 +166,6 @@ fn held_box_oracle_requires_sharks_deposit_then_fish_catch_with_boxes_held() {
         ..Observations::default()
     };
     assert!(!correct_outcome(&no_catch, NativePhase::Working, None));
-    // A catch at or before the deposit tick does not count: only a strictly
-    // later catch proves gathering resumed after the sharks were banked.
     let catch_before_deposit = Observations {
         bank_opened: true,
         sharks_banked: true,
@@ -195,7 +190,6 @@ fn held_box_oracle_requires_sharks_deposit_then_fish_catch_with_boxes_held() {
         NativePhase::Working,
         None
     ));
-    // Boxes must stay 28 and the harpoon must stay held throughout.
     let boxes_changed = Observations {
         bank_opened: true,
         sharks_banked: true,
@@ -214,8 +208,6 @@ fn held_box_oracle_requires_sharks_deposit_then_fish_catch_with_boxes_held() {
         ..Observations::default()
     };
     assert!(!correct_outcome(&harpoon_lost, NativePhase::Working, None));
-    // The old bank-deposit-failed terminal result no longer passes, nor does
-    // any failure or Blocked phase.
     let old_failure = Some(("bank-deposit-failed", "bank transfer did not settle"));
     assert!(!correct_outcome(&valid, NativePhase::Blocked, old_failure));
     assert!(!correct_outcome(&valid, NativePhase::Blocked, None));
@@ -236,12 +228,8 @@ fn deposit_evidence_accepts_a_bank_view_or_the_stack_leaving_an_open_bank() {
         bank_open: false,
         sharks: 0,
     };
-    // A frame whose bank view held all 26 sharks.
     assert!(deposit_evidence(26, None, empty));
-    // No view ever shown: the bank closed in the tick of the deposit result,
-    // so the pack goes 26 to 0 on the frame after the open-bank frame.
     assert!(deposit_evidence(0, open_full, empty));
-    // The stack leaving a pack with no open bank before it is not a deposit.
     assert!(!deposit_evidence(
         0,
         Some(FrameFacts {
@@ -250,7 +238,6 @@ fn deposit_evidence_accepts_a_bank_view_or_the_stack_leaving_an_open_bank() {
         }),
         empty
     ));
-    // A partial deposit or a partial bank view is not the whole stack.
     assert!(!deposit_evidence(
         0,
         open_full,
@@ -371,11 +358,6 @@ fn live_gatherer_disabled_events_strange_boxes_engine_a() {
                 obs.deposit_bass = bass;
                 obs.deposit_fishing_xp = xp;
             } else if obs.deposit_tick.is_some() && obs.catch_tick.is_none() {
-                // Only a strictly later tick counts: a real caught fish AFTER
-                // the sharks were deposited. Either engine chance outcome for
-                // the memberfish spot (raw shark 383, raw bass 363) is valid;
-                // an XP gain corroborated by a fish in hand covers the same
-                // ground when counts alone are ambiguous.
                 let xp_gain = matches!(
                     (obs.deposit_fishing_xp, xp),
                     (Some(before), Some(now)) if now > before

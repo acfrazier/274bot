@@ -27,8 +27,6 @@ impl Combat {
         let runes = magic::rune_count(spell, frame, &self.tables);
         let spent = runes
             .is_some_and(|(count, _)| self.magic().rune_seen && count < self.magic().rune_base);
-        // Rune consumption is the cast acknowledgement even when the server
-        // sends a failedspell_impact without a target damage mask.
         let accepted_cast = if self.magic().mode == Some(CastMode::Manual) {
             self.pending_id(RowKind::Cast, i32::from(index))
         } else {
@@ -44,9 +42,6 @@ impl Combat {
                 self.schedule.interaction = Interaction::Installed;
             }
             if self.magic().mode == Some(CastMode::Manual) {
-                // The order is the listed target's (Chronozon needs each blast
-                // once). A blocker is fought with the first castable spell, so
-                // its runes are not spent on blasts the listed target still needs.
                 if !self.blocker_engaged() {
                     self.magic_mut().cursor = self.magic().cursor.wrapping_add(1);
                 }
@@ -149,8 +144,6 @@ impl Combat {
                         && magic::eligible(spell, frame, &self.tables, self.engaged)
                 });
         if rune_exhausted && self.exhaustion_deferred(frame) {
-            // A settle holds the exhaustion for its first `Idle` tick,
-            // where T1 switches (design §4.4).
             return true;
         }
         let reason = if rune_exhausted {
@@ -210,7 +203,6 @@ impl Combat {
         if self.arm_observed_armed(cx, controls, obs) {
             return false;
         }
-        // Borrow only the style field: arming also reads the shared tables.
         let StyleState::Magic(state) = &mut self.style_state else {
             unreachable!("magic preparation requires magic state")
         };

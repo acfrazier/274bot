@@ -91,8 +91,6 @@ impl CombatRun {
             .abort_recovery
             .observe(receipt, WalkRecoveryFrame::new(&cx.tick.cx), false)
         {
-            // A failed route is information: the next tier is planned from the observed position
-            // on a later tick (`retry_abort_walk`). The walk guard keeps eating on every attempt.
             None => {
                 if let Some(failed) = self.abort_recovery.last_receipt() {
                     self.abort_escape
@@ -121,10 +119,6 @@ impl CombatRun {
         self.action = None;
         match receipt.into_arrival() {
             Ok(_) if self.abort_hands_back_to_caller() => {
-                // The exhausted pass runs without prayer or food, and a tier
-                // may name tiles that are only farther from the attacker.
-                // Arrival alone is not safety: complete only on an observed
-                // absence of every attacker. Otherwise plan the next tier.
                 if has_live_attacker(&cx.tick.cx.snapshot(), &self.tables) == Some(false) {
                     self.finish(cx)
                 } else {
@@ -180,8 +174,6 @@ impl CombatRun {
                 Poll::Ready(Err(ActionError::Blocked(Arc::clone(&ABORT_HOLD_SAFE))))
             }
             AbortHoldOutcome::SuppliesExhausted => {
-                // Re-plan from the observed position, but keep every
-                // earlier failed request's goal tiles excluded.
                 self.abort_escape.begin_pass();
                 self.begin_abort_escape_walk(cx)
             }

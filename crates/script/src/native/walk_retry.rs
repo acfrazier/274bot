@@ -14,7 +14,6 @@ pub(crate) const QUEST_WALK_MAX_ATTEMPTS: u8 = 3;
 /// [`WalkRecovery`].
 pub(crate) struct WalkRetryState {
     pub(super) recovery: ReturnStallRecovery,
-    // Read only while recovery is pending.
     pub(super) retry_after_tick: u64,
 }
 

@@ -33,7 +33,6 @@ pub(crate) fn session_freezes_follow_destination(
     };
     match pending.steps.front() {
         Some(BankStep::Walk { x, z, level }) => {
-            // Freeze until the access sub-route is armed.
             !route.is_some_and(|route| route.x == *x && route.z == *z && route.level == *level)
         }
         Some(_) => true,

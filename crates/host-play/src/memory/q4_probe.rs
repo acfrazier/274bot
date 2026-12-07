@@ -47,8 +47,6 @@ pub(super) fn q4_accountleveler_probe_scenario() -> scenario::Scenario {
     scenario
 }
 
-// The probe must import what AccountLeveler.ts imports: a compat-class card
-// has no `Bank`, `BotHost`, `ScriptRunner` or `Game` globals.
 pub(super) const Q4_ACCOUNTLEVELER_PROBE_SOURCE: &str = r##"import { Bank } from '../../api/bank/Bank.js';
 import { Game } from '../../api/game/Game.js';
 import { BotHost } from '../../runtime/BotHost.js';

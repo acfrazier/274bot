@@ -635,7 +635,6 @@ where
         checkpoint,
     )
     .await?;
-    // Incomplete geometry cannot support numeric risk or no-way-out decisions.
     if !plan.complete {
         return Err(UnknownWhy::Overflow);
     }

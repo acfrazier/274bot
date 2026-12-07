@@ -354,8 +354,6 @@ impl Target<'_> {
                         loc.angle,
                     )
                 } else if self.sight(snapshot, here).is_none() {
-                    // No scene posted around both tiles: the collision flags the
-                    // footprint rule reads are unknown.
                     if footprint {
                         Self::flood(snapshot).is_some_and(|view| {
                             self.fp.contains(here)

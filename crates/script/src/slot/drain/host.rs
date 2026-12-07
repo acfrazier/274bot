@@ -44,8 +44,6 @@ impl SlotScript {
         nav: Option<&nav_planner::contract::NavLease>,
         carry: &mut HostDrainCarry,
     ) {
-        // Set when the retained guardian-hold batch still has pages that
-        // the seat cannot take in this frame.
         let mut paging = false;
         for mut queued in batches {
             if self.reject_stale_host_batch(&queued) {
@@ -53,18 +51,12 @@ impl SlotScript {
             }
             if self.seat.as_ref().is_some_and(|seat| seat.held()) {
                 self.drop_batch_gameplay_rows(&mut queued);
-                // The carrier still owns starts, controls, watermark and
-                // releases. Guardian-held gameplay is never replayed.
                 carry.carried.push(queued);
                 continue;
             }
             if self.seat_host_held {
-                // Held tick: drop and count this frame's gameplay. The seat is
-                // not frozen, so controls and other rows apply now.
                 self.drop_batch_gameplay_rows(&mut queued);
                 if queued.held_fold {
-                    // The guardian's retained pages wait for the hold to
-                    // end, and later batches queue behind them.
                     paging = true;
                     carry.carried.push(queued);
                     continue;
@@ -77,8 +69,6 @@ impl SlotScript {
                 continue;
             }
             if !self.dispatch_open() || paging {
-                // Closed dispatch keeps the batch. So do retained pages that
-                // wait: later batches queue behind them, in order.
                 carry.carried.push(queued);
                 continue;
             }
@@ -230,7 +220,6 @@ impl SlotScript {
             if !self.held_aborts.is_empty() {
                 reqs.splice(0..0, self.held_aborts.drain(..));
             }
-            // A policy update of this frame is newer than the kept one.
             let kept = self.take_held_policy();
             if policy.is_none() {
                 *policy = kept;
@@ -238,8 +227,6 @@ impl SlotScript {
             return;
         }
         if let Some(update) = policy.take() {
-            // A policy row that still waits in the seat was sent before
-            // this one. Only the newest is kept.
             if let Some(seat) = self.seat.as_mut() {
                 seat.discard_policy();
             }
@@ -251,7 +238,6 @@ impl SlotScript {
             if !matches!(queued.req, crate::interact::InteractReq::AbortWalk { .. }) {
                 return true;
             }
-            // Only aborts are kept, so an equal row is the same walk's abort.
             if !held_abort_is_duplicate(kept, queued) {
                 if kept.len() < api::script_contract::MAX_WALK_RELEASES {
                     kept.push(queued.clone());

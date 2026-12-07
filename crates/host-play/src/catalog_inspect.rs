@@ -112,7 +112,6 @@ impl BrimhavenMossInspectCycle {
             )
         {
             self.accepted_seq = Some(now.route_inspect_seq);
-            // First accepted tile only; repeated later terminals must not refresh it.
             self.accepted_tile = now.tile;
         }
         if let (Some(_), Some(from)) = (self.accepted_seq, self.accepted_tile) {

@@ -132,7 +132,6 @@ impl ProfileJob {
 impl LocalStateService {
     pub(crate) fn lock_profile_vault(&self, server: &str) -> Result<impl Sized, ProfileSqlError> {
         let path = self.root().state_dir().join(format!("{server}.vault-next"));
-        // On first use, admit the database before creating the vault lock.
         if !files::lock_path(&path).exists() {
             self.profile_sql("opening the profile store", |_| Ok(()))?;
         }

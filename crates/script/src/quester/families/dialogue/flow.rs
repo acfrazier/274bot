@@ -62,9 +62,6 @@ impl Dialogue {
         if let Some(result) = self.poll_surface(cx, &obs, &main, now) {
             return result;
         }
-        // The hit window outlives a fight by 300 client cycles and an NPC that only faces the
-        // player looks like an attacker; a closed chat counts as combat only with attacker
-        // evidence and a hit after the dialogue began. A visible Continue is an active page.
         let signal = super::drive::CombatSignal {
             in_combat: obs.in_combat,
             attacker_evidence: obs.attacker_evidence,
@@ -100,8 +97,6 @@ impl Dialogue {
         if !obs.ready {
             return self.poll_main(cx, main, now);
         }
-        // A level-up page can open on chat after our own Main close (Cook's hand-in);
-        // once the modal is observed closed, adopt it as a continuation and drain it.
         let own_close = matches!(
             self.phase,
             Phase::WaitMainCloseAck | Phase::WaitMainCloseTick
@@ -125,12 +120,9 @@ impl Dialogue {
         now: u64,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
         if !obs.ready {
-            // A chat-only caller never adopts what the page opened.
             if self.args.options.chat_only {
                 return Poll::Ready(Ok(DialogueOutcome::Completed));
             }
-            // A selected document continues on Main; once our own accepted advance opened
-            // it, the conversation is over and the step's settle judges the modal.
             let document = matches!(main.kind, MainKind::Scroll | MainKind::Book);
             if document || self.chat_advance_request_id.is_some() {
                 match self.chat_transition_acknowledgement(cx) {
@@ -221,8 +213,6 @@ impl Dialogue {
             .npc_id()
             .and_then(|id| nearest_talk(cx, id))
             .map(|target| approach_goal(cx, &target, self.args.options.local_approach));
-        // An NPC missing from a snapshot during an approach is transient (wandering, scene
-        // edge); the route keeps its last seen tile, and a later snapshot reacquires it.
         let goal = match seen {
             Some(goal) => {
                 self.last_seen_tile = goal.npc;
@@ -262,8 +252,6 @@ impl Dialogue {
             self.refusal_recovery_active = false;
             return self.drive(cx, obs);
         }
-        // NPC content can send a game message before its first chat page; keep waiting
-        // unless the engine refuses reach or the host reports a typed approach end.
         let approach_end = self
             .talk_request_id
             .and_then(|id| cx.approach_end(id))
@@ -286,16 +274,11 @@ impl Dialogue {
         self.observe_talk_arrival(cx, obs.tick);
         self.observe_talk_message(cx, obs.tick);
         let deadline_inclusive = match self.update_talk_open_deadline(cx) {
-            // The host still holds the click, so the engine never saw it and the page
-            // budget does not run yet.
             TalkDispatch::Queued => return Poll::Pending,
-            // A held tick, guardian hold or reset dropped it unsent; send it again.
             TalkDispatch::Unsent => {
                 std::task::ready!(crate::native::defer_budget(self.open(cx)))?;
                 return Poll::Pending;
             }
-            // The host took and did not send it; its receipt is settled, so no later
-            // acceptance can follow.
             TalkDispatch::Refused(tick) => {
                 return Poll::Ready(Err(self.talk_refused_error(cx, tick)));
             }
@@ -335,7 +318,6 @@ impl Dialogue {
             self.cancel_talk_request(cx);
             return Poll::Ready(Err(refusal()));
         };
-        // The recovery walk gets the same route length as any approach.
         std::task::ready!(crate::native::defer_budget(self.start_route(cx, goal)))?;
         self.cancel_talk_request(cx);
         self.refusal_recovery_active = true;
@@ -351,16 +333,10 @@ impl Dialogue {
         cx: &mut ActionContext<'_>,
         obs: &ChatObs<'_>,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
-        // A Continue is acknowledged by its own accepted receipt on a later tick, or by a
-        // changed page; a server-reused chat root makes an identical next page rely on the
-        // receipt. A repeat keeps the first press's bound, however many receipts arrive.
         let page_changed =
             self.ack_page
                 .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint());
         if page_changed {
-            // The engine resumes the paused script in the ack cycle and writes the next
-            // page there; a Continue does not read text, so it is safe to press at once.
-            // A closed chat starts the end gap now.
             self.phase = Phase::Drive;
             return self.drive(cx, obs);
         }
@@ -387,12 +363,7 @@ impl Dialogue {
             .ack_page
             .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint())
         {
-            // Mark the `prefer` entry only when the answer's own receipt was accepted and
-            // before `drive` selects the next page.
             self.mark_answer_once(cx);
-            // A choice resumes the paused script in the ack cycle. A new chat root or a
-            // closed chat means drive now; a same-root text change waits one tick because
-            // option rows may still arrive.
             if !obs.ready || obs.modal != self.ack_page.modal {
                 self.phase = Phase::Drive;
                 return self.drive(cx, obs);
@@ -425,8 +396,6 @@ impl Dialogue {
         let moved = position
             .zip(self.gap_position)
             .is_some_and(|(here, before)| here != before);
-        // Scripted `mes` arrives as game chat (`type_ == 0`, no username); a new one
-        // re-arms the gap on the same finite budget.
         let chat_mark = reach::last_chat_seq(cx);
         let chat_new = match cx.snapshot().chat_lines(self.gap_chat_mark) {
             Some(lines) => lines
@@ -437,8 +406,6 @@ impl Dialogue {
         };
         let evidence_changed = inventory != self.gap_inventory || moved || chat_new;
         if evidence_changed {
-            // Process every wake so later changes use the latest
-            // baseline, but charge only once per observed tick.
             self.gap_inventory = inventory;
             self.gap_position = position;
             self.gap_chat_mark = chat_mark;
@@ -466,8 +433,6 @@ impl Dialogue {
             if self.gap_rearm_tick == Some(tick_stamp(obs.tick)) {
                 return Poll::Pending;
             }
-            // Scripted work can close chat before its final page.
-            // Share the evidence-tick limit with changed evidence.
             self.gap_rearms_left -= 1;
             self.gap_rearm_tick = Some(tick_stamp(obs.tick));
             self.due_tick = obs.tick.saturating_add(self.gap_ticks());

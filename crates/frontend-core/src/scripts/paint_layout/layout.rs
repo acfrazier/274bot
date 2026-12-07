@@ -242,11 +242,6 @@ impl PaintLayout {
         } else {
             brand_chars as f32 * cell + PAD + TOGGLE_W
         };
-        // The strip tabs stop at the toggle. They also leave the
-        // brand its smallest readable place — one char plus the
-        // ellipsis, or the whole brand when it is shorter — so an
-        // over-long strip clips its last tab with an ellipsis and
-        // drops the tabs after it instead of covering the brand.
         let brand_min = brand_chars.min(2) as f32 * cell;
         let strip_limit = self.toggle.x - brand_min;
         let tab_h = (TITLE_H - 2.0 * STRIP_TAB_INSET).max(1.0);
@@ -269,12 +264,6 @@ impl PaintLayout {
             });
             x += w;
         }
-        // The brand slot ends one PAD short of the panel's right
-        // edge (frozen `stripSegments`). Its width reserves the
-        // brand text, one PAD, and the toggle square. When the
-        // tabs reach their limit the brand starts there and clips
-        // to the cells left before the toggle, which the limit
-        // keeps at the minimum above, so it never disappears.
         let brand_x = x.max(px + pw - PAD - brand_reserve);
         if strip.status().is_some() {
             let slot = PaintRect::new(x, py, (brand_x - x).max(0.0), TITLE_H);
@@ -399,13 +388,6 @@ impl PaintLayout {
                 keep: true,
             });
         }
-        // Buttons get at most the rows that fit the content area. A
-        // paint with more buttons than rows drops its last script
-        // buttons first. The host controls are never dropped: a
-        // paint that advertises them always keeps at least their
-        // row, even when tab bands or text rows have already used
-        // the whole content area. That row then ends at the content
-        // bottom (below), over the place the bands and rows wanted.
         let has_host = self.button_plans.iter().any(|plan| plan.is_host);
         let avail_h = content_bottom - content_top - BUTTON_TOP_GAP;
         let fit_rows = if avail_h < BUTTON_H {

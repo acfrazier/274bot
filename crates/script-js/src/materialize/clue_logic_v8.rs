@@ -62,9 +62,6 @@ fn held_step_op<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8
     let held = posted_page(scope)?;
     match api::clue_logic::identify_step(&held, data.trails()) {
         Ok(row) => {
-            // Consumption of the landed row builder only: the ok value cannot
-            // drift from `clue.row`. The id came from that table, so this
-            // cannot publish `unknown-id`.
             let landed =
                 api::clue_facts::clue_row(data.trails(), api::clue_facts::CluePin::Id(row.id))
                     .map_err(|error| error.to_string())?;

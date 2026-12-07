@@ -151,7 +151,6 @@ fn capture_equipment(frame: &Frame<'_>, tables: &CombatTables, input: &mut RiskI
         ),
         None => input.set_missing_facts(true),
     }
-    // An unknown ring item counts as worn: the walk may then see deaths.
     input.set_worn_recoil_ring(match tables.selected().item_by_alias("ring_of_recoil") {
         Some(ring) => frame.equipment.iter().any(|item| item.def.id == ring.id),
         None => true,

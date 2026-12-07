@@ -211,15 +211,9 @@ pub(super) fn log_status_change(
     };
     let whole = status_line(status, &details);
     if whole.len() <= api::hostlog::LINE_BYTES {
-        // One line the log store keeps whole: unchanged.
         api::hostlog::emit(to, format_args!("{whole}"));
         return;
     }
-    // A reason too long for one line (a walk refusal naming every danger zone
-    // on the route). The head line keeps its shape, with each long text field
-    // cut to `SUMMARY_CHARS` characters (a tighter cut when even that
-    // overflows); the whole of each cut field follows as packed lines, once,
-    // so the log store never cuts it. This runs on a change of status only.
     details.cut = Some(api::hostlog::SUMMARY_CHARS);
     let mut head = status_line(status, &details);
     if head.len() > api::hostlog::LINE_BYTES {

@@ -113,7 +113,6 @@ pub(super) fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<
         }
         return;
     }
-    // An opener or a staged leave prompt brings this window (its dock tab) forward once.
     let focus = session.take_window_focus(PanelWindow::Profiles);
     let mut open = true;
     ui.set_next_window_class(&panel_window_class());
@@ -129,8 +128,6 @@ pub(super) fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<
             Condition::FirstUseEver,
         )
         .build(|| chooser_window_body(ui, &mut *session));
-    // The ✕ closes Profiles like Close does: while the form's save is
-    // still being written Discard / Keep editing asks first.
     if !open {
         open = !session.request_close_profiles();
     }
@@ -139,7 +136,6 @@ pub(super) fn chooser_window(ui: &Ui, session: &mut Session, panel_dock: Option<
 
 fn chooser_window_body(ui: &Ui, session: &mut Session) {
     let right = chooser_right_edge(ui);
-    // Wrap text where the on-screen part of the window ends.
     let wrap = ui.cursor_screen_pos()[0] + on_screen_avail(ui, right) - ui.window_pos()[0];
     let _wrap = ui.push_text_wrap_pos(wrap);
     if session.core.vault_open() {
@@ -148,9 +144,6 @@ fn chooser_window_body(ui: &Ui, session: &mut Session) {
         vault_unlock_prompt(ui, session);
     }
     ui.spacing();
-    // A pending or failed Load-order write shows here, as in the Fleet. The core holds the
-    // state, so it also shows on reopen; it clears when a later write resolves it or the
-    // error timeout passes.
     setting_feedback_line(ui, session, Setting::ProfileOrder);
     chooser_saving_line(ui, session);
     let w = on_screen_avail(ui, right);
@@ -171,7 +164,6 @@ fn chooser_vault_body(ui: &Ui, session: &mut Session, right: f32) {
 
 fn chooser_apply_pick(ui: &Ui, session: &mut Session, pick: ListPick) {
     if let Some(op) = pick.reorder {
-        // A delivered drop changes the saved order only.
         session.reorder_profiles(op, frontend_core::ReorderSurface::Profiles);
     } else if let Some(name) = pick.edit {
         session.begin_edit_profile(Some(&name));
@@ -180,8 +172,6 @@ fn chooser_apply_pick(ui: &Ui, session: &mut Session, pick: ListPick) {
         session.pending_profile_delete = Some(name);
         ui.open_popup(PROFILE_DELETE_POPUP);
     } else if let Some(name) = pick.picked {
-        // Row pick is pure focus (a wall load in MultiBox): the
-        // picker and the editor pane stay exactly as they are.
         session.pick_profile(&name);
     }
 }
@@ -301,7 +291,6 @@ fn profiles_regions(ui: &Ui, session: &mut Session, right: f32, region_h: f32) -
         ui.group(|| profiles_editor(ui, session, [w - list_w - divider, region_h]));
         pick
     } else {
-        // The list and the divider are each followed by item spacing.
         let gaps = 2.0 * ui.clone_style().item_spacing()[1];
         let min_h = scale_px(ui, PROFILES_REGION_MIN_H);
         let max_list = (region_h - divider - gaps - min_h).max(min_h);
@@ -363,11 +352,9 @@ fn profiles_divider(ui: &Ui, id: &str, size: [f32; 2], vertical: bool) -> Option
 /// order). It borrows the core's order entries: no per-frame copy.
 fn profile_list(ui: &Ui, session: &Session, right: f32, size: [f32; 2]) -> ListPick {
     let order = session.core.profile_order();
-    // The core's own string, borrowed: no per-frame copy of the name.
     let focused = session.core.selected();
     let members = session.core.members();
     let multibox = session.multibox;
-    // The JavaScript import pane keeps its report while writes settle.
     #[cfg(feature = "js")]
     let edit_waits = session.import_writing();
     #[cfg(not(feature = "js"))]
@@ -427,9 +414,6 @@ fn profile_list_row(
     } else {
         ctx.focused == Some(name)
     };
-    // A profile whose first save is still being written is not
-    // selectable, editable, deletable or draggable until the
-    // write settles.
     let saving = ctx.session.core.profile_saving(name);
     let _saving = saving.then(|| ctx.ui.begin_disabled());
     let req = ChooserRowReq {
@@ -462,8 +446,6 @@ fn profile_list_drop(
     dropped: Option<(u64, ProfileIdentity)>,
 ) {
     if let Some((moving, target)) = dropped {
-        // The drag payload is an identity's raw value; only a profile in
-        // this order can be its source.
         if let Some((_, moving)) = order.entries().find(|(_, id)| id.raw() == moving) {
             pick.reorder = order.drop_op(moving, target);
         }
@@ -475,7 +457,6 @@ fn profile_list_drop(
 fn profiles_editor(ui: &Ui, session: &mut Session, size: [f32; 2]) {
     let [w, h] = size;
     let min_h = scale_px(ui, PROFILES_REGION_MIN_H) * 0.5;
-    // The body is followed by item spacing, then the buttons.
     let h = h - ui.clone_style().item_spacing()[1];
     #[cfg(feature = "js")]
     if session.profile_import_open {
@@ -510,8 +491,6 @@ fn profile_form_body(ui: &Ui, session: &mut Session) {
             ui.text_colored(ACCENT, edit);
         }
     }
-    // One id scope per opened target: a text field still active from the
-    // previous target cannot write its edit buffer into this one's fields.
     let _form = ui.push_id(session.profile_editor.generation());
     ui.text_disabled("user");
     let username_changed = ui
@@ -572,9 +551,6 @@ fn profile_form_bar_height(ui: &Ui, session: &Session, width: f32) -> f32 {
 /// Save's outcome and Save / Cancel, under the form's body.
 fn profile_form_bar(ui: &Ui, session: &mut Session, width: f32) {
     let _form = ui.push_id(session.profile_editor.generation());
-    // Save's outcome, next to Save: a refusal or a write that failed after
-    // it was queued (nothing was written; the banner is hidden while
-    // Profiles is open) or, once the write is durable, `Saved <name>.`.
     match session.profile_editor.save_state().notice() {
         Some(notice) if notice.is_saved() => ui.text_colored(GREEN, notice.text()),
         Some(notice) => {
@@ -586,8 +562,6 @@ fn profile_form_bar(ui: &Ui, session: &mut Session, width: f32) {
         None => {}
     }
     let (bw, stack) = scaled_button_row_layout(ui, width, 2);
-    // One Save at a time: the form follows a rename or a new profile only
-    // once its write is durable.
     let saving = session.form_saving().then(|| ui.begin_disabled());
     if ui.button_with_size("Save", [bw, 0.0]) {
         session.save_credentials();
@@ -686,7 +660,6 @@ fn chooser_row_drop(
     match crate::fleet::profile_drop_target(ui) {
         Some(crate::fleet::ProfileDrop::Dropped(raw)) => Some(raw),
         Some(crate::fleet::ProfileDrop::Hover(raw)) => {
-            // The line marks where the drop would land in this order.
             let moving = order
                 .entries()
                 .find(|(_, id)| id.raw() == raw)

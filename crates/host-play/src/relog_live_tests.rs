@@ -194,8 +194,6 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
             state.phase = Phase::Faulted;
             match state.fault {
                 Fault::ProtocolError => {
-                    // The decoded opcode DIAG-PROTO-74 saw: 289 size 0, no
-                    // handler. Dispatched through the client's own seam.
                     let mut payload = client::io::Packet::new(vec![]);
                     client.ptype = 74;
                     client.psize = 0;
@@ -203,8 +201,6 @@ fn frame(client: &mut Client, state: &Mutex<LiveState>) {
                 }
                 Fault::DeadServer => state.pause_requested = true,
                 Fault::IdleHeld => {
-                    // Nothing to inject: the bot has no script and only sits
-                    // in the world. Its idle time is the hold itself.
                     state.phase = Phase::Held;
                     state.held_since = Some(Instant::now());
                 }
@@ -554,8 +550,6 @@ fn run_live(fault: Fault, label: &str) {
                 "{exit}"
             );
             assert!(exit.contains("previous=["), "{exit}");
-            // The first attempt is the initial login; every relog after the
-            // T1 is a fresh one.
             assert!(
                 attempts.len() >= 2
                     && attempts[1..]

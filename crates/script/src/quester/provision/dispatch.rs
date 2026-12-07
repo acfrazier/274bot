@@ -58,10 +58,6 @@ impl Provisioner {
         scan: &NeedObservation,
         input: &PrepareDispatchInput<'_>,
     ) {
-        // One trip that observes the whole bank: an `Unknown` bank learns,
-        // and a blocking `Required` shortage under `Hint` is verified
-        // before parking. The next poll plans from `Session` rows at the
-        // open bank.
         let item = Arc::clone(&scan.item);
         let (need, pack, bank) = (scan.need, scan.pack, scan.bank);
         self.start_bank(
@@ -93,10 +89,6 @@ impl Provisioner {
         if let Some(ended) = self.end_session(cx) {
             return ended;
         }
-        // A `Session` shortage of a required item is final (design-bank-
-        // snapshot §2.4, D4): in place, before any spillover or
-        // withdrawal trip — the same observation already rules the
-        // target out, however much of it the bank could still cover.
         let item = Arc::from(format!("{} x{}", missing.item, missing.need));
         self.set_status(
             ProvisionPhase::Blocked,
@@ -213,8 +205,6 @@ impl Provisioner {
         if let Some(ended) = self.end_session(cx) {
             return Ok(Some(ended));
         }
-        // A provisioning need has no step settle to restart against, so
-        // this run makes one pass.
         let acquire = AcquirePlan {
             recipe: Arc::clone(&recipe_need.recipe),
             steps: Arc::clone(&recipe.steps),
@@ -255,17 +245,12 @@ fn required_slots(
     input: &PrepareDispatchInput<'_>,
 ) -> i32 {
     let fit = input.fit;
-    // An acquisition is checked at its selected child, not at its eventual
-    // output: earlier bank steps or consume-before-add exchanges may free
-    // the space. Only committed withdrawals belong to this boundary.
     let mut required = if plan.owns_inventory && needs.withdrawal_count() > 0 {
         planned_survival_slots(plan, needs, fit.inventory, fit.current, None, None)
     } else {
         planned_required_slots(plan, needs, fit.inventory, None, None)
     };
     if required.saturating_sub(fit.capacity) > fit.safe_slots {
-        // Keep a speculative survival reserve out of an impossible fit;
-        // immediate withdrawals and the selected operation remain enforced.
         required = immediate_slots(plan, needs, fit.inventory);
     }
     if fit.active_need.is_none() {

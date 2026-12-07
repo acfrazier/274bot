@@ -141,8 +141,6 @@ impl PruneCursor {
             .root
             .lock_path(self.id.revision, self.id.kind, self.id.key);
         let Some(_key_lock) = PublishLock::try_acquire(&lock_path)? else {
-            // A new ready owner can arrive after the census. Recheck all
-            // candidates instead of waiting on that owner's lifetime.
             return Ok(if self.marker_created {
                 PruneAdvance::Pending
             } else {

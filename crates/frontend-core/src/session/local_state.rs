@@ -61,8 +61,6 @@ impl<Io> OperatorSession<Io> {
     /// Read the latest durable preference snapshot and let session state follow it
     /// once per durable version. A cold store returns `None`; nothing is saved over it.
     pub(crate) fn sync_snapshot(&mut self) -> Option<crate::prefs::PreferenceSnapshot> {
-        // The handle is made once at the bind: a per-poll handle would
-        // allocate on every frame of a steady session.
         let preferences = self.preference_reader.as_ref()?.share();
         match preferences.snapshot() {
             Ok(snapshot) => {

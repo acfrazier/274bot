@@ -89,7 +89,6 @@ fn engine_port(value: Result<String, std::env::VarError>, fallback: u16) -> Resu
 }
 
 fn engine_preflight(ports: &[u16; 2]) -> Result<(), String> {
-    // The upstream preflight checks the server before it creates an account.
     for &port in ports {
         let address = SocketAddr::from(([127, 0, 0, 1], port));
         let _connection = TcpStream::connect_timeout(&address, Duration::from_secs(5))
@@ -99,7 +98,6 @@ fn engine_preflight(ports: &[u16; 2]) -> Result<(), String> {
 }
 
 fn account_cheat(command: &str) -> Option<String> {
-    // The 289 ClientCheatHandler rejects lines over 80 bytes and splits on spaces.
     if command.len() > 80 || command.contains(['\n', '\r', '\t']) {
         return None;
     }
@@ -113,7 +111,6 @@ fn account_cheat(command: &str) -> Option<String> {
         "~hit" if positive_amount(parts.next()?) && parts.next().is_none() => {
             Some(command.to_owned())
         }
-        // The same account's pack is seeded by `give` in the selected engine.
         "~item" => {
             let item = parts.next()?;
             let count = parts.next()?;
@@ -221,7 +218,6 @@ fn terminal_poll(
         return Ok(false);
     }
     let (receipt, error) = read_terminal();
-    // The native slot also keeps the reason for a requested stop in last_error.
     if state == RunState::Idle
         && receipt
             .as_ref()
@@ -262,7 +258,6 @@ fn scene_status(
     observer_ready: impl FnOnce(u64) -> Reply,
 ) -> Result<Option<Value>, String> {
     if frame["ingame"] == true && frame["scene"] == 2 {
-        // The isolate can still hold the prior session's materialized snapshot.
         let session = frame["session"].as_u64().ok_or("missing client session")?;
         let ready = observer_ready(session)?
             .as_bool()
@@ -381,8 +376,6 @@ impl Adapter {
 
     fn reload(&mut self) -> Reply {
         let account = self.session.as_ref().ok_or("no session")?.account.clone();
-        // Browser reload closes its transport even where the server rejects
-        // the in-game logout action. Join the old slot before reusing its profile.
         self.play.stop_slot(&account);
         let session = self.session.as_mut().ok_or("no session")?;
         *session = Session {
@@ -394,10 +387,7 @@ impl Adapter {
         self.start_script("E2EObserver")
     }
 
-    // The only script-start helper: both registry.start and tutorial.startScript use it.
     fn start_script(&mut self, name: &str) -> Reply {
-        // A card that asked to stop retires over later ticks (upstream `stopping`). Upstream's
-        // runner refuses a start until then; this host starts the next card after it.
         if name != "E2EObserver" && self.retiring() {
             let account = self.session.as_ref().ok_or("no session")?.account.clone();
             self.await_terminal(&account, Instant::now() + Duration::from_secs(20))?;
@@ -473,12 +463,6 @@ impl Adapter {
                 }
             }
         }
-        // Connect precedes the upstream login request, so an observer can
-        // be installed on the login screen without skill data. The status
-        // operation requires matching-session stats before reporting ingame.
-        // An observer that replaces a stopped card on a logged-in account
-        // waits for its first snapshot like a card, so the evaluate that
-        // restarted it reads posted stats.
         let ingame = name != "E2EObserver"
             || frame_call(&self.queue, Box::new(|client| Ok(json!(client.ingame))))?.as_bool()
                 == Some(true);
@@ -575,7 +559,6 @@ impl Adapter {
                 "idle"
             }
         } else if matches!(state, script::RunState::Paused) {
-            // Native runtime state distinguishes an operator pause from a scene-load hold.
             native_state = self.play.script_probe_for_test(
                 &session.account,
                 "globalThis.__rs2b0t_script_runtime('state')",
@@ -990,7 +973,7 @@ fn run_corpus() -> Result<(), String> {
     let frame_queue = Arc::clone(&queue);
     let play = host_play::run_with_template(
         template,
-        false, // The upstream helpers own tutorial setup. A relog must not teleport.
+        false,
         vec![],
         |_| (None, None),
         move |client, _, _| {
@@ -1422,7 +1405,6 @@ fn relog_scene_ready_waits_for_observer_stats() {
         .probe("__rs2b0t_host.snapshot.stats = [{name:'ranged', xp:83}]; true")
         .unwrap();
     assert_eq!(scene_status(frame.clone(), ready).unwrap(), Some(frame));
-    // A ready snapshot from the prior login must not release the next relog.
     let next_frame = json!({"ingame":true, "scene":2, "inventoryTab":149, "session":3});
     assert_eq!(scene_status(next_frame, ready).unwrap(), None);
     assert_eq!(isolate.probe("__rs2b0t.Skills.xp('ranged')").unwrap(), 83);

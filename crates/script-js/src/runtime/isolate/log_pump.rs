@@ -109,8 +109,6 @@ impl LoadIsolate {
                 .work_generation
                 .load(std::sync::atomic::Ordering::Acquire)
         {
-            // Prior-generation gameplay never reaches the host;
-            // only an AbortWalk release is retained for the relog.
             if self
                 .holding_releases
                 .load(std::sync::atomic::Ordering::Acquire)

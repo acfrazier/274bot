@@ -75,9 +75,6 @@ impl BankMachine {
             stand.kind.as_str(),
             self.deposited,
         );
-        // Per-session state only; the request, its protected counts, the
-        // deposited tally and the in-flight deposit belong to the whole
-        // transfer.
         self.session = 0;
         self.deposit_log = None;
         self.view_armed = false;

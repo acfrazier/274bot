@@ -144,8 +144,6 @@ fn deadline_raw_string(raw: OsString) -> Result<String, String> {
 
 fn quester_path_deadline_from(raw: Option<&str>) -> Result<Duration, String> {
     const DEFAULT_SECONDS: u64 = 45 * 60;
-    // One day: past it the bound no longer stops a stuck run in any useful
-    // time, and a larger number could overflow the clock arithmetic.
     const MAX_SECONDS: u64 = 24 * 60 * 60;
     let Some(raw) = raw else {
         return Ok(Duration::from_secs(DEFAULT_SECONDS));

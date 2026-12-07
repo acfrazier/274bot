@@ -179,7 +179,6 @@ impl Watch {
         let player = snapshot.local_player()?.value;
         snapshot.inventory()?;
         snapshot.ground_items()?;
-        // Match native Walk's server-coordinate arrival, not render interpolation.
         let here = player.player.network;
         let world = snapshot.world()?.value;
         Some(Self {
@@ -208,7 +207,6 @@ enum Phase {
         key: GroundKey,
         handle: PrereqGroundTake,
     },
-    // Bank work is allocated only for the trip, not reserved in every empty wait.
     Bank(Box<acquire::run::AcquireRun>),
     Return(Option<PrereqWalk>),
     Idle(Watch, Option<u64>),
@@ -256,7 +254,6 @@ impl Grinch {
     }
 
     fn invalidate(&mut self) {
-        // Wrappers revoke their current native handle before this owner is reused.
         self.cancel_wrapped_actions();
         self.phase = Phase::AwaitReady;
         self.clear_target();

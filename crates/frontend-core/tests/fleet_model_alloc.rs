@@ -105,7 +105,6 @@ fn scratch(label: &str) -> PathBuf {
 /// `loaded` of them loaded (no worker threads) and projected.
 fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
     let dir = scratch(label);
-    // Hermetic: no world pack from the operator's home (see memory_notice.rs).
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let play = host_play::run_with_io(
         &PlayOptions {
@@ -178,8 +177,6 @@ fn a_rebuild_of_an_unchanged_universe_reuses_its_buffers() {
     let mut session = session("rebuild", 50, 50);
     let mut model = FleetModel::new();
     model.refresh(&session);
-    // Bump the profiles generation without changing a row (the fixture
-    // vault access settles writes first, outside the measured call).
     let _ = session.vault_mut();
     let rows = model.rows_generation();
     let before = events();
@@ -193,10 +190,6 @@ fn a_rebuild_of_an_unchanged_universe_reuses_its_buffers() {
 /// so an accidental per-row copy fails.
 #[test]
 fn the_model_heap_grows_with_the_profile_count_only() {
-    // Measured 2026-10-20: 792 bytes for one row (vector growth from
-    // empty), then 255–330 bytes per row (330 at 600 rows is vector
-    // capacity slack). The ceilings keep headroom and fail on any second
-    // per-row copy.
     const FIXED_CEILING: isize = 1_024;
     const PER_ROW_CEILING: isize = 400;
     let mut lines = Vec::new();

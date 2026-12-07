@@ -40,8 +40,6 @@ pub(crate) fn observe_compat_walk(
         return consumed;
     }
 
-    // This is the terminal's first owner decision, including denied or failed
-    // handovers. Keep the matched page's stamp, not this observer's tick.
     if let Some(observation) = bot.compat_walk_refusal() {
         if slot.record_gate_refusal(observation.fact.observed.run, observation) {
             api::host_log!(
@@ -61,7 +59,6 @@ pub(crate) fn observe_compat_walk(
         return accept_compat_handover(slot, bot, name, request_id, run, handover);
     }
 
-    // An ordinary direct terminal keeps the existing observer/seat path.
     bot.retire_compat_walk(request_id);
     consumed
 }
@@ -133,8 +130,6 @@ fn accept_compat_handover(
                 "walk prerequisite handover was refused: {error:?}"
             ))),
         );
-        // No runner owns this terminal. Let the ordinary observer retire
-        // the admitted physical walk's release reservation.
         return false;
     }
     true
@@ -153,8 +148,6 @@ pub(in super::super) fn abort_walk_on_bot_with_end(bot: &mut NavBot, end: script
     }
     bot.route_generation = bot.route_generation.wrapping_add(1);
     bot.clear_route();
-    // Only the walk's own route work ends here. A live advisory assessment has
-    // its own owner, answers its own request, and outlives the walk.
     bot.supersede_walk_route_work();
     bot.requested_route = None;
     bot.end_native_walk(end);
@@ -168,7 +161,6 @@ pub(in super::super) fn abort_walk_on_bot_with_end(bot: &mut NavBot, end: script
         bot.clear_walk_outcome();
     }
     bot.traveller.clear();
-    // Bank work and carried routes share the revoked walk's ownership.
     bot.bank_fetch = None;
     bot.carried_walk = None;
     owe_walk_guard_off(bot);

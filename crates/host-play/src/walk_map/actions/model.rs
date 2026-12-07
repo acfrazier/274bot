@@ -145,8 +145,6 @@ impl MapModel {
         let requested = entry.anchor();
         self.plane = requested.level as u8;
         self.center = [f64::from(requested.x) + 0.5, f64::from(requested.z) + 0.5];
-        // Never radius-snap a label/annotation: it remains a view jump unless
-        // the actual anchor (or the physical entity's separate stand) is valid.
         self.pending = Some(Selection {
             requested,
             target: entry.walk_target(),

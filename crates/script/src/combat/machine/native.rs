@@ -36,8 +36,6 @@ impl NativeMachine for Combat {
             return Poll::Pending;
         };
         let evidence = cx.evidence();
-        // Dispatch happened against the preceding poll's snapshot. Do not
-        // overwrite its plan until every receipt is available.
         if self.is_duplicate(evidence) || !self.receipts(cx) {
             return Poll::Pending;
         }
@@ -130,8 +128,6 @@ impl Combat {
         request: &CombatRequest,
         tables: &CombatTables,
     ) -> Result<Style, ActionError> {
-        // The first legal declared style: the opening style is settled below,
-        // once the machine can read its own capabilities from the begin frame.
         let provisional = switch::opening_style(request, |_| true)
             .ok_or_else(|| unavailable("combat style capability"))?;
         if (provisional == Style::Mage || request.kits.mage.is_some())
@@ -168,10 +164,8 @@ impl Combat {
             request.budget_ticks
         };
         if request.kits.mage.is_some() {
-            // A bad spell order fails here, not at a later switch.
             Self::validate_spell_order(&request, &tables)?;
         }
-        // An inline placeholder (no allocation) until the opening style is known.
         let style_state = Self::new_style_state(&request, &tables, Style::Melee, None, -1)?;
         let deadline = cx
             .active_now()
@@ -282,8 +276,6 @@ impl Combat {
         }
     }
     fn seed_begin(&mut self, cx: &ActionContext<'_>, begin_frame: Option<&Frame<'_>>) {
-        // Request facts can warrant a boost before the first complete actor
-        // frame is available to resolve engagement worth.
         if self.request_worth() {
             self.flags |= BOOST_WORTH;
         }
@@ -320,8 +312,6 @@ impl Combat {
             && (self.sequence == evidence.sequence || self.last_tick == evidence.tick as u16)
     }
     fn observe_tick(&mut self, frame: &Frame<'_>, evidence: EvidenceStamp, tick: u16) {
-        // begin may have no frame; choose the weapon on the first complete
-        // observation so Prep knows the wear request before it can drink.
         if self.flags & OBSERVED == 0 && self.rhand_pick[self.active.index()] < 0 {
             self.pick_weapons(frame);
         }
@@ -374,8 +364,6 @@ impl Combat {
             }
             return None;
         }
-        // Route end can precede the rendered tile update. Accept
-        // the network tile, but never turn a refusal into arrival.
         let retryable = crate::native::WalkRetryState::retryable_receipt(receipt);
         let arrived = matches!(&receipt.end, WalkEnd::Arrived)
             || (matches!(&receipt.end, WalkEnd::RouteEnded) && retryable && stand_arrived);
@@ -391,9 +379,6 @@ impl Combat {
         }
         let stand_exhausted = stand_walk && self.stand_walk_failures >= MAX_STAND_WALK_FAILURES;
         if !stand_exhausted && self.observe_approach_failure(receipt, evidence.tick) {
-            // The observation guard above prevents another
-            // plan until a later game tick. Keep the count so
-            // a kill-budget end cannot buy more stand walks.
             return Some(Poll::Pending);
         }
         Some(Poll::Ready(Err(walk_failure(receipt))))
@@ -450,7 +435,6 @@ impl Combat {
         evidence: EvidenceStamp,
         tick: u16,
     ) {
-        // Lost-target and fight budgets must not cut short a retreat.
         self.observe_target(frame, tick, false);
         if self.active == Style::Mage {
             for line in chat.value.iter() {
@@ -498,8 +482,6 @@ impl Combat {
                 self.finish(CombatEnd::Aborted(reason), tick);
             }
         }
-        // The request-wide deadline is checked above; this narrower wait
-        // consumes only fresh observations, even while style work is locked.
         if self.phase == Phase::Prep && self.active == Style::Ranged {
             if let Some(reason) = self.ranged_readiness_abort(frame, None) {
                 self.finish(CombatEnd::Aborted(AbortReason::PrepReadiness(reason)), tick);
@@ -532,9 +514,6 @@ impl Combat {
             .engaged
             .is_some_and(|actor| actor.kind == ActorKind::Npc)
         {
-            // The run of refusals ends only on a confirmed attack: a hit that
-            // landed on the engaged NPC. The player's target is not that proof;
-            // a refused click leaves the target on the refused NPC.
             if self.npc_hit_landed(frame) {
                 self.single_way_lines = 0;
                 self.flags2 &= !SW_WINDOW;
@@ -553,7 +532,6 @@ impl Combat {
         Ok(())
     }
     fn observe_locked(&mut self, cx: &mut ActionContext<'_>, frame: &Frame<'_>, tick: u16) {
-        // Onsets/settles/ends above commit even when this tick must be silent.
         let danger = self.threats.danger(
             frame,
             &self.tables,
@@ -632,11 +610,6 @@ impl Combat {
                 return Poll::Pending;
             }
         }
-        // A completed handle drops this machine before
-        // the quest step can inspect it. If this poll
-        // changed the stand count, keep the machine alive
-        // for one more poll so the step mirrors the exact
-        // count before it seeds the next attempt.
         if self.stand_walk_failures != before {
             return Poll::Pending;
         }

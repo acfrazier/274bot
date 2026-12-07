@@ -264,9 +264,6 @@ impl Play {
         let Some(slot) = script_slot(&self.scripting.scripts, name) else {
             return Vec::new();
         };
-        // A slot its own thread holds keeps its lines for the next frame.
-        // A poisoned lock belongs to a retiring worker; the reaper owns
-        // removal, while UI readers treat it as absent.
         let mut slot = match slot.try_lock() {
             Ok(slot) => slot,
             Err(std::sync::TryLockError::WouldBlock | std::sync::TryLockError::Poisoned(_)) => {

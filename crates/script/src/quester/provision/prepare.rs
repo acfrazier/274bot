@@ -271,7 +271,6 @@ impl Provisioner {
         survival: Option<&SurvivalNeed>,
         unmet: &[UnmetNeed],
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
-        // Equipment was handled before quest items and food, by LoadoutRun.
         if let Some(ended) = self.end_ready_session(cx) {
             return ended;
         }
@@ -324,10 +323,6 @@ impl Provisioner {
         fit: &PrepareFitContext<'_>,
         needs: &mut Planner<'_>,
     ) -> Result<(), ActionError> {
-        // Optional floats can be deferred, so account for the active recipe
-        // before admitting them to the withdrawal plan. The fit is exact once
-        // the bank is known; an `Unknown` bank admits the need so the scan
-        // learns it (design-bank-snapshot §4 F2).
         if plan.owns_inventory || plan.coin_float <= 0 {
             self.set_coin_drawn(true);
         } else if let Some(coin) = plan.coin.as_ref() {

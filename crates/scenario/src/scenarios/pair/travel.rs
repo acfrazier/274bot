@@ -47,8 +47,6 @@ pub(crate) fn nav_kit_steps() -> Vec<Step> {
                 }),
             },
             wait: Wait {
-                // Already on the mainland courtyard after the seed hop;
-                // this only sequences the cheats before Relog.
                 arm: Proof::Arrived {
                     x: 3220,
                     z: 3220,
@@ -89,15 +87,12 @@ pub(crate) fn nav_kit_steps() -> Vec<Step> {
                 }),
             },
             wait: Wait {
-                // Attack is skill 0; Stat id 16 is run energy, not agility.
                 arm: Proof::Stat { id: 0, min: 99 },
                 budget_ticks: 80,
             },
         },
         seed_give("seed knife", "knife", 1, "Knife", 1),
         seed_give("seed coins for fares", "coins", 5000, "Coins", 5000),
-        // Lean tele kit: one Varrock-shaped hop (nav-tele-smoke), not
-        // RUNE_SEEDS 80/200/80/80/80. Jewellery is one charged copy each.
         seed_give("seed law runes", "lawrune", 10, "Law rune", 1),
         seed_give("seed air runes", "airrune", 30, "Air rune", 1),
         seed_give("seed fire runes", "firerune", 10, "Fire rune", 1),
@@ -172,8 +167,6 @@ pub(crate) fn tele_step(note: &'static str, tile: WorldTile) -> Step {
 
 pub(crate) fn follow_step(note: &'static str, dest: WorldTile) -> Step {
     let arm = if glider_landing(dest) {
-        // `map_findsquare($dest, 0, 1, lineofwalk)` — live Kar-Hewo
-        // landed (3285,3211) for packed (3284,3211).
         Proof::ArrivedNear {
             x: dest.x,
             z: dest.z,

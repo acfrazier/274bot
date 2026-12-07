@@ -113,8 +113,6 @@ impl Play {
         } = facts;
         let walk = self.manual_walk_command(&mut command, current)?;
         self.register_manual_arm(&walk.name, arms);
-        // Map walks and marked group walks both dispatch here; the manual
-        // prerequisite state below keeps the observations.
         let manual_walk =
             ManualWalkRoute::new(walk.world, state, snapshot, &walk.start, &walk.name);
         let route_generation = crate::walk_map::next_map_route_generation();
@@ -325,8 +323,6 @@ impl Play {
     ) -> Result<(), ActionError> {
         let name = self.validate_map_command(&command, current, ActionKind::Teleport)?;
         debug_authorized(self.connection.profile_class(), self.connection.game_host())?;
-        // Keep the existing CLIENT_CHEAT queue and its session lock. Recheck and
-        // enqueue together, so disconnect cannot clear it then receive old work.
         let statuses = crate::play_status::lock_statuses(&self.statuses);
         if !statuses
             .iter()

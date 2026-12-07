@@ -163,17 +163,11 @@ pub fn withdraw_op<'a>(
     amount: WithdrawAmount,
 ) -> Option<usize> {
     ops.into_iter().position(|op| match amount {
-        // `/withdraw[\s-]*all/i`
         WithdrawAmount::All => withdraw_anywhere(op, rest_is_all),
-        // `/withdraw[\s-]*10/i`
         WithdrawAmount::Ten => withdraw_anywhere(op, rest_starts_ten),
-        // `/withdraw[\s-]*5\b/i`
         WithdrawAmount::Five => withdraw_anywhere(op, rest_is_five),
-        // `/withdraw[\s-]*x/i`
         WithdrawAmount::X => withdraw_anywhere(op, rest_is_x),
-        // `/^withdraw[\s-]*1$/i`
         WithdrawAmount::One => after_withdraw(op, 0) == Some("1"),
-        // `/^withdraw/i`
         WithdrawAmount::Any => after_withdraw(op, 0).is_some(),
     })
 }

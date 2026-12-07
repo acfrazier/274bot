@@ -74,8 +74,6 @@ pub(super) fn pass(js: &mut impl Js, pass: Pass<'_>) -> SteppedRows {
         return stepped;
     };
     TERMINATED.with(|flag| flag.set(false));
-    // Script code may have queued rows before this pass (a probe, the
-    // recovery anchor, this tick's own JS); step ops land after them.
     let mut at = js.queue_len();
     rows.retain_mut(|row| {
         if !admits(row, pass) {
@@ -84,9 +82,6 @@ pub(super) fn pass(js: &mut impl Js, pass: Pass<'_>) -> SteppedRows {
         if retire_row(row, at) {
             return false;
         }
-        // PLAYER_INFO can expose the new level before that scene's loc
-        // changes. Opted-in rows must keep that fence on every pass, including
-        // promise resumes and receipt re-observes, without delaying revocation.
         if entered_scene && row.machine.snapshot_sensitive() {
             return true;
         }
@@ -115,8 +110,6 @@ fn take_rows() -> Option<Vec<Row>> {
             return None;
         }
         let rows = std::mem::take(&mut host.rows);
-        // Reuse the allocation of the previous pass: `clear` keeps the
-        // capacity, so a pass allocates nothing once the row count is warm.
         host.stepping.clear();
         host.stepping.extend(rows.iter().map(Row::stepping_record));
         Some(rows)

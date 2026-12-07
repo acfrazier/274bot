@@ -181,8 +181,6 @@ impl EntranceCase {
 
     fn quest_varp(self) -> Option<(&'static str, i32)> {
         match self {
-            // general/configs/quest.constant:16,28. The account-local cheat
-            // is followed by a relog and an actual quest-list observation.
             Self::GrandTreeMine => Some(("grandtree", 160)),
             Self::DesertMiningCamp | Self::DesertMiningCampUnderground => {
                 Some(("desertrescue", 30))
@@ -754,8 +752,6 @@ fn resource_targets(
             let Knowledge::Known(spots) = &method.spots else {
                 return Err(format!("method {method_id} placements are not complete"));
             };
-            // We need a proved Resource member, not proof that this method
-            // has no additional targets (for example incidental hazards).
             let method_targets = api::gather_methods::known_rows(&method.targets);
             let nearest = gathering
                 .nearest(
@@ -905,8 +901,6 @@ fn plan_route(
 ) -> Result<(usize, PlannedRoute), String> {
     let tiles: Vec<_> = targets.iter().map(|target| target.stand).collect();
     let mut approaches = Vec::new();
-    // Decide all of this site's actual stands in one bounded search per
-    // entrance approach, rather than repeating a world flood per rock.
     for start in candidate_starts(world, case) {
         let costs = find_many_with(
             &world.collision,
@@ -998,9 +992,6 @@ fn drive_route(
     let mut traveller = Traveller::new();
     let mut options = TravelOptions {
         close_enough: 0,
-        // The first lower-mine walk has 87 vertices. Keep this test's original
-        // 180-second limit, expressed in Engine A's real 600-ms server ticks,
-        // instead of expiring that valid leg at the default 60 ticks.
         budget_ticks_per_hop: u32::try_from(TRAVEL_TIMEOUT.as_millis() / 600)
             .expect("bounded acceptance window in server ticks"),
         edges: Some(nav_planner::transport::GraphView::edges(&world.graph)),
@@ -1055,9 +1046,6 @@ fn drive_route(
             last_tick = Some(snapshot.tick());
             outcome = traveller.follow(client, snapshot, route.clone(), &mut options);
         }
-        // A region rebuild can still be pending at the terminal movement
-        // tick. Keep pumping inside the original deadline, without another
-        // Traveller call or send, until the arrival scene is ready.
         if outcome.as_ref().is_some_and(|terminal| {
             !matches!(terminal, TravelOutcome::Arrived { .. })
                 || (snapshot.ingame() && snapshot.attached() && snapshot.scene_state() == 2)
@@ -1251,7 +1239,6 @@ fn run_case(case: EntranceCase) {
         logout_and_wait(&mut client, &mut snapshot, &mut pump),
         "tutorial relog-out failed"
     );
-    // The clean login binds tutorial-locked side icons and the quest journal.
     login_after_logout(
         &mut client,
         (&account, &password),
@@ -1788,9 +1775,6 @@ fn run_case(case: EntranceCase) {
             "could not reset to camp approach"
         );
 
-        // A fresh account can wear the bronze sword. Selecting the first
-        // forbidden object can choose Excalibur, whose wear requirement is
-        // unrelated to this entrance proof.
         let forbidden_id = 1277;
         assert!(
             edge.forbidden_worn.contains(&forbidden_id),

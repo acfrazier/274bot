@@ -112,13 +112,6 @@ pub(crate) fn npc_facts(
         })
         .take(8)
         .map(|npc| bounded_combat_npc(npc, self_slot));
-    // Dormant RockCrab `Rocks` are outside that combat window by
-    // construction (no target, not in combat, parked far from the player),
-    // yet their real index/tile identity is what the activation witness
-    // matches: a `Rock Crab` on one of those witnesses is the source's own
-    // Rocks->crab transition, not a separately spawned crab. Project the
-    // nearest dormant Rocks inside the supported field, bounded, so the
-    // cycle can see that identity without the world copy.
     let mut dormant_rocks = snapshot
         .npcs()
         .iter()
@@ -126,7 +119,6 @@ pub(crate) fn npc_facts(
         .collect::<Vec<_>>();
     dormant_rocks.sort_by_key(|npc| (npc.distance, npc.index));
     dormant_rocks.truncate(DORMANT_ROCK_FACTS_MAX);
-    // The field boolean is this projection, not a second sweep.
     let dormant_rocks_seen = !dormant_rocks.is_empty();
     let npc_facts = nearby_npc_facts
         .chain(

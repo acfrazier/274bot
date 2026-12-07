@@ -19,8 +19,6 @@ impl SlotScript {
                 return;
             }
             if seat.busy() || seat.retiring.len() + seat.progress_retiring.len() >= 4 {
-                // Genuine callers keep their family Busy until consuming the old
-                // terminal; this also fails closed if a reserved control races it.
                 seat.terminal = Some(gather_refused(token, "busy"));
                 return;
             }

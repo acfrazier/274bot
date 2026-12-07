@@ -44,8 +44,6 @@ const fn with_heap_headroom(measured: u64) -> u64 {
     (measured + measured.div_ceil(20)).div_ceil(8) * 8
 }
 
-// Measured on 2026-11-26 in macOS arm64 and Linux x86_64 reference runs,
-// debug test builds; the L7 report has the runs.
 /// VM used bytes after the load entry and its full collection (the same in
 /// each run).
 const LOAD_USED_MEASURED: u64 = 888_088;
@@ -126,7 +124,6 @@ fn stated_workload_heap_stays_bounded_far_below_the_cap() {
         })
     );
 
-    // The driver took the script through every phase of each trip.
     let trips = ticks / TICKS_PER_TRIP;
     assert_eq!(
         answered,
@@ -150,8 +147,6 @@ fn stated_workload_heap_stays_bounded_far_below_the_cap() {
         peak_used <= peak_limit,
         "VM used bytes peak {peak_used} > {peak_limit} over {ticks} ticks"
     );
-    // The workload peaks at 7 % of the cap: the script keeps 7/8 of the cap
-    // at least for its own data.
     assert!(peak_used * 8 <= SOFT_CAP_BYTES);
     let spawn_limit = with_heap_headroom(SPAWN_LIVE_MEASURED);
     assert!(
@@ -163,7 +158,6 @@ fn stated_workload_heap_stays_bounded_far_below_the_cap() {
         run_peak <= run_limit,
         "Rust live bytes of a run peaked at {run_peak} > {run_limit} in {ticks} ticks"
     );
-    // A Stop returns every byte that the spawn and the ticks kept.
     assert_eq!(
         teardown.bytes_current,
         -(run_live as i64),
@@ -174,8 +168,6 @@ fn stated_workload_heap_stays_bounded_far_below_the_cap() {
 
 #[test]
 fn stated_workload_start_cost_stays_within_the_measured_bound() {
-    // The picker reads the manifest without a VM: its peak is a small part
-    // of a VM.
     let manifest = allocation_counter::measure(|| {
         let read = read_manifest(workload::SOURCE).expect("workload manifest");
         assert_eq!(read.manifest().name(), "L7 Cow Fighter");

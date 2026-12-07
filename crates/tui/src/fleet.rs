@@ -260,8 +260,6 @@ impl FleetState {
     fn header(&mut self, model: &FleetModel, width: usize) -> &[String] {
         let order = model.order();
         let marked = model.counts().marked();
-        // Before the first per-loop `sync_card_label` the card is the
-        // default one.
         let card = match model.card_label() {
             "" => OWN_CARD_LABEL,
             label => label,
@@ -563,8 +561,6 @@ fn filter_line(state: &FleetState, model: &FleetModel, frame: &mut FleetFrame<'_
     }
     let mut x = frame.area.x;
     put(frame.buf, &mut x, y, frame.right, "/filter: ", frame.dim);
-    // The field shows what is typed while it is edited, the
-    // applied filter otherwise.
     let line = if state.editing {
         filter.staged()
     } else {
@@ -772,8 +768,6 @@ fn count_line(
     if counts.hidden_marked() > 0 {
         let _ = write!(frame.cell, " ({} not shown)", counts.hidden_marked());
     }
-    // The focused bot also heads the detail pane; name it here only
-    // when it fits whole.
     if let Some(row) = selected
         .and_then(|identity| model.index_of(identity))
         .map(|index| &model.rows()[index])

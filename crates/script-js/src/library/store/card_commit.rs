@@ -216,8 +216,6 @@ impl JsLibrary {
             diagnostic,
             prepared.fingerprint.clone(),
         );
-        // Validation batches are the typed runtime boundary; diagnostic
-        // wording does not decide whether this was a transpile failure.
         failure.stage = LoadStage::RuntimeLoad;
         self.record_failure(failure);
     }

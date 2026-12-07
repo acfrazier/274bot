@@ -49,7 +49,6 @@ impl EvidenceProvider for ProofEvidence {
     fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
         Some(Observation {
             truth: self.truth(gate),
-            // Explicit corpus input at the requested floor, never a live observation.
             observed: Some(required_after),
         })
     }
@@ -190,8 +189,6 @@ struct TimedQuery<'a> {
 }
 
 fn timed_query(spec: TimedQuery<'_>) -> QueryResult {
-    // The canonical adapter clones the raw state and attaches the same
-    // provider before each search. These operations are outside its clock.
     let mut overlaid = spec.state.clone();
     overlaid.quest_evidence = Some(QuestEvidence::new(Arc::clone(spec.provider), spec.required_after));
     let started = Instant::now();
@@ -380,7 +377,6 @@ fn main() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let measurement = sampler.map(footprint::Sampler::finish).transpose()?;
     if memory_window {
-        // No result sorting or JSON allocation is included in the memory window.
         memory_pause("MEMORY_AFTER")?;
     }
     #[cfg(target_os = "macos")]
@@ -441,7 +437,6 @@ mod tests {
         assert!(state.varps.is_empty() && state.quests.is_empty());
         assert!(state.quest_evidence.is_none());
         assert!(!state.allow_fetchable_worn);
-        // Readiness must be absent from the frozen raw state.
         assert!(!state.inventory_ready && !state.equipment_ready);
     }
 

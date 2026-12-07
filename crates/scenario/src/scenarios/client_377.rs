@@ -13,8 +13,6 @@ const AT_COURTYARD_SOUTH: Proof = Proof::ArrivedNear {
     radius: 0,
 };
 const HANS_ID: usize = 0;
-// Match shop_buyout_open_npc_bank: let the server's NPC approach run before
-// retrying Talk-to against the NPC's current observation.
 const HANS_TALK_APPROACH_TICKS: u32 = 24;
 
 /// Qualify the selected 377 client without a whole-world route or game-data

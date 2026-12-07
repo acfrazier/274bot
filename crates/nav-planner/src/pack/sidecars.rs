@@ -60,9 +60,7 @@ pub fn read_flags_sidecar(path: &Path) -> Result<FlagsSidecarLoad, PackError> {
     }
     let word_count = payload_len / 4;
 
-    // One payload-sized allocation: stream LE bytes straight into u32 words.
     let mut words = Vec::with_capacity(word_count);
-    // Heap chunk: slot threads only have a 1 MiB stack.
     let mut chunk = vec![0u8; FLAGS_READ_CHUNK];
     let mut remaining = payload_len;
     while remaining > 0 {
@@ -75,8 +73,6 @@ pub fn read_flags_sidecar(path: &Path) -> Result<FlagsSidecarLoad, PackError> {
         remaining -= n;
     }
     debug_assert_eq!(words.len(), word_count);
-    // Wrap the sole payload buffer; Arc owns the Vec header and shares the
-    // existing word allocation (no second payload-sized copy into Arc<[u32]>).
     let flags = Arc::new(words);
     Ok(FlagsSidecarLoad {
         origin,
@@ -101,8 +97,6 @@ pub struct FlagsSidecarLoad {
 }
 
 fn flags_header_and_payload(bytes: &[u8]) -> Result<(WorldTile, usize, usize, &[u8]), PackError> {
-    // Magic is the first four bytes: a wrong magic on a short buffer is still
-    // BadMagic (not Truncated), matching the historical Cursor decode order.
     if bytes.len() < 4 {
         return Err(PackError::Truncated);
     }
@@ -155,7 +149,6 @@ pub(super) fn decode_u32le_words(payload: &[u8]) -> Vec<u32> {
     let n = payload.len() / 4;
     let mut flags = Vec::with_capacity(n);
     for chunk in payload.as_chunks::<4>().0 {
-        // as_chunks guarantees 4 bytes; avoid Cursor/read_exact per word.
         flags.push(u32::from_le_bytes(*chunk));
     }
     flags
@@ -305,7 +298,6 @@ fn read_bitset_sidecar(
         return Err(PackError::Truncated);
     }
 
-    // One exact-size allocation (a TrustedLen collect), filled in place.
     let mut bits: Arc<[u64]> = std::iter::repeat_n(0u64, word_count).collect();
     {
         let slots = Arc::get_mut(&mut bits).expect("new Arc is uniquely owned");

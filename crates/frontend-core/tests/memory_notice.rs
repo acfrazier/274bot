@@ -59,10 +59,6 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
             release_rx.recv_timeout(HANG_GUARD).unwrap();
         }
     });
-    // Hermetic: never read the operator's `~/.274bot/274bot.navpack` even with a
-    // real HOME. `Play::new` falls back to `$NAV_PACK` else that operator path;
-    // point it at a missing temp path so this test always runs with no world
-    // pack (`None`). Restored right after construction (single-test binary).
     let dir = std::env::temp_dir().join(format!("274bot-memory-notice-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let prev_nav_pack = std::env::var("NAV_PACK").ok();
@@ -142,9 +138,6 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
         .unwrap();
     session.flush_writes();
 
-    // Dirty transport drop, not Logout. As for the clean exit below, the
-    // first `!connected` projection can carry the boundary metadata of the
-    // frame before it; wait for the settled dirty notice.
     release_tx.send(()).unwrap();
     wait_for(&mut session, |s| {
         s.memory_status("alice").is_some_and(|n| {
@@ -176,11 +169,6 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
         .unwrap();
     clean_logout.store(true, Ordering::Release);
     session.play_for_test().unwrap().wake("alice");
-    // The slot projects `!connected` in the same frame it observes the exit,
-    // but the clean/dirty boundary (`login_applies_memory`) settles on the
-    // next probe. Waiting on `!connected` alone catches the first projection
-    // with stale metadata and reads the dirty notice. Wait for the settled
-    // clean notice itself; `wait_for` ends on that projection.
     wait_for(&mut session, |s| {
         s.memory_status("alice")
             .is_some_and(|n| n.notice_text() == "Applies at the next Log in.")

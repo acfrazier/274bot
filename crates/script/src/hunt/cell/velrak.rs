@@ -192,7 +192,6 @@ pub(super) fn dialog_step(rt: &mut CellRuntime, proj: &CellProj) -> Value {
 /// page, then stop.
 fn dialog_idle(rt: &mut CellRuntime, proj: &CellProj, obs: &super::CellObservation) -> Value {
     if super::scene::dialog_closed(obs) {
-        // Frozen: wait out `DIALOG_GAP_MS` for the next page, then stop.
         if rt.dialog_gap >= DIALOG_GAP_TICKS {
             return begin_handoff(rt, proj);
         }

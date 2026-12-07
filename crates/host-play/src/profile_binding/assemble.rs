@@ -35,8 +35,6 @@ pub(super) fn bind_with_cache(
         None
     };
     let archives = read_archives(cache_dir, cache_preparation.as_ref(), observer)?;
-    // Runtime map capabilities use the client's prepared resource key.
-    // Offline bindings use its existing versionlist namespace instead.
     let cache_id = runtime_cache.as_ref().map_or_else(
         || archives.version.expect("versionlist is a required archive"),
         |prepared| prepared.identity.content_id_hex(),

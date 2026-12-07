@@ -30,7 +30,6 @@ impl<R> GameplaySeat<R> {
         if id.get() < floor {
             AuthorityStatus::Expired
         } else if self.seen_id(id) {
-            // Retired ordinary completion in this generation.
             AuthorityStatus::Completed
         } else {
             AuthorityStatus::Pending
@@ -198,7 +197,6 @@ impl<R> GameplaySeat<R> {
         session: Option<RequestId>,
         authority_revoked: bool,
     ) -> Result<(), SeatError> {
-        // A live entry already owns the credit that its terminal converts.
         if self.results.len() >= MAX_RESULTS {
             return Err(SeatError::Capacity);
         }

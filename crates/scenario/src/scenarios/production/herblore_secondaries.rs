@@ -45,8 +45,6 @@ const HERBLORE_EGGS_INJECT: &[ScriptSettingInject] = &[
         id: "secondary",
         value: ScriptInjectValue::Str("Red spiders' eggs"),
     },
-    // scriptFood reads the selected loadout, not a food setting. Blank
-    // loadout uses the operator's first saved carry (headed LIVE: Swordfish).
     ScriptSettingInject {
         id: "loadout",
         value: ScriptInjectValue::Str("Scenario Herblore food"),
@@ -60,9 +58,6 @@ const HERBLORE_EGGS_FIXTURE_LOADOUTS: &[FixtureLoadout] = &[FixtureLoadout {
     name: "Scenario Herblore food",
     carry: &[("Lobster", HERBLORE_EGG_FOOD_CARRY as u32)],
 }];
-// The same card as the eggs cell: Start refuses when its `loadout`
-// setting cannot select a row, so the newt cell pins and posts the same
-// fixture food row as the eggs cell.
 const HERBLORE_NEWT_INJECT: &[ScriptSettingInject] = &[
     ScriptSettingInject {
         id: "secondary",
@@ -113,7 +108,6 @@ pub(crate) fn herblore_secondaries_scenario() -> Scenario {
         id: RED_SPIDERS_EGGS_ID,
         count: 1,
     };
-    // stock289: 379=lobster (nonstackable), 380=cert_lobster (stackable note).
     let lobster = NativeSeed {
         unnoted_id: LOBSTER_ID,
         debug_alias: "lobster",
@@ -204,8 +198,6 @@ pub(crate) fn herblore_secondaries_scenario() -> Scenario {
         ),
         ("watch further exact eggs after return", eggs),
     ] {
-        // Return is the reverse dungeon hop. See HERBLORE_EGG_* constant
-        // docs: 600 and 240 are observed game ticks, not dirty snapshots.
         let budget_ticks = if matches!(arm, Proof::BankItemId { .. }) {
             HERBLORE_EGG_DEPOSIT_WATCH_TICKS
         } else if matches!(arm, Proof::ArrivedNear { .. }) {
@@ -364,9 +356,6 @@ fn herblore_egg_bank_steps(bank_approach: WorldTile, lobster: NativeSeed) -> Vec
 
 /// Seed the upstream e2e account combat levels before the dungeon trip.
 fn herblore_egg_combat_levels_step() -> Step {
-    // Seed the upstream e2e account levels only after the seed bank has
-    // closed, then drain the queued level-up dialogs before the dungeon
-    // teleport (the shared hostile-field pattern).
     Step {
         name: "seed upstream combat levels before the dungeon trip",
         kind: StepKind::Perform {
@@ -396,8 +385,6 @@ fn herblore_egg_combat_levels_step() -> Step {
 
 /// The pre-Start tele to the Edgeville dungeon egg field with lobster food.
 fn herblore_egg_tele_step(field: WorldTile) -> Step {
-    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
-    // Carry canonical food so takeFood loot does not BankTrip before first Take.
     Step {
         name: "tele to the Edgeville dungeon egg field with lobster food before Start",
         kind: StepKind::Perform {
@@ -429,7 +416,6 @@ pub(crate) fn herblore_secondaries_newt_scenario() -> Scenario {
         id: EYE_OF_NEWT_ID,
         count: 1,
     };
-    // stock289: 995=coins (stackable base; no certificate).
     let coins = NativeSeed {
         unnoted_id: COINS_ID,
         debug_alias: "coins",
@@ -634,7 +620,6 @@ pub(crate) fn herblore_secondaries_newt_scenario() -> Scenario {
 
 /// The pre-Start tele step to Betty's shop stand for the newt scenario.
 fn herblore_newt_tele_step(shop: WorldTile) -> Step {
-    // Pack is empty of seed after deposit; clearinv only after bank accepts seed.
     Step {
         name: "tele to Betty's shop stand before Start",
         kind: StepKind::Perform {

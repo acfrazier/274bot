@@ -23,9 +23,6 @@ impl ScenarioRunner {
             self.current_step().wait.arm,
             Proof::FreshChatSincePreviousStep { .. }
         ) {
-            // Hand over the baseline latched when the previous step began;
-            // the capture below fills it from this step's own start when
-            // there is none (first step, or a session boundary between).
             self.fresh_chat_baseline = self.next_fresh_chat_baseline.take();
         }
         self.visited_within = false;
@@ -116,9 +113,6 @@ impl ScenarioRunner {
             ..CombatBankReturnObservation::default()
         });
         if let StepKind::ObserveRandomEvent { cell } = self.current_step().kind {
-            // The cells run on the 289 engine (`tools/engine-patches/289`);
-            // missing content data leaves the evade range unknown, which the
-            // oracle reports instead of guessing.
             let data = api::game_data::for_revision(client::io::ClientRevision::R289).ok();
             self.random_event = Some(RandomEventEpisode::new(cell).with_game_data(data));
         }
@@ -144,9 +138,6 @@ impl ScenarioRunner {
                 .settings
                 .fail_on_death
                 .then(|| crate::tutorial::chat_baseline(&self.snapshot));
-            // Several skills can advance before their sequential watches
-            // begin (a catching Guard can die before the first cake is stolen).
-            // Seed XP is excluded; fresh return-trip watches stay step-local.
             self.xp_baselines.clear();
             for index in self.step + 1..self.scenario.steps.len() {
                 let proof = self.scenario.steps[index].wait.arm;
@@ -202,8 +193,6 @@ impl ScenarioRunner {
                     && x < o.x + w.collision.width as i32
                     && z < o.z + w.collision.height as i32
             }
-            // No world loaded: fall back to the base heuristic; a `Walk`
-            // step fails with a clear "no nav world" message later.
             (None, _) => true,
             (Some(_), None) => false,
         };

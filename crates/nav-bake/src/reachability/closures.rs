@@ -8,8 +8,6 @@ use nav_planner::reachability::ClosureRun;
 
 type ClosureTables = (Box<[u32]>, Box<[ClosureRun]>);
 
-// n² bitsets are only for a small component DAG. Millions of isolated
-// stands would try to allocate terabytes.
 const MAX_BITSET_BYTES: usize = 512 * 1024 * 1024;
 
 pub(super) fn closures_from_adj(adj: &[BTreeSet<u32>]) -> Result<ClosureTables, PackError> {

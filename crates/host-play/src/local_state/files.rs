@@ -652,7 +652,5 @@ pub(super) fn sync_directory(dir: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 pub(super) fn sync_directory(_dir: &Path) -> io::Result<()> {
-    // Rust's std directory open lacks FILE_FLAG_BACKUP_SEMANTICS; the staged
-    // file is synced before the rename, and NTFS journals the rename itself.
     Ok(())
 }

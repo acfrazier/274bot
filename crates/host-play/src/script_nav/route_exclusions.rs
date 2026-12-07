@@ -58,8 +58,6 @@ pub(crate) fn resolve_route_exclusions(
         return Err("avoidZones: more than 16 entries".to_string());
     }
     check_avoid_bounds(&exclusions.avoid)?;
-    // Every name must resolve against the pack's catalog. The list has no
-    // length limit.
     check_crossings(&exclusions.cross, zones)?;
     Ok(exclusions)
 }
@@ -218,9 +216,6 @@ pub(super) fn native_route_exclusions(
     cross: &[Arc<str>],
     compat: Option<&ScriptRouteExclusions>,
 ) -> ScriptRouteExclusions {
-    // Compat requests keep their original wire entries: re-resolve them at the
-    // new endpoints, not at rectangles from the previous find, which would
-    // otherwise accumulate on every reissue.
     let mut exclusions = compat.map_or_else(ScriptRouteExclusions::default, |original| {
         ScriptRouteExclusions {
             avoid_wire: original.avoid_wire.clone(),

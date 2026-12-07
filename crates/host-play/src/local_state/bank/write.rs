@@ -171,8 +171,6 @@ impl Shared {
                     reason: FailureReason::Dirty,
                 },
             })?;
-        // A test may hold a save that will commit, inside its
-        // transaction; one that changes nothing is not held.
         #[cfg(test)]
         if !staged.unchanged {
             let hook = self.state.lock().hooks.bank_write.clone();

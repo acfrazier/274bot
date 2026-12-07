@@ -51,7 +51,6 @@ fn nav_seers_crabs() {
         return;
     }
 
-    // The pack must be v5 (the Task-9 rebake): a stale file fails to load.
     let path = pack_path();
     let world = match NavWorld::load_pack(&path) {
         Ok(w) => w,
@@ -62,9 +61,6 @@ fn nav_seers_crabs() {
         )),
     };
 
-    // Wait ingame && scene_state == 2 (the mainland hop lands in the
-    // Lumbridge courtyard; the pack route is scene-independent, the slot
-    // is the live-gate the brief requires).
     let mut opts = options();
     opts.mainland = true;
     let play = run_with_io(
@@ -75,7 +71,6 @@ fn nav_seers_crabs() {
     );
     wait_ingame(&play, 1, Duration::from_secs(150), "nav_seers_crabs");
 
-    // Find the same OD on the pack the process loaded.
     let r = match find(&world.collision, &world.graph, FROM, TO) {
         Ok(r) => r,
         Err(e) => fail(&format!(
@@ -87,7 +82,6 @@ fn nav_seers_crabs() {
         fail("nav_seers_crabs: route has no Walk leg");
     }
 
-    // Anti-hop invariants, mirroring the unit twin.
     let walked: Vec<WorldTile> = r
         .legs
         .iter()

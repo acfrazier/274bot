@@ -1,6 +1,5 @@
 use super::*;
 
-// Skill and production Start baseline readiness predicates, grouped so each lookup stays within the complexity budget.
 pub(super) fn baseline_ready_bone_burier(case: CoreCase, baseline: &Observation) -> Option<bool> {
     let ready = match case {
         CoreCase::BoneBurier => {
@@ -663,8 +662,6 @@ pub(super) fn baseline_ready_moss_giant_dart(
     baseline: &Observation,
 ) -> Option<bool> {
     let ready = match case {
-        // Bank-only dart Start is empty pack/worn. Do not route this through
-        // combat_baseline_ready(Ranged), which requires worn weapon+projectile.
         CoreCase::MossGiantDart => moss_giant_dart_baseline_ready(baseline),
         _ => return None,
     };

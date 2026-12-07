@@ -330,7 +330,6 @@ impl<Io> OperatorSession<Io> {
                     reseed: false,
                     sent: true,
                 };
-                // The `setvar` reply fills the box like the probe's.
                 slot.ours = true;
             }
         }
@@ -395,15 +394,11 @@ impl<Io> OperatorSession<Io> {
                 (Step::Set { reseed, sent: true }, _)
                     if head == TUTORIAL_SET_REPLY || head == SETVAR_BUSY_REPLY =>
                 {
-                    // The setvar ran (or was refused), and the tick's queued
-                    // scripts with it: read what stayed.
                     slot.step = Step::Get {
                         why: Why::Verify { reseeded: reseed },
                         sent: false,
                     };
                 }
-                // Until the setvar's own reply, every reading was asked
-                // before it.
                 (Step::Set { .. }, _) => {}
                 (
                     Step::Get {
@@ -412,7 +407,6 @@ impl<Io> OperatorSession<Io> {
                     },
                     Some(value),
                 ) => result = self.verify_tutorial_skip(name, value, reseeded),
-                // A read-back not queued yet: this reading is older.
                 (Step::Get { sent: false, .. }, _) => {}
                 (
                     Step::Idle
@@ -546,8 +540,6 @@ impl<Io> OperatorSession<Io> {
     /// submits cannot deliver it to another bot. A missing capture channel
     /// or an unfocused slot only defers.
     fn drain_tutorial_box(&mut self, statuses: &[SlotStatus], desk: &mut MapDesk) {
-        // Bookkeeping needs no focus or capture: a slot whose box is gone
-        // is ready to drain its next box exactly once.
         for status in statuses {
             if !status.tutorial_pending {
                 if let Some(slot) = self.tutorial.slots.get_mut(status.username.as_str()) {
@@ -583,8 +575,6 @@ impl<Io> OperatorSession<Io> {
             return;
         }
         slot.drained = true;
-        // Rare (once per box) and operator-visible both in the app log and
-        // on stderr, so live runs can pin the drain instant against shots.
         const ACKED: &str = "getvar drain: acked the tutorial reply's pending-text box";
         crate::log::global().slot_line(name, Source::Host, Level::Info, ACKED);
         api::host_log!(stderr; Category::Echo, Level::Info, slot = name, "{ACKED}");

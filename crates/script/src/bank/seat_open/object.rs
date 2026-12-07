@@ -176,8 +176,6 @@ impl ObjectOpen {
         if self.default_booth() {
             return self.start_default_booth(cx, log, log_enabled);
         }
-        // The opener's presence does not mean its bank target is usable.
-        // 289 duel chest content opens Closed chest before Open chest/Bank.
         let target_present = loc_with_action(cx, &self.args.name, &self.args.op).is_some();
         self.phase = object_start_phase(&self.args, target_present);
         Flow::Again
@@ -377,10 +375,6 @@ impl ObjectOpen {
             }
             NearPhase::Retry { attempt, loc } => {
                 self.retry_beside(attempt, Some(loc), cx);
-                // A spent action budget leaves the phase at `NearRetry`.
-                // It resets only with the next observed tick, so wait for
-                // that tick. Looping here would never end: nothing inside
-                // this poll can restore the budget.
                 if matches!(self.phase, ObjectPhase::Near(NearPhase::Retry { .. })) {
                     Flow::Wait
                 } else {

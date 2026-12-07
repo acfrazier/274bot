@@ -84,7 +84,6 @@ impl Owner {
             return false;
         }
         self.modal_wait.store(lease.get(), Ordering::Release);
-        // A revocation that raced the store wins.
         if !self.live() {
             self.modal_wait.store(0, Ordering::Release);
             return false;

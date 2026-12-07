@@ -93,7 +93,6 @@ pub(super) fn start_bank_family(
 ) -> Started {
     let sort = family == "bank_task" && value.get("kind").and_then(Value::as_str) == Some("sort");
     match start_bank_family_inner(family, value, hooks, at, parent) {
-        // A refused `sortBank` settles as a failed result with the refusal as its reason.
         Started::Refused(reason) if sort => Started::Settled(Outcome::Done(sort_failure(&reason))),
         started => started,
     }

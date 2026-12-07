@@ -126,8 +126,6 @@ fn past_deadline(deadline: u64) -> bool {
     now_ms().is_some_and(|now| now >= deadline)
 }
 
-// --- evidence predicates ---------------------------------------------------
-
 /// Arrived: the local player is within `radius` (Chebyshev) of `tile`.
 /// The position is the snapshot's canonical world tile (base + route
 /// head), the same source `Traveller::follow`'s `here()` and the runner's

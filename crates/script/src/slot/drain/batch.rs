@@ -121,8 +121,6 @@ impl SlotScript {
         if let Err(error) = seat
             .validate_mirror_revokes(batch.mirror_revokes.iter().map(|row| (row.owner, row.seq)))
         {
-            // An ordered connection cannot skip an unacknowledged sequence:
-            // the adapter carries a contiguous prefix until page receipt.
             self.pending_logs.push(format!(
                 "dropped malformed seat batch: mirror sequence {error:?}"
             ));
@@ -148,9 +146,6 @@ impl SlotScript {
             .seat_fence
             .current()
             .expect("an admitted batch has an execution fence");
-        // The isolate emitted these rows before this host batch applied its
-        // terminal controls. Pin push-time authority now; watermark, controls
-        // and starts then settle or witness the rows before Take/Dispatch.
         self.push_seat_rows(
             batch.reqs.drain(..),
             &batch.starts,
@@ -178,7 +173,6 @@ impl SlotScript {
                 && !seat.results().iter().any(|result| result.id == cancel.of)
                 && batch.starts.iter().any(|start| start.id == cancel.of)
             {
-                // The cancellation is part of the carried pending start.
                 continue;
             }
             if let Err(error) = seat.cancel(cancel.of, cancel.reason) {

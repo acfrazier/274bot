@@ -17,8 +17,6 @@ impl CompiledSurvival {
         unknown: bool,
         owner: Option<&CompiledProvisioning>,
     ) -> Option<(i32, &str, i32, i32)> {
-        // Retain one-kind sizing until the shared fight solver replaces it.
-        // Only the authored must-have quantity is reserved.
         let held_food = self.held_food_id(stock, owner);
         let mut fallback = None;
         let mut available = None;
@@ -109,7 +107,6 @@ impl CompiledSurvival {
         if maximum == 0 {
             return Ok(None);
         }
-        // A measured route sizes food even when every combat fact is known.
         let count = if unknown || food_route.is_some() {
             estimated_food_count(
                 stage.food_exposures(food_route, input.run()),
@@ -176,8 +173,6 @@ impl CompiledSurvival {
         if !self.food_admits(stage, input, item, heal, maximum)? {
             return Ok(None);
         }
-        // Extra identical bites cannot alter the picker before the smaller
-        // stock is exhausted. The admitted held target is therefore monotone.
         let (mut lo, mut hi) = (1, maximum);
         while lo < hi {
             let middle = lo + (hi - lo) / 2;

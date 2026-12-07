@@ -31,8 +31,6 @@ struct Registry {
     tail: Option<&'static Publication>,
 }
 
-// The static root owns every published table through this append-only chain.
-// Old slice references remain valid without leaking or using raw pointers.
 struct Publication {
     cards: Cow<'static, [CompiledCard]>,
     next: OnceLock<Box<Publication>>,
@@ -41,7 +39,6 @@ struct Publication {
 struct CardRegistry {
     registry: Mutex<Registry>,
     merged: RwLock<&'static [CompiledCard]>,
-    // Nonempty append-only installs make the card count a unique generation.
     generation: AtomicU64,
     root: Publication,
 }

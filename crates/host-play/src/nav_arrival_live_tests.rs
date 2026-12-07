@@ -135,13 +135,11 @@ impl Scenario {
                 z: 3162,
                 level: 0,
             },
-            // One tile east of the real basement ladder at 0_48_149_31_40.
             Self::TowerBasement => WorldTile {
                 x: 3104,
                 z: 9576,
                 level: 0,
             },
-            // Ordinary closed door 1533 at 0_50_50_38_10.
             Self::LumbridgeDoor => LUMBRIDGE_DOOR_START,
             Self::GnomeMaze => GNOME_MAZE_START,
             Self::AdmissionImmune => WorldTile {
@@ -1009,8 +1007,6 @@ fn run_admission_immune_proof(
     );
 
     let second_log_start = IMMUNE_NAV_LINES.0.lock().unwrap().len();
-    // Walk back across the same zone under the observed immunity. No second
-    // seed teleport or relog can alter the condition between the two walks.
     state
         .lock()
         .admission_immune
@@ -1419,8 +1415,6 @@ fn prepare_mainland_account(
             if !api::interact::logout(client, &ifaces) {
                 state.setup_error = Some("Tutorial logout interface was unavailable".into());
             } else {
-                // Tutorial clears both item tabs. A varp cheat alone does not
-                // restore them: login.rs2 initalltabs transmits inventory/worn.
                 arm.arm_explicit_login();
                 state.mainland_setup = MainlandSetup::AwaitRelog {
                     from_session: client.gens.session,
@@ -1638,7 +1632,6 @@ fn frame_hook(
                 }
                 return;
             }
-            // Wait for observed stats and dose before teleporting to the spiders.
             if doses != 1
                 || ![1, 3].into_iter().all(|index| {
                     snapshot
@@ -1712,8 +1705,6 @@ fn frame_hook(
                             level: 0,
                         })
             }) {
-                // Preserve the prior tower-entry door state, as in the quest.
-                // Never Close or reset a shared-engine door.
                 state.prime_complete = true;
             } else if !state.prime_open_sent && tile == Some(TOWER_PRIME_START) {
                 if let Some(door) = snapshot.locs().iter().find(|loc| {
@@ -1979,8 +1970,6 @@ fn risk_sample(play: &Play, account: &str) -> Option<Value> {
     }))
 }
 
-// Successful publication keeps the current assessment; only refusals must be
-// retained after the route is cleared. Do not read the refusal cache alone.
 fn risk_assessment(
     bot: &crate::script_runtime::NavBot,
 ) -> Option<&script::combat::risk::RouteAssessment> {
@@ -2229,17 +2218,11 @@ pub(super) fn write_capture(
         ),
     };
     report["capture"] = capture;
-    // The PNG is fsynced by the background worker before `wait` returns;
-    // fsync the matching JSON the same way so the pair is durable before
-    // the caller asserts.
     std::fs::write(
         &json_path,
         serde_json::to_vec_pretty(&report).expect("serialize NAV-ARRIVAL live evidence"),
     )
     .unwrap_or_else(|error| panic!("write evidence {}: {error}", json_path.display()));
-    // Windows `FlushFileBuffers` needs a handle with write access: a
-    // read-only handle fails with error 5. Open for writing, without
-    // truncating, as `local_state::files` does for its quarantine copy.
     std::fs::OpenOptions::new()
         .write(true)
         .open(&json_path)
@@ -2634,7 +2617,7 @@ fn live_native_walk_arrival_retains_arrived_receipt() {
     let frame_account = account.clone();
     let mut play = run_with_template(
         template,
-        false, // The fixture owns its teleports, including across the Gnome relog.
+        false,
         vec![],
         move |username| {
             if username == frame_account {

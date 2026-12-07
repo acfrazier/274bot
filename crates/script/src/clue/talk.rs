@@ -105,9 +105,6 @@ impl ClueRuntime {
         selected: Option<&SelectedGameData>,
     ) -> Value {
         if count_open(pages) {
-            // The count dialog this step's own challenge scroll opens: the
-            // selected answer, never a computed or remembered one. A step the
-            // pin answered nothing for waits the tick out.
             return match challenge_answer(selected, talk) {
                 Some(value) => json!({
                     "kind": "answer-count",
@@ -118,14 +115,9 @@ impl ClueRuntime {
             };
         }
         if dialog_ready(pages) {
-            // Owned open chat: no walk and no Talk-to goes out behind it, the
-            // same way the landed dialog sequencer refuses to press a second
-            // option. The token lives and the next call re-reads the page.
             return self.emit("wait");
         }
         if !pages.has_npcs() {
-            // No posted npc page this call: no spawn can be observed, so there
-            // is nothing to Talk-to.
             return self.emit("wait");
         }
         match &talk.spawn {
@@ -154,9 +146,6 @@ impl ClueRuntime {
                 };
                 match pick_at_spawn(&npc, pages, tile, pages.here()) {
                     Some(pick) => self.npc_verb(&pick),
-                    // Arrived with no posted row of this identity on the
-                    // tile: stay there and wait, never chase a wanderer and
-                    // never take a second target.
                     None => self.emit("wait"),
                 }
             }
@@ -167,9 +156,6 @@ impl ClueRuntime {
     /// identity, or walk to its posted tile when it is out of reach.
     fn talk_nearest(&mut self, talk: &TalkKeyTalkRow, pages: &dyn Pages) -> Value {
         let Some(here) = pages.here() else {
-            // No posted tile: there is no arrival claim to make and no
-            // distance to measure a posted row by, so this tick waits
-            // rather than walking blind.
             return self.emit("wait");
         };
         let npc = NpcIdentity::Talk {
@@ -178,9 +164,6 @@ impl ClueRuntime {
         };
         match pick_talk(&npc, pages, here) {
             Some(pick) if pick.distance <= i64::from(ARRIVE_RADIUS) => self.npc_verb(&pick),
-            // Posted but out of reach: walk to the row's own posted
-            // tile and re-pick from the arrival. A row that posted no
-            // tile is unmeasured, so this tick waits.
             Some(pick) => match pick.tile {
                 Some(tile) => self.walk(tile, None),
                 None => self.emit("wait"),

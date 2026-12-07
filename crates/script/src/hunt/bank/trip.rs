@@ -217,8 +217,6 @@ pub(super) fn deposit(rt: &mut BankRuntime, proj: &BankProj) -> Option<Value> {
             if row.name.is_empty() {
                 return Some(rt.yield_value(false));
             }
-            // Noted rows deposit even when the name is kept (frozen
-            // `depositLoot` matches notes by id before the keep list).
             if (row.noted || !kept(&keep, &row.name)) && !rows.iter().any(|(_, id)| *id == row.id) {
                 rows.push((row.name.clone(), row.id));
             }

@@ -22,7 +22,6 @@ impl Session {
     pub(crate) fn plan_fleet_action(&mut self, action: FleetAction) {
         #[cfg(feature = "js")]
         if action.freezes_catalog_root() {
-            // The plan freezes the catalog root for the row that runs it.
             match self.start_catalog_root() {
                 Ok(root) => self.scripts.stage_start_catalog_root(root),
                 Err(error) => {
@@ -97,8 +96,6 @@ impl Session {
         self.submit(command, Targets::Plan);
         if selects {
             if let Some(name) = self.core.selected().map(str::to_owned) {
-                // The core chooses the first loaded member for Fleet Log in.
-                // Mirror it through the same boundary as a direct selection.
                 self.apply_focus(&name);
             }
         }

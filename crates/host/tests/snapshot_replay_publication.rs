@@ -156,7 +156,6 @@ fn publication_waits_for_a_queued_change_and_then_for_a_queued_restore() {
     assert!(!has_wall(&snapshot, PROBE, GATE));
     assert!(!snapshot.loc_slot_settled(PROBE, LocLayer::Wall));
 
-    // The expired change must wait for the original wall's model.
     Model::unpack(GATE_MODEL, Some(&[0; 18]));
     client.game_loop();
     publish(&mut snapshot, &client, &mut pump);
@@ -177,7 +176,6 @@ fn split_replay_publication_does_not_trust_the_map_gate_before_player_info() {
         assert!(has_wall(&snapshot, PROBE, GATE));
         assert!(!snapshot.zone_replay_complete(PROBE));
 
-        // Closed matches the map. Both replays include another loc packet.
         dispatch(&mut client, 194, &[0x13, 0]);
         if server_open {
             remove_gate(&mut client);

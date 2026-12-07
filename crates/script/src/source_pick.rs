@@ -285,7 +285,6 @@ impl<K: KindBit> ClosestSource<K> {
                 .obj_spawns()
                 .get(usize::from(index))
                 .is_some_and(|row| api::service_pick::ground_stand_is_valid(row, access_tile)),
-            // Banks use the bank selector, not acquisition source lists.
             ServiceFacts::Bank(_) => false,
         };
         if valid {

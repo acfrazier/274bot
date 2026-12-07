@@ -147,7 +147,6 @@ impl std::ops::DerefMut for FleetDriver {
 fn driver(label: &str) -> FleetDriver {
     let iso = IsolatedStores::enter(&format!("fleet-plan-{label}"));
     let dir = scratch(label);
-    // Hermetic: no world pack from the operator's home (see memory_notice.rs).
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let vault_path = dir.join("vault");
     let mut vault = host_play::profile_vault::create_fixture_in(
@@ -173,9 +172,6 @@ fn driver(label: &str) -> FleetDriver {
     }
     drop(vault);
     let mut d = HeadlessDriver::open(&dir.join("state"), InstancePermit::skip());
-    // Driver startup hydrates preferences asynchronously. Adopt the initial
-    // snapshot before measuring a frame window so a late first read cannot
-    // be charged to a quiet or waiting fleet-plan frame.
     let preferences = d.session().preferences().expect("driver preferences");
     preferences.reload().expect("read initial preferences");
     d.poll();
@@ -225,7 +221,6 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
         .stage_card(FleetCard::pinned(gatherer));
     d.submit(OperatorCommand::SetFleetCard, Targets::Application)
         .expect("card");
-    // Every bot takes the card, so the copy covers all of them.
     d.submit(
         OperatorCommand::PlanFleetAction(FleetAction::Assign),
         Targets::Application,
@@ -238,7 +233,6 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
         .expect("select");
     d.poll();
 
-    // A waiting 100-target Log in plan (the bots are loaded, not logged in).
     let before = live();
     d.submit(
         OperatorCommand::PlanFleetAction(FleetAction::Login),
@@ -258,8 +252,6 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
         .expect("cancel");
     let after_cancel = live() - before;
 
-    // A waiting 100-target settings copy: the plan plus its prepared scope
-    // (source, frozen values, receivers) until Confirm.
     let before = live();
     d.submit(
         OperatorCommand::PlanFleetAction(FleetAction::CopySettings),
@@ -292,8 +284,6 @@ fn a_100_target_plan_and_copy_hold_one_bounded_snapshot() {
         copy_bytes <= COPY_CEILING,
         "{copy_bytes} bytes for a {BOTS}-target copy"
     );
-    // What stays after Cancel is the two command records (the plan row and
-    // the Cancel row), not the plan.
     assert!(
         after_cancel < plan_bytes,
         "cancel gave the plan back: {after_cancel}"
@@ -346,7 +336,6 @@ fn a_100_bot_world_switch_holds_bounded_state_and_quiet_frames_grow_nothing() {
     }
     d.poll();
     d.poll();
-    // Quiet frames with no switch: the baseline allocation calls.
     let baseline_events = poll_events(&mut d, 20);
 
     let before = live();
@@ -376,7 +365,6 @@ fn a_100_bot_world_switch_holds_bounded_state_and_quiet_frames_grow_nothing() {
     let result = d.session().fleet_result().expect("result");
     assert_eq!(result.counts().pending, BOTS, "{}", result.text());
 
-    // Frames while every relog waits: nothing grows.
     d.poll();
     let before = live();
     let waiting_events = poll_events(&mut d, 20);
@@ -428,7 +416,6 @@ fn a_full_copy_queue_allocates_nothing_while_it_waits() {
     }
     let _serial = serial();
     let mut d = driver("copy-queue");
-    // A native card's settings copy reads the revision's script data.
     let data = api::game_data::for_revision(api::selected::ClientRevision::R289).expect("data");
     d.session_mut()
         .play_mut_for_test()
@@ -472,13 +459,6 @@ fn a_full_copy_queue_allocates_nothing_while_it_waits() {
         .expect("copy report")
         .pending();
     assert_eq!(waiting, BOTS - 1, "every target waits while saves are held");
-    // The window is the queue's waiting state, not a number of frames: a
-    // frame is measured only while targets remain queued and no save slot
-    // is free at both ends of it. The first frame that starts any of the
-    // queue ends it: those allocations are the copy's own work. Frames
-    // measured before that still count. A window that ends before any frame
-    // is measured fails as too short: a pass that measured nothing would
-    // hide a real per-frame allocation.
     let mut waiting_events = 0;
     let mut waiting_frames = 0;
     let mut ended_early = false;

@@ -412,9 +412,6 @@ fn squire_pie_retry_with_spares_skips_the_varrock_legs() {
         progress: &progress,
         bank: &bank,
     };
-    // Post-burn retry at the Rimmington range: the burnt pie already emptied
-    // back to its dish, the water spent, two spare sets left from a batch of
-    // three. The bucket fill, mix, and cook all run from this kitchen.
     let retry = snapshot_with_items(
         2969,
         3210,
@@ -431,10 +428,6 @@ fn squire_pie_retry_with_spares_skips_the_varrock_legs() {
         Choice::Step(FactKey::new("fill-bucket-rimmington")),
         "spare berries and flour retry locally instead of walking to Varrock SE"
     );
-    // One set (a single berry plus the flour for the attempt) at the Varrock
-    // SE patch with the batch incomplete: the take stays selected and tops up
-    // from the spawns. The old one-per-pass Path skipped the take on any held
-    // berry and moved on to the bucket instead.
     let top_up = snapshot_with_items(
         3271,
         3366,
@@ -602,10 +595,8 @@ fn bundled_paths_decode_and_compile() {
         move |worker| selected.prepare_gathering(worker)
     })
     .expect("289 gather catalog");
-    // Report every failing Path at once, so one broken draft does not hide the next.
     let mut failures = Vec::new();
     for entry in index.paths {
-        // Unavailable rows may keep their authored Path validated here.
         let Some(file) = entry.file else {
             continue;
         };
@@ -626,7 +617,6 @@ fn bundled_paths_decode_and_compile() {
             ));
             continue;
         }
-        // A partner Path compiles only for a gang member, so check it as each declared gang.
         let results = match &document.partner {
             Some(declaration) => declaration
                 .roles
@@ -726,7 +716,6 @@ fn prince_jail_stages_declare_the_draynor_jail_guard_group() {
             "{stage} stays outside the jail and declares no danger zone"
         );
     }
-    // The group id must resolve against the real baked zone catalog.
     let Some((selected, quests)) = selected_and_quests() else {
         return;
     };
@@ -788,7 +777,6 @@ fn drunkmonk_cave_stage_declares_the_blanket_cave_zones() {
             );
         }
     }
-    // Every id must resolve against the real baked zone catalog.
     let Some((selected, quests)) = selected_and_quests() else {
         return;
     };
@@ -1106,7 +1094,6 @@ fn bundled_paths_have_no_shadowed_journal_rules() {
     })
     .expect("289 gather catalog");
     for (file, document) in bundled_documents() {
-        // A partner Path compiles only for a gang member, so check it as each declared gang.
         let compiled: Vec<_> = match &document.partner {
             Some(declaration) => declaration
                 .roles
@@ -1194,7 +1181,6 @@ fn selection_probe_follows_cook_inventory_and_ordered_cursor() {
         "a held egg skips its acquisition"
     );
 
-    // The same sequence in ordered form resumes at the cursor instead.
     document.roles[0].sequences[1].order = SequenceOrder::Ordered;
     let ordered = compile_document(&document, &selected, &quests).expect("ordered cook compiles");
     let probe = Probe {
@@ -1250,7 +1236,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
     let elena_value = read_path(&root.join("elena.json"));
     let elena = compile_value(elena_value.clone(), &selected, &quests).expect("elena compiles");
 
-    // Every sequence stage resolves to an authored rule: no dead stages.
     for sequence in &elena.sequences {
         let stage = sequence.stage.0.as_ref();
         assert!(
@@ -1274,8 +1259,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
         "unmerged rule elena:24 still present"
     );
 
-    // Varp spoke_to_plague_house / spoke_to_clerk share one journal paragraph,
-    // so both resolve to the merged stage even though older struck lines also match.
     let clerk_lines = [
         "I've spoken to Jethick, he thinks Elena was staying with",
         "the Rehnison Family, in a timber house to the north of the city.",
@@ -1285,8 +1268,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
         "to get into the Plague House",
     ];
     assert_eq!(resolve(&elena, &clerk_lines), "elena:24-25");
-    // Varp spoke_to_bravek adds the cure paragraph, which rule 26 (ordered
-    // before 24-25) claims.
     let bravek_lines = [
         "I've spoken to Milli about Elena, she says Elena was taken",
         "into one of the Plague Houses.",
@@ -1299,7 +1280,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
     ];
     assert_eq!(resolve(&elena, &bravek_lines), "elena:26");
 
-    // H7 plus the new sewer box the picture/manhole recoveries navigate by.
     assert_eq!(
         elena_value["quest"]["areas"]["elena_house_interior"]["boxes"],
         json!([[2533, 3264, 2544, 3271, 0]])
@@ -1309,10 +1289,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
         json!([[2528, 9696, 2570, 9740, 0]])
     );
 
-    // The merged sequence runs ordered now: the clerk, door and Bravek steps
-    // leave no observable done evidence (varp 24 vs 25 share journal text),
-    // so the cursor runs each once instead of re-selecting the clerk.
-    // Behaviour is pinned by ordered_plague_city_clerk_door_bravek_runs_once_each.
     let merged = elena_value["roles"][0]["sequences"]
         .as_array()
         .expect("sequences")
@@ -1321,7 +1297,6 @@ fn elena_stage_24_25_merge_and_area_boxes_resolve() {
         .expect("merged sequence");
     assert_eq!(merged["order"], json!("ordered"));
 
-    // Hazeel cave box the entry-raft recovery settles in.
     let hazeel_value = read_path(&root.join("hazeelcult.json"));
     let hazeel =
         compile_value(hazeel_value.clone(), &selected, &quests).expect("hazeelcult compiles");
@@ -1414,14 +1389,11 @@ fn ordered_hazeel_valves_run_once_each_and_reach_the_fight() {
         bank: &bank,
     };
 
-    // At the first valve with a fresh cursor the climb is skipped (surface)
-    // and valve 1 starts.
     let at_valve_1 = snapshot_at(2562, 3247);
     assert_eq!(
         probe.choice("hazeelcult:4", 0, &at_valve_1),
         Choice::Step(FactKey::new("turn-sewervalve-1"))
     );
-    // The cursor never re-selects valve 1: it resumes at its own valve.
     assert_eq!(
         probe.choice("hazeelcult:4", 2, &at_valve_1),
         Choice::Step(FactKey::new("turn-sewervalve-2"))
@@ -1430,34 +1402,23 @@ fn ordered_hazeel_valves_run_once_each_and_reach_the_fight() {
         probe.choice("hazeelcult:4", 5, &at_valve_1),
         Choice::Step(FactKey::new("turn-sewervalve-5"))
     );
-    // Past the valves the bank steps skip (known-empty bank, nothing held)
-    // and the cave entry starts.
     assert_eq!(
         probe.choice("hazeelcult:4", 6, &at_valve_1),
         Choice::Step(FactKey::new("enter-hazeel-cave"))
     );
-    // In the cave the entry is skipped and the raft boards: no climb back up
-    // once the cursor is past the valves.
     let in_cave = snapshot_at(2570, 9682);
     assert_eq!(
         probe.choice("hazeelcult:4", 9, &in_cave),
         Choice::Step(FactKey::new("board-raft-to-hideout"))
     );
-    // REVIEW-PATHS-MEMBERS-A-R3 F-A: a restart replays from cursor 0 in every
-    // location. On the surface the climb is skipped and the idempotent valves
-    // re-run; at the surface cave entrance that means valve 1, not re-entry.
     assert_eq!(
         probe.choice("hazeelcult:4", 0, &snapshot_at(2585, 3234)),
         Choice::Step(FactKey::new("turn-sewervalve-1"))
     );
-    // The Clivet handoff lands in the cave at cursor 0: climb up first, then
-    // the valves re-run west to east before the cave is re-entered. There is
-    // no cave-to-surface route, so skipping the climb here strands the bot.
     assert_eq!(
         probe.choice("hazeelcult:4", 0, &in_cave),
         Choice::Step(FactKey::new("climb-to-sewer-valves"))
     );
-    // A hideout resume skips everything but the fight.
     let in_hideout = snapshot_at(2609, 9669);
     assert_eq!(
         probe.choice("hazeelcult:4", 0, &in_hideout),
@@ -1600,10 +1561,7 @@ fn elena_mud_refill_fetches_on_interrupted_fill_and_pours_on_resume() {
         progress: &progress,
         bank: &bank,
     };
-    // The rope is held throughout so the buy step skips and the bucket
-    // family is what selects. Garden tile: east surface, no area gates here.
     let garden = |items: &[(&str, i32)]| snapshot_with_items(2566, 3331, &selected, items);
-    // Stray empties with no water deposit first.
     assert_eq!(
         probe.choice(
             "elena:03-06",
@@ -1612,8 +1570,6 @@ fn elena_mud_refill_fetches_on_interrupted_fill_and_pours_on_resume() {
         ),
         Choice::Step(FactKey::new("deposit-stray-empty-buckets"))
     );
-    // F-B: 2 water + 2 empties with 0 pours done is an interrupted well
-    // fill, not a mid-pour resume: refill instead of pouring twice.
     assert_eq!(
         probe.choice(
             "elena:03-06",
@@ -1622,12 +1578,10 @@ fn elena_mud_refill_fetches_on_interrupted_fill_and_pours_on_resume() {
         ),
         Choice::Step(FactKey::new("fetch-mud-water"))
     );
-    // A fresh run with nothing held fetches too.
     assert_eq!(
         probe.choice("elena:03-06", 0, &garden(&[("rope", 1)])),
         Choice::Step(FactKey::new("fetch-mud-water"))
     );
-    // A proven resume after 3 pours (1 water + 3 empties) pours directly.
     assert_eq!(
         probe.choice(
             "elena:03-06",
@@ -1636,7 +1590,6 @@ fn elena_mud_refill_fetches_on_interrupted_fill_and_pours_on_resume() {
         ),
         Choice::Step(FactKey::new("pour-water-on-mud"))
     );
-    // A full set of 4 water pours directly.
     assert_eq!(
         probe.choice(
             "elena:03-06",
@@ -1672,8 +1625,6 @@ fn ordered_plague_city_clerk_door_bravek_runs_once_each() {
         bank: &bank,
     };
 
-    // At the clerk the introduction starts, then the cursor moves to the door:
-    // never the clerk again.
     let at_clerk = snapshot_at(2528, 3317);
     assert_eq!(
         probe.choice("elena:24-25", 0, &at_clerk),
@@ -1683,7 +1634,6 @@ fn ordered_plague_city_clerk_door_bravek_runs_once_each() {
         probe.choice("elena:24-25", 1, &at_clerk),
         Choice::Step(FactKey::new("open-bravek-office-door"))
     );
-    // Inside the office the door is skipped and Bravek is asked directly.
     let in_office = snapshot_at(2536, 3314);
     assert_eq!(
         probe.choice("elena:24-25", 1, &in_office),
@@ -1693,7 +1643,6 @@ fn ordered_plague_city_clerk_door_bravek_runs_once_each() {
         probe.choice("elena:24-25", 2, &in_office),
         Choice::Step(FactKey::new("ask-bravek-for-cure-recipe"))
     );
-    // A restart safely replays the harmless clerk talk from step 1.
     assert_eq!(
         probe.choice("elena:24-25", 0, &in_office),
         Choice::Step(FactKey::new("get-clerk-introduction-to-bravek"))
@@ -1726,27 +1675,22 @@ fn plague_city_cellar_return_skips_the_gate_outside_the_basement() {
         bank: &bank,
     };
 
-    // Upstairs the gate is skipped and the house is left.
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2536, 3271)),
         Choice::Step(FactKey::new("leave-plague-house-return"))
     );
-    // West surface walks to the manhole.
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2529, 3290)),
         Choice::Step(FactKey::new("walk-to-manhole-return"))
     );
-    // Sewer climbs the mud pile out east.
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2540, 9710)),
         Choice::Step(FactKey::new("climb-mud-pile-return"))
     );
-    // East reports to Edmond.
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2566, 3331)),
         Choice::Step(FactKey::new("report-rescue-to-edmond"))
     );
-    // In the basement with no gate in scene the gate still opens.
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2539, 9672)),
         Choice::Step(FactKey::new("open-cellar-gate-return"))
@@ -1765,7 +1709,6 @@ fn members_a_paths_have_no_shadowed_journal_rules() {
     let Some(_pack) = real_nav_pack() else {
         return;
     };
-    // Monk's Friend gathers a log, so its compile needs the gather catalog.
     let _gathering = script::quester::compile::prepare_for_test({
         let selected = Arc::clone(&selected);
         move |worker| selected.prepare_gathering(worker)
@@ -1815,7 +1758,6 @@ fn ordered_monks_friend_wood_agrees_once_then_chops_and_hands_in() {
     };
     let near_cedric = |items: &[(&str, i32)]| snapshot_with_items(2614, 3257, &selected, items);
 
-    // No log: agree first, then the cursor moves on to the chop.
     assert_eq!(
         probe.choice("drunkmonk:50", 0, &near_cedric(&[])),
         Choice::Step(FactKey::new("agree-to-help-cedric"))
@@ -1824,7 +1766,6 @@ fn ordered_monks_friend_wood_agrees_once_then_chops_and_hands_in() {
         probe.choice("drunkmonk:50", 1, &near_cedric(&[])),
         Choice::Step(FactKey::new("chop-normal-tree-log"))
     );
-    // A held log skips the talk and the chop from any cursor.
     for cursor in 0..=2 {
         assert_eq!(
             probe.choice("drunkmonk:50", cursor, &near_cedric(&[("logs", 1)])),
@@ -1922,12 +1863,10 @@ fn priestperil_leave_crypt_walks_to_gate_1_south_from_the_gate_2_west_stand() {
     let step = |id: &str| Choice::Step(FactKey::new(id));
     let leave = |x, z| probe.recipe_choice("leave:crypt", &snapshot_at(x, z));
 
-    // East of Gate 2 the westbound Open runs first; it lands on 3431,9897.
     assert_eq!(leave(3432, 9897), step("crypt-return-through-second-gate"));
     assert_eq!(leave(3431, 9897), step("crypt-return-to-first-gate-south"));
     assert_eq!(leave(3405, 9894), step("crypt-return-through-first-gate"));
     assert_eq!(leave(3420, 9890), step("crypt-return-through-first-gate"));
-    // North of Gate 1 the gates are behind: walk on to the ladder.
     assert_eq!(leave(3405, 9897), step("crypt-exit-approach"));
 }
 
@@ -1967,11 +1906,9 @@ fn priestperil_stage_6_leaves_the_cell_from_the_south_east_walkway_before_dousin
         |x, z| snapshot_with_items_at_level(x, z, 2, &selected, &[("bucket_blessedwater", 1)]);
     let chosen = |x, z| probe.choice("priestperil:6", 0, &holding_holy_water(x, z));
 
-    // Inside the cell, east of the door: the stall tile and its neighbours.
     assert_eq!(chosen(3416, 3486), step("leave-cell-with-holy-water"));
     assert_eq!(chosen(3418, 3484), step("leave-cell-with-holy-water"));
     assert_eq!(chosen(3417, 3488), step("leave-cell-with-holy-water"));
-    // West of the wall at the overnight pour stand: no door left to open.
     assert_eq!(chosen(3413, 3488), step("douse-vampire-coffin"));
     assert_eq!(chosen(3414, 3487), step("douse-vampire-coffin"));
 }
@@ -2093,11 +2030,6 @@ fn totem_coin_float_covers_the_round_trip_fare() {
             .unwrap_or("?")
             .to_string()
     }
-    // Quest execution order: the mainland bank first, then every anchored
-    // stage step in order, then the `return-totem` prelude that fires once
-    // the totem is held. (The other prelude steps are intra-mainland
-    // recoveries, and the new descent steps are intra-mansion, so neither
-    // can add a sea crossing.)
     let mut waypoints: Vec<(String, Vec<i64>)> = Vec::new();
     let bank = value.pointer("/quest/bank/tile").expect("quest bank tile");
     waypoints.push((
@@ -2198,8 +2130,6 @@ fn totem_mansion_descent_reaches_the_return_boat() {
     };
     let value = read_path(&paths_dir().join("totem.json"));
 
-    // The step sequence reaches the landing: climb-down, then the stair-room
-    // door, then return-totem, in that prelude order.
     let prelude = value
         .pointer("/roles/0/prelude")
         .expect("prelude")
@@ -2264,20 +2194,11 @@ fn totem_mansion_descent_reaches_the_return_boat() {
             "combo door skips off the ground floor, outside the stair room and without the totem: {door_skip}"
         );
     }
-    // PORT-S6-DRAFTS-R5 D1: the R4 step skipped on the mansion-wide area,
-    // which also holds in the hall, so the stateless prelude selector
-    // re-selected it after crossing and oscillated through the door. The
-    // skip must name the stair-room side and the settle must require
-    // leaving it, handing over to return-totem.
     assert_eq!(
         door.pointer("/settle").expect("door settle"),
         &json!({"Not": {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "mansion_stair_room"}}}}),
         "the stair-room door step settles outside the stair room"
     );
-    // The stair-room area covers the landing and the floor west of
-    // combodoor 2705 at [2634,3323,0], and stops at the door: the door
-    // tile and every hall tile stay outside so return-totem is selected
-    // there (see totem_combo_door_steps_are_side_aware in select.rs).
     let stair_room = value
         .pointer("/quest/areas/mansion_stair_room/boxes")
         .expect("mansion_stair_room boxes")
@@ -2308,11 +2229,6 @@ fn totem_mansion_descent_reaches_the_return_boat() {
             "hall tile {tile:?} must be outside mansion_stair_room"
         );
     }
-    // Inbound mirror: after solve-combination the bot stands east of the
-    // door while disarm-trap anchors west of it, with no nav edge between.
-    // The hall-side open sits between the stair-room door and return-totem,
-    // waits for the combination flag so it never blocks solving, and
-    // settles once the bot reaches the stair room.
     let hall_at = pos("open-combo-door-from-hall");
     assert!(
         door_at < hall_at && hall_at < home_at,
@@ -2356,8 +2272,6 @@ fn totem_mansion_descent_reaches_the_return_boat() {
         state.inv.insert(995, coins);
         state
     };
-    // From a level-1 mansion tile the walk reaches the stair landing,
-    // crossing the modelled down-stairs edge.
     let down_route = find_with(
         &world.collision,
         &world.graph,
@@ -2381,11 +2295,6 @@ fn totem_mansion_descent_reaches_the_return_boat() {
         "the landing must be reached over the down-stairs edge: {:?}",
         down_route.legs
     );
-    // The landing itself cannot route to Kangai: nav has no edge through
-    // the combination door (stair-room tiles x 2629-2633 are cut off from
-    // the hall even with zones exempt). The `open-combo-door-from-stair-room`
-    // step bridges that live; if nav ever gains the edge, this tripwire
-    // flips and the test must be updated to require the through route.
     for coins in [0, 30] {
         assert!(
             find_with(
@@ -2400,8 +2309,6 @@ fn totem_mansion_descent_reaches_the_return_boat() {
             "landing has no nav route to Kangai at {coins} coins (combo-door gap)"
         );
     }
-    // Past the door, the ground-floor hall routes home over the 30-coin boat,
-    // and the fare gate holds: refused carrying 0, routed carrying 30.
     assert!(
         find_with(
             &world.collision,
@@ -2584,9 +2491,6 @@ fn danger_cross_grants_route_low_combat_legs() {
             );
         }
     }
-    // PORT-S6-DRAFTS-R3 N1: each return walk carries the same named zones
-    // as its outbound walk, ends at the return destination, and settles
-    // (plus skips) on nearness the way the outbound walks do.
     for (outbound, ret) in [
         ("walk-to-snake-weed", "walk-back-to-trufitus"),
         ("walk-to-snake-weed-found", "walk-back-to-trufitus-found"),
@@ -2640,8 +2544,6 @@ fn danger_cross_grants_route_low_combat_legs() {
     world.collision.attach_flags(flags);
     let table = world.graph.zones.as_ref().expect("baked zones");
     let tile = |x, z| WorldTile { x, z, level: 0 };
-    // (from, to, combat, cross-list): the strict search refuses each of the
-    // zone-gated legs at low combat; the named grants restore them.
     let legs = &[
         (
             (2884, 9797),
@@ -2686,7 +2588,6 @@ fn danger_cross_grants_route_low_combat_legs() {
                 "jogre@2848,9483,0",
             ] as &[&str],
         ),
-        // PORT-S6-DRAFTS-R3 N1: snake-weed site back to the Trufitus stand.
         (
             (2761, 3015),
             (2809, 3086),
@@ -2702,7 +2603,6 @@ fn danger_cross_grants_route_low_combat_legs() {
                 "tribesman@2777,3068,0",
             ] as &[&str],
         ),
-        // PORT-S6-DRAFTS-R3 N1: cave back to the exit rocks.
         (
             (2850, 9477),
             (2830, 9521),
@@ -2716,9 +2616,6 @@ fn danger_cross_grants_route_low_combat_legs() {
                 "jogre@2848,9483,0",
             ] as &[&str],
         ),
-        // PORT-S6-DRAFTS-R3 N2: cauldron room back toward the ladder for a
-        // missing meat. The ladder tile itself is not standable, so the
-        // walk's radius-1 goals are the standable neighbours; probe one.
         (
             (2892, 9831),
             (2884, 9798),

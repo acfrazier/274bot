@@ -35,8 +35,6 @@ pub(super) fn food_of<'s>(
     match script::loadout_plan::food_of_name(selected(scope), names) {
         Some(name) => reply(scope, rv, &name),
         None if args.length() > 1 => {
-            // The fallback goes back through the same JSON shape a food name
-            // does: `undefined` answers `null`.
             let Some(fallback) = payload(scope, args.get(1)) else {
                 return;
             };

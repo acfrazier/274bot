@@ -62,8 +62,6 @@ fn ardy_guard_attack_send(
     snapshot: &GameSnapshot,
     state: &mut ArdyGuardAttackState,
 ) -> bool {
-    // The wait arm already holds on this snapshot. Send nothing; the
-    // runner advances the step on this same poll.
     if (Proof::NpcNameTargetingLocal { name: "Guard" }).check(snapshot, None) {
         return true;
     }
@@ -77,8 +75,6 @@ fn ardy_guard_attack_send(
         if waiting_on_sent_guard {
             return true;
         }
-        // The sent Guard left, died, or engaged someone else before
-        // it targeted the player. Release it and re-select below.
         state.sent_index = None;
     }
     let Some((x, z, level)) = snapshot.tile() else {
@@ -100,8 +96,6 @@ fn ardy_guard_attack_send(
         .min_by_key(|(_, distance)| *distance)
         .map(|(npc, _)| npc)
     else {
-        // No eligible Guard in this snapshot. Wait for the next one;
-        // the step's game-tick budget bounds the admission wait.
         return true;
     };
     let index = guard.index;
@@ -111,9 +105,6 @@ fn ardy_guard_attack_send(
             state.sent_index = Some(index);
             true
         }
-        // The snapshot raced the client's live state between rebuild
-        // and dispatch. Retry on the next observed game tick. The
-        // shop-banker opener treats the same reasons as transient.
         SendResult::Refused {
             reason: SendReason::SceneUnavailable | SendReason::OffScene | SendReason::StaleTarget,
             ..

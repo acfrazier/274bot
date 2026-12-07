@@ -44,7 +44,6 @@ impl PrereqRun {
         ordinal: u16,
         row: &PrereqStep,
     ) -> StepOutcome {
-        // No handle, precondition or probe exists before consent.
         let switch = match row.consent {
             ConsentSwitch::PrereqDialogue => PrereqSwitch::Dialogue,
             ConsentSwitch::QuestStart => PrereqSwitch::QuestStart,
@@ -99,8 +98,6 @@ impl PrereqRun {
                     .find(|(_, row)| api::prereq_steps::proves(&row.establishes, gate));
                 if truth != Truth::True && self.depth < 2 {
                     if let Some((_, child_row)) = child {
-                        // This identity locates the child row; its approach
-                        // selects among all authored takeoffs in ProbeApproach.
                         if let Some(crossing) = child_row.crossings.first() {
                             let mut run = Self::begin(
                                 ActionableGate {
@@ -130,8 +127,6 @@ impl PrereqRun {
                     }));
                 }
             }
-            // The server chooses the reclaim branch using inventory, worn and bank.
-            // Unknown bank ownership cannot refuse an otherwise safe conversation.
             PrereqPrecondition::OwnedAnywhere { .. } => {}
         }
         self.phase = super::Phase::Preconditions(index + 1);

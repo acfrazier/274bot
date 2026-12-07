@@ -108,9 +108,6 @@ pub(super) struct BankPlan {
 }
 impl StepPlan for BankPlan {
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
-        // An authored scan is a request to know the bank. A known memory —
-        // `Hint` included (design-bank-snapshot §8 point 3) — already answers
-        // it, so the step completes without a trip.
         if self
             .actions
             .iter()

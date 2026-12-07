@@ -7,7 +7,6 @@ use std::ptr::NonNull;
 use std::slice;
 
 const MAPPED_THRESHOLD: usize = 64 * 1024;
-// This covers the 4, 16 and 64 KiB base pages used by supported Unix hosts.
 const ADMISSION_PAGE_SIZE: usize = 64 * 1024;
 
 mod sealed {
@@ -35,7 +34,6 @@ enum Backing<T: ZeroedElement> {
 
 /// An owned, zero-filled slice backed by a fallible Vec or an anonymous mapping.
 pub(super) struct ZeroedBuffer<T: ZeroedElement> {
-    // This common pointer keeps every slice access independent of the backing kind.
     ptr: NonNull<T>,
     len: usize,
     backing: Backing<T>,

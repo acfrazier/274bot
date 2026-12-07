@@ -193,9 +193,6 @@ fn guardian_policies(ui: &Ui, session: &mut Session) {
                 .set_random_event_policy(event, policy);
             stage_guardian_and_save(session, frontend_core::GuardianEdit::policy(event, policy));
         }
-        // The TUI tells the operator who picks Fight for an event it does
-        // not apply to what the event gets instead; the warning colour
-        // says the same here.
         let notice = policy == frontend_core::GuardianPolicy::Fight
             && !frontend_core::guardian_fight_applies(event);
         let _warn = notice.then(|| ui.push_style_color(StyleColor::Text, WARN));

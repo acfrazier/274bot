@@ -38,15 +38,6 @@ pub fn other_revision_descriptor() -> MapProfileDescriptor {
         .expect("fixture identities are valid")
 }
 
-// Hang guard only, not a pass condition and not a latency target. Every map
-// job reaches a terminal status and a demand refused as Full is resubmitted on
-// each `status()` turn, so the wait below ends on the product's own signal.
-// The process-wide WorkService admits at most eight operation handles and a
-// map job charges at least four (`host_map_bake_charge`), so at most two map
-// jobs run at once across every test in the process; a demand waits behind the
-// other tests' jobs and their durable artifact writes, and on a loaded host
-// that queue is longer than any single job. The guard therefore only stops a
-// deadlocked test and is minutes, not the expected duration.
 const MAP_FIXTURE_SETTLEMENT_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Wait for an expected terminal status through the production publication port.

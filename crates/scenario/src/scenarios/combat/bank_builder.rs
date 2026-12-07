@@ -38,13 +38,6 @@ fn combat_bank_seed_step(
                 }
                 cheat(c, "~clearinv");
                 cheat(c, &format!("give {weapon_alias} 1"));
-                // Zero-count food is a declared empty baseline, never a
-                // `give`: the native `::give` handler clamps to at least
-                // one (`Math.max(1, …)`), so `give cake 0` seeded the Cake
-                // the ardy_fighter_bank baseline is supposed to lack.
-                // Full-pack prepared cells wear their kit first, then stock
-                // food below. Giving all armour plus 24/26 food in one debug
-                // command batch would exceed the native 28-slot pack.
                 if food_count > 0 && preparation.is_none() {
                     cheat(c, &format!("give {food_alias} {food_count}"));
                 }
@@ -254,9 +247,6 @@ pub(super) fn combat_bank_scenario_with_preparation(
     steps.extend(acknowledgements);
     steps.push(combat_bank_teleport_step(site));
     steps.push(start_catalog_step());
-    // Bank-first cells deliberately start with banking (no food and/or seeded
-    // deposit cargo). Their ordered watches require combat after the return;
-    // waiting for incidental auto-retaliation XP here gates the wrong phase.
     const COMBAT_BANK_SKIPS_PREFIGHT_XP: &[&str] = &[
         "chaos_druid_bank",
         "moss_giant_bank_start",

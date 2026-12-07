@@ -31,7 +31,6 @@ fn quest_junk_table<'s>(
 
 /// The table as JS rows, in table order.
 fn quest_junk_rows<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    // Without local game data the table is empty; `findQuestJunk` then finds nothing.
     let table = quest_junk().unwrap_or(&[]);
     let array = v8::Array::new(scope, table.len() as i32);
     for (index, entry) in table.iter().enumerate() {
@@ -86,7 +85,6 @@ fn banked_ids<'s>(
         return Err(cb::type_error(scope, "banked.map is not a function"));
     }
     let length = cb::array_length(scope, banked)?;
-    // Reject an oversized list before any row or callback is read.
     if length > MAX_BANKED_ROWS {
         let message =
             format!("findQuestJunk accepts at most {MAX_BANKED_ROWS} banked rows (got {length})");
@@ -98,8 +96,6 @@ fn banked_ids<'s>(
     for index in 0..length {
         let row = cb::get_index(scope, banked, index)?;
         let id = cb::get(scope, row, "id")?;
-        // Only a number can equal a table id under `Set.has`; reading it
-        // runs no conversion of a non-number value.
         let Some(id) = id
             .is_number()
             .then(|| id.number_value(scope))

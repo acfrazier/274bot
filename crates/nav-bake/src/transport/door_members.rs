@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Generic door-category members and in-place swap doors.
-// ---------------------------------------------------------------------------
-
 /// The generic closed-door categories of `scripts/doors/scripts/doors.rs2`,
 /// `doubledoors.rs2`, `open_and_close_doors.rs2` and
 /// `open_and_close_double_doors.rs2`, with the proc each category handler

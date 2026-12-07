@@ -48,7 +48,6 @@ pub(super) enum ProgressSeat {
         run: RunKey,
         prepared: PreparedProgress,
         since: Option<Duration>,
-        // Only journal-rule reads pay for the large machine's storage.
         journal: Option<Box<ActionHandle<JournalMachine>>>,
         discarded: bool,
     },

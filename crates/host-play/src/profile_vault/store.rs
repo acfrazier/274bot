@@ -204,7 +204,6 @@ impl ProfileStore {
                 discard_sidecar(&self.service, self.vault.binding().server());
             }
         } else {
-            // Only unlock can resolve an uncertain result or stale snapshot.
             self.blocked = true;
         }
         error.to_string()

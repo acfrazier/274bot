@@ -252,7 +252,6 @@ impl RangingGuildFullCycle {
             self.wrong_bank = true;
         }
 
-        // Live: buys>=1 and runeMax>=50 from a 2000-ticket shop spend.
         if !self.bought
             && self.tickets_peak >= TICKETS_PER_TRADE
             && self.tickets_peak.saturating_sub(tickets) >= TICKETS_PER_TRADE
@@ -263,7 +262,6 @@ impl RangingGuildFullCycle {
             self.bought_arrows = arrows.saturating_sub(baseline.inventory_count("rune_arrow"));
         }
 
-        // Live: runeMax>=50 then pack 0 after a later bank. Same bought id.
         if self.bought
             && !self.banked_bought
             && open
@@ -283,7 +281,6 @@ impl RangingGuildFullCycle {
         if self.result_opened && now.main_modal != TARGET_RESULT_MODAL {
             self.result_closed = true;
         }
-        // Continuation is later targetcount work, not bank_open going false.
         if self.result_closed {
             self.continued |= count > self.result_count || (self.result_count >= 1 && count == 0);
         }

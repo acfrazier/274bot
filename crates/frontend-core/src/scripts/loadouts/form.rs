@@ -234,8 +234,6 @@ impl LoadoutForm {
         let selected = self.selected_name();
         let saved = draft.name.clone();
         if self.sel < self.store.loadouts().len() {
-            // The name is the row's key in the store: a rename onto another
-            // row's name is refused rather than replacing that row.
             if !self.store.replace_at(self.sel, draft) {
                 self.set_status(&format!("A loadout named \"{saved}\" already exists."));
                 return Err(Refused::Invalid);
@@ -271,8 +269,6 @@ impl LoadoutForm {
                     Some(name) => self.position_of(name).unwrap_or(last),
                     None => self.sel.min(last),
                 };
-                // Whatever the selection names is now the draft (none when
-                // the last row was removed).
                 let _ = self.select();
                 self.set_status(SAVED);
                 Ok(())

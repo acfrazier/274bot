@@ -117,7 +117,6 @@ pub(crate) fn jive_enchanter_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // 28 casts at the script's own 3-tick pacing plus two bank visits.
     jive_scenario(JiveScenarioPlan {
         name: "jive_enchanter",
         card: "JiveEnchanter",

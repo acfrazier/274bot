@@ -39,16 +39,12 @@ impl SlotScript {
                 "compiled script active: stop it first".to_string(),
             ));
         }
-        // A queued Start or a watchdog restart already owns the
-        // reap; only a plain Stop (or a failed setup) may be followed.
         if matches!(self.after_stop, AfterStop::Start | AfterStop::Restart) {
             return Err(StartLoadError::Refused(
                 "script already active: stop it first".to_string(),
             ));
         }
         if let AfterStop::Fail(e) = &self.after_stop {
-            // The failed setup is being reaped; keep its diagnostic
-            // in the log instead of silently replacing it.
             self.pending_logs.push(e.clone());
         }
         let identity = self.next_surface_start_identity()?;
@@ -56,8 +52,6 @@ impl SlotScript {
         self.surface_start = Some(start);
         self.after_stop = AfterStop::Start;
         self.reset_for_fresh_start();
-        // The generation moves now, not when the reap finishes, so
-        // the value a caller reads after Start is the one it runs.
         self.setup_generation_base = Some(self.runtime_generation);
         self.runtime_generation = identity.run_key;
         self.last_settings_fp = None;

@@ -27,8 +27,6 @@ pub(super) fn record_capture_outcome(
     drop(readback_permit);
     drop(job_outcome);
     job.slot.ready.notify_all();
-    // Wake flush waiters (and any submitter rechecking state):
-    // completion changes `active`/stats observed under `changed`.
     inner.changed.notify_all();
 }
 
@@ -190,10 +188,6 @@ fn finish_with_sidecar(
     } = timings;
     let failed = !error.is_empty();
     if let Some(sidecar) = request.sidecar.as_ref() {
-        // Sites whose historic receipts record the PNG error (bank core,
-        // mage teller) still land their sidecar on failure, patched. Sites
-        // that wrote nothing on an encode failure pass no patch and keep
-        // that shape: no sidecar, just the error.
         if failed && sidecar.patch_error.is_none() {
             return EvidenceOutcome {
                 width: request.width,

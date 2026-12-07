@@ -91,8 +91,6 @@ impl SlotScript {
         if stopped {
             let runtime_generation = self.runtime_generation;
             match script_stop {
-                // The runtime ended the run itself: a failed card, not a
-                // stop the script asked for.
                 Some(crate::surface::ScriptStopReceipt {
                     tick,
                     reason,

@@ -215,7 +215,6 @@ impl QuestEvidenceLive {
                         return;
                     }
                 }
-                // mainland_hop leaves side icons tutorial-locked until a cold login.
                 self.phase = 2;
             }
             2 => {}

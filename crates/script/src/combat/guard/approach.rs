@@ -38,8 +38,6 @@ impl GuardRoute<'_> {
     /// nearest tile on the player's level within the drift bound. `None` when
     /// the nearest matches are ambiguous.
     fn nearest_leg(self, here: WorldTile) -> Option<(usize, usize)> {
-        // The R289 walk can land up to four tiles from the retained leg.
-        // A nearby match only guides upkeep; it does not authorize movement.
         const MAX_DRIFT: u32 = 4;
         let mut closest: Option<((u32, u32), usize, usize)> = None;
         let mut ambiguous = false;

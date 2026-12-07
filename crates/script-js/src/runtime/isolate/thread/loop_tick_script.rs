@@ -36,8 +36,6 @@ impl LoopState {
             teardown,
         };
         if execution_halted(heap_latch, teardown) || frame.seat_page.is_some() {
-            // A callback or operator action claimed this execution: no later user phase may start
-            // through that boundary. A seat page runs no pump, listener, loop or runner.
             return Ok(());
         }
         if frame.wait_only {
@@ -68,8 +66,6 @@ impl LoopState {
     /// and the runner's poll.
     fn settle_script_phases(&mut self, frame: &mut TickFrame, result: &mut Result<(), JsError>) {
         if !execution_halted(&self.heap_latch, &self.teardown) {
-            // Keep execution ownership through remaining V8 phases; Pause/watchdog and this
-            // thread's cancel serialize on the teardown mutex.
             let drained =
                 call_interruptible(&mut self.runtime, &self.teardown, Runtime::checkpoint);
             if result.is_ok() {
@@ -77,7 +73,6 @@ impl LoopState {
             }
         }
         if !execution_halted(&self.heap_latch, &self.teardown) {
-            // A machine callback whose promise the pump settled resumes its row in this tick.
             let heap_latch = &self.heap_latch;
             let teardown = &self.teardown;
             let stepped = &frame.stepped;
@@ -98,8 +93,6 @@ impl LoopState {
             self.settle_machine_waits(frame);
         }
         if frame.seat_page.is_none() && !execution_halted(&self.heap_latch, &self.teardown) {
-            // A loop that finished in the drain frees the
-            // single-flight for the next tick.
             let settled = self
                 .runner
                 .poll(&mut self.runtime, &self.out, frame.n, frame.generation);
@@ -164,7 +157,6 @@ impl LoopState {
         } else {
             0
         };
-        // Encode here and send after `finish_tick`; a heap limit there forwards nothing queued.
         let batch = self.encode_tick_batch(&frame, taken, lineages, &mut dropped);
         let script_paint =
             self.clean_stop.is_none() && (!self.compat || compat_may_paint(&self.runner));
@@ -193,8 +185,6 @@ impl LoopState {
         let was_cut = interrupt.is_some_and(|interrupt| interrupt.consumed);
         self.send_tick_batch(&frame, batch, dropped, result_error, was_cut);
         report_interrupted_execution(&self.runtime, interrupt, &self.out, n, generation);
-        // The script's own stop retires the run at a later tick boundary, after its
-        // `finally` blocks ran and the host took what they queued.
         if let Some(reason) = stop {
             note_clean_stop(&mut self.clean_stop, &mut self.runner, reason);
         }
@@ -373,8 +363,6 @@ impl LoopState {
         let _ = self
             .out
             .send(ThreadMsg::Log(format!("slow tick {n}: {elapsed:?}")));
-        // Skip stale queued ticks but complete the tick that produced diagnostics; a
-        // separate acknowledgement clears the newest skipped host tick.
         let mut window = self
             .pending
             .iter()

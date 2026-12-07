@@ -48,7 +48,6 @@ fn real_revision_377_routes_and_transports() {
         inv: [(995, 30)].into_iter().collect(),
         ..WorldState::empty()
     };
-    // This smoke isolates collision/transport connectivity, not account safety.
     let options = FindOptions {
         zones: nav_planner::zones::ZoneExempt::all(),
         ..Default::default()
@@ -104,8 +103,6 @@ fn real_revision_377_routes_and_transports() {
         })
         .count();
     assert!(doors > 0, "real Lumbridge door crossings");
-    // m50_50.jm2 places loc_1530 at 34,7 with angle 0; doors.loc
-    // and the generic door_closed handler prove the 1530 -> 1531 swap.
     let mut door_routes = Vec::new();
     for (from, to) in [
         (tile(3233, 3207, 0), tile(3234, 3207, 0)),

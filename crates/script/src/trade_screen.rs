@@ -16,25 +16,6 @@ pub const TRADE_CONFIRM_WAIT_MS: u64 = 8_000;
 /// Load: how long a closed screen must stay closed to count as settled.
 pub const TRADE_CLOSE_DEBOUNCE_MS: u64 = 600;
 
-// The two accept waits below, and the close grace in `quester/families/partner.rs`,
-// are policy budgets for the partner bot's input, not content constants: the
-// engine does not bound when the other account clicks. Each is at least the
-// maximum observed on the real engine plus one margin, stated once for all
-// three: margin = 4 ticks (2.4 s), two more exchanges of the two-tick length an
-// exchange takes (the partner's click, then the server cycle that applies it).
-// A value that already covers maximum + margin stays; a larger one only delays
-// the failure of a trade that is stuck. Ticks on which either account is held
-// are not counted (`EligibleClock` in `partner.rs`), so a hold is not a slow
-// partner.
-//
-// Measurement (Engine L, `host.quester-partner-trade`, 12 paired trades, 24 sides,
-// 1-minute host load 5 to 46 on 32 cores; the table and runs are
-// `/Volumes/dev-scratch/274bot-evidence/TRADE-CONFIRM-SCREEN/r2/measure-table.md`):
-// after our offer accept the confirm screen shows on the observed tick that is 1
-// or 2 ticks later (maximum 2); after our final accept the screen is first seen
-// closed 1 or 2 ticks later (maximum 2), and 3 once the one-tick debounce is
-// counted (maximum 3).
-
 /// Native: policy budget, in observed game ticks, for the partner's offer accept
 /// to open the confirm screen after our own offer accept. Observed maximum 2,
 /// plus the margin of 4, is 6; 9 covers it.

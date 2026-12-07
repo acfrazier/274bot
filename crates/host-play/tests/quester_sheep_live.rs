@@ -635,8 +635,6 @@ fn build_case() -> Result<SheepCase, String> {
     if identity.varp != "sheep" {
         return Err("selected Sheep identity differs from the canonical fresh seed".into());
     }
-    // Sheep's unchanged Path uses quest-tab colour at stage zero, without a
-    // varp hint. Use the same explicit fresh-stage builder as the Cook cell.
     let mut scenario = scenario::quester_stage(
         "live-quester-sheep-bank-loop",
         "Sheep Shearer",

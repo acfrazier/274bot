@@ -368,8 +368,6 @@ fn emit_merged(
         let end = schedule.path.interval_end_tick(row)?;
         return add_row_events(events, row, (kind, hit, rate), start, end);
     }
-    // At most one attack per interval over the union; a member that records
-    // combat only on a hit makes every one of those slots a damage roll.
     let hit = if merged.on_hit_only {
         HitChance::ceil_from(1.0)
     } else {

@@ -170,9 +170,6 @@ impl SlotArm {
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")
             ))]
-            // A policy row cannot send a logout, so it does not void the
-            // owned File logout record. A running File VM toggles
-            // ScriptNeedsSession across its own relog.
             if !matches!(
                 row,
                 Intent::ScriptNeedsSession(_)
@@ -298,9 +295,6 @@ impl SlotArm {
     /// Mirror a durable Cure poison write onto this arm. The next frame
     /// the slot observes posts the new policy to its script.
     pub fn set_cure_poison(&self, policy: vault::CurePoison) {
-        // The vault-to-policy conversion lives here, in the crate that
-        // owns both the profile row and the mirror; the script enum
-        // itself carries only the byte encoding.
         let policy = match policy {
             vault::CurePoison::WhenNeeded => script::survival::CurePoison::WhenNeeded,
             vault::CurePoison::Always => script::survival::CurePoison::Always,

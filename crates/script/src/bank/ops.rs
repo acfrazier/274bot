@@ -139,8 +139,6 @@ pub fn deposit_content_refusal(message: &str) -> Option<DepositFailure> {
     }
 }
 
-// --- borrowed row ----------------------------------------------------------
-
 pub trait BankRow {
     fn id(&self) -> i32;
     fn count(&self) -> i32;
@@ -200,8 +198,6 @@ impl BankRow for ItemView {
         Some(self.def.stackable)
     }
 }
-
-// --- identity --------------------------------------------------------------
 
 /// JS `a.toLowerCase() === b.toLowerCase()` without allocating for ASCII.
 pub fn same_name(a: &str, b: &str) -> bool {
@@ -375,8 +371,6 @@ fn contains_all(label: &str) -> bool {
         window == ['a', 'l', 'l']
     })
 }
-
-// --- note mode -------------------------------------------------------------
 
 /// The withdraw mode a caller asked for in one open bank session.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -69,9 +69,6 @@ const UNBOUNDED_CALLS: &[&str] = &[
 const ITERATOR_SUFFIXES: &[&str] = &["iter", "iter_mut", "into_iter", "enumerate"];
 const VM_REGISTRATIONS: &[&str] = &["create_function", "create_function_mut"];
 
-// ---------------------------------------------------------------------------
-// Sources
-
 struct SourceFile {
     name: String,
     text: String,
@@ -121,9 +118,6 @@ fn crate_sources() -> BTreeMap<String, String> {
     walk(&root, &root, &mut out);
     out
 }
-
-// ---------------------------------------------------------------------------
-// The census model
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Row {
@@ -539,9 +533,6 @@ impl Census {
             }
             self.edges.insert(key, calls);
         }
-        // Rule T3: every function that a binding reaches, other than a
-        // binding or a Host method, is a conversion helper of the convert/
-        // modules.
         for key in &self.reach.clone() {
             let function = &self.functions[key];
             if !bindings.contains(key)
@@ -728,8 +719,6 @@ impl Census {
                 ));
             }
             if is_host_method {
-                // A Host method is the one place that calls the run state; T5
-                // lists each such call and the seat client call behind it.
                 self.core_paths.insert(format!("host {key} -> .{method}"));
                 self.record_seat_calls(method);
                 continue;
@@ -778,8 +767,6 @@ impl Census {
                 "numeric: `{key}` reads a Rust number with `{generic}`"
             ));
         }
-        // A call of the function itself stays an edge: rule T3 refuses it as
-        // a cycle.
         callees
     }
 
@@ -813,8 +800,6 @@ impl Census {
                 "numeric: `{key}` uses the `FromLua` conversion of mlua"
             ));
         }
-        // Rule T3: a `use` alias of a crate item outside the binding
-        // directory is a call outside it under another name.
         if let Some(import) = self.imports.get(&path[0]) {
             let crate_outside = import.first().is_some_and(|first| first == "crate")
                 && import.get(1).is_none_or(|second| second != "bindings");
@@ -836,7 +821,6 @@ impl Census {
         if rest.is_empty() {
             return;
         }
-        // `convert::name` inside the binding directory.
         if rest.len() == 2 && rest[0] == "convert" {
             match self.free.get(&rest[1]) {
                 Some(name) => {
@@ -875,7 +859,6 @@ impl Census {
                 }
                 Some(_) => self.violation(format!("T4: `{key}` names the Host method `{pair}`")),
                 None => {
-                    // A trait method of a crate type, such as `Out::from`.
                     if let Some(keys) = self.methods.get(name) {
                         callees.extend(
                             keys.iter()
@@ -1023,7 +1006,6 @@ impl<'ast> Visit<'ast> for HostUses {
     fn visit_expr_closure(&mut self, closure: &'ast syn::ExprClosure) {
         let mut inner = HostUses::default();
         inner.visit_expr(&closure.body);
-        // A closure that captures the host is a second holder of it.
         self.total += (inner.total + inner.fields.len()) * 2;
         self.receivers.extend(inner.receivers);
         self.fields.extend(inner.fields);
@@ -1164,7 +1146,6 @@ impl<'ast> Visit<'ast> for References {
 impl References {
     fn visit_argument(&mut self, argument: &syn::Expr) {
         if let syn::Expr::Closure(closure) = argument {
-            // A closure passed to a path call is never rooted at a parameter.
             self.closure_roots.push(None);
             self.visit_expr(&closure.body);
         } else {
@@ -1172,9 +1153,6 @@ impl References {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Crate-wide rules: C9 registration, T7, T11
 
 /// Rule C9 (ADR 0023 item 30) and the numeric registration of round 5: a
 /// closure that the crate gives to `mlua` returns `Ok` on every path and
@@ -1390,8 +1368,6 @@ fn crate_shape_violations(files: &[SourceFile]) -> Vec<String> {
             ..Default::default()
         };
         if file.name == "lib.rs" {
-            // The one recorded exception: `#[expect(unsafe_code)]` on
-            // `mod single_step` (ADR 0023 item 15).
             for item in &file.ast.items {
                 match item {
                     syn::Item::Mod(module) if module.ident == "single_step" => {}
@@ -1432,8 +1408,6 @@ fn without_reference(expr: &syn::Expr) -> &syn::Expr {
 
 impl<'ast> Visit<'ast> for LuauSources {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
-        // A `#[cfg(test)]` module is no product source: its chunks never
-        // reach a run.
         let test_only = module.attrs.iter().any(|attribute| {
             attribute.meta.to_token_stream_string().replace(' ', "") == "cfg(test)"
         });
@@ -1471,7 +1445,6 @@ impl<'ast> Visit<'ast> for LuauSources {
         if method == "load" || method == "compile" {
             let argument = call.args.first().map(without_reference);
             let allowed = match (method.as_str(), argument) {
-                // The bytecode of the card's source, or an atomic load.
                 ("load", Some(syn::Expr::Path(path))) => {
                     if let Some(index) = PRELUDE_NAMES.iter().position(|name| {
                         path.path
@@ -1539,9 +1512,6 @@ fn luau_source_violations(files: &[SourceFile]) -> Vec<String> {
     }
     violations
 }
-
-// ---------------------------------------------------------------------------
-// Running the census on the crate
 
 struct Sources {
     bindings: Vec<SourceFile>,
@@ -1625,7 +1595,6 @@ fn the_bindings_pass_the_census() {
         );
     }
 
-    // Rule T5: each core path and each host call is a visible line.
     let mut lines = census.host_calls.iter().cloned().collect::<Vec<_>>();
     lines.extend(census.core_paths.iter().cloned());
     let mut text = String::from(
@@ -1714,8 +1683,6 @@ impl LiveTestReach<'_> {
     fn visit_macro_arguments(&mut self, mac: &syn::Macro) {
         use syn::parse::Parser;
 
-        // format! and the assertion macros take comma-separated expressions.
-        // Their tokens are not visited by syn's default visitor.
         let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
         if let Ok(arguments) = parser.parse2(mac.tokens.clone()) {
             for argument in &arguments {
@@ -1743,9 +1710,7 @@ impl<'ast> Visit<'ast> for LiveTestReach<'_> {
         self.visit_macro_arguments(mac);
     }
 
-    fn visit_item(&mut self, _item: &'ast syn::Item) {
-        // A nested declaration does not run merely because its parent runs.
-    }
+    fn visit_item(&mut self, _item: &'ast syn::Item) {}
 }
 
 fn selected_test_reaches(source: &str, test_name: &str, invocation: &str) -> Result<bool, String> {
@@ -1944,7 +1909,6 @@ fn parse_exceptions(text: &str) -> BTreeMap<String, String> {
     exceptions
 }
 
-// These NativeApi requests remain explicitly T6-open rather than claiming an exception or live cell.
 const OPEN_T6_BINDINGS: &[&str] = &[
     "settings.str",
     "settings.num",
@@ -2381,9 +2345,6 @@ fn the_prelude_is_the_only_luau_source() {
 
 #[test]
 fn the_prelude_names_no_api_member() {
-    // The prelude's text lives in two files: the head in `prelude_head.luau`
-    // at the crate root and the finish in `src/prelude.rs`. Both are the
-    // prelude, so neither may name an API member.
     let prelude = read(&crate_dir().join("src/prelude.rs"));
     let head = read(&crate_dir().join("prelude_head.luau"));
     let preludes = [prelude, head];
@@ -2393,8 +2354,6 @@ fn the_prelude_names_no_api_member() {
             "rule T9: the prelude names the API table"
         );
     }
-    // The prelude may use a group name as an ordinary word (`status` is a
-    // local of the wrappers); it must never index a table by it.
     for member in script_luau::api_members() {
         if let Some((group, _)) = member.path.split_once('.') {
             for prelude in &preludes {
@@ -2479,8 +2438,6 @@ fn the_size_stays_within_its_baseline() {
     for (name, value) in measured {
         println!("thinness: {name} = {value}");
     }
-    // The ratchet keys are the three of `design-r3.md` 7.4 rule T10; the
-    // other lines are printed for the report.
     let ratcheted = [
         "mean_binding_lines",
         "convert_lines",
@@ -2541,9 +2498,6 @@ fn function_lines(text: &str, name: &str) -> usize {
     let end = body.find("\n}\n").map_or(body.len(), |end| end + 2);
     body[..end].lines().count()
 }
-
-// ---------------------------------------------------------------------------
-// Negative fixtures: each must be refused.
 
 struct Fixture {
     name: &'static str,
@@ -2751,14 +2705,11 @@ fn the_census_refuses_every_negative_fixture() {
         let sources = fixture_sources(fixture);
         let census = run_census(&sources);
         let mut violations = census.violations.clone();
-        // Rule T5 compares the reached core paths with the checked-in file.
         for line in &census.core_paths {
             if !blessed.lines().any(|blessed| blessed == line) {
                 violations.push(format!("T5: `{line}` is not in core-paths.txt"));
             }
         }
-        // Fixture 16 passes the host's value, not the host; the helper that
-        // names `Host` must still be refused.
         let expected = if fixture.name.starts_with("16:") {
             "takes the host but is no binding"
         } else {

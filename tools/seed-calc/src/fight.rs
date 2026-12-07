@@ -584,7 +584,6 @@ fn events(model: Model) -> Result<(Vec<Event>, u32), FightError> {
     let mut events = Vec::new();
     let start = u32::from(model.npc_first_tick > 0);
     for tick in start..period + start {
-        // NPC queues run before NPC attacks. A killing queued melee hit cancels that NPC's attack.
         for (due, player, maximum, chance) in [
             (
                 tick % u32::from(model.player_interval) == 1,
@@ -653,7 +652,7 @@ fn solve(model: Model, sequential_kills: u8) -> Result<Outcome, FightError> {
                         if event.player && damage >= npc {
                             win += event.positive * remaining_wins[hp];
                             length += event.positive * remaining_lengths[hp];
-                        } else if !event.player && damage >= hp { /* Death is absorbing. */
+                        } else if !event.player && damage >= hp {
                         } else {
                             let child = if event.player {
                                 index(hp, npc - damage, next)
@@ -667,7 +666,6 @@ fn solve(model: Model, sequential_kills: u8) -> Result<Outcome, FightError> {
                     b_win[phase] = win;
                     b_length[phase] = length;
                 }
-                // Compose all phase equations and solve the one remaining zero-damage loop.
                 let mut win = 0.0;
                 let mut length = 0.0;
                 let mut weight = 1.0;
@@ -688,7 +686,6 @@ fn solve(model: Model, sequential_kills: u8) -> Result<Outcome, FightError> {
                 }
             }
         }
-        // A new encounter resets both clocks, not the player's remaining HP.
         for hp in 1..=usize::from(model.player_hp) {
             let start = index(hp, usize::from(model.npc_hp), 0);
             remaining_wins[hp] = wins[start];
@@ -710,7 +707,6 @@ mod tests {
     use super::*;
     #[test]
     fn inclusive_roll_hand_cases() {
-        // A=3,D=1 has 5 successful pairs among 8. A=1,D=3 has 1 among 8.
         assert_eq!(hit_chance(3, 1), 5.0 / 8.0);
         assert_eq!(hit_chance(1, 3), 1.0 / 8.0);
         assert_eq!(hit_chance(2, 2), 3.0 / 9.0);
@@ -761,7 +757,6 @@ mod tests {
             let mut cycle = 0;
             'fight: loop {
                 for event in &events {
-                    // Independent accuracy and uniform damage draws, not the DP's compressed probabilities.
                     let chance = if event.player {
                         model.player_chance
                     } else {
@@ -1073,7 +1068,6 @@ mod tests {
         ] {
             let exact = solve(model, 1).unwrap();
             let sampled = monte_carlo(model);
-            // 0.006 absolute probability and 0.25 tick tolerances, 200,000 deterministic trials per case.
             assert!(
                 (exact.win_probability - sampled.win_probability).abs() < 0.006,
                 "{exact:?} {sampled:?}"
@@ -1394,7 +1388,6 @@ mod tests {
         assert!(result.minimum.is_some());
         assert!(result.selected_food_count.is_some());
 
-        // 377 abyssal whip has tab: None in weapon_styles; verify style validation uses style_bonus.
         let whip = Weapon {
             id: Some(4151),
             config: "abyssal_whip".into(),
@@ -1445,7 +1438,6 @@ mod tests {
             sequential_kills: 1,
         };
 
-        // 377 facts with 289 tables (shared NPC id 95) must fail closed.
         let err = calculate(
             &make_query(Selector::Id(95), facts_377.clone()),
             &tables_289,
@@ -1457,7 +1449,6 @@ mod tests {
             "{err}"
         );
 
-        // 377 facts with 289 tables (377-only NPC) must also report revision mismatch.
         let err = calculate(
             &make_query(Selector::Name("slayer_rockslug".into()), facts_377.clone()),
             &tables_289,
@@ -1469,7 +1460,6 @@ mod tests {
             "{err}"
         );
 
-        // 289 facts with 377 tables must fail closed.
         let err = calculate(
             &make_query(Selector::Id(95), facts_289.clone()),
             &tables_377,
@@ -1481,7 +1471,6 @@ mod tests {
             "{err}"
         );
 
-        // Unsupported revision (274) must fail closed for both 289 and 377.
         let err = calculate(
             &make_query(Selector::Id(95), facts_274.clone()),
             &tables_377,

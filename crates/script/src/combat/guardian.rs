@@ -63,8 +63,6 @@ pub fn escape_reserve(tables: &CombatTables, npc_type: i32) -> Option<EscapeRese
         .filter_map(|style| select::facts::npc_style_max_hit(row, style))
         .max()
         .or_else(|| {
-            // The golem's attack handler is bespoke, so the generic facts say
-            // nothing about it: its two styles come from its own stats.
             let golem = FightEvent::of_npc_type(usize::try_from(npc_type).ok()?)
                 == Some(FightEvent::RockGolem);
             if golem {
@@ -118,9 +116,6 @@ pub fn fight_request(
         allow: Allowances {
             prayer: true,
             food: true,
-            // Cures run through the shared core's cure policy, not this flag:
-            // it gates boosts, prayer sips and antifire, none of which Fight
-            // consumes.
             potions: false,
             equipment: false,
             retaliate_toggle: true,
@@ -463,9 +458,6 @@ impl Inner {
     }
 
     fn revoke(&mut self, cancel: FightCancel) {
-        // The lock end leaves before the guard or the core is dropped, in every
-        // state: the Guardian's own walk after a Pause or a Stop waits for the
-        // bite the child had admitted.
         self.export_lock();
         if let State::Fighting(handle) = &self.state {
             self.prayers = handle.prayer_cleanup();
@@ -495,8 +487,6 @@ impl Inner {
             self.ticks = self.ticks.saturating_add(1);
         }
         if !online {
-            // A held or lost session: nothing is sent. The Guardian decides
-            // what its next tick does about the child.
             return;
         }
         match &self.state {
@@ -511,7 +501,6 @@ impl Inner {
     /// priced is Flee, and no attack goes out on trust.
     fn admit(&mut self, cx: &mut ActionContext<'_>, first: u64) {
         let Some(frame) = Frame::borrow(cx.snapshot()) else {
-            // An incomplete frame waits one observation, no longer.
             if cx.evidence().tick > first {
                 self.finish(FightOutcome::FleeRequired(FightReason::UnknownFacts));
             }
@@ -558,11 +547,6 @@ impl Inner {
         let Some(frame) = Frame::borrow(cx.snapshot()) else {
             return;
         };
-        // Every observation prices the walk the escape would take from here,
-        // over the live scene: a wall or a door that changed, or another first
-        // candidate once the player moved, is priced before the next attack. A
-        // walk that cannot be priced prices zero, and the core hands over
-        // before any attack goes out.
         self.walk = escape::escape_walk(&self.offer.escape, &frame);
         handle.set_escape_walk(self.walk.map_or(0, |walk| walk.ticks));
         let in_view = frame.npcs.iter().any(|npc| {

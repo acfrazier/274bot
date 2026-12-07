@@ -209,6 +209,3 @@ pub struct CompiledStartInputs {
     pub banks: Arc<api::named_banks::NamedBankFacts>,
     pub nav: Option<nav_planner::contract::NavLease>,
 }
-
-// `pub(crate)`: the process host-log sink installs once, so the slot
-// tests capture their finish line through this module's one sink.

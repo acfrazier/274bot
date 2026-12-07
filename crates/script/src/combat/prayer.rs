@@ -383,7 +383,6 @@ impl ClearPrayers {
         &mut self,
         cx: &ActionContext<'_>,
     ) -> Option<(EvidenceStamp, PrayerObservation)> {
-        // An absent getter is not evidence that all prayers are off.
         let varps = cx.snapshot().varps()?;
         let stamp = varps.stamp;
         if self.last_observation == Some(stamp) {
@@ -537,8 +536,5 @@ impl NativeMachine for ClearPrayers {
         }
     }
 
-    fn cancel(&mut self) {
-        // Revoking the NativeActions owner is sufficient; cleanup has no
-        // compensating click to emit.
-    }
+    fn cancel(&mut self) {}
 }

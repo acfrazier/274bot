@@ -114,8 +114,6 @@ pub(super) fn finish_tick(
             (tick.script_paint, !tick.suppress_user_callbacks),
         )
     });
-    // V8 can return the value before its microtask checkpoint reaches the heap limit, so the latch
-    // decides, not the result.
     if runtime.heap_exhausted() {
         return None;
     }
@@ -138,8 +136,6 @@ pub(super) fn finish_tick(
     let stop = requested_stop(runtime);
     let (script_finish_error, finish_microtask_error) =
         run_script_finish(runtime, tick.teardown, &stop);
-    // A `script.finish` listener at the heap limit fails the run it was
-    // ending: the caller retires the runtime.
     if runtime.heap_exhausted() {
         return None;
     }
@@ -322,7 +318,6 @@ pub(super) fn requested_stop(runtime: &mut Runtime) -> Option<(String, bool)> {
         crate::runtime::v8_runtime::scope!(scope, runtime);
         read_stop_request(scope)
     })?;
-    // Isolates may be reused for another Load after a clean stop.
     let _ = set_host_field(runtime, "requestFinishRequested", HostValue::Null);
     Some(requested)
 }

@@ -63,8 +63,6 @@ impl LoopState {
                     .work_generation
                     .load(std::sync::atomic::Ordering::Acquire)
         {
-            // The relogged session's first tick: frozen AutoRelogin resumes the script at
-            // ingame on scene 2.
             self.session_held = false;
             crate::machine::on_session_hold(false);
             sync_work_freeze(&mut self.work_frozen, self.paused);
@@ -111,7 +109,6 @@ impl LoopState {
         }
         let clean = self.clean_stop.as_mut()?;
         clean.ticks += 1;
-        // A seat page may have settled the loop's last wait since the last poll.
         self.runner
             .poll(&mut self.runtime, &self.out, frame.n, frame.generation);
         // rs2b0t `finishStop` once no loop is in flight. A tick has passed since
@@ -136,8 +133,6 @@ impl LoopState {
 
     /// Opens the tick's bounded execution; the tick's start and walk mark are taken once it has.
     fn tick_begin(&mut self, frame: &mut TickFrame) -> Option<Flow> {
-        // Pause intent and execution entry share a lock: either Pause terminates this active
-        // eval or the queued tick never enters V8.
         if !begin_interruptible_execution(&self.teardown, frame.n, frame.generation, Instant::now())
         {
             let _ = self.out.send(ThreadMsg::Work(WorkMsg::Completed {
@@ -163,13 +158,9 @@ impl LoopState {
     /// Records the tick for its listeners, delivers the held broker messages, dispatches the tick
     /// event, and sets the script's interrupt flag.
     fn tick_channel_events(&mut self, frame: &TickFrame) {
-        // Every shape records the tick first, so machine callbacks,
-        // listeners and waits all see this tick's number.
         if !frame.wait_only {
             record_tick(&mut self.runtime, frame.n);
         }
-        // Broker deliveries held since the last tick run in this bounded execution, one call
-        // each, before gameplay reads peers.
         if !frame.wait_only && self.clean_stop.is_none() {
             let events: Vec<ChannelEvent> = self.channel_events.drain(..).collect();
             for event in events {
@@ -184,12 +175,9 @@ impl LoopState {
             // (`producers.ts:58`).
             let events = serde_json::json!([{ "type": "tick", "payload": { "tick": frame.n } }]);
             let _ = call_interruptible(&mut self.runtime, &self.teardown, |runtime| {
-                // One argument: the event batch.
                 runtime.call_global::<()>("__rs2b0t_dispatch_native_events", (events,))
             });
         }
-        // A seat page dispatch runs no script phase: it neither
-        // samples the interrupt flag nor moves the tick's event signal.
         if frame.seat_page.is_none() {
             let script_interrupt = if execution_halted(&self.heap_latch, &self.teardown) {
                 false
@@ -230,14 +218,10 @@ impl LoopState {
         if !execution_halted(&self.heap_latch, &self.teardown) {
             self.step_machines(frame);
         }
-        // The heap limit ends the tick and the run. The tick reports
-        // nothing, not even its completion.
         if self.heap_latch.exhausted() {
             stop_on_heap_exhaustion(&mut self.runtime, &self.out, n, &self.teardown, &self.proof);
             return Some(Flow::Break);
         }
-        // A machine callback may absorb an interrupt; finish and cancel under the execution
-        // lock before returning, so it cannot leak into Resume or onStop.
         if machines_halted(&self.teardown) {
             let interrupt = finish_interruptible_execution(&mut self.runtime, &self.teardown);
             report_interrupted_execution(&self.runtime, interrupt, &self.out, n, generation);
@@ -254,7 +238,6 @@ impl LoopState {
             if let Some(diag) = observed.diagnostic {
                 let _ = self.out.send(ThreadMsg::Log(diag));
             }
-            // A machine callback may have absorbed join's terminate.
             if self.clean_stop.is_none() && !execution_halted(&self.heap_latch, &self.teardown) {
                 deliver_native_events(
                     &mut self.runtime,

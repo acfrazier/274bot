@@ -247,8 +247,6 @@ impl PrereqWalk {
     }
 
     fn refused(&mut self, cx: &ActionContext<'_>, refusal: PrereqRefusal) -> WalkReceipt {
-        // A relocation is its own end, not a refusal: the owner plans again from
-        // the new position.
         if let PrereqRefusal::Relocated(relocation) = &refusal {
             let mut receipt = self.receipt(cx, WalkEnd::Relocated(Arc::clone(relocation)));
             receipt.detail = Some(Arc::from(refusal.to_string()));
@@ -366,7 +364,6 @@ impl PrereqWalk {
     /// Walking phase: a native walk's receipt either settles the logical walk
     /// or hands it to the prerequisite run (`None` turns the loop again).
     fn after_walk(&mut self, mut receipt: WalkReceipt, cx: &ActionContext<'_>) -> Turn {
-        // The original admission fixes consent for the whole logical walk.
         if self.budget.re_issues == 0 && matches!(&self.original, OriginalWalk::Native(_)) {
             self.allow = receipt.prereq_allow.unwrap_or_default();
         }
@@ -477,8 +474,6 @@ impl PrereqWalk {
     ) -> Poll<Result<(), ActionError>> {
         let request = self.request(cx);
         let handle = std::task::ready!(begin_walk(actions, cx, request))?;
-        // A replan after a relocation is the owner's own bounded
-        // retry; it does not spend the prerequisite re-issue budget.
         if counted {
             self.budget.re_issues += 1;
         }

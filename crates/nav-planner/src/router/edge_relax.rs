@@ -70,9 +70,6 @@ pub(crate) fn edge_allowed<'a>(state: &WorldState, edge: impl EdgeFacts<'a>, rel
     }
 }
 
-// Backward reachability is an over-approximation. A charge downgrade can
-// supply a variant absent at departure; only forward resource labels decide
-// carried gates. Every gate remains exact except the selected relaxation.
 pub(crate) fn proof_edge_allowed<'a>(
     state: &WorldState,
     edge: impl EdgeFacts<'a>,
@@ -270,8 +267,6 @@ impl<'a> ReverseClosure<'a> {
         }
         let mut seen = HashSet::new();
         let mut queue = VecDeque::new();
-        // Cooperative proofs reserve once so a slice never grows or rehashes
-        // the full proof. Legacy calls retain the base's demand-driven storage.
         if cooperative_storage {
             seen.try_reserve(REVERSE_PROOF_BUDGET + 1)
                 .map_err(|_| SearchCursorError::Allocation)?;

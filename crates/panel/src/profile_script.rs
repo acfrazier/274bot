@@ -179,9 +179,6 @@ impl Session {
         {
             if let Some((root, result)) = self.scripts.take_catalog_import_update() {
                 if result.is_ok() {
-                    // The view takes the folder before its save is
-                    // submitted, so a save that fails at once (a refused
-                    // store) puts the saved folder back with its reason.
                     self.ui.script_catalog_last_dir = Some(root.clone());
                     let _ = self.persist_panel_serializable(&["script_catalog_last_dir"], &root);
                     self.rs2b0t_catalog_open = false;

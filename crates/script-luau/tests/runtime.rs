@@ -1133,10 +1133,6 @@ fn real_slot_progress_family_completion_survives_page_clear_before_resume() {
     );
 }
 
-// Ignored lab cell: these calls run through the production Luau factory,
-// installed prelude, single-step hook, allocator limit and tick dispatch.
-// Preparing inputs on the first tick keeps input construction out of the
-// measured tick without charging the 50 ms load budget for the fixture.
 const C8_REF_HEAD: &str = r#"
 local function get(t, k) return t[k] end
 local rep, find, match, gsub = get(string, "rep"), get(string, "find"), get(string, "match"), get(string, "gsub")
@@ -1174,9 +1170,6 @@ fn c8_ref_start(body: &str) -> Box<dyn SurfaceRun> {
 #[rustfmt::skip]
 #[ignore = "REF-only measured product-path cap cell; prints per-row timing, not a CI timing gate"]
 fn c8_product_cap_timing_on_reference_guest() {
-    // The worst-content native fixtures from LD1 r7, at the product guard's
-    // accepted boundary. The allocator-limited 8 MiB concat result is omitted:
-    // it can fail for heap size although its N_c guard admits the input.
     let caps = [
         ("find-plain-254417-1024", r#"local s = rep("a", 254417) local p = rep("a", 1023) .. "b" return function() return find(s, p, 1, true) end"#),
         ("find-plain-32K-8K", r#"local s = rep("a", 32768) local p = rep("a", 8191) .. "b" return function() return find(s, p, 1, true) end"#),
@@ -1221,8 +1214,6 @@ fn c8_product_cap_timing_on_reference_guest() {
     for (name, body) in caps {
         let mut timings = [0.0; 7];
         for ms in &mut timings {
-            // Each sample owns a new VM: large output buffers can otherwise
-            // accumulate until the independent 16 MiB heap latch trips.
             let mut run = c8_ref_start(body);
             let tick = 2;
             let start = std::time::Instant::now();
@@ -1235,8 +1226,6 @@ fn c8_product_cap_timing_on_reference_guest() {
         println!("C8_REF_CAP {name} min_ms={:.4} median_ms={:.4} max_ms={:.4} target_ms=10", timings[0], timings[3], timings[6]);
     }
 
-    // Numeric caps refuse the first input beyond their boundary, including
-    // the 8,001-argument case after Luau has expanded the arguments.
     let over = [
         ("find-subject-N_s-plus-1", r#"local s = rep("a", 254418) return function() return find(s, "a", 1, true) end"#, "N_s"),
         ("find-pattern-N_p-plus-1", r#"local p = rep("a", 257) return function() return find("a", p) end"#, "N_p"),
@@ -1269,8 +1258,6 @@ fn c8_product_cap_timing_on_reference_guest() {
 #[rustfmt::skip]
 #[ignore = "REF-only proportional C8 pattern-cap recheck; prints timing, not a CI timing gate"]
 fn c8_adjusted_pattern_caps_on_reference_guest() {
-    // L2b's first REF run exceeded 10 ms for these three rows. Recheck only
-    // their reduced boundaries, each in a fresh product VM.
     let caps = [
         ("pat-bracket-199088-16", r#"local s = rep("z", 199088) local p = "^[" .. rep("a", 10) .. "z]*X" assert(#p == 16) return function() return find(s, p) end"#),
         ("pat-dot-254417", r#"local s = rep("z", 254417) local p = "^.*X" return function() return find(s, p) end"#),
@@ -1294,8 +1281,6 @@ fn c8_adjusted_pattern_caps_on_reference_guest() {
 #[rustfmt::skip]
 #[ignore = "REF-only 10-sample final bracket cap recheck; prints each sample, not a CI timing gate"]
 fn c8_bracket_final_cap_on_reference_guest() {
-    // The bracket row is controlled by W_p: floor(W_p / 16) = 199088.
-    // Each sample owns a new product VM to exclude retained heap artifacts.
     let body = r#"local s = rep("z", 199088) local p = "^[" .. rep("a", 10) .. "z]*X" assert(#p == 16) return function() return find(s, p) end"#;
     let mut samples = [0.0_f64; 10];
     for (index, ms) in samples.iter_mut().enumerate() {
@@ -1414,10 +1399,6 @@ fn q8_real_slot_sample(
                             tx.send(()).expect("Q8 control still receiving starts");
                         }
                         let outcome = slot_tick(&mut guard, tick as u64, false);
-                        // HostPlay drains each seat batch before its next
-                        // observed tick; otherwise repeated LoopSettled rows
-                        // fill SeatClient's queue and manufacture an internal
-                        // failure unrelated to Stop latency.
                         let running = guard
                             .with_surface_run_for_test(|run| run.drain_seat_batches())
                             .is_some();
@@ -1439,9 +1420,6 @@ fn q8_real_slot_sample(
                     .recv()
                     .expect("every role entered its first tick");
             }
-            // The control thread arrives at a deterministic random phase of
-            // real dispatch work, as in the L2p proxy. The flag prevents an
-            // unfair second dispatch after Stop is already requested.
             std::thread::park_timeout(phase);
             let all_start = Instant::now();
             let mut wait = Duration::ZERO;
@@ -1540,8 +1518,6 @@ fn q8_real_slot_stop_all_on_reference_guest() {
         let samples = sample_override.unwrap_or(default_samples);
         assert!((1..=1000).contains(&samples), "bounded Q8 sample count");
         for (roles, pause) in [(1, false), (10, false), (1, true)] {
-            // A failed REF run may retain its completed rows. Advance the
-            // deterministic phases without remeasuring them on the retry.
             if resume_remainder
                 && (class == "reference-shape" || (class == "legal-loop" && roles == 1 && !pause))
             {

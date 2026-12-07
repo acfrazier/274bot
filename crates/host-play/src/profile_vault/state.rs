@@ -71,7 +71,6 @@ pub(super) fn join_rows(
             missing.len(), target.server(), target.server(),
         )));
     }
-    // A 0.3.0 create or delete could stop with a row but no credential.
     let orphans: Vec<_> = state
         .rows
         .iter()

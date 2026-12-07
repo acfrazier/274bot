@@ -29,10 +29,6 @@ pub(super) struct PaintChromeShapes {
 
 #[derive(Default)]
 pub(super) struct ChromeState {
-    // Every paint store lives in the V8 heap: the singleton in `chrome_store`,
-    // other owners in the `WeakMap`, so the isolate's heap cap bounds them.
-    // Host paint selections wait here until the next chrome call can reach a
-    // handle scope.
     pub(super) pending_store: Vec<(String, String)>,
     pub(super) reset_instance_stores: bool,
     pub(super) dock_h: i32,

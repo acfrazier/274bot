@@ -52,7 +52,6 @@ fn live_inputs() -> Result<LiveInputs, String> {
     );
     assert_eq!(env::var("BOT_NAV_BUILD").as_deref(), Ok("skip"));
     assert_eq!(env::var("BOT_CPU").as_deref(), Ok("1"));
-    // These ignored LIVE cases run serially in their own test process.
     if env::var_os("BOT_LIVE_NAME_PREFIX").is_none() {
         env::set_var("BOT_LIVE_NAME_PREFIX", "mc");
     }
@@ -68,8 +67,6 @@ fn live_inputs() -> Result<LiveInputs, String> {
         .canonicalize()
         .map_err(|error| format!("evidence directory: {error}"))?;
 
-    // The caller owns throwaway isolation: accept any supplied HOME and only
-    // require the copied decoded cache beneath it.
     let home = PathBuf::from(env::var_os("HOME").ok_or("throwaway HOME is required")?);
     let home = home
         .canonicalize()
@@ -196,9 +193,6 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 focused: None,
             })
             .is_ok_and(|route| {
-                // A nearby tile can require a long detour around the castle.
-                // Keep the real walk within the unchanged 60-second await
-                // budget, without transports or a deadline-only false result.
                 matches!(
                     route.route.legs.as_slice(),
                     [nav_planner::router::Leg::Walk { tiles }] if tiles.len() <= 48
@@ -643,7 +637,6 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
     )?;
     capture(&session, &dir, &stamp, "01-armed", &before)?;
 
-    // Both controls enter through the production GameInput command path.
     for (label, button, x, y) in [
         ("02-tab-control", 1, 600, 190),
         ("02-right-click-control", 2, 256, 180),
@@ -716,7 +709,6 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    // With the world menu still open, this off-row click also walks on minimap.
     send_minimap_click(&mut session)?;
     if pause_owner {
         let deadline = Instant::now() + TERMINAL_WAIT;
@@ -849,8 +841,6 @@ fn scene_candidate_points(proof: &serde_json::Value, target: &str) -> Vec<(i32, 
     boxes.sort_by_key(|&(x0, x1, y0, y1)| std::cmp::Reverse((x1 - x0) * (y1 - y0)));
     let mut points = Vec::new();
     for (x0, x1, y0, y1) in boxes {
-        // Projection boxes contain empty space as well as model triangles.
-        // Try body points, prioritizing the largest visible actor.
         for dy in [1, 2, 3] {
             for dx in [1, 2, 3] {
                 points.push((x0 + (x1 - x0) * dx / 4, y0 + (y1 - y0) * dy / 4));
@@ -886,8 +876,6 @@ fn run_scene_target_capture(target: &str) -> Result<(), String> {
             hovered["nav"]["user_move_intent_seq"],
             before["nav"]["user_move_intent_seq"]
         );
-        // Right-click freezes the actual model/loc pick. Read the open menu
-        // after a server observation, not stale rows from the previous hover.
         send_click(&mut session, 2, x, y)?;
         hover_frame(&mut session, x, y)?;
         std::thread::sleep(Duration::from_millis(650));
@@ -902,7 +890,6 @@ fn run_scene_target_capture(target: &str) -> Result<(), String> {
             selected = Some((x, y, menu));
             break;
         }
-        // Mouse-out dismisses a rejected world menu without a human Down.
         hover_frame(&mut session, 750, 480)?;
         if Instant::now() >= deadline {
             break;
@@ -935,8 +922,6 @@ fn run_scene_target_capture(target: &str) -> Result<(), String> {
             })
         })
         .ok_or("selected actor/loc/conservative menu row")? as i32;
-    // These applet coordinates follow the client's 334px viewport placement,
-    // including its 21px clamp and 31px first-row baseline.
     let top = (y - 4).min(334 - (count * 15 + 21));
     send_click(&mut session, 1, x, top + 4 + 31 + (count - 1 - row) * 15)?;
     let after = wait_for_user_input(&mut session, &name)?;
@@ -974,9 +959,6 @@ fn run_pause_click_resume() -> Result<(), String> {
     let (mut session, name) = prepare_session(&inputs, false)?;
     let (stamp, dir) = prepare_evidence(&inputs, "panel-f2-pause-carry", &name)?;
 
-    // M5 control: a click while operator-paused increments host intent but
-    // does not cancel the carried compat walk. No snapshot is posted by this
-    // harness while Paused; the normal slot pump owns publication.
     let initial = player_tile(&session, &name)?;
     start_walk(&session, &name)?;
     let before_pause_click = wait_for_armed(&mut session, &name, initial)?;
@@ -1068,9 +1050,6 @@ fn run_pause_click_resume() -> Result<(), String> {
         &arrived_settled,
     )?;
 
-    // Grok's resume-then-click window: enqueue Resume, then send the actual
-    // panel capture click without an intervening UI pump. The carried walk's
-    // original request must receive one correlated UserInput terminal.
     stop_script(&mut session, &name);
     let second_initial = player_tile(&session, &name)?;
     start_walk(&session, &name)?;
@@ -1176,9 +1155,6 @@ fn run_group_capture() -> Result<(), String> {
         .and_then(host_play::Play::world)
         .ok_or("live navigation world")?;
     let (stamp, dir) = prepare_evidence(&inputs, "panel-group", &name)?;
-    // The seeded fountain tile is blocked in the map picker. Complete a
-    // short real script walk to its existing normalized standable selection
-    // before either group arm exists; no teleport or snapshot is fabricated.
     for member in [&name, &peer] {
         session.select(member);
         let here = player_tile(&session, member)?;
@@ -1364,8 +1340,6 @@ fn run_route_less_resilient(pause_owner: bool) {
         .play_for_test()
         .and_then(host_play::Play::world)
         .expect("the play world is available");
-    // A real blocked terrain target makes the normal baked → scene ladder
-    // enter a live walking phase with no host route.
     let destination = (12..=24)
         .flat_map(|distance| [(0, distance), (distance, 0), (0, -distance), (-distance, 0)])
         .map(|(dx, dz)| Tile {
@@ -1769,8 +1743,6 @@ fn live_gatherer_skill_sync_restart_through_panel_fleet_action() {
     session.core.set_play(None);
 }
 
-// ---- PANEL-STATE-GAP-1023: Stop retires script walks, a WalkTo walk stays ----
-
 #[cfg(feature = "js")]
 /// `name`'s row facts as the panel reads them, with the host's published
 /// walk destination and the player tile beside them.
@@ -1870,9 +1842,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     let (stamp, dir) = prepare_evidence(&inputs, "state-gap-stop", &walkers[0])?;
     let mut receipt = serde_json::Map::new();
 
-    // The seeded fountain tile is blocked in the map picker, so a WalkTo from
-    // it is refused. The WalkTo bot first completes a short real script walk
-    // to its normalized standable tile and stops that script.
     session.select(&manual);
     let fountain = player_tile(&session, &manual)?;
     let standable = session
@@ -1900,8 +1869,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
         },
     )?;
 
-    // Three script walks, each really under way: the route is armed, the
-    // bot has moved, and the host row publishes the destination.
     let starts: Vec<Tile> = walkers
         .iter()
         .map(|name| player_tile(&session, name))
@@ -1927,7 +1894,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
         },
     )?;
 
-    // One WalkTo walk on the fourth bot, which has no script.
     session.select(&manual);
     let here = player_tile(&session, &manual)?;
     let destination = reachable_destination(&world, here)?;
@@ -1946,7 +1912,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     receipt.insert("before_stop".into(), state_gap_receipts(&session, &names)?);
     println!("before Stop: {}", receipt["before_stop"]);
 
-    // Stop the three marked bots through the Fleet plan, as the button does.
     for name in &walkers {
         session.submit(
             frontend_core::OperatorCommand::SetMark(true),
@@ -1989,7 +1954,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     assert!(result.starts_with("Stop: done 3"), "{result}");
     receipt.insert("stop_result".into(), result.into());
 
-    // Check at once and again after the host has had time to publish more.
     for (label, wait) in [("after_stop", 0), ("after_stop_settled", 3)] {
         pump_for(&mut session, Duration::from_secs(wait));
         let rows = state_gap_receipts(&session, &names)?;
@@ -2005,14 +1969,12 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
         receipt.insert(label.into(), rows);
     }
 
-    // The WalkTo walk is still under way, so it still reads running.
     let walker = state_gap_receipt(&session, &manual)?;
     assert_eq!(walker["label"], "running", "{walker}");
     assert_eq!(walker["manual_walk"], true, "{walker}");
     assert_eq!(walker["script_walk"], false, "{walker}");
     assert_eq!(walker["script"], "idle", "{walker}");
 
-    // Focus, marks and filters never bring the three old labels back.
     for name in &walkers {
         session.select(name);
         pump_for(&mut session, Duration::from_millis(300));
@@ -2039,7 +2001,6 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     );
     session.fleet_model.set_filter_for_test("");
 
-    // Stop aimed at the WalkTo bot alone finds no script and leaves its walk.
     session.submit(
         frontend_core::OperatorCommand::SetMark(true),
         frontend_core::Targets::Profile(&manual),
@@ -2054,12 +2015,10 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     receipt.insert("manual_stop_refusal".into(), refusal.into());
     assert!(
         session.core.walk_route_armed(&manual) || {
-            // The walk may have just arrived; its label then reads idle.
             state_gap_receipt(&session, &manual)?["label"] == "idle"
         }
     );
 
-    // The WalkTo walk ends on its own and the label follows.
     pump_until(&mut session, "manual walk ends", WALK_WAIT, |session| {
         Ok(state_gap_receipt(session, &manual)?["label"] == "idle")
     })?;

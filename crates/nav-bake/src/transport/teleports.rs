@@ -13,7 +13,6 @@ pub(super) fn teleport_edges(
     match load_wilderness_rules(content_root) {
         Ok(rules) => graph.wilderness = rules,
         Err(_) => {
-            // Present-but-unparseable: do not emit an uncapped teleport layer.
             bump(skipped, SKIP_WILDERNESS_RULES, 1);
             return;
         }
@@ -160,7 +159,7 @@ pub(super) fn push_spell_teleport(
             z: coord.2,
             level: coord.0,
         },
-        loc_id: 0, // a spell button, not a loc/obj use
+        loc_id: 0,
         option: 0,
         ticks: SPELL_TELEPORT_TICKS,
         dir: None,
@@ -277,7 +276,7 @@ fn push_jewellery_block(
                 at: TELEPORT_PLACEHOLDER_AT,
                 to: *dest,
                 loc_id: obj_id,
-                option: 4, // Rub (opheld4)
+                option: 4,
                 ticks: JEWELLERY_TELEPORT_TICKS,
                 dir: None,
                 open_loc_id: None,

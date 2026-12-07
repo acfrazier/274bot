@@ -395,7 +395,6 @@ impl PanelFrameTimer {
 
 impl Drop for PanelFrameTimer {
     fn drop(&mut self) {
-        // Dropping the host timer records the frame time.
         let timer = panel_frame().take();
         drop(timer);
     }

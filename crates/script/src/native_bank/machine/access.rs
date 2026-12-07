@@ -166,15 +166,11 @@ fn click_object(
     access: &BankStandAccess,
     open_stage: u8,
 ) -> Result<Option<(i32, WorldTile)>, PhaseStep> {
-    // Another player can leave the final bank target open. Probe it before
-    // the opener, as ObjectOpen does.
     let Some((operation, candidate_id, candidate_tile, opening_first)) =
         object_target(cx, access, open_stage)
     else {
         return Err(PhaseStep::Pending);
     };
-    // A player-radius area and strict reachability keep the old
-    // `reachable_only` object probe.
     let Some(loc) = crate::quester::families::reach::choose_loc(
         cx,
         crate::quester::families::reach::LocQuery {
@@ -290,11 +286,7 @@ impl BankMachine {
         let teller = stand
             .as_ref()
             .is_some_and(|access| access.kind == AccessKind::Teller);
-        // A transfer verb re-opening through a teller goes to the dialogue only
-        // while the table is down.
         if teller && (is_open_stand || cx.snapshot().bank().is_none()) {
-            // The teller attempt counts only once its core sends a request
-            // (`NpcAccess` phase below), not when it starts.
             self.opened_from = None;
             self.deadline = None;
             self.phase = Phase::NpcAccess {
@@ -366,7 +358,6 @@ impl BankMachine {
                 Err(step) => return step,
             }
         };
-        // The opener's click (a chest lid) does not open the bank.
         self.opened_from = first_target.is_none().then(|| open_generation(cx));
         self.reopen_pending = false;
         self.phase = Phase::AwaitOpen { first_target };
@@ -432,11 +423,6 @@ impl BankMachine {
             sent: false,
         };
         let polled = crate::native::defer_budget(core.step(intent, &mut npc_cx));
-        // A request that the teller core actually emitted is this machine's
-        // open attempt. A wait without a banker or a budget denial sends
-        // nothing and records nothing. An object's dialogue follows a click
-        // that already recorded (or, for a chest lid, must not record) the
-        // attempt.
         if npc_cx.sent && dialogue == AccessDialogue::Teller && self.opened_from.is_none() {
             self.opened_from = Some(open_generation(cx));
         }
@@ -591,9 +577,6 @@ impl BankMachine {
                 self.phase = Phase::AwaitOpen { first_target: None };
                 return PhaseStep::Pending;
             }
-            // No access of this request is behind the gone modal (a transfer,
-            // or an open that adopted a modal left by an earlier session):
-            // access the stand now.
             return self.session_lost(cx, "bank closed before the item table loaded");
         }
         if self.deadline_reached(cx.evidence().tick) {
@@ -667,8 +650,6 @@ impl BankMachine {
         run: api::selected::RunKey,
     ) -> PhaseStep {
         let session = cx.snapshot().bank_session().map(|s| s.value);
-        // Logged out: no session to read; the replaced login settles it
-        // whatever the other facts say.
         let same_login = session.is_some() && cx.evidence().run == run;
         match ops::close_progress(
             ops::CloseFlags {

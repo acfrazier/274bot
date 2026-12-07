@@ -20,8 +20,6 @@ pub(super) fn commit_segment(
     let audit_snapshots = snapshot_audits(store, batch);
     let assignment_changes = super::assignment::durable_assignment_changes(store, batch);
 
-    // Applied in submission order in one commit, so the stores end with
-    // each profile's last value.
     let result = commit_batch(store, batch);
     if result.is_ok() {
         for (op, action, change) in &assignment_changes {

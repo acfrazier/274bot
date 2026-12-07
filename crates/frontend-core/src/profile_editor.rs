@@ -332,8 +332,6 @@ impl ProfileEditor {
         ) else {
             return Err(self.refuse("credentials: vault locked"));
         };
-        // A running slot learns the next-handshake settings once the write
-        // is durable, and its running script the clue duel partner.
         let live = prepared
             .rename_from
             .is_none()

@@ -169,8 +169,6 @@ pub(super) fn parse_proj(input: &Value) -> BankProj {
         style: string_field(input, "style"),
         weapon: string_field(input, "weapon"),
         ammo: string_field(input, "ammo"),
-        // Frozen `BankOpts.ammo` is the withdraw count; the ammo's name is
-        // the host's `ammoName()`.
         ammo_want: opt_i32(input, "ammo").unwrap_or(AMMO_WITHDRAW),
         spell: string_field(input, "spell"),
         keep_extra: strings(input, "keepExtra"),
@@ -363,10 +361,6 @@ pub(super) fn keep_names(proj: &BankProj, obs: &BankObservation) -> Vec<String> 
             keep.push(name.clone());
         }
     }
-    // Flask dose forms are not kept here: the card's own `keepExtra` names
-    // the dose forms it keeps (frozen `potionKeepNames`), so a part-used
-    // flask the card does not keep deposits and the flask stage draws the
-    // full form. Keeping every dose form here would strand the partial.
     keep
 }
 
@@ -418,8 +412,6 @@ pub(super) fn capture_plan(proj: &BankProj, obs: &BankObservation) -> Plan {
         if row.name.is_empty() || row.count <= 0 {
             continue;
         }
-        // Frozen `depositLoot`: noted items deposit by id even when the
-        // name is kept; everything not kept deposits by name.
         let is_kept = kept(&keep, &row.name);
         if !row.noted && is_kept {
             continue;

@@ -345,7 +345,6 @@ fn emit_value<'s>(
     let mut index = 0;
     let _dispatch = DispatchGuard::enter();
     loop {
-        // A runtime at its heap limit runs no more JavaScript.
         if crate::runtime::v8_runtime::heap_exhausted(scope) {
             return Err("event listeners skipped: heap exhausted".to_string());
         }

@@ -311,9 +311,6 @@ fn add_varbit_variables(
             return Err("varp and varbit names are ambiguous in selected content".into());
         }
         if raw.base_varp < 0 {
-            // Neither selected pack defines its base or bits (the R377
-            // server pack names varbits only), so it stays unavailable:
-            // a varbit seed or read by this name is refused, never guessed.
             continue;
         }
         let base = usize::try_from(raw.base_varp)

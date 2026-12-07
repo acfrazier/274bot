@@ -232,13 +232,9 @@ fn native_pack_rows<'a>(
         quest_statuses: snapshot
             .filter(|s| s.quest_statuses_available())
             .map(|_| rows.misc.quest_statuses.as_slice()),
-        // `None` = the shop side interface's player pack was not decoded: the
-        // Sell path fails closed rather than acting on an empty stand-in.
         shop_player: snapshot
             .filter(|s| s.shop().player_available)
             .map(|_| rows.items.shop_player_rows.as_slice()),
-        // Always decoded when a snapshot exists: empty means no Make TYPE_INV
-        // on the open main modal, not an unpublished field.
         main_make: snapshot.map(|_| rows.items.main_make_rows.as_slice()),
     }
 }

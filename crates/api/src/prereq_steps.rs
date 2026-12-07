@@ -375,9 +375,6 @@ impl PrereqCatalog {
         for journal in &journals {
             check_journal(journal)?;
         }
-        // A journal read also proves every window one of its rules proves
-        // (`for_journal` serves the same windows), so each rule's window is
-        // establishable too. A derived journal has an exact rule per stage.
         let establishable_windows = establishable_windows(&rows, &journals);
         Ok(Self {
             entries: Arc::new(PrereqEntries {

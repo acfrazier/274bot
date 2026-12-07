@@ -146,11 +146,7 @@ pub(in crate::quester::families) fn approach_goal(
     if let Some(goal) = approach_trigger_goal(cx, target, reachable) {
         return goal;
     }
-    // Operate: click once the NPC is operable from where the player stands, and until then walk
-    // to the stand beside it; the engine gives no safe early-click distance.
     let npc = Target::npc(target.npc);
-    // Keep the runner's explicit server-owned approach policy; the shared capability decides
-    // geometry.
     if local_approach && npc.reachable(cx.snapshot()) == Some(true) {
         return ApproachGoal {
             npc: target.tile,
@@ -199,8 +195,6 @@ pub(in crate::quester::families) fn approach_end_error(
     ActionError::Failed(Arc::from(text))
 }
 
-// Talk anchors constrain the player's initial approach only; same-type NPC
-// instances remain fungible, as in the subsequent Dialogue target lookup.
 pub(in crate::quester::families) fn locally_reachable(cx: &ActionContext<'_>, wanted: i32) -> bool {
     nearest_talk(cx, wanted)
         .is_some_and(|target| Target::npc(target.npc).steps(cx.snapshot()).is_some())

@@ -288,9 +288,6 @@ impl<Io> OperatorSession<Io> {
                     self.settings
                         .fail(watch.setting, save_failure_text(None, &error), now);
                     self.note_setting_failed(watch.setting, &error);
-                    // A reorder whose write failed shows the stored order
-                    // again, unless a newer reorder is still pending: it
-                    // carries the current order.
                     if watch.setting == Setting::ProfileOrder
                         && !matches!(
                             self.settings.status(Setting::ProfileOrder),
@@ -301,8 +298,6 @@ impl<Io> OperatorSession<Io> {
                     }
                     (
                         Settlement::Failed(CommandFailure::Failed(FailureKind::WriteFailed)),
-                        // The detail is bounded: what the operator must know
-                        // (the save may be stored) comes before the cause.
                         Some(if error.outcome_unknown() {
                             format!("{}: save outcome unknown: {error}", watch.what)
                         } else {

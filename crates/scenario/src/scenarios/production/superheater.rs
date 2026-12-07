@@ -233,8 +233,6 @@ fn superheater_seed_step(
                 cheat(c, &format!("setstat magic {SUPERHEAT_MAGIC}"));
                 cheat(c, &format!("setstat smithing {}", variant.smithing));
                 if matches!(staff, SuperheaterStaff::FireBattlestaff) {
-                    // Both selected content revisions require Attack 30 to
-                    // wield a Fire battlestaff (Magic 43 is seeded above).
                     cheat(c, "setstat attack 30");
                 }
                 cheat(c, &format!("givebank {} 1", variant.staff_alias));
@@ -526,8 +524,6 @@ fn superheater_watch_arms(
             },
         )
     };
-    // Nature ceiling is ordered after first cast XP/bar so empty-pack 0 cannot
-    // satisfy the at-most check before the first withdrawal.
     let nature_after_cast = if matches!(recipe, SuperheaterRecipe::Silver) {
         SUPERHEATER_NATURES_MIN - 1
     } else {

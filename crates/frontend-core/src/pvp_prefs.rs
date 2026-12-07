@@ -197,7 +197,6 @@ impl PvpSettingView {
         }
         self.adopt(core.pvp_start_fights());
         if outcome == Some(PvpWrite::Failed) {
-            // A cold store gave nothing to adopt: the failed value still goes.
             self.shown = self.saved;
         }
         outcome

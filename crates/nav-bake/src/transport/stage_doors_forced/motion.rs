@@ -289,8 +289,6 @@ impl Motion<'_> {
         self.price(distance)?;
         let from = self.here;
         self.relocate(to)?;
-        // agility_walk moves one tile at a time, along both axes that still
-        // have distance left. The destination is bounded by the world box.
         let mut at = from;
         while at != to {
             let delta = ((to.x - at.x).signum(), (to.z - at.z).signum());

@@ -122,7 +122,6 @@ impl HomeWait {
             .abs()
             .max((npc.z - plan.anchor.z).abs())
             .saturating_add(plan.wanderrange.max(0));
-        // One more tick observes the stop.
         let bound = u32::try_from(home).unwrap_or(0).saturating_add(1);
         Self {
             until: NonZeroU64::new(now.saturating_add(u64::from(bound)))

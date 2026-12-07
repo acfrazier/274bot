@@ -152,7 +152,6 @@ pub(super) fn dispatch_queued_interacts(
                 None => return,
                 Some(None) => {}
                 Some(Some(id)) => {
-                    // One root per dispatch, so `wrote` is this root's native send result.
                     let wrote = dispatch_script_interact_cached_scoped(
                         driver,
                         &frame.interact_context(snapshot, compatibility_work_scope),

@@ -392,9 +392,6 @@ pub(super) fn request_native_failure_capture(
     if live.native_failure_capture_requested {
         return;
     }
-    // A prerequisite terminal shot may have consumed its drain while the
-    // shared core was still pending. The native terminal decision gets a
-    // fresh bounded window, without extending the gameplay deadline.
     live.native_failure_capture_requested = true;
     live.drain_started = None;
     if let (Some(shots), Some(label)) = (shots, terminal_shot) {
@@ -450,8 +447,6 @@ pub(super) fn hold_script_terminal_shot(
             return hold_terminal_shot(live, Some(label), &owned);
         }
         (Some(shots), Some(label), _) => {
-            // The UI snapshots status before the live tick. Re-read after a
-            // native-core failure may have re-armed a previously written shot.
             owned = shots
                 .lock()
                 .expect("shots lock is never poisoned")
@@ -496,8 +491,6 @@ pub(super) fn hold_terminal_shot(
             TERMINAL_SHOT_DRAIN.as_secs(),
         ));
     }
-    // The frame the terminal status is first seen: the request may have
-    // landed after `pump_shots` ran, so the write needs another frame.
     live.drain_started.get_or_insert_with(Instant::now);
     Ok(true)
 }

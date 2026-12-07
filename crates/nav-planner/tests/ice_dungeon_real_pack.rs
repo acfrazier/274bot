@@ -17,8 +17,6 @@ fn ice_dungeon_ladder_and_blurite_share_the_raw_walk_surface() {
         z: 9551,
         level: 0,
     };
-    // This is deliberately geometry-only, not a product policy workaround.
-    // At combat 51, the ordinary ice-warrior zones correctly refuse transit.
     let options = FindOptions {
         zones: ZoneExempt::all(),
         ..FindOptions::default()

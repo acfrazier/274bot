@@ -122,8 +122,6 @@ impl TakeSettlement {
         if !ready_scene || evidence.run != self.dispatch_stamp.run {
             return self.finish(TakeOutcome::Cancelled);
         }
-        // Ignore pre-dispatch or out-of-order evidence. A same-tick snapshot
-        // after the dispatch sequence is valid for an immediate floor pickup.
         if !evidence.meets(self.dispatch_stamp)
             || evidence.tick < self.last_tick
             || (evidence.tick == self.last_tick && evidence.sequence < self.last_sequence)
@@ -133,8 +131,6 @@ impl TakeSettlement {
         self.last_tick = evidence.tick;
         self.last_sequence = evidence.sequence;
 
-        // OBJ_TAKEITEM updates inventory before removing the object. This must
-        // precede row-loss handling, including on the final fence edge.
         if let Some(pack_count) = pack_count.filter(|count| *count > self.pack_baseline) {
             return self.finish(TakeOutcome::Picked {
                 units: pack_count.saturating_sub(self.pack_baseline),
@@ -158,9 +154,6 @@ impl TakeSettlement {
         if ticks_after_dispatch < SETTLEMENT_TICKS {
             None
         } else {
-            // The fourth later edge is the final inventory fence. At that point an
-            // observed decrease is a penalty-free race; an unchanged positive row
-            // is a true failed key. Missing or changed evidence cancels neutrally.
             self.final_outcome(pack_count, identical_rows)
         }
     }

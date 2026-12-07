@@ -59,8 +59,6 @@ fn town_rows(ui: &Ui, session: &mut Session, map: &mut WalkMapRenderer, catalogu
         let anchor = town.anchor();
         search_hit_caption_into(&mut caption, town.name(), anchor.x, anchor.z, anchor.level);
         if ui.selectable(&caption) {
-            // Rows sit in a scrolling child, so the selectable
-            // does not close the popup itself.
             ui.close_current_popup();
             if session.select_picker_poi(town.index()) {
                 view::sync_view_from_model(&session.map_model);

@@ -20,25 +20,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-// m48_50.jm2 places willow loc 1308 (`pack/loc.pack:1309`) at local (16,34),
-// world (3088,3234). The stand is the clear land tile east of it (no loc, no
-// blocking flag), well inside the Gatherer's 32-tile radius.
 const GATHERER_STAND: WorldTile = WorldTile {
     x: 3089,
     z: 3234,
     level: 0,
 };
-// m48_50.jm2:4851 places willow loc 1308 (`pack/loc.pack:1309`) at local
-// (16,34), world (3088,3234). The work stand is one tile east.
 const GATHERER_WILLOW_TILE: WorldTile = WorldTile {
     x: 3088,
     z: 3234,
     level: 0,
 };
-// Draynor's bankbooth loc 2213 (`pack/loc.pack:2214`) is at local (19,42),
-// (19,43) and (19,45) in `m48_50.jm2:4979-4982`, hence world (3091,3242),
-// (3091,3243) and (3091,3245). The nearest booth is 10 orthogonal tiles from
-// GATHERER_STAND: 2 east plus 8 north.
 const GATHERER_BANK_BOOTH_TILE: WorldTile = WorldTile {
     x: 3091,
     z: 3242,
@@ -47,8 +38,6 @@ const GATHERER_BANK_BOOTH_TILE: WorldTile = WorldTile {
 const GATHERER_RADIUS: u32 = 32;
 const GATHERER_BANK_ONE_WAY_TILES: u32 = 10;
 const GATHERER_CURE_BUDGET_TICKS: u32 = 120;
-// 20 tile steps for the bank round trip, plus the existing 120-tick cure
-// observation budget. All counts are observed game ticks, not wall time.
 const GATHERER_BANK_TRIP_CURE_DEADLINE_TICKS: u32 =
     GATHERER_BANK_ONE_WAY_TILES * 2 + GATHERER_CURE_BUDGET_TICKS;
 const GATHERER_STARTING_WILLOW_LOGS: i32 = 25;
@@ -58,17 +47,6 @@ const MINING_STAND: WorldTile = WorldTile {
     z: 3420,
     level: 0,
 };
-// m51_52.jm2:5202, :5203 and :5234 place copper rock locs 2090, 2090 and 2091
-// (`pack/loc.pack:2091-2092`, `copperrock1` and `copperrock2`) at local (25,33),
-// (25,35) and (26,34): world (3289,3361), (3289,3363) and (3290,3362) in the
-// Varrock east mine. The stand (25,34) has no loc (the loc rows 5201-5204
-// skip z 34) and no flag on its map row (`0 25 34: h10 o22 u50`), and the
-// three rocks touch it on its north, south and east sides. Copper rocks
-// respawn in `10 * (4000 - playercount) / 4000` ticks
-// (`skill_mining/configs/mine.dbrow:34`, `scale_by_playercount`), so the
-// three rocks keep the Quester mining through the 31-tick login timer wait
-// without a step off the stand. A fourth copper rock sits at (3288,3361)
-// (`m51_52.jm2:5171`).
 const COPPER_STAND: WorldTile = WorldTile {
     x: 3289,
     z: 3362,
@@ -79,7 +57,6 @@ const DESERT_CAPTAIN_STAND: WorldTile = WorldTile {
     z: 3029,
     level: 0,
 };
-// m40_148.jm2:4888 places the chest at local (1,35) on level 0.
 const TWISTED_CHEST_TILE: WorldTile = WorldTile {
     x: 40 * 64 + 1,
     z: 148 * 64 + 35,
@@ -93,7 +70,6 @@ const WILLOW_LOG_ID: i32 = 1519;
 const COPPER_ORE_ID: i32 = 436;
 const ANTIPOISON_ALIAS: &str = "1doseantipoison";
 
-// Keep this alias aligned with script::survival::cure::STRANGE_FRUIT_ALIAS.
 const STRANGE_FRUIT_ALIAS: &str = "macro_triffidfruit";
 const RUNE_AXE_ALIAS: &str = "rune_axe";
 // content/scripts/skill_firemaking/configs/firemaking.obj:164-166 defines this
@@ -112,8 +88,6 @@ const TWISTED_CHEST_REWARD_COUNT: i32 = 9;
 // 39, poison line 45; two runs with a bound of 5 failed). The content does
 // not explain the extra tick; the bound is the measured value.
 const TWISTED_CHEST_POISON_SIGNAL_TICKS: u32 = 6;
-// The last dose of a 1-dose potion leaves an empty vial in its slot
-// (`potions.obj:676`, `next_obj_stage,vial_empty`; `pack/obj.pack:230`).
 const VIAL_EMPTY_ID: i32 = 229;
 // The debugproc's queue(..., 0) runs on the first eligible queue pass;
 // cheat_other.rs2:1-3, Player.ts:903-912.
@@ -146,8 +120,6 @@ const TIMER_CLEAR_TICKS: u32 = 31;
 // resumes two ticks later (`PlayerOps.ts:377-378`, `World.ts:692`). So at most
 // one poison hit can land after the drink line, and no later than this.
 const POST_CURE_QUEUED_HIT_TICKS: u32 = 2;
-// Runner bound from the poison line to the drink line (the drink bound of
-// three observed ticks plus the drink's own landing; design A6.5).
 const CURE_LINE_BOUND_TICKS: u32 = 10;
 const Q_UNKNOWN: u8 = 11;
 const LETHAL_OUTLOOK: u16 = 330;
@@ -197,8 +169,6 @@ impl SessionTicks {
             self.now = None;
             return;
         }
-        // A drain can carry both sides of a reconnect: the snapshot then
-        // restarts its tick without an observed logged-out frame.
         if !self.was_ingame || self.now.is_some_and(|last| tick < last) {
             self.login = Some(tick);
             self.logins = self.logins.saturating_add(1);
@@ -672,8 +642,6 @@ fn fixture(
             }),
         },
         wait: scenario::Wait {
-            // The profile proof just observed Hitpoints 40, so only the
-            // landed `setstat` satisfies an upper bound of 30.
             arm: scenario::Proof::StatAtMost {
                 id: HITPOINTS_STAT,
                 max: 30,
@@ -744,8 +712,6 @@ fn add_login_timer_wait_before_start(
         .position(|step| matches!(step.kind, scenario::StepKind::StartScript))
         .expect("fixture starts its native script");
     let wait_witness = Arc::clone(&witness);
-    // One lock: the guard of a `lock()` in a struct literal lives to the end
-    // of the statement, so three locks in the literal below would deadlock.
     let stand = witness.lock().expect("survival witness").stand;
     let wait = scenario::Step {
         name: "wait for the 31-tick login poison timer to clear before provisioning",
@@ -759,8 +725,6 @@ fn add_login_timer_wait_before_start(
                 {
                     return false;
                 }
-                // The runner's snapshot keeps counting across relogs; the
-                // session ticks come from the harness snapshot.
                 wait_witness
                     .lock()
                     .expect("survival witness")
@@ -775,8 +739,6 @@ fn add_login_timer_wait_before_start(
                 z: stand.z,
                 level: stand.level,
             },
-            // The witness reads the harness snapshot one loop pass after the
-            // runner, so it can see the 31st tick one observed tick later.
             budget_ticks: TIMER_CLEAR_TICKS + 1,
         },
     };
@@ -858,9 +820,6 @@ fn add_poison_steps(
                             stat_xp(snapshot, witness.skill_stat) > witness.baseline_xp
                         }
                         Activity::Mining => witness.work_animation.is_some_and(|first| {
-                            // Any current mining animation is the work signal. The
-                            // serial changes at every swing, so the first swing's
-                            // serial cannot stay current through the 31-tick wait.
                             snapshot
                                 .local_player()
                                 .and_then(|player| player.animation_update)
@@ -1054,7 +1013,6 @@ fn account_state_poison_steps(witness: Arc<Mutex<Witness>>) -> Vec<scenario::Ste
                             .tool_id
                             .is_some_and(|id| item_count(snapshot, id) == witness.baseline_tool)
                 } else {
-                    // The work phase above proved active work at the stand.
                     witness.work_active_tick.is_some()
                 };
                 if witness.timer_phase_ready_tick.is_none()
@@ -1065,8 +1023,6 @@ fn account_state_poison_steps(witness: Arc<Mutex<Witness>>) -> Vec<scenario::Ste
                 {
                     return false;
                 }
-                // Every command goes out in this one client cycle; the cell
-                // that sends two records the frames that show their effects.
                 let commands = witness.poison_commands.clone();
                 if !commands
                     .iter()
@@ -1173,10 +1129,6 @@ fn capture_gatherer_bank_trip(snapshot: &GameSnapshot, witness: &mut Witness) {
         witness.bank_trip_deposit_tick,
         witness.bank_trip_xp_at_deposit,
     ) {
-        // Woodcutting XP after the deposit proves the resumed work; the
-        // Gatherer may chop the same willow from another adjacent tile or a
-        // nearer willow in its radius, so the tile is not part of the proof.
-        // The bank state on that frame goes to the receipt as observed.
         if now > deposit_tick && stat_xp(snapshot, witness.skill_stat) > xp_at_deposit {
             if let Some(animation) = snapshot
                 .local_player()
@@ -1561,8 +1513,6 @@ fn common_receipt(
 ) -> Result<Value, String> {
     check_mark(witness)?;
     let elapsed = check_deadline(witness, snapshot.tick(), deadline)?;
-    // The dialogue cell's drink follows its policy change, not the poison
-    // line (design-final.md:946); its cure bounds count from that change.
     if witness.activity == Activity::Dialogue {
         check_poison_marks(&witness.poison_marks, witness.cure_tick)?;
     } else {
@@ -1663,11 +1613,6 @@ fn common_receipt(
             snapshot.tick()
         ));
     }
-    // The dialogue cell's report says `Drinking` from the frame of its policy
-    // change, while the runner first closes the open options page and only
-    // then sends the drink (`OneOpArgs::close_modal_if_open`), so the modal on
-    // that report frame is not the drink click's. `dialogue_receipt` proves
-    // instead that the drink line followed the close within 2 ticks.
     let blocked_modal =
         witness.activity != Activity::Dialogue && witness.drink_decision_modal != Some(-1);
     if blocked_modal {
@@ -1751,10 +1696,6 @@ fn work_receipt(
     deadline: u32,
 ) -> Result<Option<Value>, String> {
     check_mark(witness)?;
-    // Work cells poison the bot after Start, so frames before the source and
-    // its chat carry no outcome yet. The source step bounds the chat signal
-    // itself (`TWISTED_CHEST_POISON_SIGNAL_TICKS`,
-    // `DEBUGPROC_POISON_SIGNAL_TICKS`); the outcome deadline counts from it.
     let Some(source_tick) = witness.poison_source_tick else {
         return Ok(None);
     };
@@ -2112,10 +2053,6 @@ fn dialogue_receipt(
         || closed > change.saturating_add(2)
         || drink < change
         || drink > change.saturating_add(2)
-        // The drink runs in the tick after the close settles. A drink the
-        // engine refused under the open page would cost the drink op's
-        // 3-tick bound before its resend (`gatherer/oneop.rs`
-        // `DRINK_SETTLE_TICKS`), so the line would come later than this.
         || cure < closed
         || cure > closed.saturating_add(2)
         || cure < change
@@ -2305,12 +2242,6 @@ fn assert_common_cure(receipt: &Value, resumed_ticks: u64) {
         LETHAL_OUTLOOK
     );
     assert_eq!(receipt["condition_at_need"]["outlook_per_fire"], Q_UNKNOWN);
-    // `check_need` applied the per-decision latch rule; restate it. `Needed`
-    // is the open latch (outlook pending), except after a poison seeded
-    // before Start (the dialogue cell's chest) or during a bank transfer (the
-    // provisioning cell), where the runner's first report is the latched
-    // onset; `Drinking` is the straight-to-drink report, with the latch
-    // either way (A6.5 item 3).
     let onset = receipt["condition_at_need"]["poison"]
         .as_str()
         .is_some_and(|poison| poison.starts_with("Onset"));
@@ -2333,9 +2264,6 @@ fn assert_common_cure(receipt: &Value, resumed_ticks: u64) {
     assert_eq!(receipt["condition_at_need"]["antipoison"], 1);
     assert_eq!(receipt["condition_at_need"]["in_combat"], false);
     assert_eq!(receipt["condition_at_need"]["no_hitmark_at_edge"], true);
-    // The dialogue cell's drink follows its policy change (design-final.md:946):
-    // its drink line follows the page close within 2 ticks, and the settle
-    // counts from the change.
     let dialogue = receipt["poison_source"] == "yanille-twisted-chest";
     if dialogue {
         let closed = receipt["dialogue_closed_tick"]
@@ -2348,7 +2276,6 @@ fn assert_common_cure(receipt: &Value, resumed_ticks: u64) {
     } else {
         assert_eq!(receipt["drink_decision_chat_modal"], -1);
     }
-    // `check_cure_outcome` already applied the content rule; restate its cap.
     assert!(
         receipt["poison_marks"]
             .as_array()
@@ -2814,8 +2741,6 @@ fn live_l_cure_quester_dialogue_updates_policy_on_desert_captain_page() {
         proof["inventory_total_at_start"],
         1 + TWISTED_CHEST_REWARD_COUNT
     );
-    // The nine herbs and the empty vial the last dose leaves
-    // (`potions.obj:676`, `next_obj_stage,vial_empty`).
     assert_eq!(
         proof["inventory_total_after"],
         TWISTED_CHEST_REWARD_COUNT + 1
@@ -2875,14 +2800,6 @@ fn live_l_cure_quester_dialogue_updates_policy_on_desert_captain_page() {
         .is_some_and(|modal| modal != -1));
     assert!(!change["chat_options"].as_array().unwrap().is_empty());
 }
-
-// ---------------------------------------------------------------------------
-// Never, park and bite-after-drink cells (design-final.md:947-950; review
-// SURVIVAL-NATIVE-CURE-FIX R2). Each is a Gatherer at the real Draynor willow,
-// poisoned with the account-state debug procedure after the login timer
-// cleared. Their oracles read the same frames as the cure cells plus the
-// per-frame survival row kept by `capture_track`.
-// ---------------------------------------------------------------------------
 
 /// Lobster reference heal of the park's food alternative (design A7,
 /// `survival/math.rs` `survival_need` with no food held).
@@ -3128,9 +3045,6 @@ fn capture_track(
     if frame.failure.is_some() {
         track.failure_tick.get_or_insert(tick);
     }
-    // The Gatherer publishes the phase label `parked` for as long as its
-    // hold lasts (`gatherer/runner.rs` `phase`), also while the report shows
-    // a bite it takes during the hold.
     match frame.phase_label.as_deref() {
         Some("parked") => {
             if track.park_frame.is_none() {
@@ -3180,7 +3094,6 @@ fn capture_track(
             });
         }
     }
-    // The bite's heal is the highest HP in its own game tick or the next.
     if let Some(drop) = track.food_drops.last_mut() {
         if tick <= drop.tick + 1 {
             drop.hp_after = drop.hp_after.max(frame.hp);
@@ -3787,8 +3700,6 @@ fn park_food_release_fire(marks: &[MarkRow], tick: u32) -> Result<i32, String> {
 }
 
 fn park_food_release_eat_line(hp_max: i32, poison_fire: i32) -> i32 {
-    // This safe-gathering cell has no known attackers, so the product's
-    // ThreatSet::danger result is Some(0), not unknown-danger None.
     script::combat::select::lines(Some(0), hp_max)
         .with_poison(poison_fire)
         .eat
@@ -4188,8 +4099,6 @@ fn give_dose_steps(witness: Arc<Mutex<Witness>>) -> Vec<scenario::Step> {
                     if !api::interact::cheat(client, &command).is_sent() {
                         return false;
                     }
-                    // The witness keeps the harness snapshot's session ticks,
-                    // not the scenario runner's (see `SessionTicks`).
                     let mut witness = give_witness.lock().expect("survival witness");
                     witness.track.give_tick = witness.session.now;
                     true
@@ -4333,8 +4242,6 @@ fn live_l_park_no_dose_holds_then_drinks_a_given_dose_and_resumes() {
         return;
     }
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    // Design-final.md:948: max HP at least 70, HP 60. The account seeds
-    // Hitpoints 70 and takes one 10-damage hit of its own before Start.
     let (mut cell, witness) = track_cell(
         "L-PARK-NO-DOSE",
         70,
@@ -4433,10 +4340,6 @@ fn live_l_cure_bite_after_drink_waits_for_the_drink_and_the_next_food_clock() {
         return;
     }
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    // HP 30 of 30 holds no bite before the poison. The account's own hit of
-    // 20 goes out with the poison, so the cure and a bite are due together:
-    // HP 10 is below the Gatherer's default eating line of 15 (half the base,
-    // `gatherer/runner.rs` `survival_eat_floor`), and each Shrimps heals 3.
     let (cell, witness) = track_cell(
         "L-CURE-BITE-AFTER-DRINK",
         30,
@@ -4496,7 +4399,6 @@ mod oracle_tests {
         for tick in 1..=20 {
             session.observe(true, tick);
         }
-        // The fixture relogs: the harness snapshot restarts its tick.
         session.observe(false, 0);
         for tick in 0..=30 {
             session.observe(true, tick);
@@ -4518,7 +4420,6 @@ mod oracle_tests {
             session.observe(true, tick);
         }
         assert!(session.login_timer_cleared());
-        // No logged-out frame: the tick restarts while in game.
         session.observe(true, 2);
         assert!(!session.login_timer_cleared());
         assert_eq!(session.login, Some(2));
@@ -4547,11 +4448,9 @@ mod oracle_tests {
         record_poison_marks(&view, 35, &mut marks);
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].tick, 34);
-        // A new hit writes a new cycle into the slot.
         view.marks[1].cycle = 200;
         record_poison_marks(&view, 64, &mut marks);
         assert_eq!(marks.len(), 2);
-        // Expired marks and other kinds are not poison damage.
         view.loop_cycle = 300;
         view.marks[2] = HitmarkView {
             value: 3,
@@ -4569,8 +4468,6 @@ mod oracle_tests {
 
     #[test]
     fn one_queued_hit_at_the_end_of_the_drink_delay_passes() {
-        // Final-round Gatherer receipt shape: poison 31, drink line 32, the
-        // hit an earlier fire queued lands when p_delay(1) ends at 34.
         assert_eq!(check_poison_marks(&[mark(34)], Some(32)), Ok(()));
         assert_eq!(
             check_cure_outcome(Some(31), Some(32), &[mark(34)], 62),
@@ -4580,7 +4477,6 @@ mod oracle_tests {
 
     #[test]
     fn a_cure_that_never_happens_fails() {
-        // Final-round Quester receipt shape: poison 26, hit 32, no drink line.
         assert!(check_poison_marks(&[mark(32)], None).is_err());
         assert!(check_cure_outcome(Some(26), None, &[mark(32)], 57).is_err());
         assert!(check_cure_outcome(Some(26), None, &[], 57).is_err());
@@ -4778,17 +4674,6 @@ mod oracle_tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        // `round-merlot/gatherer-20261030T192811Z`, receipt SHA-256
-        // c5d0b2006dfdbc62b59dc6cc1527557959a539ec364648a18de0707bcb652023.
-        // The Gatherer went from `survival=None` straight to `Drinking:
-        // poisoned: would die; needs antipoison or 26 food`, with no `Needed`
-        // status (status.jsonl). The poison line was at tick 33; the drink
-        // packet went at script tick 54, the harness tick 34 under the
-        // cell's fixed offset of 20; the end state was Hitpoints 30/30, so no
-        // hit. The old oracle waited for a `Needed` report that never came and
-        // ran out at tick 154. The receipt itself does not record the need
-        // frame, so its condition fields are the ones the Drinking rule asks
-        // for: the onset of the line, latched at the edge.
         let report = lethal_report(Decision::Drinking);
         assert!(lethal_cure_report(&report));
         let witness = cured_witness(&report, true);
@@ -4812,8 +4697,6 @@ mod oracle_tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        // Poison line seen, then neither a Needed nor a Drinking report, no
-        // drink request, no cure line: the shape of an uncured run.
         let mut witness = cured_witness(&lethal_report(Decision::Drinking), true);
         witness.need_tick = None;
         witness.drink_decision_tick = None;
@@ -4823,7 +4706,6 @@ mod oracle_tests {
         witness.settled_tick = None;
         let error = cure_verdict(&witness, 154).expect_err("no need and no drink");
         assert!(error.contains("neither a lethal Needed nor a lethal Drinking"));
-        // Reports that are not a lethal cure need record no need either.
         for decision in [Decision::None, Decision::Eating, Decision::Parked] {
             assert!(!lethal_cure_report(&lethal_report(decision)));
         }
@@ -4834,9 +4716,6 @@ mod oracle_tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        // A drink request, a drink line and a settle, with no poison line:
-        // `observe_frame` records drink and need ticks only after the line, so
-        // this witness is what a drink without poison would have to look like.
         let mut witness = cured_witness(&lethal_report(Decision::Drinking), true);
         witness.poison_tick = None;
         let error = cure_verdict(&witness, 154).expect_err("drink with no poison");
@@ -4887,17 +4766,13 @@ mod oracle_tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        // `Needed` is the open latch: a latched line is not that edge.
         let needed_latched = cured_witness(&lethal_report(Decision::Needed), true);
         assert!(check_need(&needed_latched).is_err());
-        // `Drinking` accepts either latch of the line's own onset...
         let drinking_open = cured_witness(&lethal_report(Decision::Drinking), false);
         assert_eq!(check_need(&drinking_open), Ok(()));
-        // ...but not a poison that is no longer the line's onset.
         let mut not_onset = cured_witness(&lethal_report(Decision::Drinking), true);
         not_onset.need_condition_poison = Some(format!("{:?}", PoisonState::Clear));
         assert!(check_need(&not_onset).is_err());
-        // Either decision needs the controlled HP, dose and no hit at the edge.
         let mut hurt = cured_witness(&lethal_report(Decision::Drinking), true);
         hurt.need_hp = Some(24);
         assert!(check_need(&hurt).is_err());
@@ -5018,19 +4893,13 @@ mod oracle_tests {
 
     #[test]
     fn bite_spacing_rejects_a_bite_inside_a_lock_or_after_a_dropped_click() {
-        // Inside the drink's delay: the engine would have dropped it.
         assert!(check_bite_spacing(40, &[drop_at(42, 5)], 100).is_err());
-        // Inside the next-food clock.
         assert!(check_bite_spacing(40, &[drop_at(43, 5), drop_at(45, 4)], 100).is_err());
-        // A dropped bite resent after the food op's eight-tick bound.
         assert!(check_bite_spacing(40, &[drop_at(43, 5), drop_at(54, 4)], 100).is_err());
-        // A first bite resent after a dropped click.
         assert!(check_bite_spacing(40, &[drop_at(51, 5)], 100).is_err());
-        // A count drop with no heal is not a bite.
         let mut no_heal = drop_at(43, 5);
         no_heal.hp_after = no_heal.hp_before;
         assert!(check_bite_spacing(40, &[no_heal], 100).is_err());
-        // The heal may reach the client in the next game tick: no verdict yet.
         assert_eq!(check_bite_spacing(40, &[no_heal], 44), Ok(()));
     }
 
@@ -5045,7 +4914,6 @@ mod oracle_tests {
 
     #[test]
     fn park_food_alternative_matches_the_design_examples() {
-        // design-final.md:948.
         assert_eq!(park_food_alternative(330, 60), 23);
         assert_eq!(park_food_alternative(OUTLOOK_AFTER_MARK_6, 54), 4);
     }
@@ -5106,15 +4974,6 @@ mod oracle_tests {
         assert!(check_survival_log(&[park.clone(), park.clone(), unpark.clone()], 1, 1).is_err());
         assert!(check_survival_log(&[park, unpark, stop], 1, 1).is_err());
     }
-
-    // ---- Complete-cell oracle fixtures ----
-    //
-    // Each complete oracle has one valid fixture, shaped like its passing live
-    // receipt (`SURVIVAL-NATIVE-CURE/fix-r2/live-final5`), and one fixture per
-    // defining failure condition: the valid fixture with that one condition
-    // broken. A mutation names the error text it must produce, so it cannot
-    // pass on an unrelated failure. A fixture that stops short of the cell's
-    // end must give no verdict, never a pass.
 
     struct Case {
         snapshot: GameSnapshot,
@@ -5302,8 +5161,6 @@ mod oracle_tests {
         }
     }
 
-    // -- L-CURE-NEVER --
-
     fn never_case() -> Case {
         let mut witness = gatherer_witness();
         witness.poison_tick = Some(41);
@@ -5419,8 +5276,6 @@ mod oracle_tests {
             ],
         );
     }
-
-    // -- L-PARK-NO-DOSE --
 
     fn park_no_dose_case() -> Case {
         let mut witness = gatherer_witness();
@@ -5602,8 +5457,6 @@ mod oracle_tests {
         );
     }
 
-    // -- L-PARK-FALSE-RELEASE --
-
     fn park_false_release_case() -> Case {
         let mut witness = gatherer_witness();
         witness.poison_tick = Some(33);
@@ -5729,8 +5582,6 @@ mod oracle_tests {
             ],
         );
     }
-
-    // -- L-PARK-FOOD-RELEASE --
 
     fn park_food_release_case() -> Case {
         let mut witness = gatherer_witness();
@@ -5950,8 +5801,6 @@ mod oracle_tests {
         assert_eq!(receipt["lobsters_left_at_unpark"], 5);
     }
 
-    // -- L-CURE-BITE-AFTER-DRINK --
-
     fn bite_after_drink_case() -> Case {
         let mut witness = gatherer_witness();
         witness.poison_tick = Some(32);
@@ -6091,8 +5940,6 @@ mod oracle_tests {
         );
     }
 
-    // -- L-CURE-QUESTER-DIALOGUE --
-
     fn dialogue_case() -> Case {
         let witness = new_witness(
             Activity::Dialogue,
@@ -6161,7 +6008,6 @@ mod oracle_tests {
         witness.dialogue_reopened_tick = Some(62);
         witness.dialogue_reopened_options = options();
         witness.dialogue_reopened_step = Some("survival-talk".to_owned());
-        // The nine herbs of the chest and the empty vial the last dose leaves.
         let mut snapshot = snapshot_at(76, 0);
         snapshot.seed_inv(vec![(199, TWISTED_CHEST_REWARD_COUNT), (VIAL_EMPTY_ID, 1)]);
         Case {
@@ -6360,7 +6206,6 @@ mod oracle_tests {
                 other => panic!("{name} must fail, got {other:?}"),
             }
         }
-        // A cell that is not finished gives no verdict.
         let unfinished: &[Unfinished] = &[
             ("no policy change", |case| {
                 case.witness.profile_change_tick = None
@@ -6400,8 +6245,6 @@ mod oracle_tests {
         }
     }
 
-    // -- check_need: the chest and provisioning rules --
-
     fn need_witness(
         source: PoisonSource,
         during_provisioning: bool,
@@ -6419,11 +6262,8 @@ mod oracle_tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        // The chest cell seeds its poison before Start, so its first `Needed`
-        // report is the latched onset of the line, not the open latch.
         let chest = need_witness(PoisonSource::TwistedChest, false, Decision::Needed, true);
         assert_eq!(check_need(&chest), Ok(()));
-        // The provisioning cell's poison lands during a bank transfer.
         let provisioning = need_witness(
             PoisonSource::AccountStateDebugProc,
             true,
@@ -6431,13 +6271,10 @@ mod oracle_tests {
             true,
         );
         assert_eq!(check_need(&provisioning), Ok(()));
-        // Neither accepts a `Needed` report whose poison is not the line's onset.
         for mut witness in [chest, provisioning] {
             witness.need_condition_poison = Some(format!("{:?}", PoisonState::Clear));
             assert!(check_need(&witness).is_err());
         }
-        // A plain debugproc cell that is not in provisioning keeps the strict
-        // rule: `Needed` is the open latch, never a latched onset.
         let plain = need_witness(
             PoisonSource::AccountStateDebugProc,
             false,
@@ -6445,8 +6282,6 @@ mod oracle_tests {
             true,
         );
         assert!(check_need(&plain).is_err());
-        // The open latch needs both an unlatched poison and a pending outlook
-        // in that plain cell.
         let open = need_witness(
             PoisonSource::AccountStateDebugProc,
             false,
@@ -6470,12 +6305,10 @@ mod oracle_tests {
         );
         settled_outlook.need_outlook_pending = Some(false);
         assert!(check_need(&settled_outlook).is_err());
-        // Decisions other than `Needed` and `Drinking` are never a lethal need.
         for decision in [Decision::None, Decision::Eating, Decision::Parked] {
             let witness = need_witness(PoisonSource::TwistedChest, false, decision, true);
             assert!(check_need(&witness).is_err(), "{decision:?}");
         }
-        // `Drinking` accepts a chest poison's onset, latched or not.
         for latched in [false, true] {
             let witness = need_witness(
                 PoisonSource::TwistedChest,

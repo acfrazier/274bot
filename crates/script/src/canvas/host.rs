@@ -5,7 +5,6 @@ use std::cell::RefCell;
 
 use super::{BoundFail, CanvasError, CanvasOp, CanvasRecorder, OnPaintOutcome};
 
-// JavaScript retains its isolate-local recorder and wrapper outcome.
 thread_local! {
     static RECORDER: RefCell<CanvasRecorder> = RefCell::new(CanvasRecorder::default());
     static OUTCOME: RefCell<Option<OnPaintOutcome>> = const { RefCell::new(None) };

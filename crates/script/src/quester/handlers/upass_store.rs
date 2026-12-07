@@ -323,8 +323,6 @@ impl RouteStore {
         match read {
             None => Err(self.wait(tick)),
             Some(Err(code)) if waits(code) => {
-                // The read ended without a result (an evicted cache entry, a
-                // stopping service): queue another within the same wait.
                 self.ticket = None;
                 Err(self.wait(tick))
             }
@@ -381,7 +379,6 @@ impl RouteStore {
                 self.fail(state, tick, format_args!("cancelled ({reason:?})"));
                 true
             }
-            // Not settled yet: the same request is followed on.
             None => false,
         }
     }

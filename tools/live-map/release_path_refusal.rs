@@ -107,8 +107,6 @@ fn admit_qualified(registry: &PathRegistry, expected: &[String]) -> usize {
         admit_each_way(registry, index, id);
     }
 
-    // "Allow unqualified guides" is an opt-in (`include_draft_guides`); the
-    // default release queue leaves it off and must pick only qualified guides.
     let queue = Queue::from_registry(registry.clone(), QueueSettings::default())
         .expect("the default release queue must build");
     let picked: BTreeSet<&str> = queue

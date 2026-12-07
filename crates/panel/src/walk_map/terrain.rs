@@ -71,8 +71,6 @@ impl WalkMapRenderer {
         if self.pending_upload_current(generation, identity, vis) {
             return;
         }
-        // A visible decode that is already pending or running owns the
-        // visible demand: wait for it, and do not read any PNG again.
         if self.own_visible_decode(generation, identity, vis) {
             return;
         }

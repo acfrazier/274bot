@@ -104,8 +104,6 @@ impl Dialogue {
             }
             self.npc_index = target.index;
             self.npc_action = Arc::from(target.action);
-            // The engine's local approach uses the live route depth; without
-            // a flood, direct dispatch remains limited to two tiles.
             talk_approach_budget_ticks = goal
                 .route_steps
                 .unwrap_or(0)
@@ -126,8 +124,6 @@ impl Dialogue {
 
     /// Adopts an open chat page that no Talk-to of this dialogue opened.
     fn adopt_ready_chat(&mut self, main_open: bool) {
-        // No Talk-to means this page belongs to an earlier action.
-        // Adopt it only with authored answers, never the last-option fallback.
         if self.npc_id().is_some() {
             self.args.options.strict = true;
         }
@@ -162,8 +158,6 @@ impl Dialogue {
             action: self.npc_action.to_string(),
             index: (self.npc_index >= 0).then_some(self.npc_index),
         })?;
-        // A successful Talk starts a new wait, including after a guardian
-        // reissue. The poll installs its lease before the host dispatches it.
         self.modal_wait = None;
         self.talk_baseline = talk_baseline;
         self.talk_request_id = Some(talk_request_id);
@@ -178,8 +172,6 @@ impl Dialogue {
             kind: DialogueSendKind::Talk,
         });
         self.surface = Surface::Chat;
-        // No deadline yet: the page budget starts when the host accepts the
-        // click (`update_talk_open_deadline`).
         self.phase = Phase::Open;
         Ok(())
     }

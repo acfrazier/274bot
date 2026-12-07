@@ -518,9 +518,6 @@ pub(crate) async fn first_search_core_compact(
     ))
 }
 
-// First-zone partition indices address the source goal slices; their key
-// offsets and sorted IDs live in contiguous vectors owned by the search.
-
 pub(crate) async fn first_cursor_search(
     env: SearchEnv<'_, '_>,
     query: TargetQuery<'_>,

@@ -147,8 +147,6 @@ impl ZoneTable {
             buckets,
             entries,
         } = build_index(&zones, origin, cols, rows)?;
-        // Every tile query examines only one bucket. Later predicates only
-        // remove candidates, so this also bounds each goal's zone-ID row.
         let max_bucket_zones = max_bucket_zones_bound(&buckets, &entries);
         let blocking_detail_bytes_bound = blocking_detail_bytes_bound(&zones, &kinds, &groups);
         Ok(Self {

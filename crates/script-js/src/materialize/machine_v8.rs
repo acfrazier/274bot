@@ -29,8 +29,6 @@ mod value_objects;
 use value_objects::{value_to_v8, ValueShapes};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    // An existing cache stays; it holds shapes only, never a materialized
-    // value.
     runtime
         .isolate()
         .set_slot(Rc::new(RefCell::new(ValueShapes::default())));
@@ -278,7 +276,6 @@ fn js_queue_len(scope: &mut v8::PinScope) -> usize {
     let Some(length_key) = v8::String::new(scope, "length") else {
         return 0;
     };
-    // The guarded append-only queue is a Proxy, not a V8 Array handle.
     rows.get(scope, length_key.into())
         .filter(|length| length.is_number())
         .and_then(|length| length.number_value(scope))
@@ -297,7 +294,6 @@ impl machine::Js for ScopeJs<'_, '_, '_> {
     }
 
     fn call(&mut self, _hook: Option<&HeldCallback>, _args: &[Value]) -> Called {
-        // V8 machine calls must carry their owning row.
         Called::Terminated
     }
 
@@ -307,8 +303,6 @@ impl machine::Js for ScopeJs<'_, '_, '_> {
         hook: Option<&HeldCallback>,
         args: &[Value],
     ) -> Called {
-        // Nested in the caller's JS: draining the isolate queue here would
-        // run unrelated microtasks before the caller continues (M-187).
         call_hook(self.scope, handle, hook, args, false)
     }
 
@@ -341,7 +335,6 @@ impl machine::Js for RuntimeJs<'_> {
     }
 
     fn call(&mut self, _hook: Option<&HeldCallback>, _args: &[Value]) -> Called {
-        // V8 machine calls must carry their owning row.
         Called::Terminated
     }
 
@@ -355,11 +348,6 @@ impl machine::Js for RuntimeJs<'_> {
             crate::runtime::v8_runtime::scope!(scope, self.runtime);
             call_hook(scope, handle, hook, args, true)
         };
-        // `drive` found the pass unhalted just before this call. A
-        // terminate armed since then hit this call's own JS: its
-        // microtasks run as the outermost call returns, and V8 consumes a
-        // termination there without reporting it. The heap limit ends the
-        // call the same way.
         match called {
             Called::Settled(_) | Called::Pending(_) if self.claimed() => Called::Terminated,
             called => called,
@@ -388,7 +376,6 @@ fn call_hook(
     args: &[Value],
     drain_microtasks: bool,
 ) -> Called {
-    // A runtime at its heap limit runs no more JavaScript.
     if crate::runtime::v8_runtime::heap_exhausted(scope) {
         return Called::Terminated;
     }
@@ -420,22 +407,17 @@ fn call_hook_inner(
         Err(Throw::Value(exception)) => {
             return settle_exception(scope, exception, drain_microtasks)
         }
-        // Rethrown; the host stops driving and no family sees it as a throw.
         Err(Throw::Terminated) => return Called::Terminated,
     };
     let Ok(promise) = v8::Local::<v8::Promise>::try_from(value) else {
         return settle_value(scope, value, drain_microtasks);
     };
-    // The host observes the rejection; it is not an unhandled one.
     if let Some(noop) = v8::Function::new(
         scope,
         |_: &mut v8::PinScope, _: v8::FunctionCallbackArguments, _: v8::ReturnValue| {},
     ) {
         promise.catch(scope, noop);
     }
-    // An `await` on something already settled resumes here, as it
-    // would in the frozen driver's own microtask flush. A kick skips
-    // the isolate drain and polls this promise instead (M-187).
     if checkpoint_terminated(scope, drain_microtasks) {
         return Called::Terminated;
     }

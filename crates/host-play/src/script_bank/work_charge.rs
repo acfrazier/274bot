@@ -140,8 +140,6 @@ impl BankPickRequest {
     }
 
     fn work_charges(&self, inputs: ChargeInputs<'_>) -> Option<(WorkCharge, usize)> {
-        // The preflight peak includes the co-live search, backtrace, and
-        // result heap. `result_bytes` is an output bound, not another charge.
         let failure_bytes = if self.native.is_some() {
             BANK_PICK_FAILURE_BYTES
         } else {
@@ -155,7 +153,6 @@ impl BankPickRequest {
             None
         };
         let retained_assessment = assessment.as_ref().map_or(0, |bound| bound.retained_bytes);
-        // A raw bank walk keeps the best strict route while ranking Mage.
         let mage_charge = match inputs.mage {
             Some(preflight) => {
                 let retained_route = if self.walk_generation.is_some() {
@@ -420,8 +417,6 @@ fn journal_phase_charge(
     preflight: &SearchPreflight,
 ) -> Option<WorkCharge> {
     let reservation = preflight.reservation();
-    // The strict failure stays live during diagnosis. Box-to-Arc
-    // conversion also briefly retains both gate result allocations.
     let conversion_bytes = reservation
         .result_bytes
         .checked_mul(2)?

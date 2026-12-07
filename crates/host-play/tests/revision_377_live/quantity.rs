@@ -112,7 +112,6 @@ fn fletching_make_x_377() -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
         log.flush().map_err(|error| error.to_string())?;
-        // Match cook_377_route_a: normal inventory transmission starts after a clean relog.
         interact::mainland_hop(&mut client);
         wait_for(
             &mut client,

@@ -210,8 +210,6 @@ where
     F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
     K: RandomClaimSource,
 {
-    // Full-rate workers still consume control wakes. Keep the
-    // fixed frame cadence rather than turning kicks into ticks.
     if let Some(ctl) = ctx.ctl {
         ctl.drain();
     }
@@ -227,11 +225,6 @@ where
         overshoot,
         ticks: ctx.client.gens.player_info,
     });
-    // Java GameShell sleeps the leftover of 20 ms *after* the work.
-    // A fixed sleep *before* the tick made the period 20 ms + Pix3D
-    // (slow picture, extra idle). If the tick overruns, skip sleep:
-    // with no timed wake there is no overshoot to measure, so the
-    // slot's own slow work never reads as host lateness.
     if let Some(rest) = slot_cadence::FRAME_MS.checked_sub(end - start) {
         thread::sleep(rest);
         *ctx.slept += rest;
@@ -493,9 +486,6 @@ impl Host {
         let (busy, nav_paint_removed) =
             observe_phase(client, slot, username, ctl.run_sends, observe, &status);
         slot.apply_auto_run(client);
-        // Observe and guardian actions enqueue after mainloop's socket send.
-        // Keep frame cadence until those bytes drain; an otherwise idle slot
-        // must not park for a server tick with a client command pending.
         let busy = busy || (client.stream.is_some() && client.out.pos > 0);
         let frame = run_paint(PaintDecision {
             client,
@@ -512,11 +502,6 @@ impl Host {
         #[cfg(feature = "performance-profile")]
         slot.publish_profile(username);
         phases::frame_debug_summary(slot, username, t_loop);
-        // The whole `FrameOutput` lands in the head's mailbox, not just the
-        // packed pixels: the panel takes the `FrameOutput::Texture` (GPU
-        // backend) or packs the `PixMap` (CPU backend) at its consume
-        // site, and `FrameBuf::snapshot` keeps the CPU packing path for
-        // the tests. The mailbox accepts it only from its attached head.
         publish_frame(slot, client, frame);
         *ctl.run_sends = slot.run_sends;
         (busy, status)
@@ -598,13 +583,6 @@ struct PaintDecision<'a> {
 /// Retire a stale head, decide the cadence and scene grant, reconcile scene
 /// eligibility, and paint the frame. Returns the frame output (or `None`).
 fn run_paint(mut dec: PaintDecision<'_>) -> Option<client::render::backend::FrameOutput> {
-    // Channel-tune / first rebuild: TV static must re-roll every 20 ms,
-    // not the 1 fps watch cadence (otherwise the zap is one snow frame
-    // a second and looks like a frozen splash). A captured or full-rate
-    // title follows its 37 ms flame deadline plus visible-state dirtiness.
-    // An uncaptured title uses the same wall-clock 1 fps watch policy as a
-    // ready in-game view; TitleFlames catches up from elapsed wall time at
-    // the next paint instead of making the slot spin for animation alone.
     let zap = dec.client.ingame && dec.client.scene_state != 2;
     let full_rate = dec.input.map(|i| i.full_rate()).unwrap_or(false);
     let title_fast = dec.input.map(|i| i.enabled()).unwrap_or(false) || full_rate;

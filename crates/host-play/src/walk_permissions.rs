@@ -259,7 +259,6 @@ impl WalkGlobals {
                 global: self.allow_wilderness,
                 script: script.allow_wilderness,
             }),
-            // Native supply preparation belongs to the card's Provisioner, not BankBudget.
             allow_bank_fetch: false,
             zones: decision.zones(),
             ..FindOptions::default()
@@ -311,8 +310,6 @@ pub(crate) fn native_admission(
     let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
-    // The slot-locked value describes this callback. The bot copy is updated
-    // afterward, so it may belong to the preceding card revision.
     let script = effective_permissions(session_permissions, bot);
     resolve_native_admission(globals, script, walk, crossing_requested)
 }
@@ -405,9 +402,6 @@ pub(crate) fn compiled_options(
     let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
-    // A compat v1 card has no native permissions of its own: its teleport,
-    // wilderness and bank authority stay as the call gave it, and its danger
-    // permission is the global override (`globals_for`).
     let script = match bot {
         Some(bot) if !bot.compat_v1 => bot.native_permissions,
         _ => None,
@@ -440,7 +434,6 @@ fn resolve_compiled_options(
             .danger_level()
             .decide(script.unwrap_or_default(), walk, crossing_requested);
     let Some(script) = script else {
-        // Legacy bool calls keep teleport/wilderness/bank authority unchanged.
         return (
             FindOptions {
                 zones: decision.zones(),

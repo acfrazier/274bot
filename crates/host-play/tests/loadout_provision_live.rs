@@ -520,9 +520,6 @@ impl LiveState {
                 }
             }
             Prep::ReseedTutorial => {
-                // Fresh-account post-relog reseed: the kit-close queue has
-                // already run in the new session. The cell equips a rune
-                // scimitar below, which needs `tutorial > 400`.
                 let baseline = scenario::tutorial::chat_baseline(&self.snapshot);
                 interact::cheat(client, scenario::tutorial::TUTORIAL_SETVAR);
                 interact::cheat(client, scenario::tutorial::TUTORIAL_GETVAR);

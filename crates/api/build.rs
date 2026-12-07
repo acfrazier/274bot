@@ -115,7 +115,6 @@ fn emit_377_assets(manifest_dir: &Path) -> (Vec<PathBuf>, bool) {
             }
             None => {
                 missing_377 = true;
-                // Watch for creation without leaving Cargo's fingerprint permanently stale.
                 loop {
                     assert!(path.pop(), "the package manifest directory exists");
                     if path.is_dir() {

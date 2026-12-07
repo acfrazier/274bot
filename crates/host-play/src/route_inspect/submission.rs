@@ -67,15 +67,9 @@ impl InspectSubmission {
         let input_bytes = Self::input_charge(capture, name)?;
         let (phase_peak_bytes, final_output_payload_bytes) =
             Self::phase_peak(capture, &bounds, plan_item_rows, max_worn)?;
-        // Static failure text is inline in the settlement; only owned detail
-        // strings and compact routes contribute retained payload bytes.
-        // R is the final retained payload plus the settlement header. The
-        // compact route and any owned detail string move into terminal storage.
         let result_bytes = std::mem::size_of::<api::work::JobSettlement<InspectWorkFamily>>()
             .checked_add(final_output_payload_bytes)
             .ok_or(InspectJobError::ChargeOverflow)?;
-        // With P as the largest simultaneous phase and R as the final result,
-        // scratch=P-R (saturating) makes input+scratch+result=input+max(P,R).
         let total_bytes = input_bytes
             .checked_add(phase_peak_bytes.max(result_bytes))
             .ok_or(InspectJobError::ChargeOverflow)?;
@@ -141,8 +135,6 @@ impl InspectSubmission {
         let stand_target_capacity = stand_rows
             .checked_mul(4)
             .ok_or(InspectJobError::ChargeOverflow)?;
-        // Search every access tile in air-distance order. A single query
-        // below preserves the first candidate's failure for diagnosis.
         let stand = preflight_inspection_search(
             capture,
             nav_planner::router::SearchRequestShape::First {
@@ -249,8 +241,6 @@ impl InspectSubmission {
         add_bytes(&mut input_bytes, "nav-inspect-".len())
             .and_then(|()| add_bytes(&mut input_bytes, name.len()))
             .ok_or(InspectJobError::ChargeOverflow)?;
-        // InspectJob already charges its phase union. mem::replace also holds
-        // the moved phase locally beside the replacement Start variant.
         add_bytes(&mut input_bytes, std::mem::size_of::<InspectJobPhase>())
             .ok_or(InspectJobError::ChargeOverflow)?;
         Ok(input_bytes)
@@ -276,11 +266,6 @@ impl InspectSubmission {
             .ok_or(InspectJobError::ChargeOverflow)?
             .max(post_phase_bytes);
         let phase_peak_bytes = phase_a_bytes.max(bank.phase_b_bytes).max(phase_c_bytes);
-        // Production route searches allow 4,000,000 settled transitions.
-        // CompactRoute's reservation covers every selected edge ID,
-        // checkpoint and walk tile, so this also bounds transport hops.
-        // Published hop views borrow that route; the job makes no per-hop
-        // strings or copied hop records.
         let final_output_payload_bytes = bounds.final_route_result_bytes.max(detail_bytes);
         Ok((phase_peak_bytes, final_output_payload_bytes))
     }
@@ -293,7 +278,6 @@ impl InspectSubmission {
         max_worn: usize,
     ) -> Result<BankCharges, InspectJobError> {
         let stand_rows = capture.world.banks().len();
-        // A `Hint` or `Unknown` bank plans over the verifying overlay.
         let verifying = verifies_by_trip(capture.bank_origin);
         let planning_peak_bytes = if capture.opts.allow_bank_fetch && verifying {
             PlanningRowsCursor::heap_bound(capture.bank.len(), plan_item_rows)
@@ -327,8 +311,6 @@ impl InspectSubmission {
         } else {
             0
         };
-        // Search peaks include their own terminal payloads. The missing
-        // diagnosis is the only search result retained by later planning phases.
         let planning_phase_bytes = planning_peak_bytes
             .checked_add(bounds.missing_result_bytes)
             .ok_or(InspectJobError::ChargeOverflow)?;

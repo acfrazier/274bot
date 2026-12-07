@@ -534,7 +534,6 @@ pub(super) fn record_login_error(
             None => format!("code {}: {}", e.code, e.mes2),
         },
     };
-    // Code 1 is a transient retry the host owns and never publishes.
     if e.code == 1 {
         host_log!(
             Category::Login,
@@ -559,8 +558,6 @@ pub(super) fn record_login_error(
     } else {
         host_log!(Category::Echo, Level::Warn, slot = name, "login {msg}");
     }
-    // Response 1 is a transient protocol retry owned by this host. Keep the
-    // slot in Connecting rather than publishing a terminal-looking Error.
     if e.code == 1 {
         return;
     }
@@ -595,8 +592,6 @@ pub(super) fn reset_slot_observation(s: &mut SlotStatus) {
     s.player.clear();
     s.chat_head.clear();
     s.chat_seq = 0;
-    // A fresh login clears the client's pending box, so the row must not
-    // keep reporting one (else the drain would click a menu).
     s.tutorial_pending = false;
     s.retire_script_walk();
     s.random = RandomStatus::default();

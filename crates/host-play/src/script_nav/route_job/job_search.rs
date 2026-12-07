@@ -45,8 +45,6 @@ impl RouteJob {
     }
 
     pub(super) fn diagnostic_budget(&self) -> usize {
-        // Diagnosis cannot change the failed strict route. Share one finite
-        // allowance across all post-failure searches.
         #[cfg(test)]
         {
             self.diagnostic_budget
@@ -68,7 +66,6 @@ impl RouteJob {
             Some(detail) => format!("{detail}; {reason}"),
             None => reason,
         });
-        // Preserve any gate, evidence or carry diagnosis that already finished.
         self.stage = RouteJobStage::Diagnostics;
     }
 
@@ -273,8 +270,6 @@ impl RouteJob {
                     .as_ref()
                     .is_some_and(|requirements| !requirements.is_empty())
                 {
-                    // A concrete item shortfall is actionable by both the user
-                    // and compat recovery. Broader searches add no useful cause.
                     self.stage = RouteJobStage::Diagnostics;
                     Ok(())
                 } else {

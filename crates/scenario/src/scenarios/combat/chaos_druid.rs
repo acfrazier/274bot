@@ -17,7 +17,6 @@ const CHAOS_DRUID_YANILLE_FIELD: WorldTile = WorldTile {
     z: 9501,
     level: 0,
 };
-// Keep the seeded food independent of the operator's saved first loadout.
 pub(super) const CHAOS_DRUID_FIXTURE_LOADOUTS: &[FixtureLoadout] = &[FixtureLoadout {
     name: "Scenario Chaos Druid food",
     carry: &[("Lobster", 12)],
@@ -193,8 +192,6 @@ pub(crate) fn chaos_druid_bank_scenario() -> Scenario {
                     x: CHAOS_DRUID_FIELD.x,
                     z: CHAOS_DRUID_FIELD.z,
                     level: CHAOS_DRUID_FIELD.level,
-                    // Match the script's WalkNear return radius; broad proximity
-                    // can pass while the final hop is still cancelled.
                     radius: 4,
                 },
             ),

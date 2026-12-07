@@ -182,7 +182,6 @@ impl LoadIsolate {
         evidence_sequence: u64,
         mode: TickMode,
     ) -> bool {
-        // Before Ready no tick has started, so none can be over budget.
         let ready = self.poll_ready() == Ready::Ready;
         self.pump_logs();
         if self.stopped.load(std::sync::atomic::Ordering::Acquire)
@@ -193,8 +192,6 @@ impl LoadIsolate {
         let generation = self
             .work_generation
             .load(std::sync::atomic::Ordering::Acquire);
-        // A wedged thread would skip this tick as stale and a refused snapshot would run the old
-        // scene; keep the oldest unfinished tick in flight instead.
         let backlogged = self
             .snapshot_refused
             .swap(false, std::sync::atomic::Ordering::AcqRel)

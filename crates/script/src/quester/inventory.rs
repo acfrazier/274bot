@@ -293,8 +293,6 @@ impl<'a> Collector<'a> {
 
     fn claim_item_positions(&mut self, positions: &[i32; 3]) {
         for position in positions.iter().copied() {
-            // The selected decoder also reports appearance-only positions.
-            // Only actual loadout positions belong in this claim mask.
             if api::loadout::WornSlot::from_wearpos(position).is_some() {
                 self.claim_position(position);
             }

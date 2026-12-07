@@ -37,7 +37,6 @@ pub(super) fn apply_route_output(
             )
         });
     }
-    // The kind is consumed here; the placeholder is never read again.
     match std::mem::replace(&mut output.kind, RouteDemandKind::Walk { authority: None }) {
         RouteDemandKind::Advisory {
             authority,
@@ -209,7 +208,6 @@ fn walk_route_parts(
     reservation: Option<&OwnerResultReservation>,
     authority: Option<script::native::HostAuthority>,
 ) -> Option<Option<WalkRoute>> {
-    // The outcome is consumed here; the placeholder is never read again.
     match std::mem::replace(&mut output.outcome, RouteJobOutcome::NoPath) {
         RouteJobOutcome::NoPath => Some(None),
         RouteJobOutcome::Route(route) => {
@@ -363,8 +361,6 @@ fn publish_walk_route(
         return;
     }
     if let Some(goal) = chosen_goal {
-        // Recovery follows the chosen exact goal, not the caller's
-        // ranking tile that may be in another component.
         if let Some(key) = bot.requested_route.as_mut() {
             key.0 = goal;
         }

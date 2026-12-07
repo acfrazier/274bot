@@ -54,7 +54,6 @@ impl<Io> OperatorSession<Io> {
     ) {
         let line = detail.map(|text| {
             let brief = crate::Brief::from_text(text);
-            // The bot's name is looked up only for a detail that is logged.
             let slot = match subject {
                 Subject::Profile(identity) if brief.has_detail() => {
                     Some(self.name_for_identity(identity))

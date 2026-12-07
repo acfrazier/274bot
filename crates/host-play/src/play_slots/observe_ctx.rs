@@ -79,8 +79,6 @@ impl<'a> SlotObserveCtx<'a> {
                 },
                 self.args.arm.keeps_script_work_after_exit(),
             );
-            // Before the first script tick of the session
-            // (design-bank-snapshot §1.4).
             self.args.slot_bank.session_started();
         } else {
             observe_client_session_exit(c, &self.args.arm);
@@ -137,8 +135,6 @@ impl<'a> SlotObserveCtx<'a> {
             Some(nav_snapshot),
         )
         .with_file(file);
-        // The observer borrows the account's bank memory for the compiled tick
-        // alone; the slot's own write for the frame already happened above.
         script_observe_cached_with_channels(
             c,
             #[cfg(any(
@@ -231,12 +227,6 @@ impl<'a> SlotObserveCtx<'a> {
                 return;
             }
         }
-        // TUI chat / WASD sends: run the queued wire commands through
-        // `Interactions` on this slot's own Client, so Continue/Answer/Walk
-        // respect the same preconditions as the guardian and the scenario
-        // runner. The slot must not be frozen by the guardian's hold when it
-        // presses a dialog the guardian is talking through, but a walk while
-        // held is dropped (the hold freezes the follow too).
         #[cfg(test)]
         record_proof_wires(name, *self.script_tick, nav_snapshot, hold, &wires);
         let observe_only = hold || exclusive || !wires.is_empty();
@@ -244,8 +234,6 @@ impl<'a> SlotObserveCtx<'a> {
             dispatch_wires(c, nav_snapshot, wires.into(), hold);
         }
         let nav_key = (c.gens.player, pass.here);
-        // Observe before polling the worker or gating follow. Held and
-        // exclusive player edges still settle admitted guard operations.
         if tick_edge && !manual_guard_observed {
             let mut navs = self
                 .args
@@ -263,7 +251,6 @@ impl<'a> SlotObserveCtx<'a> {
                 );
             }
         }
-        // Poll work independently of the per-player follow latch.
         let had_route = self
             .args
             .slot_navs
@@ -279,11 +266,6 @@ impl<'a> SlotObserveCtx<'a> {
             .expect("slot_navs mutex poisoned")
             .get(name)
             .is_some_and(NavBot::has_route);
-        // An earlier 20 ms frame on this same tick may have stepped solely
-        // because route work was in flight (`!had_route && route_work_pending`),
-        // without a hold or exclusive batch. Once the worker delivers the route
-        // on a later frame of the same tick, release that pending-only latch so
-        // follow sends its first step without waiting an extra 600 ms tick.
         if !had_route
             && has_route_now
             && !hold
@@ -293,11 +275,6 @@ impl<'a> SlotObserveCtx<'a> {
             self.last_nav_step = None;
             self.last_nav_step_pending_only = None;
         }
-        // Per-uid nav step on the pump, gated on the player-gen/tile latch
-        // like the panel's WalkTo hook so a hop is sent once per server tick,
-        // not re-sent every 20 ms frame. The snapshot was already rebuilt
-        // above. Guardian hold and a dispatched batch freeze follow for this
-        // key; the armed route resumes at the next key.
         self.follow_nav_step(
             c,
             nav_snapshot,
@@ -362,12 +339,6 @@ impl<'a> SlotObserveCtx<'a> {
             );
             let after_outcome = self.nav_outcome_seq(name);
             if before_outcome != after_outcome {
-                // Follow can finish on this PLAYER_INFO edge after the first
-                // observation. Deliver its receipt now, without another game
-                // tick. This is still a partial PI-frame scene: later zone
-                // packets may change a loc. Same-call consumers must not treat
-                // arrival as a tick-end fence for their next scene
-                // interaction.
                 let completion_state = nav_world_state_for_observe(
                     &mut self.nav_world_state_cache,
                     pass.here,
@@ -430,10 +401,6 @@ impl<'a> SlotObserveCtx<'a> {
 
     pub(super) fn slot_requires_tick(&self, busy: SlotTickBusy) -> bool {
         let name = self.username;
-        // Busy flag for the idle scheduler: a slot with a running script, a
-        // frame listener (also while paused: one callback per 20 ms client
-        // loop), queued cheats, or an armed nav bot must keep ticking (never
-        // parked), so the observe hook reports it every frame.
         busy.is_busy()
             || self
                 .args

@@ -235,11 +235,6 @@ impl ScenarioRunner {
         state.reward_seen |= reward_now;
         state.consumed_seen |= consumed_now;
 
-        // xplamp_confirm emits multiple packets before mesbox, so the client
-        // may publish the durable reward and award continuation on different
-        // frames. Bind the continuation to the selected-289 award text and
-        // this post-injection held episode instead of requiring an atomic
-        // reward/consumption edge. A stale entry dialogue still cannot count.
         if authentic_award && state.clear_before_dialogue && state.lamp_seen && state.hold_seen {
             state.dialogue_seen = true;
         }
@@ -271,8 +266,6 @@ impl ScenarioRunner {
                 _ => return None,
             };
         let Some(state) = self.maze_episode.as_mut() else {
-            // A disconnect/session boundary clears the episode. Never
-            // recapture a post-event tile as a new return baseline.
             return Some(false);
         };
         let tile = snapshot_tile(&self.snapshot);

@@ -13,8 +13,6 @@ thread_local! {
 }
 
 fn note() {
-    // `try_with`: an allocation while this thread's locals are torn down
-    // is not counted rather than failing.
     let _ = CALLS.try_with(|calls| calls.set(calls.get() + 1));
 }
 

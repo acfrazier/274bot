@@ -382,8 +382,6 @@ impl BulkReport {
                 brief = brief.logged_by_producer();
             }
         } else if self.summary() != brief.summary() {
-            // Nobody logged the rest: [`Brief::publish`] writes the whole
-            // summary once, with every name and reason.
             brief = brief.with_detail([self.summary()]);
         }
         brief
@@ -416,8 +414,6 @@ impl BulkReport {
     /// The first failed (else skipped) row's clause and its short reason,
     /// appended while they fit [`crate::SUMMARY_MAX`].
     fn append_first_problem(&self, text: &mut String, name_chars: usize) {
-        // Rows sort failed, skipped, pending, done: the first row is the
-        // first failure, else the first skip.
         let first = self
             .rows
             .first()

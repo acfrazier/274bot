@@ -396,8 +396,6 @@ fn validate_batch_admission(samples: &[Sample], batches: &[BatchAdmission]) -> R
     }
     Ok(())
 }
-// Tile movement is diagnostic. Client watermarks identify scene invalidations
-// and applied local-player Teleport events.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SceneIdentity {
@@ -3719,12 +3717,8 @@ mod network_coords_tests {
 
     #[test]
     fn batch_schedule_and_player_scene_fence_replay() {
-        // The first measured dispatch was at login-relative tick 31 (StartScript
-        // was tick 12); setup must include the ticks before StartScript.
         let setup_ticks = 31_u64;
         let settlement_ticks = REFUSAL_PACK_OBSERVE_TICKS;
-        // The archived Engine A series measured 191/199/199 ticks for 100
-        // held samples, 310 for refusal, and 398 for close.
         let measured_series_ticks = [191_u64, 199, 199, 310, 398];
         let mut admissions = Vec::new();
         let mut samples = Vec::new();

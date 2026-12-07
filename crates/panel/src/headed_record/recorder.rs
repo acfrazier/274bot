@@ -649,8 +649,6 @@ impl HeadedRecord {
                 sidecar_line,
                 stamp: frame.stamp,
             });
-            // Only now has this raw image transferred to one of the eight
-            // queue slots (or been destroyed by explicit queue refusal).
             drop(frame.readback_permit);
         }
         Ok(())
@@ -665,7 +663,6 @@ impl HeadedRecord {
         let Some(mut active) = self.active.take() else {
             return;
         };
-        // Overflow is conservatively immediate so finalization remains bounded.
         let deadline = now.checked_add(active.finish_timeout).unwrap_or(now);
         {
             let mut outcome = active

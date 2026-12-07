@@ -80,7 +80,6 @@ fn open_nearby_bank<D: Driver>(
             }
         }
     }
-    // `cluster` keeps the nearest-`here` order of `stands`.
     for stand in cluster
         .iter()
         .filter(|s| matches!(s.access, BankAccess::Booth { .. }))

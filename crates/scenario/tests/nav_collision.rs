@@ -86,7 +86,6 @@ fn nav_collision() {
         return;
     }
 
-    // The pack must be v5 (four planes, like v4): a stale v3 file fails to load.
     let path = pack_path();
     let world = match NavWorld::load_pack(&path) {
         Ok(w) => w,
@@ -103,8 +102,6 @@ fn nav_collision() {
     let cap = Arc::clone(&captured);
     let play = run_with_io(&opts, profiles(&[("test", "test")]), |_| (None, None), {
         move |c, _name, _hold| {
-            // The tutorial island also reaches scene 2; only capture once
-            // the mainland hop has landed and the Lumbridge scene is up.
             if c.ingame && c.scene_state == 2 && !c.within_tutorial_island {
                 let mut guard = cap.lock().unwrap();
                 if guard.is_none() {
@@ -127,8 +124,6 @@ fn nav_collision() {
         }
     });
 
-    // The tutorial island reaches scene 2 first; the slot's mainland hop
-    // fires on that edge, so give the capture generous deadlines.
     wait_ingame(&play, 1, Duration::from_secs(150), "nav_collision");
     let deadline = Instant::now() + Duration::from_secs(150);
     let cap_data = loop {
@@ -147,9 +142,6 @@ fn nav_collision() {
         cap_data.base_x, cap_data.base_z, cap_data.minusedlevel
     );
 
-    // Walk every scene tile inside the border band: pack level-0 word vs
-    // the live collision[minusedlevel] word, both masked to walk-relevant
-    // bits.
     let mut mismatches: Vec<(i32, i32, i32, i32)> = Vec::new();
     let mut link_below_mismatches = 0usize;
     for lz in BORDER_BAND..SCENE - BORDER_BAND {

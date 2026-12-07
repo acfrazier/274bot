@@ -168,9 +168,6 @@ impl CombatRun {
             Ok(handle) => {
                 self.phase = Phase::FinishDialogue;
                 self.action = Some(Action::Dialogue(handle));
-                // The finish page is already up: drive it now (TICK-FIX #14,
-                // C-DIALOGUE-ADOPT). The reentry is in FinishDialogue, so it
-                // polls the Dialogue and cannot begin another.
                 if cx.tick.cx.may_continue_this_tick() {
                     return self.poll(cx);
                 }

@@ -19,7 +19,6 @@ pub(super) fn interact_off<'b>(
         table.add_mirror_owner(mirror_owner);
     }
     interact_row_family_fields(&mut table, req, &offs);
-    // Inspect routes and world walks carry their avoid rectangles.
     if let Some(off) = offs.avoid {
         table.add_avoid(off);
     }

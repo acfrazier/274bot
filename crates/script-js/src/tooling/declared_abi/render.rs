@@ -322,8 +322,6 @@ fn render_export(out: &mut String, exp: &DeclaredExport) {
 }
 
 fn render_value(out: &mut String, exp: &DeclaredExport) {
-    // No fake value: a declared name no shim module owns throws
-    // `not impl` on any read, the same as an unimplemented member.
     if exp.name == "apiVersion" {
         out.push_str("export const apiVersion = 1;\n");
     } else {

@@ -35,7 +35,6 @@ pub(in crate::local_state) fn preference_changes(
         let old = match old {
             Some(Value::Object(old)) => Some(old),
             Some(_) => {
-                // Not an object before: replace it with the members.
                 changes.push(PreferenceChange::remove(key)?);
                 None
             }

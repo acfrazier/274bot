@@ -358,8 +358,6 @@ where
                 last_after = Some(i);
             }
         } else if a == 0 && envelope_first.is_some() {
-            // Bound the origin's escape at its first exit. An entering
-            // interval keeps the existing conservative exposure envelope.
             stop = true;
         }
         super::checkpoint(checkpoint).await;
@@ -480,7 +478,6 @@ where
     })
     .await?;
     sort_intervals(&mut intervals, checkpoint).await;
-    // Count crossing runs first so conversion to Box never shrinks/reallocates.
     let crossing_count = crossing_runs(path, &intervals, checkpoint, |_| {}).await?;
     let mut crossings = Vec::with_capacity(crossing_count);
     crossing_runs(path, &intervals, checkpoint, |row| crossings.push(row)).await?;
@@ -574,10 +571,6 @@ where
     F: FnMut() -> U,
     U: Future<Output = ()>,
 {
-    // `i` is the first acquisition index. It is 0 only when the
-    // origin is engaged (inside A_z and active), the router's own
-    // origin predicate. A fringe origin inside E_z but outside A_z
-    // that walks into A_z enters the zone: a judged crossing.
     let mut next = i;
     let mut start = 0;
     loop {
@@ -636,11 +629,6 @@ where
     F: FnMut() -> U,
     U: Future<Output = ()>,
 {
-    // Retain origin exposure for observation/replay, but never make leaving
-    // it an admission crossing. Re-entering after its exit has a later `a`.
-    // `ZoneInterval::new` requires `e = 0` when `a = 0`, so every origin row
-    // is escaping and, sorted by `a`, those rows are exactly the prefix.
-    // An engaged origin outside its envelope still fails as Unknown(Overflow).
     let mut start = intervals.partition_point(|row| row.escaping());
     let mut count = 0usize;
     while start < intervals.len() {

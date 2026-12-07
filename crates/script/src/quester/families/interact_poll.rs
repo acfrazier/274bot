@@ -119,8 +119,6 @@ impl InteractRun {
         if !std::mem::take(&mut self.open_page) {
             return;
         }
-        // The retry's page is still open after content teleported the player; take the step as
-        // accepted, drive the page below, and walk or click only if the round continues.
         let now = cx.active_now();
         self.deadline = Some(now + self.settle_duration);
         self.dialogue_cap =
@@ -286,7 +284,6 @@ impl InteractRun {
                 if !self.retarget_while_walking(&cx.tick.cx) {
                     return Some(Poll::Pending);
                 }
-                // Dropping the handle revokes the approach walk.
                 self.walk = None;
                 self.wall_fallback_tile = None;
                 self.recovery.reset();
@@ -295,8 +292,6 @@ impl InteractRun {
             Poll::Ready(Err(error)) => Some(Poll::Ready(Err(error))),
             Poll::Ready(Ok(receipt)) => {
                 self.walk = None;
-                // A recoverable end sends the next attempt, a fresh plan or the wall tile's
-                // probe, from the approach on a later observed tick.
                 match settle_wall_approach_walk(
                     &mut self.recovery,
                     receipt,
@@ -466,7 +461,6 @@ impl InteractRun {
         };
         let mut pick = choose(self.pinned_tile());
         if matches!(pick, reach::Pick::None) && self.target_tile.is_none() {
-            // The round's fungible pick is gone: choose again.
             pick = choose(None);
         }
         let locally_reachable = pick.reachable().is_some();
@@ -531,8 +525,6 @@ impl InteractRun {
         let mut request =
             reach::walk_request(tile, self.radius.max(1) as u16, None, cx.required_after);
         if self.loc_selector().is_some() {
-            // The unseen loc has no interaction geometry yet, so accept any standable tile in its
-            // anchor area before the live approach.
             request.arrival = nav_planner::contract::ArrivalKind::Area;
         }
         self.wall_fallback_tile = None;
@@ -665,8 +657,6 @@ impl InteractRun {
         let Some(handle) = self.reach.as_mut() else {
             return Poll::Ready(Ok(completed_step(&cx.tick.cx)));
         };
-        // An adjacent instant op can transform or teleport before the receipt, so range is also
-        // proven on the snapshot that chose the click.
         let in_range_at_click = handle
             .inspect(reach::Reach::in_range_at_click)
             .unwrap_or(false);

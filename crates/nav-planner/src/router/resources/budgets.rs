@@ -145,7 +145,6 @@ impl ResourceBudget {
         if matches!(relax, Relax::CarryWorn | Relax::CarryWornUnknownQuest) {
             return Ok(None);
         }
-        // No paid hop can be the first one: no returns can then become available.
         if !has_paid_hop(graph, state, teleports, relax).await {
             return Ok(None);
         }
@@ -161,11 +160,6 @@ impl ResourceBudget {
             carry_rows,
         )
         .await?;
-        // Every shortest unconstrained path is simple (positive hop costs).
-        // Each absolute landing is visited at most once; relative edges can
-        // be used once per admissible takeoff. Ignoring credits gives an upper
-        // bound, including a held gate after all spend.
-        // A returned variant can unlock a held gate even with ample inputs.
         if resources_enough(state, &totals, &held, &possible_returns).await {
             return Ok(None);
         }

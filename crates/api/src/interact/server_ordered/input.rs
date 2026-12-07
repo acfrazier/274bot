@@ -168,8 +168,6 @@ struct ContinueExclusion {
 }
 
 impl ContinueExclusion {
-    // Sixteen contract phases and six reset stages fit in one byte. This
-    // preserves the measured fixed slot budget without losing page identity.
     fn reset_stage(self) -> ContinueResetStage {
         match self.phase_and_reset_stage >> 4 {
             0 => ContinueResetStage::Inactive,

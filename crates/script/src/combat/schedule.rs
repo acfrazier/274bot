@@ -211,8 +211,6 @@ impl Schedule {
         self.restore_due = tick.wrapping_add(wait);
     }
     pub fn observe_swing(&mut self, tick: u16, rate: u8) {
-        // A late observation of the swing cancelled by this tick's clearing
-        // op cannot erase the food extension or reinstall the interaction.
         if self.clear_valid && (!reached(tick, self.last_clear) || tick == self.last_clear) {
             return;
         }
@@ -226,8 +224,6 @@ impl Schedule {
         self.settle(OpKind::Attack);
     }
     pub fn restore_ready(&self, tick: u16) -> bool {
-        // An observed auto-retaliation swing may reinstall the interaction,
-        // but only our admitted Attack discharges a Fight clearing run.
         self.restore_owed && reached(tick, self.restore_due)
     }
     pub fn stale_ready(&self, tick: u16, rate: u8) -> bool {

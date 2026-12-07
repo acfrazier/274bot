@@ -11,7 +11,6 @@ use rs2vm::program::{
 use rs2vm::world::{Alloc, LocInfo, LocObj, PlacedId, PlacedLoc, Tri, World, ZoneKey};
 use rs2vm::{Coord, LocTypeId, ScriptId, VarpId};
 
-// These numbers are fixture data. The interpreter sees only the symbolic names below.
 const OPCODES: &[(&str, u16)] = &[
     ("PUSH_CONSTANT_INT", 1),
     ("PUSH_CONSTANT_STRING", 2),
@@ -388,7 +387,6 @@ fn row_15_and_a4_layout_counts_start_positive_and_bad_inputs_fail_closed() {
             int("split_init", 0),
             int("PUSH_CONSTANT_INT", 0),
             int("split_pagecount", 0),
-            // Target pc 9: the loop exit is after the pause body at pc 8.
             int("BRANCH_GREATER_THAN_OR_EQUALS", 1),
             int("p_pausebutton", 0),
             int("RETURN", 0),
@@ -791,7 +789,6 @@ fn row_25_protected_varps_survive_suspension_but_unprotected_reads_refresh() {
             name: "unprotected".into(),
         },
     );
-    // The second script reads the unprotected variable.
     program
         .scripts
         .get_mut(&ScriptId(2))

@@ -88,8 +88,6 @@ pub(super) fn base_combat_level(s: &GameSnapshot) -> Option<i32> {
         let style = (attack + strength)
             .max(ranged / 2 + ranged)
             .max(magic / 2 + magic);
-        // Integer arithmetic preserves the engine's floor, without
-        // rounding boosted/effective levels into this base-stat fact.
         ((10 * (defence + hitpoints + prayer / 2) + 13 * style) / 40) as i32
     })
 }

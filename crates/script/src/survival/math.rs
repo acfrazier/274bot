@@ -56,8 +56,6 @@ pub fn poison_fire(
     let Some(condition) = condition else {
         return 0;
     };
-    // `remaining` gives no fire for the other poison states, whatever the
-    // exposure is. Return before the threat pass for them.
     if !matches!(
         condition.poison,
         PoisonState::Onset { .. } | PoisonState::Poisoned { .. }

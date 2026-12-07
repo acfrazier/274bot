@@ -26,7 +26,6 @@ pub(super) fn classify<Io>(
         FleetAction::AssignRestart => Ok(active),
         FleetAction::Login => classify_login(&bot, row),
         FleetAction::Logout => classify_logout(&bot, active),
-        // The relog keeps a running script's run: nothing is interrupted.
         FleetAction::SwitchWorld(world) => classify_switch_world(row, world),
     }
 }

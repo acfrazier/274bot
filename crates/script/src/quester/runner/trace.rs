@@ -126,9 +126,6 @@ impl RunTrace {
             let repeats = self.entries[index].repeats.saturating_add(1);
             self.entries[index].repeats = repeats;
             if repeats == 1 {
-                // The first repeat keeps the line text this log call already
-                // built; both digests matched, so it is the first line's text,
-                // and `flush_repeats` prints it with the count.
                 self.repeated.push(RepeatedLine {
                     entry: index,
                     line: line.into_boxed_str(),

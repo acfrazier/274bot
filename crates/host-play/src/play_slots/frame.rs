@@ -30,8 +30,6 @@ pub struct SlotFrameInput {
     pub manual_steps: usize,
 }
 
-// Size tripwire: measured 16 B, plus 64 B headroom. A larger value means a
-// field was added or widened; justify it or box the new state.
 const _: () = assert!(std::mem::size_of::<SlotFrameInput>() <= 80);
 
 impl SlotFrameInput {

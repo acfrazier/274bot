@@ -181,7 +181,6 @@ pub(crate) fn finish_walk_guard<D: Driver>(
 pub(super) fn prayer_cleanup_data(
     revision: api::selected::ClientRevision,
 ) -> Option<Arc<api::game_data::SelectedGameData>> {
-    // Preserve legacy cleanup for 274/289 drivers and recording stubs.
     api::game_data::for_revision(if revision.is_377() {
         revision
     } else {
@@ -230,8 +229,6 @@ pub(super) fn finish_prayer_off(
     account: Option<&str>,
 ) -> bool {
     let tick = snapshot.tick() as u16;
-    // Death deactivates all prayers on the server, and a disconnected session
-    // cannot admit a click. Session reset discards its temporary-varp debt.
     if player_dead(snapshot) {
         return false;
     }
@@ -289,8 +286,6 @@ fn prayer_off_window(
     if value == Some(0) && !off.awaiting_on {
         return None;
     }
-    // An enable first seen after its admission window cannot safely be
-    // attributed to this walk: a user may have raised it in the meantime.
     let expired_enable = off.awaiting_on
         && (age > GUARD_PRAYER_WINDOW_TICKS
             || (age == GUARD_PRAYER_WINDOW_TICKS && value != Some(1)));
@@ -376,8 +371,6 @@ fn off_click_admitted(off: &mut WalkGuardOff, tick: u16) -> bool {
     if age < GUARD_PRAYER_WINDOW_TICKS || off.retried {
         return false;
     }
-    // One bounded retry, only while this exact protect is still observed
-    // on. A refusal also spends the retry, never an unbounded send loop.
     off.retried = true;
     true
 }

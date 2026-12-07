@@ -120,7 +120,6 @@ pub(super) fn fill_text_op(
         mono,
     };
     if extras.shadow.active() {
-        // Glyph coverage into a mask, then blur.
         if let Some(mut coverage) = Mask::new(dirty.w as u32, dirty.h as u32) {
             draw_glyphs_coverage(&mut coverage, dirty, run);
             draw_coverage_shadow(pixmap, dirty, &coverage, extras, clip);

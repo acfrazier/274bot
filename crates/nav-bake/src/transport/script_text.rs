@@ -1,6 +1,3 @@
-// ---------------------------------------------------------------------------
-// Script text helpers (m8aq regexes ported without a regex dependency).
-// ---------------------------------------------------------------------------
 /// A parsed `[kind,name]` header and its uninterpreted tail.
 pub(super) struct ScriptHeader<'a> {
     pub(super) kind: &'a str,
@@ -369,7 +366,6 @@ pub(super) fn call_args(text: &str, name: &str) -> Option<Vec<String>> {
     }
     let after = &text[at + needle.len()..];
     let mut args = Vec::new();
-    // Depth starts at 1: the call's own `(` was consumed by the needle.
     let mut depth = 1i32;
     let mut start = 0usize;
     for (i, ch) in after.char_indices() {

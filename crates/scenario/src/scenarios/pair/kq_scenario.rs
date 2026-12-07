@@ -346,15 +346,6 @@ fn kq_witness_await_step(
 
 /// Stop the KQ fleet once every witness is met (JIVE-KQ-1024).
 fn kq_stop_step() -> Step {
-    // Coordinated safe finish (JIVE-KQ-1024). The step above ends only
-    // when every KQ witness holds for the whole fleet, so party
-    // coordination stays intact until no teammate still needs it.
-    // Only then does the scenario stop the fleet: `StopScript` runs
-    // the product Stop path for every stashed fleet slot
-    // (`host-play/src/live_start.rs`, the `on_stop_script` branch stops
-    // each pending card), and its `ScriptIdle` arm holds only on the
-    // host's observed idle driven slot. The 10-tick budget is the
-    // existing Stop guard (`quester.rs`, "stop Quester mid-quest").
     Step {
         name: "stop the KQ fleet after every witness is met",
         kind: StepKind::StopScript,
@@ -367,24 +358,6 @@ fn kq_stop_step() -> Step {
 
 /// Begin the coordinated safe finish after the fleet stop.
 fn kq_begin_finish_step(witness: &Arc<Mutex<KqFleetWitness>>) -> Step {
-    // With the scripts stopped, the finish closes every bank the
-    // bots still have open and then proves the current closed state.
-    // Each companion closes its own bank in `pair_companion_frame`
-    // throughout the finish, and the Await below requires every
-    // companion's latest post-finish observation to show it closed
-    // (`KqFleetWitness::finish_ready`): an open observation revokes
-    // that slot until a later closed one, so a bank interaction the
-    // stopped script had already sent may land and be closed again
-    // without counting stale. The driven bot's close sends run last,
-    // after that Await, so its in-flight interaction has the whole
-    // companion finish to land before the repeated sends start; its
-    // `BankClosed` arm and the scenario proof then judge the driven
-    // bank's real current state. One close send is acted on by the
-    // next game tick and the companion send pacing is 400 ms
-    // (`send_ok`), under one 600 ms tick; the 120-tick budgets are
-    // the guards this file already uses for a `BankClosed` watch
-    // (`clue_duel_3554_scenario`), not expected durations. The
-    // sticky `safely_banked` latch never proves the finish.
     let finish_witness = Arc::clone(witness);
     Step {
         name: "begin the KQ safe finish after the fleet stop",

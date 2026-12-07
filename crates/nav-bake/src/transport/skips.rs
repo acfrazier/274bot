@@ -1,10 +1,6 @@
 //! Skip-reason strings and the skip accounting helpers. Every reason is
 //! counted once per unit it drops, and each string is the report's wording.
 
-// ---------------------------------------------------------------------------
-// Skip reasons (m8aq strings kept verbatim where they exist there).
-// ---------------------------------------------------------------------------
-
 use super::*;
 
 pub(super) const SKIP_NO_RULE: &str = "no rule for this placement (script reports it unhandled)";

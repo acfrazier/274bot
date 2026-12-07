@@ -38,8 +38,6 @@ pub(crate) fn materialize_snapshot(
     crate::runtime::v8_runtime::scope!(scope, runtime);
     let pages_state = crate::materialize::entity_pages::state(scope)
         .expect("entity page mapping installed before snapshot materialization");
-    // Open the cached templates briefly; rows are instantiated from them
-    // while no state borrow is held.
     let (common_row, npc_network_row, ground_row) = {
         let pages = pages_state.borrow();
         let shapes = pages
@@ -54,8 +52,6 @@ pub(crate) fn materialize_snapshot(
     };
     let mut staged_entity_pages = staged_pages(snap);
     let (host, obj, had) = snapshot_target(scope)?;
-    // The fail-closed defaults a keyframe's absent fields materialise
-    // to (the same values the shim's `snap()` reads with no snapshot).
     let fill = Fill {
         obj,
         had,
@@ -63,10 +59,6 @@ pub(crate) fn materialize_snapshot(
         none: v8::null(scope).into(),
         empty_rows: v8::Array::new(scope, 0).into(),
     };
-    // `tick` is always carried. A field the buffer carries overwrites
-    // the object; a field a delta omits keeps its last value. On the
-    // keyframe (`had` is false) an absent field fail-closes to the
-    // same value the shim's `snap()` reads without a snapshot.
     set_num(scope, obj, "tick", snap.tick() as f64)?;
     fill_view(scope, fill, host, snap)?;
     fill_panels(scope, fill, snap)?;
@@ -218,8 +210,6 @@ fn fill_here<'s>(
             None => v8::null(scope).into(),
         };
         set(scope, fill.obj, "here", here)?;
-        // The reader adapter's `worldTile` reads the host handle
-        // directly (not the snapshot blob): mirror `here` there.
         set(scope, host, "tile", here)?;
     } else if !fill.had {
         set(scope, fill.obj, "here", fill.none)?;
@@ -236,9 +226,6 @@ fn fill_inventory<'s>(
     host: v8::Local<'s, v8::Object>,
     snap: &crate::wire::Snapshot<'_>,
 ) -> Result<(), String> {
-    // The reader adapter's `inventorySize` reads the host handle too:
-    // mirror the inv tab slot count (0 while the inv tab is
-    // tutorial-locked — the gate an onStart waits on).
     if snap.has_inv_size() {
         set_num(scope, host, "invSize", snap.inv_size() as f64)?;
         set_num(scope, fill.obj, "inv_size", snap.inv_size() as f64)?;

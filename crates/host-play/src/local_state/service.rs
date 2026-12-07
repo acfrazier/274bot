@@ -319,7 +319,6 @@ impl StatePort for LocalStateService {
         if let Some(answer) = answer {
             return answer;
         }
-        // Cold, as a lease would be: queue the hydration, read nothing.
         self.shared.request_readback(&mut state, &key);
         Err(ErrorCode::NotReady { domain })
     }
@@ -359,8 +358,6 @@ impl LocalStatePort for LocalStateService {
         if let Some(answer) = answer {
             return answer;
         }
-        // Cold: queue the hydration so a later lease succeeds; never read
-        // the disk here.
         self.shared.request_readback(&mut state, &key);
         Err(ErrorCode::NotReady { domain })
     }
@@ -416,7 +413,6 @@ impl LocalStatePort for LocalStateService {
             }
             FileState::Cold => {}
         }
-        // Cold: queue hydration rather than reading a file in the caller.
         self.shared.request_readback(&mut state, &store_key);
         Err(ErrorCode::NotReady { domain })
     }
@@ -507,7 +503,6 @@ impl LocalStateService {
                     .get(key)
                     .is_some_and(|store| store.readback == super::store::Readback::Idle))
         {
-            // The writer cannot take a cold store's queue until a readback settles.
             let _ = self.shared.request_readback(&mut state, key);
         }
         let cancelled = Settlement::Cancelled(api::identity::Cancellation::Superseded);
@@ -534,7 +529,6 @@ impl LocalStateService {
         bank_observation: u64,
     ) -> Result<Admission<'_>, SubmitReceipt> {
         let domain = key.domain();
-        // A loadout row is measured before the lock is taken.
         let growth = growth_of(edit).map_err(|code| refused_visibly(key, code))?;
         let mut state = self.shared.state.lock();
         if state.shutdown {
@@ -558,9 +552,6 @@ impl LocalStateService {
         let (accepted_at, growth) = match admission {
             Gate::Accept(version, growth) => (version, growth),
             Gate::Hydrate(code) => {
-                // Cold, or a refused file: (re)read it, so a later
-                // submission finds it ready or repaired. Never written
-                // meanwhile.
                 self.shared.request_readback(&mut state, key);
                 return Err(SubmitReceipt::Refused(code));
             }
@@ -661,9 +652,6 @@ impl Drop for LocalStateService {
             }
             return;
         }
-        // Past the bound: every accepted write the writer has not begun gets
-        // its terminal now and the writer begins nothing more; one already
-        // begun is left to its own outcome.
         let (cancelled, publishing) = self.shared.abandon();
         self.shared.settled.notify_all();
         host_log!(

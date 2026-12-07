@@ -29,10 +29,6 @@ const PRAYER_STABLE_TICKS: u32 = 3;
 const STOP_OFF_BUDGET_TICKS: u32 = 4;
 const ZONE: &str = "death-plateau-throwers";
 
-// GUARD-EAT-1 crossing seed. Engine and content references are the Engine-A
-// 289 sources (engine 574f10f, content a608090). No NPC attacks the account in
-// the real-content cell, so the fixture makes the emergency bite due on the
-// crossing itself instead of waiting for a Thrower Troll.
 /// The `death-plateau-throwers` zone rectangle (nav-bake zones.rs:37-48). The
 /// seed starts only once the network tile is inside it, so the bite is due on
 /// the crossing, not at the start tile.
@@ -407,8 +403,6 @@ fn planned_thrower_food_geometry_uses_walk_or_observed_run() {
     )
     .unwrap();
     let covered: Vec<_> = zones.covered_zones(key).unwrap().collect();
-    // The engine sight check confirms zero exposure for throwers at spawn.
-    // A chase can displace a thrower, so this is not a guarantee afterward.
     assert_eq!(
         food.crossing_ticks(covered.iter().map(|zone| zone.key()), false),
         Some(0),
@@ -745,8 +739,6 @@ fn default_nav_pack_path() -> PathBuf {
 fn death_plateau_throwers_has_a_standable_protected_crossing() {
     let pack = default_nav_pack_path();
     if !pack.exists() {
-        // CI and the platform gate build with BOT_NAV_BUILD=skip, which bakes
-        // no pack on purpose; every other build must have produced it.
         if std::env::var("BOT_NAV_BUILD").as_deref() == Ok("skip") {
             eprintln!("skip: death_plateau_throwers needs the baked 289 pack (BOT_NAV_BUILD=skip)");
             return;
@@ -1626,8 +1618,6 @@ fn parse_w1_receipt(value: &serde_json::Value) -> Result<ParsedW1Receipt, String
     }
     prayer_ticks.extend(click_crossing_observations);
     prayer_ticks.sort_by_key(|row| {
-        // Sparse protect_tick is the post-enable observation, later than
-        // that tick's pre-click snapshot. Cleanup still follows both.
         let phase_order = match (legacy_sparse, row.phase) {
             (true, PrayerPhase::Unspecified) => 0,
             (true, PrayerPhase::Crossing) => 1,
@@ -2630,7 +2620,6 @@ fn crossing_eat_passes_only_a_seeded_prompt_healed_eat_before_arrival() {
         crossing_input(seeded_crossing(), None, None, 36, &healed),
         W1GateDecision::Pending
     );
-    // The heal window is still open.
     assert_eq!(
         crossing_input(seeded_crossing(), Some(36), None, 37, &[(35, None)]),
         W1GateDecision::Pending
@@ -2671,7 +2660,6 @@ fn crossing_eat_passes_only_a_seeded_prompt_healed_eat_before_arrival() {
 
 #[test]
 fn crossing_eat_classifies_interference_park_and_fixture_failures() {
-    // An Eat before the drained HP is visible had no seeded cause.
     assert!(fails_with(
         crossing_input(seeded_crossing(), None, None, 31, &[(31, None)]),
         "interference: guard Eat at tick 31"
@@ -2680,7 +2668,6 @@ fn crossing_eat_classifies_interference_park_and_fixture_failures() {
         crossing_input(CrossingSeed::default(), None, None, 20, &[(20, None)]),
         "interference:"
     ));
-    // The only step is skipped only at the destination.
     assert!(fails_with(
         crossing_input(seeded_crossing(), None, Some(33), 33, &[]),
         "product: Quester parked `no step for stage` at tick 33"
@@ -3234,7 +3221,6 @@ fn cure_receipt() -> PoisonArmInput<'static> {
 #[test]
 fn poison_stop_oracle_passes_a_safe_stop_that_resumes_and_rejects_each_bad_behaviour() {
     assert_eq!(poison_arm_decision(&stop_receipt()), W1GateDecision::Pass);
-    // The walk after the stop has not arrived yet.
     let mut walking = stop_receipt();
     walking.arrival_tick = None;
     walking.park_tick = None;
@@ -3251,8 +3237,6 @@ fn poison_stop_oracle_passes_a_safe_stop_that_resumes_and_rejects_each_bad_behav
         poison_arm_decision(&missing),
         "product: no poison stop within"
     ));
-    // A stop first seen after its deadline, in the same observation that
-    // shows it at all.
     let mut late_stop = stop_receipt();
     late_stop.stop = Some((32 + POISON_STOP_BOUND + 1, SAFE_REASON));
     late_stop.stand_clicks = &[(32 + POISON_STOP_BOUND, SAFE_TILE)];
@@ -3326,7 +3310,6 @@ fn poison_stop_oracle_passes_a_safe_stop_that_resumes_and_rejects_each_bad_behav
         poison_arm_decision(&held),
         "product: the stop did not end"
     ));
-    // An end first seen after its deadline.
     let mut late_end = stop_receipt();
     late_end.stop_end = Some(32 + POISON_STOP_END_BOUND + 1);
     late_end.arrival_tick = Some(140);
@@ -3334,7 +3317,6 @@ fn poison_stop_oracle_passes_a_safe_stop_that_resumes_and_rejects_each_bad_behav
         poison_arm_decision(&late_end),
         "product: the stop ended at tick 133, more than"
     ));
-    // A resume while the third poison fire has not come.
     let mut early_end = stop_receipt();
     early_end.stop_end = Some(100);
     assert!(fails_with(
@@ -3405,7 +3387,6 @@ fn poison_cure_oracle_passes_a_prompt_cure_and_rejects_each_bad_behaviour() {
         poison_arm_decision(&dropped),
         "product: the Drink at tick 34 was not followed"
     ));
-    // A dose drop first seen after its deadline.
     let mut late_cure = cure_receipt();
     late_cure.cure_tick = Some(34 + EAT_HEAL_WINDOW + 1);
     late_cure.hp_drops = &[];
@@ -3507,7 +3488,6 @@ fn run_live_w1(mode: W1Mode, arm: Option<SeedArm>) {
         .expect("prepare isolated local-289 template");
     let world = template.world().expect("selected navigation world");
     let nav = nav_planner::producer::lease(&world).expect("selected navigation catalog");
-    // The D8 oracle judges tiles against the pack's own throwers zones.
     let zone_lease = nav_planner::producer::lease(&world).expect("selected navigation catalog");
     let danger_group = zone_lease
         .zones()
@@ -3520,7 +3500,6 @@ fn run_live_w1(mode: W1Mode, arm: Option<SeedArm>) {
                 .any(|zone| zone.key() == danger_group || zone.group() == Some(danger_group))
         })
     };
-    // Start outside the Throwers' hunt radius so Quester walks into the threat.
     let (start, dest) = pick_crossing(world.as_ref());
     let selected = api::game_data::for_revision(ClientRevision::R289).expect("selected R289 data");
     let quests = Arc::new(
@@ -4638,12 +4617,6 @@ fn replay_walk_guard_w1_retained_receipts() {
 
 #[test]
 fn walk_guard_fixture_seeds_between_relog_and_stand() {
-    // `quester_stage` relogs before the stand teleport (a fresh-account
-    // relog resets position); the prayer/hitpoint seeds must stay between
-    // them. The removed workaround preserved colour-relog, seeds, stand, so
-    // pin that exact between-order on one food and one no-food row: every
-    // seed step sits strictly after the colour relog and strictly before
-    // the stand, and each row carries only its own seeds.
     const COLOUR_RELOG: &str = "relog so the quest tab colour matches the seeded varp";
     const STAND: &str = "stand at the quest start";
     let start = WorldTile {
@@ -4673,8 +4646,6 @@ fn walk_guard_fixture_seeds_between_relog_and_stand() {
             relog < stand,
             "stand teleport must follow the colour relog (food={food:?})"
         );
-        // The colour relog is the last relog: a seed between the tutorial
-        // relog and the colour relog would not survive to Start.
         assert_eq!(
             scenario
                 .steps

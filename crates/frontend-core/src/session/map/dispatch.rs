@@ -290,8 +290,6 @@ impl<Io> OperatorSession<Io> {
         context: &host_play::walk_map::MapContext,
         facts: WalkFacts<'_>,
     ) -> Result<host_play::walk_map::WalkActionOutcome, host_play::walk_map::ActionError> {
-        // Keep status-origin routing when no frame is published; the host
-        // still fails closed on gated routes without snapshot context.
         let arms = self.walk_arms();
         let mut command = Some(command);
         self.frames
@@ -345,20 +343,14 @@ pub(super) fn preserves_walk_destination(kind: WalkActionErrorKind) -> bool {
 /// A refused map action's settlement. `no_origin` is the host's reason for a
 /// slot with no observed tile (see `OperatorSession::walk_slot_status`).
 pub(super) fn walk_action_applied(error: WalkActionError, no_origin: WalkExclude) -> Applied {
-    // The host wrote the refusal's detail once (`WalkRequest::run`); the
-    // command book keeps the short line the front ends show.
     let shown = || error.brief().publish(&crate::LogTarget::walk(None));
     match error.kind() {
         crate::walk_map::WalkActionErrorKind::NoSelection => {
             Applied::Rejected(Rejection::NotStaged, Some(shown()))
         }
-        // A running script stays a skip.
         crate::walk_map::WalkActionErrorKind::RunningScript => {
             Applied::Skipped(SkipReason::WalkExcluded)
         }
-        // No observed tile. The host's own reason: `not logged in` when the
-        // slot is logged out, `no position yet` when it is in the game
-        // without a tile. The command boundary logs its one line.
         crate::walk_map::WalkActionErrorKind::NoOrigin => Applied::Rejected(
             Rejection::NotApplicable,
             Some(no_origin.as_str().to_owned()),

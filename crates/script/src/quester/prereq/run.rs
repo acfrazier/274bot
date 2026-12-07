@@ -45,7 +45,6 @@ pub(crate) const OP_TICKS: u16 = 1;
 pub(crate) const PAGE_TICKS: u16 = 1;
 // Engine: PathingEntity.ts:135-151, World.ts:367,378 (leash plus NPC movement).
 pub(crate) const NPC_STEP_TICKS: u16 = 2;
-// Accepted send allowance, not a content guarantee. Live cells pin observed counts.
 pub(crate) const SEND_SLACK_TICKS: u16 = 2;
 // One retry covers the host run-press race after a journal modal timeout.
 // The host run-on latch remains set until energy reaches 0 or the session changes.

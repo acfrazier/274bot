@@ -144,8 +144,6 @@ impl RouteJob {
                 });
             }
         }
-        // A relaxed missing-item search can run after a strict budget stop.
-        // Its requirements do not prove that a supply-gated route exists.
         if self.budget_settled.is_some() {
             self.missing.clear();
         }

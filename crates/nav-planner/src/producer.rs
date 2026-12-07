@@ -183,8 +183,6 @@ struct OwnerResultCharge {
     bytes: usize,
 }
 
-// Final-owner release is lock-free: published route results may be retired
-// while the slot's NavBot mutex is held, with no WorkService lock inversion.
 impl Drop for OwnerResultCharge {
     fn drop(&mut self) {
         let previous = self
@@ -260,8 +258,6 @@ pub fn identity(world: &NavWorld) -> Result<NavIdentity, ContractError> {
         return Ok(*identity);
     }
     let minted = NavIdentity::mint()?;
-    // A racing first use may have won; its identity is the world's, and the
-    // losing mint is never reused.
     Ok(*world.lease_identity.get_or_init(|| minted))
 }
 

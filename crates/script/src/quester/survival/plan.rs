@@ -45,14 +45,11 @@ impl CompiledSurvival {
             food_candidate: None,
         };
         let mut best: Option<SurvivalNeed> = None;
-        // Prefer an already worn kit when it is as safe as a banked guide kit.
         for choice in std::iter::once(None).chain(self.choices.iter().map(Some)) {
             if choice.is_some_and(|kit| self.worn_kit_unavailable(kit, stock, owner)) {
                 continue;
             }
             let need = plan.need_for(choice, input)?;
-            // An unread bank cannot invalidate observed food or force a
-            // better-kit trip when the carried supplies already meet the bound.
             if choice.is_none() && carried_satisfies(&need, stock) {
                 return Ok(need);
             }

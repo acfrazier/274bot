@@ -318,11 +318,6 @@ fn loc_return_stand(
     }
 }
 
-// Observe the resource from the resource, never from `here`. Clamping
-// toward the player is how a Draynor bank trip lands a stand inside the
-// booth (the spots sit inside NPC view of the interior). Packed Area
-// goals reuse `standable` over radius one; an all-water origin clamp is
-// replaced by the nearest observation-safe stand Walk can arrive at.
 fn npc_return_stand(
     spot: &GatherSpot,
     area: WorkArea,

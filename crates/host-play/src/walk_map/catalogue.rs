@@ -29,8 +29,6 @@ use index::transport_name;
 use search::{normalize, normalize_into};
 
 pub const BANK_API_NOTE: &str = "Map-discovered bank. Frozen bank API roster is separate: nearestBank may omit map discoveries, including Canifis. Walking here does not change that roster or prove banking eligibility.";
-// The shipped 0.2.9 world measured 3,406 entries and 358,291 index bytes.
-// These limits leave 12,978 entries and 690,285 index bytes of headroom.
 const MAX_ENTRIES: usize = 16384;
 const INDEX_BUDGET: usize = 1024 * 1024;
 
@@ -137,8 +135,6 @@ impl Catalogue {
         let nav = nav_planner::producer::identity(&world)
             .map_err(|_| MapError::Invalid("navigation world ownership"))?
             .pack();
-        // Availability remains a runtime generation. World ownership is the
-        // separate PackId, not a file digest.
         let mut generation = [0u8; 34];
         generation[..32].copy_from_slice(&catalogue_key.0 .0);
         generation[32] = u8::from(client.is_some());
@@ -334,8 +330,6 @@ fn anchor_tile(r: &PoiRecord) -> Tile {
     }
 }
 pub(super) fn safe_standable(world: &NavWorld, t: WorldTile) -> bool {
-    // WorldCollision's old APIs subtract i32 coordinates; bound externally
-    // supplied map clicks before entering them, including i32::MIN/MAX.
     let dx = i64::from(t.x) - i64::from(world.collision.origin.x);
     let dz = i64::from(t.z) - i64::from(world.collision.origin.z);
     if !(0..4).contains(&t.level)

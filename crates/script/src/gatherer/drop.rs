@@ -116,8 +116,6 @@ impl DropBatch {
         }
     }
 
-    // Mining's full-pack message is an ordinary modal packet. It shares
-    // the same five-packet fence, so at most four drops follow it.
     fn close_stray_modal(
         &mut self,
         cx: &mut ActionContext<'_>,
@@ -154,7 +152,6 @@ impl DropBatch {
                 break;
             };
             let Some(name) = row.def.name.as_deref() else {
-                // A row without an object name cannot be dispatched safely.
                 break;
             };
             let request = InteractReq::Held {
@@ -211,8 +208,6 @@ impl DropBatch {
             let row = rows.iter().find(|row| row.slot == entry.slot);
             match row {
                 None => {
-                    // The only positive proof is an observed empty slot. A
-                    // different object is invalidation, not a successful drop.
                     self.dropped = self.dropped.saturating_add(1);
                     self.entries[index] = None;
                     *settled = true;
@@ -230,8 +225,6 @@ impl DropBatch {
                         && cx.evidence().tick > entry.sent_tick
                         && (refused || cx.evidence().tick >= entry.sent_tick.saturating_add(2))
                     {
-                        // Keep observing the slot until it is re-sent. A late
-                        // empty observation still confirms the original drop.
                         if let Some(tracked) = self.entries[index].as_mut() {
                             tracked.request = None;
                         }

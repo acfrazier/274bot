@@ -7,8 +7,6 @@ impl<R> GameplaySeat<R> {
     pub fn reconnect(&mut self, session: u64) {
         self.run.session = session;
         self.drop_gameplay();
-        // Dropping gameplay clears unarmed drives; queued releases retain
-        // their reservations across the kept reconnect.
     }
 
     /// Non-kept reset settles locally in the adapters. No seat result survives.
@@ -31,8 +29,6 @@ impl<R> GameplaySeat<R> {
         self.mirror_revokes_consumed = 0;
         self.next_seq = 0;
         self.consumed_seq = 0;
-        // Nothing is owed after a destructive boundary: the new result
-        // sequence starts again at 1, so no earlier stamp can qualify.
         self.answer_dispatched = self.answer_seq;
         self.terminal_dispatched = 0;
         self.run = run;

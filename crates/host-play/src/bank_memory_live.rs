@@ -427,8 +427,6 @@ fn live_bank_memory_hint_and_relog_at_draynor() {
             .expect("selected facts name a Draynor bank")
             .name,
     );
-    // The path the slot thread was handed at spawn, resolved the same way
-    // here (the test thread shares the process `HOME`).
     let identity = api::local_state::AccountKey::try_new(PROFILE, &account)
         .expect("a minted live name is a login identity");
     let hint_path =

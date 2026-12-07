@@ -36,8 +36,6 @@ pub(super) fn stationary_shape(
     if !non_straight_nearby(inputs, spawn.level, spawn.x, spawn.z, i32::from(size) + 1) {
         return stationary_melee_shape(collision, spawn, size, faces);
     }
-    // Keep the footprint and every cardinal attack neighbour. Mutable corner
-    // or diagonal collision must not remove any of those neighbours.
     let side = u32::from(size) + 2;
     let bits = side * side;
     if bits > u64::BITS {

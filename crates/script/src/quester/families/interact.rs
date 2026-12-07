@@ -259,8 +259,6 @@ fn loc_kind(
         .ok_or_else(|| CompileError::code("unresolved-loc").with_detail(loc.as_str()))?;
     let id = Some(row.id);
     offered(&row.ops, op)?;
-    // A slot with an `[aploc…]` script is served from the engine's approach range; the click
-    // needs no stand (always without `[oploc…]`, and when no stand is reachable with it).
     let approach = row.approach_op(op);
     Ok((
         reach::ReachKind::Loc {

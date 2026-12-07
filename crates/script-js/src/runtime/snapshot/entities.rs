@@ -31,8 +31,6 @@ fn scene_entity_object<'s>(
     base_row: v8::Local<'s, v8::ObjectTemplate>,
     npc_network_row: v8::Local<'s, v8::ObjectTemplate>,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
-    // The template creates every field as an ordinary data property, so the
-    // stores below update a fast-property row instead of growing a dictionary.
     let network = matches!(category, EntityCategory::Npcs) && ent.size() >= 1;
     let template = if network { npc_network_row } else { base_row };
     let o = template
@@ -60,9 +58,6 @@ fn entity_identity<'s>(
     set_num(scope, o, "x", ent.x() as f64)?;
     set_num(scope, o, "z", ent.z() as f64)?;
     set_num(scope, o, "level", ent.level() as f64)?;
-    // ClientAdapter reader.locs() keeps the native flat fields for
-    // existing consumers, while compat Loc consumers read the same
-    // coordinates through the nested `tile` shape.
     let tile = tile_values_object(scope, ent.x(), ent.z(), ent.level())?;
     set(scope, o, "tile", tile)
 }

@@ -331,8 +331,6 @@ fn varbit_write_checks_protection_on_its_backing_varp() {
 
 #[test]
 fn repeated_two_argument_predicate_reuses_its_relation() {
-    // Equal terminal NAV results erase this fork. An unsupported opcode instead
-    // exposes its prefix, which is the state this predicate test needs to inspect.
     let code = vec![
         int("PUSH_INT_LOCAL", 0),
         int("PUSH_INT_LOCAL", 1),
@@ -1064,8 +1062,6 @@ fn joined_instruction_counts_continue_as_an_interval_at_the_engine_boundary() {
             if fault.reason.as_ref() == "InstructionLimitUndecided"
                 && fault.at == Site { script: ScriptId(0), pc: 25 }
     ));
-    // More requested iterations cannot advance through the first undecided step.
-    // Without NAV erasure, both exact executions reach the real engine error.
     let unjoined = execute(&program, count_entry_iterations(25_000), View::ALL, limits)
         .expect("entry limits permit the exact engine boundaries");
     assert_eq!(unjoined.paths.len(), 2);
@@ -1343,8 +1339,6 @@ fn a_different_first_or_arm_keeps_the_unfielded_bit_condition() {
                 }
             )
     }));
-    // The full account condition is covered. Dropping its unfielded hidden term
-    // below admits the other OR arm, whose message is not the same landing.
     assert!(result.covered(index, same));
     assert!(generalized
         .iter()

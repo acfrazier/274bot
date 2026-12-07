@@ -864,7 +864,6 @@ impl ProcessRenderReconciliation {
     }
 
     fn context_cpu_bytes(self) -> usize {
-        // Per-head Renderer rows already include shared Media storage.
         self.max_head_context_cpu_bytes
             .max(self.media_process_storage_bytes)
     }
@@ -2367,7 +2366,6 @@ fn t44_gpu_retained_live() {
             registrations.clear();
         }
         if phase == GpuRetainedPhase::Drained {
-            // Retire the old gates without ever admitting more than q drawing heads.
             draw.store(false, Ordering::Relaxed);
             wake_slots(&play, &probes);
             let deadline = Instant::now() + Duration::from_secs(60);
@@ -2819,7 +2817,6 @@ fn drive_region_client(
     let tick = run.snapshot.tick();
 
     if !run.seeded && run.snapshot.ingame() && run.snapshot.attached() && client.scene_state == 2 {
-        // The only fixture mutation is this account's own initial position.
         interact::seed_at(
             client,
             REGION_ORIGIN.level,
@@ -3227,7 +3224,6 @@ fn region_transition_oracle_rejects_a_paint_only_loading_state() {
         destination,
     ));
 
-    // A source-valid rebuild first occurs at z=3328, not at the zone edge 3296.
     trace.client_events[1].tile = Some((2660, 3328, 0));
     trace.client_events[1].base = (2608, 3280);
     trace.client_events[1].centre_zone = (332, 416);

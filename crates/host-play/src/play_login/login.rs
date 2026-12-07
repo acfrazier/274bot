@@ -191,8 +191,6 @@ pub(crate) fn observe_client_session_exit(client: &mut Client, arm: &SlotArm) {
             Instant::now(),
         );
         match (stopping, latch) {
-            // `signal_slot_stop` logged the removal transition when it armed
-            // Stop. A coincident transport observation is not a second exit.
             (true, _) => {}
             (false, Some(LoginLatchReason::OperatorLogout)) => {
                 host_log!(
@@ -245,14 +243,9 @@ pub(crate) fn tick_flags(
     observe_client_session_exit(client, arm);
     if let Some(command) = arm.logout_command(client.ingame) {
         if !api::interact::logout(client, ifaces) {
-            // Missing/refused IF is still pending. A removal deadline may set
-            // Stop, in which case fall back to a dirty disconnect rather than
-            // reporting a logout that was never sent.
             return arm.stop.load(Ordering::Relaxed);
         }
         arm.acknowledge_logout(command);
-        // Do not honor `stop` on the same probe as the logout press — the
-        // body must keep running until the client leaves the game.
         return false;
     }
     arm.stop.load(Ordering::Relaxed)

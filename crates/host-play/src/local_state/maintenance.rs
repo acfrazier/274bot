@@ -345,8 +345,6 @@ fn run_servers_show(
     frontend: Frontend,
     as_json: bool,
 ) -> Result<String, MaintenanceError> {
-    // The roster service can create the database when this query is the
-    // first open. Take the upgrade lease for that case only.
     let acquire = match fs::symlink_metadata(root.database_file()) {
         Ok(_) => RootUse::shared,
         Err(error) if error.kind() == io::ErrorKind::NotFound => RootUse::exclusive,

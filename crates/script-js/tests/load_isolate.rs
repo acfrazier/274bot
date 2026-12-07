@@ -1,6 +1,3 @@
-// Load isolate: `walkOpening` runs its dedicated native machine inside a real
-// compat-class isolate and reports only the door crossing it measured.
-
 use script_js::{LoadIsolate, LoadShape};
 
 pub mod common;

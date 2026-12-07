@@ -114,8 +114,6 @@ pub(crate) const BANK_FAMILY_DESCRIPTORS: &[BankFamilyDescriptor] = &[
         exclusive_group: None,
         operations: &[Op::WaitReady, Op::WaitSnapshotAfter],
     },
-    // Native bank transactions and reads behind purgePackAtBank,
-    // withdrawCoins, bankPace, Bank.backpackReady and sortBank.
     BankFamilyDescriptor {
         name: "bank_task",
         callbacks: BANK_LOG_CALLBACK,

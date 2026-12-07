@@ -74,8 +74,6 @@ impl Session {
     pub(crate) fn start_quester_paths_reload(&mut self) {
         let selected = self.selected_game_data();
         self.core.stage_quester_reload(selected);
-        // A refusal (already running, no profile yet) shows on the Paths
-        // status line the controller keeps.
         self.submit(OperatorCommand::ReloadQuesterPaths, Targets::Application);
     }
 

@@ -174,8 +174,6 @@ impl JsLibrary {
         let compiled = match compile_entry(&self.cache, &path, &origin, ScriptSource::File) {
             Ok(compiled) => compiled,
             Err(refusal) => {
-                // A shape that is not a bot stays silently unrestored, as
-                // before; a refused declaration names its migration.
                 if refusal.is_declaration() {
                     self.note_err(
                         ScriptSource::File,
@@ -259,8 +257,6 @@ impl JsLibrary {
     /// Start. Loading the same file path replaces its previous card;
     /// different paths remain distinct even when their file stems match.
     pub fn load(&mut self, path: &Path) -> Result<JsCard, String> {
-        // Stored absolute and `..`-free, so a later restore means the same file
-        // wherever the host is started from.
         let path = absolute_clean(path).map_err(|e| format!("load {}: {e}", path.display()))?;
         let path = path.as_path();
         if let Err(error) = self.ensure_file_references_loaded() {
@@ -430,7 +426,6 @@ impl JsLibrary {
                     &diagnostic,
                     Some(&card.origin),
                 );
-                // The typed spawn boundary, not diagnostic text, owns the stage.
                 failure.stage = LoadStage::RuntimeLoad;
                 self.record_failure(failure);
                 Err(user_diagnostic)

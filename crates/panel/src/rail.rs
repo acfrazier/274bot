@@ -79,8 +79,6 @@ pub(crate) fn status_dot_rects(
     scale: f32,
 ) -> [[f32; 4]; 5] {
     const DOT_SIZE: f32 = 3.0;
-    // 4px logical pitch (1px gap at 1x) keeps the 2*pitch+size extent inside
-    // both the 3270 and the test-default line heights at 1x..2x.
     const DOT_PITCH: f32 = 4.0;
     const DOT_EXTENT_LOGICAL: f32 = DOT_PITCH * 2.0 + DOT_SIZE;
     let scale = if scale.is_finite() && scale > 0.0 {
@@ -89,14 +87,7 @@ pub(crate) fn status_dot_rects(
         1.0
     };
     let size = (DOT_SIZE * scale).round().max(1.0);
-    // A shared pitch keeps every gap at `pitch - size`; the `max` only
-    // guards degenerate scales, the 1x..2x layouts always clear it.
     let pitch = (DOT_PITCH * scale).round().max(size + 1.0);
-    // Integer logical margins, snapped after scaling like the old fractional
-    // layout: no `.5` logical offset gets magnified by the scale, so 1x..2x
-    // stay within a pixel of the 1x baseline. `floor` keeps the marker
-    // inside the line for both fonts; margins may differ by a pixel, the
-    // squares themselves still mirror exactly.
     let left_log = ((width / scale - DOT_EXTENT_LOGICAL) * 0.5)
         .floor()
         .max(0.0);

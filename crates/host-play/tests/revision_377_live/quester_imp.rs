@@ -73,8 +73,6 @@ impl Sample {
     }
 }
 
-// Native Complete status is destroyed with the compiled instance in the same
-// poll. The lifecycle receipt survives that teardown and fences this Start.
 fn native_run_completed(receipt: Option<&ScriptLifecycleReceipt>, generation: Option<u64>) -> bool {
     receipt.is_some_and(|receipt| {
         Some(receipt.runtime_generation) == generation

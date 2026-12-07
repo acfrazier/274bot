@@ -147,7 +147,6 @@ fn charge_loadouts(
         };
         growth.bytes = growth.row_bytes.saturating_sub(previous_bytes);
         if let LoadoutOp::Upsert(loadout) = edit.op() {
-            // Replacing a row does not consume another row slot.
             if rows.iter().any(|row| row.name == loadout.name) {
                 growth.rows = 0;
             }

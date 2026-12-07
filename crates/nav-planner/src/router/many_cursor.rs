@@ -276,8 +276,6 @@ pub(crate) async fn many_cursor_search(
         .await?;
     }
     let mut results = safe.results;
-    // The safe pass's predecessor table is no longer used. Release it before
-    // another zone partition allocates its own table.
     drop(safe.came_from);
 
     let partitions = many_zone_partitions(graph, safe_view.as_ref(), targets, options).await?;

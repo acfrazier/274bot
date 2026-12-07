@@ -164,8 +164,6 @@ impl WalkSlot {
         if observation.arrived(wait.key) {
             return Some(true);
         }
-        // Re-read merged observations: a delta may omit an already posted
-        // terminal, and a prior failed outcome remains sticky.
         if wait.matched.is_none() {
             let outcome = observation.outcome();
             if Self::outcome_matches(outcome, wait) {

@@ -312,8 +312,6 @@ impl InspectJob {
                     rows,
                     cursor,
                 } = planning;
-                // Selection owns item targets. Release the missing
-                // diagnosis and hint overlay before search.
                 drop(missing);
                 drop(rows);
                 if let Err(error) = self.start_bank_access(InspectBankAccess { cursor }) {

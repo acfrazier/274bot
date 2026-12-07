@@ -206,8 +206,6 @@ fn adopt_started_run<'s>(
     if mode.strict_equals(cb::string(scope, "start"))
         && active_for_owner(scope, state, generation, owner).is_some()
     {
-        // The host reads the active child's ignore list from this run-fenced handle;
-        // the native guardian remains the sole random-event owner.
         state.randoms_override.set(true);
     }
     Ok(())
@@ -301,8 +299,6 @@ fn record_failure<'s>(
     let message = cb::string(scope, &format!("{kind}: {reason_text}"));
     let context = context.ok_or_else(|| cb::type_error(scope, "Script run has ended"))?;
     context.set_activity_outcome(child_id, kind.to_string(), reason_text, finished);
-    // The native ScriptActivity stores the caller's logger as an opaque
-    // callback. Invoke it with the activity object as receiver, like `this.log`.
     let log = cb::get(scope, data, "log")?;
     cb::call(scope, log, owner.into(), &[message], "this.log")?;
     Ok(())

@@ -54,7 +54,7 @@ fn write_stat_var(out: &mut Vec<u8>, var: &StateVar) -> Result<(), PackError> {
             "STAT variable must have 2..=8 values".into(),
         ));
     }
-    out.push(0); // loc_slots kind index
+    out.push(0);
     out.push(byte(var.values.len(), "STAT value")?);
     for value in &var.values {
         write_stat_value(out, value)?;
@@ -112,7 +112,6 @@ fn write_action(out: &mut Vec<u8>, action: &OperateAction) {
     out.push(action.from);
     out.push(action.to);
     out.extend_from_slice(&action.life.to_le_bytes());
-    // V21 has no account requirement on an action.
     out.extend_from_slice(&0u32.to_le_bytes());
 }
 

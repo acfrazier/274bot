@@ -126,9 +126,6 @@ impl Goals<'_> {
         }
     }
 
-    // These shapes cannot yield. Keep the proof-backed First future out of
-    // their per-node path: its inline state would otherwise be copied twice
-    // even when the selected shape never polls it.
     pub(crate) fn settle_non_first(&mut self, tile: WorldTile, cost: TargetCost) -> Settle {
         let done = match self {
             Goals::Single { to, cost: found } => {
@@ -399,16 +396,12 @@ impl<'a> FirstGoals<'a> {
         cost: TargetCost,
         settled: usize,
     ) -> Result<Settle, SearchCursorError> {
-        // A late fallback goal counts only if its own proof lifts the budget.
-        // Other nodes need no fallback future.
         if self.fallback.live() && self.fallback.targets.contains(&tile) {
             if settled > self.fallback.budget {
                 self.decide_fallback(settled - 1, settled).await?;
             }
             self.fallback.accept(tile, cost);
         }
-        // Initialization consumes the first result. A finished proof has no
-        // further work or budget change, so do not construct its future again.
         if self.preferred.proof.closure.is_some() {
             self.preferred
                 .prove_to(self.gates, settled, self.reachable_budget)

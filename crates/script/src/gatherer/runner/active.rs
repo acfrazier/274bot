@@ -58,8 +58,6 @@ impl Gatherer {
         match tick.actions.poll(&handle, &mut tick.cx) {
             Poll::Pending => self.active = Active::Gather(handle),
             Poll::Ready(Ok(result)) => {
-                // These terminal observations emit no operation. Admit one
-                // new target from this same frame instead of idling a tick.
                 self.handle_gather(result, tick);
             }
             Poll::Ready(Err(error)) => {
@@ -135,9 +133,6 @@ impl Gatherer {
 
     fn survival_click_settled(&mut self, settled: bool, tick: &mut NativeTick<'_>) {
         self.needs_validate = true;
-        // Anchor the click's delays on the frame that showed its
-        // effect, then decide again in this tick with them: a late
-        // effect moves the drink lock past the send-frame clock.
         self.survival.record_settled(settled, &tick.cx);
         self.survival_deferred = true;
         if settled {
@@ -217,8 +212,6 @@ impl Gatherer {
             self.retained.haul_since_death = true;
         }
         self.scratch.kept_unbankable |= receipt.kept_unbankable;
-        // Retain the accepted attribution: any completed
-        // withdrawal makes a later full pack a supply block.
         self.scratch.withdrew_supplies |= receipt.withdrew_any;
         self.sync_retained(tick);
         match self.trip {

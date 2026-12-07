@@ -20,7 +20,6 @@ use std::task::Poll;
 const SELECT_FALLBACK_TICKS: u64 = ops::observed_ticks_for_millis(BANK_PICK_HOST_WINDOW_MS);
 
 const _: () = assert!(std::mem::size_of::<SelectedBank>() <= 40);
-// Measured 96 bytes on 64-bit builds; allow one word of headroom.
 const _: () = assert!(std::mem::size_of::<BankPickReceipt>() <= 104);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -198,8 +198,6 @@ fn gatherer_parked_status_is_shared_and_controllable() {
     .bind()
     .unwrap();
     let template = SharedClientTemplate::load(Arc::clone(&profile)).unwrap();
-    // Reuse the registered Gatherer's tutorial skip/relog sequence, then
-    // replace only its gathering fixture with the real Lumbridge fishing site.
     let mut prep = scenario::get("gatherer").unwrap();
     let seed_end = prep
         .steps

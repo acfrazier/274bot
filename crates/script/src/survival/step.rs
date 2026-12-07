@@ -162,10 +162,6 @@ pub struct SurvivalStep {
     bite_basis: eat::Basis,
 }
 
-// The 64-bit baseline measured 192 bytes. The stale-HP watch adds the bite's
-// Hitpoints and basis to the last click record and a basis to the step; the
-// step measured 196 bytes before the basis grew to its danger, and a 260-byte ceiling
-// keeps the 64 bytes of headroom.
 const _: () = assert!(std::mem::size_of::<SurvivalStep>() <= 260);
 
 impl SurvivalStep {
@@ -183,8 +179,6 @@ impl SurvivalStep {
         let observed = low_ticks(cx.evidence().tick);
         let (schedule, replayed) = self.schedule(tick, observed, tables);
         let (hp, hp_max) = hitpoints(&frame);
-        // The stale-HP rule: judge the last bite's heal on every frame, so its
-        // one log line goes out even while the step holds for a lock.
         let heal_pending = self.heal_pending(hp, hp_max, tables, observed);
         if schedule.locked(tick) {
             // The drink's `p_delay(1)` (`consume_effects.rs2:124-126`,
@@ -355,11 +349,6 @@ impl SurvivalStep {
             return None;
         }
         self.last = assessed.report(Decision::Eating);
-        // The last bite's heal is not seen yet, so the Hitpoints this
-        // bite would be chosen on are stale: hold, never bite twice.
-        // The critical tier is the exception: the next hit can kill,
-        // so it eats as soon as the food clock allows (`timed` holds
-        // only a bite the clock allows).
         if facts.heal_pending
             && policy::bite_tier(
                 hp,
@@ -397,8 +386,6 @@ impl SurvivalStep {
             }
         ) && assessed.outlook_pending;
         let held_allowed_cure = matches!(assessed.cure, CureDecision::Needed { held: true, .. });
-        // Keep the fail-closed bite on a hit window, but do not cancel
-        // work for a supply need that disappears at the next edge.
         let unknown_window = !assessed.base_known
             && self.threats.has_unattributed_event(facts.tick)
             && !self.threats.has_overflow(facts.tick);

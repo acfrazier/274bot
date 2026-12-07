@@ -67,7 +67,6 @@ fn fifty_late_control_copies_retire_in_slot_metrics_without_logs() {
                 admitted: true,
             }],
         );
-        // The fresh seat has published exactly one terminal.
         let seq = slot.seat_for_test().unwrap().results()[0].seq;
         let mut acknowledged = batch();
         acknowledged.consumed_terminal_seq = seq;

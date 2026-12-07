@@ -18,7 +18,6 @@ pub(super) use travel::{follow_step, nav_kit_steps, tele_step};
 /// the named-predicate gate that waits on it.
 type PairPrepBarrier = crate::named_predicates::CompanionPrepBarrier;
 
-// The pair module's public surface.
 pub(crate) use clue::{clue_duel_3554_scenario, ClueFleetWitness};
 pub(crate) use crafting::{
     flax_runner_scenario, mule_crafter_air_scenario, nature_crafter_air_scenario,

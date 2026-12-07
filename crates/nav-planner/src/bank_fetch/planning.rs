@@ -202,8 +202,6 @@ impl PlanningRowsCursor {
                         self.row = 0;
                     }
                 } else {
-                    // Only the original hint settles availability. Earlier
-                    // Carry overlays and WearAny additions do not count.
                     self.next_request();
                     self.raise(first, 1, true, Resume::Wear);
                 }

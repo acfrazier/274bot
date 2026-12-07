@@ -214,7 +214,6 @@ impl Session {
         let added = self
             .submit_reporting(OperatorCommand::Load, Targets::Profile(name))
             .is_some_and(|submitted| submitted.added() > 0);
-        // Load all and chooser rows focus the member (the Game pane samples this slot).
         self.apply_focus(name);
         self.restore_script_heading(name);
         self.sync_wall_focus();
@@ -232,7 +231,6 @@ impl Session {
             None
         };
         self.core.set_focus_hint(last.as_deref());
-        // Nothing left to load is not an error for Load all.
         let added = {
             let (core, mut surface) = self.core_and_surface();
             core.submit(OperatorCommand::Load, Targets::Everyone, &mut surface)
@@ -250,8 +248,6 @@ impl Session {
                 0
             }
         };
-        // Never steal an existing focus; mirror the core's `pick_focus` onto the Game pane only
-        // when nothing was focused.
         if !had_focus {
             if let Some(name) = self.core.selected().map(str::to_owned) {
                 self.select(&name);

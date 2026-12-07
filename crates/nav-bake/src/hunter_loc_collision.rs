@@ -14,9 +14,6 @@ pub(super) struct LocCollision {
 
 impl Default for LocCollision {
     fn default() -> Self {
-        // Engine LocType defaults. The 289 collision bake takes the
-        // breakroutefinding rule from the client decoder, which clears
-        // blockwalk (client loc_type.rs); server collision ignores the flag.
         Self {
             width: None,
             length: None,
@@ -53,8 +50,6 @@ impl MovableLocs {
         if !self.closed.contains(&id) && !self.opened.contains(&id) {
             return false;
         }
-        // Wall leaves move or rotate even when both configs have equal sizes
-        // and blocking. LOC_CHANGE alone preserves shape and angle (LocOps).
         self.scenery.contains(&id)
             || (!self.nonblocking.contains(&id)
                 && matches!(
@@ -71,7 +66,6 @@ impl MovableLocs {
 /// Build the loc name -> id map from the pack plus synthetic numeric headers.
 fn loc_id_map(tree: &ScriptTree, content_root: &Path) -> HashMap<String, i32> {
     let mut ids = pack_ids(content_root, "loc.pack");
-    // Synthetic and unpacked configs can use numeric headers without a pack row.
     for name in tree.loc_cfg.keys() {
         if let Some(id) = name.strip_prefix("loc_").and_then(|id| id.parse().ok()) {
             ids.insert(name.clone(), id);
@@ -279,7 +273,6 @@ fn operation_changes<'a>(
         .category
         .as_ref()
         .map(|category| format!("_{category}"));
-    // ScriptProvider resolves the exact type, then category, then global.
     let roots = std::iter::once(name)
         .chain(category.as_deref())
         .chain(std::iter::once("_"))
@@ -296,11 +289,7 @@ fn operation_changes<'a>(
             continue;
         }
         changes_geometry |= block.loc_deletes;
-        // LOC_ADD supplies the replacement shape and placement explicitly.
-        // LOC_CHANGE retains both, so only its config's collision can differ.
         changes_geometry |= loc_adds_change_geometry(block);
-        // A target that cannot be resolved may change collision, so it counts
-        // as a change (the conservative direction for an upper-bound mask).
         for target in &block.loc_changes {
             changes_geometry |=
                 resolve_target_slot_or_flag(Some(target.as_str()), &bindings, config, ids, targets);

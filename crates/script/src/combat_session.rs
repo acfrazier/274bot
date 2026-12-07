@@ -110,7 +110,6 @@ impl CombatSessionCard {
                 self.owned.merge(handle.prayer_cleanup());
                 self.end.get_or_insert(Settle::Interrupted(cause));
             }
-            // A cancelled cleanup restarts from the retained obligation.
             Some(Fight::ClearPrayers(_)) => {}
             None if !self.begun => {
                 self.end.get_or_insert(Settle::Interrupted(cause));
@@ -146,10 +145,7 @@ impl CombatSessionCard {
         };
         self.fight = None;
         self.end = Some(match result {
-            Ok(report) => {
-                // Wind-down already cleared Combat's raises.
-                Settle::Fought(CombatSummary::from(&report))
-            }
+            Ok(report) => Settle::Fought(CombatSummary::from(&report)),
             Err(error) => {
                 self.owned.merge(owned);
                 fight_error(error)
@@ -168,8 +164,6 @@ impl CombatSessionCard {
             Poll::Pending => Poll::Pending,
             Poll::Ready(Ok(report)) => {
                 self.fight = None;
-                // A timed-out raise stays owed; the slot hands it to the
-                // host when it drops this settled card.
                 if report.timed_out == 0 {
                     self.owned = RaisedPrayers::empty();
                 }
@@ -323,7 +317,6 @@ fn is_benign_sweep_refusal(error: &ActionError) -> bool {
 fn fight_error(error: ActionError) -> Settle {
     match error {
         ActionError::UserInput => Settle::Interrupted(InterruptCause::UserInput),
-        // The slot revokes and rekeys owners at a session boundary.
         ActionError::Stale | ActionError::Cancelled => {
             Settle::Interrupted(InterruptCause::Reconnect)
         }
@@ -396,7 +389,6 @@ impl CombatSessionCard {
             return Some(ScriptFlow::Complete);
         }
         if self.death.observe(tick.cx.snapshot()) {
-            // Death cleared every prayer: the obligation is retired.
             self.cancel(InterruptCause::Died);
             self.fight = None;
             self.owned = RaisedPrayers::empty();
@@ -447,8 +439,6 @@ impl Script for CombatSessionCard {
     fn interrupt(&mut self, event: Interrupt) {
         match event {
             Interrupt::Pause => self.cancel(InterruptCause::Pause),
-            // The seat signals a reconnect: a fight not yet begun has no
-            // native handle that could go stale.
             Interrupt::SessionEnded => self.cancel(InterruptCause::Reconnect),
             Interrupt::Resume | Interrupt::Hold(_) | Interrupt::SessionReady => {}
         }

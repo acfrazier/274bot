@@ -33,10 +33,6 @@ const fn with_heap_headroom(measured: u64) -> u64 {
     (measured + measured.div_ceil(20)).div_ceil(8) * 8
 }
 
-// Measured on 2026-11-26 in macOS arm64 and Linux x86_64 reference runs,
-// debug test builds, 10 runs each; the L7 report has the runs. Each
-// value is the highest of the 20 runs. The VM values depend on the clock of
-// the Luau collector, so they differ from run to run.
 /// Rust live bytes per bot after 400 ticks, the VM heap included (1,027,219
 /// to 1,118,811).
 const BOT_RUST_LIVE_MEASURED: u64 = 1_118_811;
@@ -68,8 +64,6 @@ fn run_of(slot: &mut SlotScript, step: impl FnOnce(&mut dyn SurfaceRun)) {
 
 #[test]
 fn ten_luau_bots_stay_within_the_per_bot_memory_bound() {
-    // The host shares one factory between its slots. Binding it to an idle
-    // slot allocates nothing and makes no VM.
     let factory = Arc::new(LuauSurfaceFactory);
     let mut idle = SlotScript::new();
     let bind = allocation_counter::measure(|| {
@@ -141,8 +135,6 @@ fn ten_luau_bots_stay_within_the_per_bot_memory_bound() {
         vm_max <= vm_limit,
         "VM used bytes of a Luau bot {vm_max} > {vm_limit}"
     );
-    // Stop returns the VM of each bot. What stays is the slot's own record of
-    // each stopped run.
     let kept = u64::try_from(live as i64 + stopped.bytes_current).unwrap_or(0);
     let kept_limit = with_heap_headroom(STOPPED_KEPT_MEASURED);
     assert!(

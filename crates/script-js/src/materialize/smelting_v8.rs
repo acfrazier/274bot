@@ -75,10 +75,8 @@ const RECIPES: &[Recipe] = &[
     },
 ];
 
-// skill_magic/configs/magic_spells.dbrow:181–187.
 const MAGIC_REQUIRED: i32 = 43;
 const SUPERHEAT_FIRES: i32 = 4;
-// player/configs/player.inv:1–3, less the Nature rune stack.
 const SUPERHEAT_SLOTS: i32 = 28 - 1;
 
 pub(crate) fn smelting<'s>(

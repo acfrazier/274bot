@@ -341,7 +341,6 @@ pub fn redact(message: &str) -> Cow<'_, str> {
         while let Some(at) = message[from..].find(&**secret) {
             let start = from + at;
             spans.push((start, start + secret.len()));
-            // Step one character, not the whole match, to catch overlaps.
             from = start + message[start..].chars().next().map_or(1, char::len_utf8);
         }
     }
@@ -479,8 +478,6 @@ fn pack_after_head<S: AsRef<str>>(items: &[S], head_bytes: usize) -> Vec<String>
             while !rest.is_char_boundary(cut) {
                 cut -= 1;
             }
-            // End the line after the last `"; "` or `", "` that fits, so an
-            // item stays whole where the text has any.
             rest.as_bytes()[..cut]
                 .windows(2)
                 .rposition(|pair| matches!(pair, [b';' | b',', b' ']))
@@ -598,7 +595,6 @@ pub fn emit(emit: Emit<'_>, args: fmt::Arguments<'_>) {
     };
     let message = redact(raw);
     let message = &*message;
-    // The bound slot, and its tick when the line belongs to it.
     let (bound, bound_tick) = bound_slot(emit.slot);
     let slot = emit.slot.or(bound.as_deref());
     if debug {

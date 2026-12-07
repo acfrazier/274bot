@@ -175,7 +175,6 @@ impl ShopRun {
             if return_fare > 0
                 && !self.can_pay_trip(tick, keeper, routed.coins_spent, return_fare)?
             {
-                // Retry the complete domain without spending the purchase reserve on fares.
                 if routed.coins_spent > 0 && held > self.route_coin_reserve {
                     self.route_coin_reserve = held;
                     self.phase = Phase::Select;
@@ -213,8 +212,6 @@ impl ShopRun {
         // The last in-stock unit is the most expensive (shop.rs2:131-147).
         let price =
             shop_facts::quote(fact.record, fact.item, 1, 1).saturating_mul(i64::from(units.max(0)));
-        // Karamja crossings charge the same fare both ways (static_routes.rs:
-        // 124-247). Bank withdrawals have already run; only the pack pays.
         let required = price
             .saturating_add(i64::from(outbound_fare))
             .saturating_add(i64::from(return_fare));

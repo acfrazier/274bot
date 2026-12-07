@@ -111,8 +111,6 @@ fn selected_targets(
     if targets.is_empty() {
         return Err(CompileError::code("unresolved-thieving-npc"));
     }
-    // The empty-anchor wait covers the longest selected respawn window plus
-    // one observed tick for the `PLAYER_INFO` that carries the spawn.
     let no_target_wait_ticks = targets
         .iter()
         .map(|target| u64::from(target.respawn_ticks))

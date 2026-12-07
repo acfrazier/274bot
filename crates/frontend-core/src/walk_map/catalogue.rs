@@ -40,8 +40,6 @@ impl WalkCatalogue {
         ready: Arc<WalkReadyCatalogue>,
     ) -> Result<(Self, bool), WalkMapCacheError> {
         let identity = ready.identity();
-        // The picker can display a different world. File offsets belong to
-        // the world decoded from the profile's pack, not to the display.
         let services = profile
             .world()
             .and_then(|bound| host_play::load_navpois(profile.host().nav_pack(), &bound).ok())

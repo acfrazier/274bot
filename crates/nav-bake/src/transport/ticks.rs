@@ -28,7 +28,6 @@ pub(super) const LADDER_EXTRA_TICKS: i32 = ARRIVAL_DELAY_TICKS + P_DELAY_BASE_TI
 /// parsed scripts). A loc name absent here is unpriced, like `SKIP_UNPRICED`.
 /// Edge ticks = `OP_BASE_TICKS` + extra.
 pub(super) const EXTRA_TICKS: &[(&str, i32)] = &[
-    // ladders.rs2: two ticks for a climb, one for a shipladder / wizard tower.
     ("ship_ladder", LADDER_EXTRA_TICKS),
     ("ship_laddertop", LADDER_EXTRA_TICKS),
     ("laddertop", LADDER_EXTRA_TICKS),
@@ -40,7 +39,6 @@ pub(super) const EXTRA_TICKS: &[(&str, i32)] = &[
     ("ladder_from_cellar", LADDER_EXTRA_TICKS),
     ("ladder_from_cellar_directional", LADDER_EXTRA_TICKS),
     ("ladder_cellar_inside_down", LADDER_EXTRA_TICKS),
-    // trapdoors.rs2: Open then Climb-down / p_telejump z±6400.
     ("trapdoor", 2),
     ("trapdoor_open", 2),
     ("trapdoor_level1", 2),
@@ -52,7 +50,6 @@ pub(super) const EXTRA_TICKS: &[(&str, i32)] = &[
     ("shipladder_top_angled", 1),
     ("wizards_tower_laddertop", 1),
     ("wizards_tower_ladder", 1),
-    // stairs.rs2.
     ("stairs", 1),
     ("stairstop", 1),
     ("spookystairs", 1),
@@ -75,8 +72,6 @@ pub(super) const EXTRA_TICKS: &[(&str, i32)] = &[
     ("spiralstairsmiddle", 0),
     ("spiralstairstop", 0),
     ("spiralstairs_wooden", 0),
-    // Revision 377 stairs.rs2 names the Lumbridge spiral staircase by id.
-    // These handlers have no p_arrivedelay or p_delay, like spiralstairs above.
     ("scenery_1738", 0),
     ("scenery_1739", 0),
     ("scenery_1740", 0),
@@ -85,22 +80,15 @@ pub(super) const EXTRA_TICKS: &[(&str, i32)] = &[
     ("fai_wiztower_spiralstairs", 0),
     ("fai_wiztower_spiralstairs_middle", 0),
     ("fai_wiztower_spiralstairstop", 0),
-    // Miscellania castle: the same `p_arrivedelay; p_telejump(movecoord(
-    // coord, 0, ±1, 0))` Climb-up/-down bodies as `spiralstairsmiddle`.
     ("spiralstairsmiddle_wooden", 0),
     ("spiralstairstop_wooden", 0),
     ("balance40up", 0),
     ("woodenstairs", 0),
     ("woodenstairstop", 0),
-    // agility shortcuts.
     ("fullstyle", 1),
     ("watchshortcut", 0),
     ("castlecrumbly", 2),
-    // agility_dungeon.rs2: Walk-across the Yanille balancing ledge
-    // (forcemove 8 tiles + p_delay).
     ("balancing_ledge3", 8),
-    // island_rope_swing: curated extra=1 (ticks=2), fullstyle exactmove
-    // analogue. Source does not publish a nav extra; unmeasured.
     ("tree_ropeswing1", 1),
     ("tree_ropeswing2", 1),
     ("tree_ropeswing3", 1),

@@ -81,8 +81,6 @@ pub(super) fn encode_snapshot_masked_into(
     native: &NativeFactsInput<'_>,
     mask: &DeltaMask,
 ) {
-    // Children (strings, sub-tables, vectors) are written before the root
-    // table's own start — masked-in fields only.
     let mut children = SnapshotChildren::default();
     fill_children_all(b, input, native, mask, &mut children);
     let mut table = SnapshotBuilder::new(b);

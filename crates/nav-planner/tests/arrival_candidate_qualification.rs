@@ -185,8 +185,6 @@ fn quantiles(values: impl IntoIterator<Item = u128>) -> Distribution {
 }
 
 fn packed_collision_at(collision: &WorldCollision, tile: WorldTile) -> Option<i32> {
-    // Match script_nav::approach_tiles' packed callback, including its
-    // bounds/level checks and `walkable_word` representation.
     let x = usize::try_from(tile.x.checked_sub(collision.origin.x)?).ok()?;
     let z = usize::try_from(tile.z.checked_sub(collision.origin.z)?).ok()?;
     ((0..=3).contains(&tile.level) && x < collision.width && z < collision.height)
@@ -201,8 +199,6 @@ fn producer_candidates(world: &NavWorld, destination: WorldTile, kind: CaseKind)
     let mut candidates = Vec::new();
     let replay_limit = kind.replay_limit();
 
-    // This is the producer's pre-filter order: dx outer, dz inner, then
-    // standability. The native producer sorts only after retain_arrival_candidates.
     'x: for dx in -RADIUS..=RADIUS {
         for dz in -RADIUS..=RADIUS {
             let tile = WorldTile {
@@ -315,9 +311,6 @@ fn run_case(
     let mut stable_candidate_storage = None;
     let guaranteed_replay_count = kind.replay_limit().unwrap_or(0);
     for _ in 0..SAMPLE_COUNT {
-        // Pack decoding and candidate construction are outside both the timer
-        // and allocation counter. A fresh Vec is passed to every sample so its
-        // own allocation is the only pre-existing candidate buffer.
         let mut candidates = producer_candidates(world, destination.tile, kind);
         let input_count = candidates.len();
         let input_fingerprint = fingerprint(&candidates);
@@ -333,11 +326,6 @@ fn run_case(
             "candidate Vec capacity changed between samples"
         );
 
-        // Exact-replay cases override only their chosen candidate words in the
-        // callback. This gives deterministic evidence for the existing
-        // blocked-candidate replay branch while retaining real packed data for
-        // every other coordinate. The fixed-size stack keys add no measured or
-        // resident heap allocation.
         let mut forced_keys = [TileKey::default(); REPLAY_COHORT_SIZE];
         let forced_count = guaranteed_replay_count;
         for (slot, &tile) in candidates.iter().take(forced_count).enumerate() {
@@ -505,9 +493,6 @@ fn required_pack_path(env_name: &str) -> PathBuf {
 #[test]
 #[ignore = "explicit opt-in release-only measurement; set both T5W_ARRIVAL_NAVPACK_274 and T5W_ARRIVAL_NAVPACK_289"]
 fn measure_real_max_radius_arrival_candidates() {
-    // This file is compiled only without debug assertions. The source
-    // arithmetic remains explicit: extent = 104*3+1 = 313, side = 2*313+1 = 627.
-
     for revision in PACKS {
         let path = required_pack_path(revision.env_name);
         let world = NavWorld::load_pack(&path).unwrap_or_else(|error| {
@@ -522,10 +507,6 @@ fn measure_real_max_radius_arrival_candidates() {
             run_case(revision, &path, &world, destination, CaseKind::DenseCity);
         }
 
-        // Keep one maximum-radius exact-replay singleton and cohort for both
-        // real revisions. Their candidate tiles are from Varrock's actual
-        // standable radius-104 producer sequence; the test-only blocked words
-        // make the existing direct-to-replay branch provable without telemetry.
         let varrock = DENSE_DESTINATIONS[1];
         run_case(
             revision,

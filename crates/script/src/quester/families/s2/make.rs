@@ -122,7 +122,6 @@ fn use_item_id(
 ) -> Result<i32, CompileError> {
     match use_item {
         Some(use_item) => {
-            // The item is used on the loc, so it needs a loc and no loc op.
             if use_item.source.trim().is_empty() || loc.is_none_or(|loc| loc.op.is_some()) {
                 return Err(CompileError::code("invalid-make-use-item"));
             }
@@ -175,18 +174,13 @@ fn make_trigger(
 /// Unknown products yield one item per process.
 pub(super) fn make_items_per_process(product: &str) -> i32 {
     match product {
-        // `cut_logs.dbrow:4` says `data=shafts,15`.
         "arrow_shaft" => 15,
-        // Smithing dart-tip rows set `product_amount` to 10 (`:1127`).
         "bronze_dart_tip" | "iron_dart_tip" | "steel_dart_tip" | "mithril_dart_tip"
         | "adamant_dart_tip" | "rune_dart_tip" => 10,
-        // Smithing arrowhead rows set `product_amount` to 15 (`:1193`).
         "bronze_arrowheads" | "iron_arrowheads" | "steel_arrowheads" | "mithril_arrowheads"
         | "adamant_arrowheads" | "rune_arrowheads" => 15,
-        // Smithing knife rows set `product_amount` to 5 (`:1259`).
         "bronze_knife" | "iron_knife" | "steel_knife" | "mithril_knife" | "adamant_knife"
         | "rune_knife" => 5,
-        // The smithing nails row sets `product_amount` to 2 (`:1347`).
         "nails" => 2,
         _ => 1,
     }

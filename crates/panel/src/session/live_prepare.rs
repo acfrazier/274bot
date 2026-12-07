@@ -20,7 +20,6 @@ impl Session {
         }
         self.set_multibox(true);
         self.scatter.store(false, Ordering::Relaxed);
-        // Live already loaded both names; keep the chooser closed so the rail stays usable.
         self.wall.chooser_open = false;
         self.load("test");
         self.load("test2");
@@ -115,33 +114,25 @@ impl Session {
         let profiles = frontend_core::live::LiveProfiles::stress(n);
         let server = self.live_vault_server()?;
         let path = profiles.panel_vault(&self.core, &server, 274_000_100, true)?;
-        // Empty Play first: do not spawn last_focus before s00 focuses.
         if !self.start_vault(&path, profiles.passphrase()) {
             return Err(self
                 .error
                 .clone()
                 .unwrap_or_else(|| "start_vault failed".into()));
         }
-        // Only s00 may grow a GPU head in the RAM watch. Rail members stay raster Off: one flipped
-        // only-render-selected would attach ~49 RenderWorlds. Full-rate keeps Gpu on every member.
         self.core
             .prepare_live_stress_profiles(profiles.entries(), full_rate);
-        // Harness setup: spawns read the durable rows, so raster prefs must be on disk first.
         self.core.flush_writes();
         self.set_multibox(true);
         self.scatter.store(true, Ordering::Relaxed);
         self.wall.chooser_open = false;
         self.set_render_all(full_rate);
-        // Load without focusing each member: a focus per load would join `maininit` on the UI
-        // thread and the window would never present. s00 is focused last, so it is FIFO head.
         for name in profiles.names() {
             self.submit_reporting(OperatorCommand::Load, Targets::Profile(name));
         }
         self.sync_wall_focus();
         self.wall.chooser_open = false;
         self.select(&profiles.names()[0]);
-        // NEVER assign sidecar_50 — it stays the operator knob. The live
-        // overlay raises every *drawing* slot, Game included.
         self.set_live_full_rate(full_rate);
         self.sync_sidecar_cadence();
         self.login_all();

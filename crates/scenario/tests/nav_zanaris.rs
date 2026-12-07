@@ -48,7 +48,6 @@ fn nav_zanaris() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -98,7 +97,6 @@ fn nav_zanaris() {
             e.worn_req
         ));
     }
-    // The shed door's tile reaches the Zanaris landing through the hop.
     find(&world.collision, &world.graph, SHED_DOOR, ZANARIS)
         .map(|route| {
             if route.dest != ZANARIS {

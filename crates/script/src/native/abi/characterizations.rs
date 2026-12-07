@@ -5,7 +5,6 @@ use super::*;
 
 /// Every member named in §25 R5-6.2, expanded to its concrete current family names.
 pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
-    // Awaited / used.
     hook(
         HUNT_FAMILIES,
         "eatOnce",
@@ -30,7 +29,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         NO_DISCREPANCY,
         "$TS/api/walking/Reach.ts:224; $JS/compat/reach_entity.rs:602-606",
     ),
-    // Awaited / ignored. §28.1 applies V5-07: armSpecial, sustain and afterDeposit are ignored.
     hook(
         HUNT_FAMILIES,
         "armSpecial",
@@ -63,7 +61,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         NO_DISCREPANCY,
         "$S/native/death.rs:208-209,287-297 (frozen result ignored at :296)",
     ),
-    // Call-sync / used.
     hook(
         &["bank_deposit"],
         "match",
@@ -232,7 +229,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         NO_DISCREPANCY,
         "$TS/api/thieving/CakeStall.ts:72,83; $JS/compat/cake_stall/runtime.rs:727-749",
     ),
-    // Call-sync / ignored.
     hook(
         &["periodic_bank"],
         "setStatus",
@@ -345,7 +341,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         NO_DISCREPANCY,
         "$JS/compat/cake_stall/runtime.rs:727-749",
     ),
-    // Ask / used. HOOKS is shared by every named Hunt family; invocation varies by stepper.
     hook(
         HUNT_FAMILIES,
         "died",
@@ -522,7 +517,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         NO_DISCREPANCY,
         "$JS/compat/hunt/wait.rs:40-44",
     ),
-    // Ask / ignored. These are the current Q5 row-21 discrepancy, not an approved path change.
     hook(
         HUNT_FAMILIES,
         "countKill",
@@ -635,7 +629,6 @@ pub const HOOK_CHARACTERIZATIONS: &[HookCharacterization] = &[
         CLUE_PATH_NOT_APPROVED,
         "$JS/compat/clue.rs:53-60; $TS/api/ai/clues/SolveClue.ts:126-130,345-346",
     ),
-    // Clue's ordinary callbacks use Step::Call and are a separate Q5 row-14 discrepancy.
     hook(
         &["clue"],
         "enabled",

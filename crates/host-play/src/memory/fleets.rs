@@ -88,9 +88,6 @@ pub(super) fn qualify_gatherer_fleet(
     let first_tick = Arc::new(Mutex::new(None));
     let ready_tick = Arc::clone(&first_tick);
     step.name = "watch Gatherer fleet safety and contention evidence";
-    // The runner counts the step-transition tick against its 300-tick wait,
-    // while this closure first sees the next snapshot; the collector still
-    // requires the exact start+300 endpoint.
     step.kind = scenario::StepKind::Await {
         evidence: "gatherer_fleet_safety_and_contention",
         ready: Box::new(move |snapshot| {

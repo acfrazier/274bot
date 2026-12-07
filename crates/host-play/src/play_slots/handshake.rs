@@ -63,9 +63,6 @@ impl SlotLoginState {
                     );
                     self.last_relog_park = Some(reason);
                 }
-                // No pending intent (title hold, latched logout, or a withdrawn
-                // wait): the live title pump holds no FIFO place and publishes
-                // no `k of n`.
                 drop_queue_place(
                     &args.slot_queue,
                     &args.slot_statuses,
@@ -78,7 +75,6 @@ impl SlotLoginState {
         if !client.ingame && should_handshake(&args.arm, client.ingame) {
             return self.run_handshake(args, username, client);
         }
-        // The pump's own frames take over the title from any wait.
         HandshakeOutcome::Proceed {
             left_pump_to_log_in: self.title_wait.take().is_some(),
         }
@@ -99,14 +95,9 @@ impl SlotLoginState {
         username: &str,
         client: &mut Client,
     ) -> HandshakeOutcome {
-        // A request raised after the observe armed this handshake must not
-        // survive the ownership handoff and undo a later operator Logout.
         let _ = client.take_title_login_request();
         self.last_relog_park = None;
         Self::ensure_title_wait(&mut self.title_wait, args);
-        // Leaving title park for handshake: refresh latch from the arm so an
-        // explicit Log in cannot keep a stale TRUE from the last park publish
-        // through queue/connect.
         publish_login_latched_from_arm(&args.slot_statuses, username, &args.arm);
         if self.world_round.is_some() && !self.refresh_world_preference(args, username) {
             return HandshakeOutcome::Continue;
@@ -116,22 +107,16 @@ impl SlotLoginState {
         else {
             return HandshakeOutcome::Continue;
         };
-        // The slot can outlive a profile uid edit. Prepare the next handshake
-        // and its queue accounting from the live identity; K4's publication
-        // fence rejects an edit that races this snapshot.
         let uid = args.arm.uid.load(Ordering::Acquire);
         client.login_uid = uid;
         if self.world_dirty && !self.configure_public_world(args, username, client) {
             return HandshakeOutcome::Stop;
         }
-        // Publish only the command that selected this world.
         args.arm.prepared();
         let permit = match self.wait_for_login_permit(args, username, uid, client) {
             Ok(permit) => permit,
             Err(outcome) => return outcome,
         };
-        // Script demand may change during the FIFO wait. Reduce it without
-        // replacing the captured authorization.
         sync_script_login(&args.arm, &args.slot_scripts, username);
         self.attempt_login(
             args,
@@ -220,9 +205,6 @@ impl SlotLoginState {
                 None,
             ),
         );
-        // The reservation is owned from the granting poll on: every
-        // `continue`/`return` (or unwind) below that drops it unused gives the
-        // grant back.
         let permit = match wait {
             PermitWait::Granted(permit) => permit,
             PermitWait::Cancelled => {
@@ -235,8 +217,6 @@ impl SlotLoginState {
         };
         if !granted_permit_world_is_current(self.world_round.as_ref(), &args.arm) {
             drop(permit);
-            // A returned grant must not immediately re-enter the queue while
-            // the world preference stays mismatched.
             args.arm.wait_for_retry(
                 Duration::from_millis(50),
                 None,
@@ -270,9 +250,6 @@ impl SlotLoginState {
             Level::Info,
             "relog decision attempt reconnect={reconnect}"
         );
-        // An in-world reconnect is only a server-side socket swap: it retains
-        // the old mode and tabs. Only a clean logout permits the queued mode
-        // to apply at this handshake.
         if args.arm.login_applies_memory() {
             if let Some(lowmem) = args.arm.lowmem_handshake() {
                 if !client.configure_login_memory(lowmem) {
@@ -285,8 +262,6 @@ impl SlotLoginState {
             }
         }
         let handshake_lowmem = client.config.lowmem;
-        // Publication is still an unused permit. A Logout or Stop before it
-        // must not charge start spacing or UID/IP TTLs.
         let hold = Cell::new(None);
         let Some(login) = permit.attempt(
             |cancel| {
@@ -313,8 +288,6 @@ impl SlotLoginState {
         ) else {
             args.arm.clear_unused_attempt();
             drop(permit);
-            // Refusal returns the unused grant before a bounded park; a stable
-            // stale capture cannot spin the queue.
             args.arm.wait_for_retry(
                 Duration::from_millis(50),
                 None,
@@ -402,7 +375,6 @@ impl SlotLoginState {
         {
             row.world = Some(world.number);
         }
-        // The next session to log in is bound to this world.
         args.arm.note_configured_world(world.number);
         host_log!(
             Category::Login,
@@ -550,8 +522,6 @@ impl SlotLoginState {
             self.world_dirty = true;
             self.key_refreshed = false;
         }
-        // Auto world rotation: straight back into the paced queue for the next
-        // world.
         let Some(retry) = plan.wait else {
             return;
         };

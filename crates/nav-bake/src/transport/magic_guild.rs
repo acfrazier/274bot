@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Magic Guild doors (`magic_guild.rs2`): named loc-specific openers.
-// ---------------------------------------------------------------------------
-
 /// Named Magic Guild doors (`magicguild_door_l` / `_r`). Not inherited
 /// closed gates — `[oploc1,magicguild_door_*]` in `magic_guild.rs2` is a
 /// loc-specific opener, so [`inherited_closed_gates`] refuses them.

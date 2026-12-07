@@ -60,8 +60,6 @@ impl MissingRequirementsView for [MissingReq] {
                 id: *id,
                 count: *count,
             }),
-            // Planning fetches and wears; carrying the tool also meets a
-            // `CarryOrWearAny`, which the planner does not need to tell apart.
             MissingReq::WearAny { ids } | MissingReq::CarryOrWearAny { ids } => {
                 Some(MissingReqView::WearAny { ids })
             }
@@ -122,7 +120,6 @@ fn bank_enabled_by_preferences(
         return true;
     };
     let Ok(catalog) = api::named_banks::bank_catalog() else {
-        // A real world's bank facts cannot bind without its local catalog.
         return true;
     };
     catalog

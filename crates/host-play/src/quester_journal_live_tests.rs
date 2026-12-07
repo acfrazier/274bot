@@ -521,8 +521,6 @@ mod headed {
                     CaptureCommand::ArmInput => {
                         input.set_enabled(true);
                         close_input_armed = true;
-                        // Keep synthetic input live until its observed close.
-                        // GPU readback can outlast a fixed-duration pulse.
                         disable_input_at = None;
                     }
                     CaptureCommand::Stop => stop = true,
@@ -972,11 +970,6 @@ fn profile(name: &str) -> Profile {
 }
 
 fn prime(client: &mut client::client::Client, mode: SetupMode) {
-    // Tutorial completion must be followed by a relog before the quest tab is
-    // trusted. Reset only this minted test account to its bounded baseline,
-    // then raise Defence enough to clear the Mugger aggression threshold. The
-    // hook observes the resulting combat level and hostile state before it
-    // teleports.
     interact::mainland_hop(client);
     match mode {
         SetupMode::Synthetic => {
@@ -1002,7 +995,6 @@ fn prime(client: &mut client::client::Client, mode: SetupMode) {
 
 fn post_relog(client: &mut client::client::Client, mode: SetupMode) {
     let (x, z) = match mode {
-        // Aubury is the real Rune Mysteries branch-3 advance target.
         SetupMode::Synthetic => (3253, 3401),
         SetupMode::Cook => (3209, 3215),
     };
@@ -1104,9 +1096,6 @@ fn observe_journal(client: &mut client::client::Client, state: &mut SetupState) 
                 .any(|row| row.component_id == component && row.name.eq_ignore_ascii_case(display));
             if journal_row {
                 state.journal_click_count += 1;
-                // `doAction` already consumed this command. Clear only the
-                // component slot so a later identical click is observable
-                // without collecting or injecting any production traffic.
                 if let Some(component) = client.menu_param_c.get_mut(0) {
                     *component = -1;
                 }
@@ -1287,11 +1276,6 @@ fn frame_hook(
             }
         }
         if state.open_unowned_journal && !client.journal_paint_hidden() && client.out.pos == 0 {
-            // CLOSE_MODAL clears the local root immediately, but the engine
-            // defers its close until processQueues. An IF_BUTTON sent in that
-            // same server tick opens a journal that the pending close removes.
-            // Cross two received PLAYER_INFO boundaries after flushing output:
-            // the first can already be in flight when the close is sent.
             let after = *state
                 .reopen_after_tick
                 .get_or_insert(client.gens.player_info + 2);
@@ -1323,8 +1307,6 @@ fn journal_close_target(client: &client::client::Client) -> (i32, i32) {
         let child = client.if_(*id as usize)?;
         (child.button_type == ButtonType::BUTTON_CLOSE && !child.hide).then(|| {
             assert!(child.width > 0 && child.height > 0, "empty close bounds");
-            // Match build_minimenu/add_component_options, including the
-            // viewport origin and the mutable per-client component offset.
             let x = 4 + xs[index] + child.x + child.width / 2;
             let y = 4 + ys[index] + child.y + child.height / 2;
             assert!((5..516).contains(&x) && (5..338).contains(&y));
@@ -1393,9 +1375,6 @@ fn wait_until(label: &str, timeout: Duration, mut ready: impl FnMut() -> bool) {
 }
 
 fn wait_relogged(play: &super::Play, state: &Arc<Mutex<SetupState>>) {
-    // The fixture logs its bot out to bind its side tabs. Post a real one-shot
-    // Login once after that logout; an unlatched slot with auto-login would
-    // also reconnect by itself.
     let mut login_posted = false;
     wait_until("live account relog", Duration::from_secs(90), || {
         if !login_posted && state.lock().expect("setup state").logout_sent {
@@ -1544,10 +1523,6 @@ fn synthetic_document(no_match: bool) -> PathDocument {
                 step.advances = Some(*stage == "rm:3");
                 step.skip_if = PredicateDocument::Any(Vec::new());
                 if *stage == "rm:3" {
-                    // This is the real content branch: at varp 3 the journal
-                    // asks for the Research Package at Aubury. The host
-                    // dialogue machine performs the talk; it is not faked by
-                    // changing the journal/status wire.
                     step.args = serde_json::json!({
                         "npc": "aubury",
                         "leash": 8,
@@ -1562,9 +1537,6 @@ fn synthetic_document(no_match: bool) -> PathDocument {
                         }),
                     };
                 } else {
-                    // Keep every fixture branch other than the exercised
-                    // Aubury branch passive. In particular, do not inherit a
-                    // Cook Talk action that could emit unrelated wire input.
                     step.kind = "wait".into();
                     step.version = 1;
                     step.args = serde_json::json!({
@@ -1805,8 +1777,6 @@ fn live_quester_journal_synthetic_runemysteries() {
             || capture.saw_visible_after_hidden() || capture.normal_closed_paint(),
         );
         if !capture.saw_visible_after_hidden() {
-            // An ordinary read close may already have been accepted before
-            // revocation. Reopen after its server tick, without a reader.
             setup
                 .lock()
                 .expect("quester live setup lock")
@@ -1823,9 +1793,6 @@ fn live_quester_journal_synthetic_runemysteries() {
             .expect("quester live setup lock")
             .journal_close_target
             .expect("visible journal must expose a live close target");
-        // mouse_loop consumes the previous paint's minimenu. Moving and
-        // clicking in one drain selects that old entry, even at correct
-        // coordinates. Let a real paint build the close hover first.
         capture.move_to(close_x, close_y);
         let mut clicked = false;
         play.wake(&name);
@@ -1926,9 +1893,6 @@ fn live_quester_journal_synthetic_runemysteries() {
         text(&advanced, "journal_lines")
     );
 
-    // Replace the card with the same real journal machine but rules that do
-    // not match any Rune Mysteries body. The machine must retain the raw read,
-    // publish `unknown`, carry no invented signal ranges, and park.
     assert!(play.script_native_stop(&name, run), "stop synthetic run");
     wait_until("synthetic Quester stop", Duration::from_secs(20), || {
         handle.idle(&name)
@@ -2058,7 +2022,6 @@ fn prepare_synthetic_live(label: &str, mode: SetupMode) -> SyntheticLive {
         journal_probe(&setup).capture_ready
     });
     let mut path = compile_synthetic(&selected, &quests, false);
-    // The lifecycle fixture ends at package delivery, not quest completion.
     let delivered = Arc::get_mut(&mut path)
         .expect("uncached lifecycle fixture")
         .sequences
@@ -2177,8 +2140,6 @@ fn live_quester_journal_debug_reply_does_not_take_modal_ownership() {
     let handle = play.script_start_handle();
     let run = start_synthetic(&handle, &play, &name, path, &quests, &selected);
     let opened = wait_journal_open(&setup, &expected_title, "DebugPanel during journal read");
-    // Use the same host queue and reply tracker as the DebugPanel, not a
-    // fixture-side client cheat. getcoord emits chat without replacing a modal.
     play.cheat(&name, "getcoord")
         .expect("queue DebugPanel command");
     wait_until_fast(
@@ -2446,8 +2407,6 @@ fn live_quester_cook_reaches_complete() {
     wait_relogged(&play, &setup);
 
     let handle = play.script_start_handle();
-    // An empty quest list runs every released guide in order, so the card
-    // would go on past Cook; pick Cook alone to prove its completion.
     let mut settings = serde_json::Map::new();
     settings.insert("quests".into(), serde_json::json!(["cook"]));
     play.script_start(&name, script::CompiledId("Quester"), settings)

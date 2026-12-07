@@ -67,10 +67,8 @@ fn evaluate_path(
 ) -> EligibilityResult {
     let mut skills = Vec::new();
     let status = if path.kind == super::path::PathKind::Miniquest {
-        // Completion is proved by the owned card/guard reader, not a fabricated tab row.
         QuestListStatus::NotStarted
     } else {
-        // `display_name` is UI-only; this joins the selected quest identity to the tab row.
         let Some(status) = super::progress::quest_colour(path, quests, *view) else {
             return blocked(
                 vec![reason(

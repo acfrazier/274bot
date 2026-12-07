@@ -35,9 +35,6 @@ impl StepHazard {
     /// The result is never below zero.
     pub fn max_damage(self, hp: i32, hp_base: i32) -> i32 {
         if self.div == 0 {
-            // Invalid authored hazards are rejected by the compiler. If a
-            // caller constructs one directly, fail closed rather than divide
-            // by zero or under-price its damage.
             return i32::MAX;
         }
 

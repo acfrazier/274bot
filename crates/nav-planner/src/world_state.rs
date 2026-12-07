@@ -155,9 +155,6 @@ pub struct WorldStateGrowthBound {
     pub worn_new_bytes: usize,
 }
 
-// HashMap's current RawTable layout uses a 16-byte SIMD control group on the
-// supported x86_64/aarch64 targets. The size bound follows its source layout:
-// aligned bucket storage + one control byte per bucket + one trailing group.
 const HASH_TABLE_GROUP_WIDTH: usize = 16;
 
 fn map_bucket_count(capacity: usize, entry_bytes: usize) -> Option<usize> {
@@ -165,8 +162,6 @@ fn map_bucket_count(capacity: usize, entry_bytes: usize) -> Option<usize> {
         return Some(0);
     }
     if capacity < 15 {
-        // RawTable's small-capacity branch raises the minimum for narrow
-        // entries so the bucket bytes cover the control alignment.
         let min_capacity = match entry_bytes {
             0..=1 => 14,
             2..=3 => 7,

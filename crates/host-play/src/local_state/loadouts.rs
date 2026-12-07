@@ -249,8 +249,6 @@ struct Gear {
     carry: Vec<CarryEntry>,
 }
 
-// Keep normalized unit-quantity carry entries as compact as their legacy source.
-// The public canonical JSON remains unchanged; only the private SQL body uses this encoding.
 fn serialize_carry<S: serde::Serializer>(
     rows: &[CarryEntry],
     serializer: S,
@@ -401,8 +399,6 @@ fn write_head(conn: &Connection, name: &str, cached: &Cached) -> rusqlite::Resul
     Ok(())
 }
 
-// A supported source can contain a single 4 MiB row. Bind and read its body in
-// bounded pieces so SQLite never needs a second whole-row allocation.
 struct BodyWriter<'a, 'statement> {
     insert: &'a mut rusqlite::Statement<'statement>,
     store: &'a str,
@@ -534,8 +530,6 @@ struct LoadoutStaged<'a> {
 impl Staging for LoadoutStaged<'_> {
     type Durable = Cached;
     const DOMAIN: LocalStateDomain = DOMAIN;
-    // A complete 4 MiB list can use more pages than its canonical JSON.
-    // Reserving the existing whole-database cap also covers overflow/index pages.
     const MAX_PAGES: u64 = sql::DB_MAX_PAGES;
     const HEAD: &'static str = "loadouts";
     const ACTION: &'static str = "loadout-write";

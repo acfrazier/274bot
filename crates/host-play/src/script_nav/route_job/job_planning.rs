@@ -16,8 +16,6 @@ impl RouteJob {
             }
             return Ok(());
         }
-        // A `Hint` or `Unknown` bank cannot refute a shortage: the goal-set
-        // diagnosis plans one verifying trip over the overlaid rows.
         if verifies_by_trip(self.request.bank_origin) {
             self.prepare_goal_copy(RouteGoalCopy::Missing, RouteSearchPurpose::MissingTargets)?;
         } else {

@@ -131,8 +131,6 @@ impl StepRun for BuyRun {
                     .actions
                     .begin::<BuyMachine>(self.request.clone(), &mut cx.tick.cx)
             ))?);
-            // BuyMachine emits on its first poll: poll it now (TICK-FIX #4,
-            // C-BUY-PHASE).
             if !cx.tick.cx.may_continue_this_tick() {
                 return Poll::Pending;
             }

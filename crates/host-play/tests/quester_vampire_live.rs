@@ -48,8 +48,6 @@ fn vampire_stage_2() {
     if !api::test_support::game_data_available() {
         return;
     }
-    // A pre-completed fixture is skipped by the native queue. Starting at
-    // stage 2 and waiting for lifecycle completion exercises stage 3's exit.
     let receipt = quester_live::run(cell(
         "stage-2",
         "vampire:2",

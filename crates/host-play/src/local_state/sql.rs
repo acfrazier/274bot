@@ -447,7 +447,6 @@ impl Db {
 
     pub(super) fn after_failure<T>(&mut self, result: &mut Result<T, SqlFailure>) {
         if let Err(SqlFailure::Refused { reason, detail }) = result {
-            // A damaged database names the explicit recovery commands.
             if *reason == FailureReason::Checksum && !detail.starts_with("Preferences refused") {
                 *detail = Arc::from(recover_text(
                     &self.root.database_file().display().to_string(),
@@ -455,8 +454,6 @@ impl Db {
                     self.frontend,
                 ));
             }
-            // A refused store reopens from scratch on its next read: no
-            // descriptor stays open on a database this service refused.
             self.conn = None;
             self.data_version = None;
         }
@@ -521,7 +518,6 @@ impl Db {
         else {
             return Ok(());
         };
-        // The stall runs inside a real SQL statement on this connection.
         conn.create_scalar_function(
             "t53_hold",
             0,
@@ -687,7 +683,6 @@ impl Db {
             self.make_wal_room(guard, pages)?;
             self.init_schema(guard, pages)?;
             if pages > MAX_PAGES {
-                // A large schema upgrade can leave too little room for the recovery write.
                 self.make_wal_room(guard, MAX_PAGES)?;
             }
         }

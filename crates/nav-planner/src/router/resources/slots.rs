@@ -11,8 +11,6 @@ pub(in crate::router::resources) const PACKED_SETTLED: u32 = 2;
 pub(in crate::router::resources) const PACKED_TOMBSTONE: u32 = 3;
 pub(in crate::router::resources) const PACKED_BALANCE_MASK: u16 = 0x3fff;
 pub(in crate::router::resources) const PACKED_ACTION_SHIFT: u32 = 14;
-// Primitive fields let Vec use its zeroed-allocation specialization.
-// The fields are tile coordinates, cost bits, balance/action, edge ID and state.
 pub(in crate::router) type PackedSearchSlot = ([i32; 3], [u8; 8], u16, [u8; 3], [u8; 3]);
 const _: () = assert!(
     std::mem::size_of::<PackedSearchSlot>() == 28 && std::mem::align_of::<PackedSearchSlot>() == 4
@@ -138,8 +136,6 @@ pub(in crate::router::resources) fn packed_link_id_mask(capacity: usize) -> u32 
 }
 
 pub(in crate::router::resources) fn packed_fingerprint(hash: u32, id_mask: u32) -> u32 {
-    // Bucket reduction uses the upper hash bits. Rotate lower bits into the
-    // spare link bits: at least two bits, and more for smaller tables.
     hash.rotate_left(16) & (0x00ff_ffff ^ id_mask)
 }
 

@@ -45,7 +45,6 @@ const OBSERVED_TICK_LIMIT: u32 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Mark {
-    // Raw PLAYER_INFO generation is shared by the scenario and host snapshots.
     tick: u64,
     poll: u64,
 }
@@ -640,10 +639,6 @@ fn insert_pre_start_drain(
         .position(|step| matches!(step.kind, StepKind::StartScript))
         .ok_or("Path fixture has no native Start")?;
     cell.scenario.steps.splice(start..start, [step]);
-    // The shared runner's after-Start observer would repeat the exact-stat
-    // proof against the intentionally drained account. The same observer now
-    // runs in the final pre-Start Perform step above, before any account-only
-    // cheat changes Hitpoints.
     cell.observe_start = None;
     Ok(())
 }
@@ -1348,9 +1343,6 @@ fn check_phase_l_and_s<'a>(
         failures.push("post-L0 stat_drain send was not observed".into());
     }
     if let Some((l0, s_send)) = l0.zip(s_send) {
-        // Await advances to Perform for the next worker callback. Count real
-        // callbacks, not recovered entity cycles, and retain the L0-or-next-poll
-        // bound regardless of how often the outer observer reads the snapshot.
         let latest_send_poll = l0.poll.saturating_add(1);
         if s_send.poll < l0.poll || s_send.poll > latest_send_poll {
             failures.push(format!(
@@ -1528,8 +1520,6 @@ fn check_run_end(
     s_drop: Option<&FoodDrop>,
     failures: &mut Vec<String>,
 ) {
-    // Without S1 and the phase-S drop, the earlier checks already failed and
-    // the slip/restart/step2 outcome has no anchor to be judged against.
     if let Some((s1, s_drop)) = s1.zip(s_drop) {
         let first_slip_after_s1 = receipt
             .slip_events
@@ -2207,8 +2197,6 @@ mod tests {
             assert_eq!(clock.mark(80, Some(1600)), Some(l0));
         }
 
-        // The next callback can follow a recovered entity cycle. It remains
-        // exactly one poll later, even though the native clock advanced twice.
         clock.observe(Some(1602));
         let send = clock.mark(80, Some(1602)).unwrap();
         assert_eq!(send.poll, l0.poll + 1);
@@ -2281,8 +2269,6 @@ mod tests {
 
     #[test]
     fn o3_accepts_the_heal_frame_on_the_drop_poll_or_the_poll_after_it() {
-        // The status decision lags the applied Eat by one poll: the frame that
-        // first shows the heal can still read Eating.
         for poll in [60, 61] {
             let receipt = receipt_with_eating_heal_frame(poll);
             assert!(
@@ -2296,16 +2282,12 @@ mod tests {
 
     #[test]
     fn o3_flags_eating_at_high_hp_when_no_eat_was_applied_around_it() {
-        // Two polls after the drop is outside the one-poll lag.
         let late = receipt_with_eating_heal_frame(62);
         assert_eq!(o3_failures(&late).len(), 1, "{:?}", o3_failures(&late));
 
-        // Before the drop is outside it too: the heal cannot precede its Eat.
         let early = receipt_with_eating_heal_frame(59);
         assert_eq!(o3_failures(&early).len(), 1, "{:?}", o3_failures(&early));
 
-        // A lobster drop on the same poll without an applied Eat end on its tick
-        // (for example the item was dropped) does not explain the frame.
         let mut no_applied_eat = receipt_with_eating_heal_frame(60);
         no_applied_eat.survival_op_events.retain(|event| {
             !(event.event == (SurvivalOpEventKind::End { applied: true })
@@ -2318,7 +2300,6 @@ mod tests {
             o3_failures(&no_applied_eat)
         );
 
-        // An applied Eat of another count does not match the drop either.
         let mut wrong_count = receipt_with_eating_heal_frame(60);
         for event in &mut wrong_count.survival_op_events {
             if event.player_info == wrong_count.s_drop.as_ref().unwrap().at.tick {
@@ -2332,7 +2313,6 @@ mod tests {
             o3_failures(&wrong_count)
         );
 
-        // No drop at all: the original rule applies.
         let mut no_drop = receipt_with_eating_heal_frame(60);
         no_drop.drops.retain(|drop| drop.from != 7);
         assert_eq!(
@@ -2345,14 +2325,9 @@ mod tests {
 
     #[test]
     fn live3_receipt_passes_every_check_with_the_o3_lag_ruling() {
-        // Live3 (head 486df6435, prefix dcp3): HP 7 to 19 and the lobster drop
-        // 7 to 6 first show on poll 280 (tick 89) with the decision still Eating;
-        // the decision clears on poll 281.
         let text = include_str!("fixtures/c0-receipts/live3-heal-frame-lag.json");
         assert_eq!(replay_c0_receipt(text).unwrap(), Vec::<String>::new());
 
-        // Move the drop three polls away from the heal frame: O3 must flag it,
-        // and nothing else may change.
         let mut value: Value = serde_json::from_str(text).unwrap();
         value["food_drops"][1]["at"]["client_poll"] = json!(270);
         let failures = replay_c0_receipt(&value.to_string()).unwrap();
@@ -2579,10 +2554,6 @@ mod tests {
         assert_eq!(row.display, DISPLAY);
         assert_eq!(row.profile, TestProfile::Base40);
     }
-
-    // Offline replay. It rebuilds a `C0Receipt` and its hostlog from the JSON
-    // that `C0Receipt::json` prints, then runs `c0_acceptance_failures`, the
-    // same checks the live cell runs.
 
     fn json_u64(value: &Value, what: &str) -> Result<u64, String> {
         value
@@ -2846,7 +2817,6 @@ mod tests {
     #[test]
     fn replay_reads_the_receipt_json_and_reports_every_failure() {
         let mut receipt = valid_receipt(3, 2, 9, 16, 2, 20);
-        // The saved receipt stores slips only as chat events.
         receipt.chat_events = receipt
             .slip_events
             .iter()
@@ -2858,8 +2828,6 @@ mod tests {
                 text: SLIP_LINE.to_owned(),
             })
             .collect();
-        // The live run derives the survival-op events from hostlog lines, so the
-        // saved hostlog must carry them.
         let op_logs = receipt
             .survival_op_events
             .iter()
@@ -2883,7 +2851,6 @@ mod tests {
         let text = receipt.json(RunPurpose::Acceptance, &logs).to_string();
         assert_eq!(replay_c0_receipt(&text).unwrap(), Vec::<String>::new());
 
-        // Two unrelated defects: the oracle reports both, in check order.
         let mut broken = receipt.clone();
         broken.r0 = None;
         let mut no_hazard = vec![valid_hazard_logs()[1].clone()];
@@ -2894,7 +2861,6 @@ mod tests {
         assert!(failures[0].starts_with("R0 missing"), "{failures:?}");
         assert!(failures[1].starts_with("O6:"), "{failures:?}");
 
-        // A live-cell log carries the receipt after the C0-ACCEPTANCE marker.
         let log = format!(
             "noise\nC0-ACCEPTANCE {:#}\nC0-ACCEPTANCE-RUNNER {{}}\n",
             receipt.json(RunPurpose::Acceptance, &logs)

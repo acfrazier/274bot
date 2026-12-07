@@ -96,9 +96,6 @@ impl Shared {
             Ok(rows) => {
                 let mut state = self.state.lock();
                 if let Some(entry) = state.knowledge.entry(resident) {
-                    // A write may have retired a held generation since this
-                    // read was admitted: refuse it as admission would, so no
-                    // third generation is ever live.
                     if !entry.adopt(rows) {
                         entry.error = Some(busy());
                     }
@@ -217,8 +214,6 @@ impl Shared {
             let mut state = self.state.lock();
             state.truncate.due |= truncate_due;
             if let Some(entry) = state.knowledge.entry(write.resident) {
-                // The job checked `can_replace` and no reader can
-                // re-pin an unheld retired generation since.
                 let adopted = entry.adopt(durable);
                 debug_assert!(adopted, "a checked write adopts its commit");
             }

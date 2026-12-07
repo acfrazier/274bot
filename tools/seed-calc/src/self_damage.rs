@@ -637,10 +637,6 @@ mod tests {
 
     #[test]
     fn the_same_model_twice_stores_bit_identical_probabilities() {
-        // The railing shape below combines a 9-tick pre-roll delay, a 3-tick success tail and a
-        // food policy. Eating folds several states into one key during a merge, so a stored
-        // probability is a sum of several terms. Floating-point addition is not associative, and
-        // a hash map visits those source states in a per-process order.
         let railing = |index: u8| {
             Operation::Bounded(BoundedStep {
                 id: format!("railing-{index}"),

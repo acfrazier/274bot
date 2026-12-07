@@ -99,9 +99,6 @@ fn record_unmatched_join(
     exceptional: &mut Vec<ExceptionalTransition>,
     coverage: &mut Vec<CoverageRow>,
 ) -> Result<(), PackError> {
-    // No admissible takeoff reaches a labelled component. Name the
-    // edge's landing as well as its anchor, so a consumer can limit
-    // "no complete negative" to the goals the landing serves.
     let landing = edge.landing_from(edge.at).unwrap_or(edge.to);
     exceptional.push(ExceptionalTransition {
         source: pack_tile_key(edge.at)?,
@@ -223,9 +220,6 @@ pub(super) fn teleport_templates(
     labels: &[u32],
     idx: &dyn Fn(WorldTile) -> Option<usize>,
 ) -> Vec<TeleportTemplate> {
-    // Templates name base components (`landing_base`, `source_base`), as the
-    // contract's tables do. Consumers map them through the base-to-condensed
-    // table.
     let mut teleports = Vec::new();
     for (i, edge) in graph.teleports.iter().enumerate() {
         let landing = edge.landing_from(edge.at).unwrap_or(edge.to);

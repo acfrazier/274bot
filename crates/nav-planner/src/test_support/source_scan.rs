@@ -251,7 +251,6 @@ fn scan_entries(
     report_unattached: bool,
 ) -> ScanReport {
     let mut tree = load_units(files, entries);
-    // The caller declares the external crate roots that this scan guards.
     tree.modules
         .extend(relevant_roots.iter().map(|root| vec![(*root).to_owned()]));
     let mut report = ScanReport::default();

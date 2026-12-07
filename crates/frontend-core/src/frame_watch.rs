@@ -79,8 +79,6 @@ pub fn beat(frame: &'static str) {
 
 #[cfg(debug_assertions)]
 fn production(frame: &'static str) -> &'static std::thread::LocalKey<OnceCell<FrameWatch>> {
-    // Own the watcher on its frame thread so Drop joins the watcher before
-    // the target pthread ID can expire.
     thread_local! {
         static PANEL: OnceCell<FrameWatch> = const { OnceCell::new() };
         static TUI: OnceCell<FrameWatch> = const { OnceCell::new() };
@@ -189,7 +187,6 @@ fn report_if_stalled(
     if age < threshold_ns {
         return;
     }
-    // The release of the first heartbeat publishes the pthread ID.
     let Some(native) = NonZeroU64::new(heart.thread.load(Ordering::Relaxed)) else {
         return;
     };
@@ -347,7 +344,6 @@ fn truncate_line(text: &str) -> String {
 fn install_handler() -> bool {
     #[cfg(target_os = "linux")]
     {
-        // Warm up glibc's unwinder so it loads libgcc_s outside the handler.
         let mut frame = std::ptr::null_mut::<std::ffi::c_void>();
         // SAFETY: backtrace can write at most one pointer into `frame`.
         unsafe { libc::backtrace(&mut frame, 1) };

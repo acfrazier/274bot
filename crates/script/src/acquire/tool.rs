@@ -452,7 +452,6 @@ pub fn plan_axe_acquire<W: World>(w: &mut W) -> Result<Option<Plan>, W::Error> {
         held_and_banked(w, bar)
     })?;
     let rank = |name: &str| tier_rank(ToolKind::Axe, &name.to_ascii_lowercase());
-    // Better of shop vs smith (lower tier rank wins); a tie keeps the shop first.
     let shop_plan = shop.map(|offer| (rank(offer.0), buy_plan(offer, Shopkeeper::Bob, owned, "")));
     let smith_plan = smith.map(|smith| {
         let reason = match owned {

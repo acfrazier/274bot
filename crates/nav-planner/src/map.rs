@@ -133,7 +133,6 @@ impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Rows<T, N> {
                     };
                     rows.push(row);
                 }
-                // IgnoredAny skips without constructing another T (or its strings).
                 if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
                     return Err(serde::de::Error::custom("record count limit exceeded"));
                 }

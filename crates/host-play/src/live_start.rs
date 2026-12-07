@@ -660,8 +660,6 @@ fn poll_settlement(
             Some(StartScriptPump::Failed("start cancelled".into())),
             None,
         )),
-        // The frontend can consume the one-shot Start settlement before
-        // this pump. Check the live state for JS as well as compiled cards.
         script::StartPoll::NotOwed => Some(not_owed_settlement(card, handle, compiled)),
     }
 }

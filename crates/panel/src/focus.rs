@@ -111,7 +111,6 @@ pub fn memory_draw_policy(
             render_members(f, names, true);
         }
         RenderPolicy::FixedOne => {
-            // Historical --single-renderer / BOT_MEMORY_SINGLE_RENDERER path.
             f.game_pane_open = true;
             f.only_render_selected = true;
             render_members(f, names, false);

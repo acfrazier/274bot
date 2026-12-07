@@ -75,7 +75,6 @@ fn run_facts<'s>(
         .as_ref()
         .map_or(RuntimeRunState::Idle, |snapshot| snapshot.state)
     {
-        // The slot still runs the isolate while the run retires on its own.
         RuntimeRunState::Running | RuntimeRunState::Paused
             if state.clean_stop.borrow().is_some() =>
         {
@@ -208,7 +207,6 @@ fn run_control_op<'s>(
     arg2: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     match operation {
-        // `arg1` is the reason and `arg2` marks `requestFinish`.
         "requestStop" => {
             request_clean_stop(scope, &facts.state, arg1, arg2)?;
             Ok(v8::undefined(scope).into())

@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 thread_local! {
-    // Count the actual pump lock sites without adding release-path state.
     static STEP_NAV_LOCK_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 

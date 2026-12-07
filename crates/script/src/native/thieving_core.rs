@@ -375,8 +375,6 @@ impl ThieveCore {
 
     /// The first real failure line: keep the attempt pending until its stun line arrives.
     fn generic_failure(&mut self, now: Duration, attempt: Attempt) -> Decision {
-        // Generic failures still have p_delay(0) calls before the stun.
-        // Keep this attempt pending until that real line arrives.
         self.pending = Some(Attempt {
             started: now,
             failure_observed: true,

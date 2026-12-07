@@ -45,8 +45,6 @@ pub(super) fn pump_route_work_on_service(
     name: &str,
     ledger: &OwnerResultLedger,
 ) {
-    // A completed search can submit its continuation in this same frame.
-    // Do not loop: each pass harvests at most one admitted route job.
     harvest_route_terminal(shared, navs, name, ledger);
     let capacity = {
         let service = shared.lock();
@@ -183,7 +181,6 @@ fn submit_route_job(
                     let (reason, job) = refused.into_parts();
                     if reason == SubmissionRefusal::Full {
                         let mut job = job.into_job();
-                        // A release racing admission must permit another attempt.
                         job.admission_capacity = Some(before);
                         RouteSubmission::Full(job)
                     } else {

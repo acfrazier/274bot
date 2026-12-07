@@ -32,8 +32,6 @@ pub(super) fn reset_slot_session_work(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     keep_work: bool,
 ) {
-    // `Some(carry)`: the script held its work; `carry` names the run whose
-    // armed walk the relogged session re-arms.
     let held = script_slot(scripts, name).and_then(|slot| {
         let Ok(mut slot) = slot.lock() else {
             return None;
@@ -59,13 +57,9 @@ pub(super) fn reset_slot_session_work(
     match held {
         Some(carry) => hold_script_nav(navs, name, carry),
         None => {
-            // The relogged session's status rows reset with the login
-            // (`reset_slot_observation`), including the walk destination.
             reset_script_nav(navs, name, None);
         }
     }
-    // Prayer varps are temporary: relog starts all-off. Do not carry a toggle
-    // from the old session into the new one, even if its route is held.
     if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
         bot.walk_guard = None;
         bot.manual_guard_generation = None;
@@ -153,8 +147,6 @@ fn log_session_boundary(name: &str, arm: &SlotArm, keep_work: bool, kind: &str) 
 pub(super) fn end_slot_session(work: SessionWork<'_>) {
     let name = work.name;
     let arm = work.arm;
-    // Reduce a fallback exit exactly once if the pump left without a client
-    // exit reason; otherwise consume the decision recorded before that fact.
     arm.set_script_active(script_active(work.scripts, name));
     let keep_for_exit = arm.take_session_boundary();
     let keep_work = reset_slot_session_boundary(work, keep_for_exit);

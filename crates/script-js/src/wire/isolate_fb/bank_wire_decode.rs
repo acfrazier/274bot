@@ -265,8 +265,6 @@ fn decode_bank_scalars(row: BankSeatArgs<'_>, args: &mut script::bank::request::
 }
 
 fn decode_bank_mode_toggles(row: BankSeatArgs<'_>, args: &mut script::bank::request::BankSeatArgs) {
-    // The builder writes explicit defaults. An absent scalar is therefore
-    // distinct from the caller explicitly setting false.
     let has_wilderness = row._tab.vtable().get(BankSeatArgs::VT_ALLOW_WILDERNESS) != 0;
     args.set_allow_wilderness(has_wilderness.then(|| row.allow_wilderness()));
     args.set_use_mage_bank(row.use_mage_bank());
@@ -281,7 +279,6 @@ fn decode_bank_expected_pack(
     row: BankSeatArgs<'_>,
     args: &mut script::bank::request::BankSeatArgs,
 ) -> Result<(), String> {
-    // Bound raw vectors before allocating their owned copies.
     if let Some(rows) = row.expected_pack() {
         if rows.len() > script::bank::request::MAX_EXPECTED_PACK_ROWS {
             return Err(script::bank::request::BankRequestError::TooManyExpectedRows.to_string());

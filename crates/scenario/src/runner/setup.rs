@@ -41,8 +41,6 @@ impl ScenarioRunner {
     }
 
     fn with_data(scenario: Scenario, nav_world: Option<Arc<NavWorld>>) -> Self {
-        // Settings fields are Copy, so read them out before `scenario`
-        // moves into the runner below.
         let deadline = scenario.settings.deadline;
         let terminal_shot = scenario.settings.terminal_shot;
         let require_mainland_base =

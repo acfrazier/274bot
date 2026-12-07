@@ -4,8 +4,6 @@ use api::quest_progress::JournalRead;
 use api::selected::{FactKey, Gap, InclusiveRange, Knowledge, SignalRange, SourceSpan, Truth};
 use std::sync::{Arc, LazyLock};
 
-// Selected 289 quest_blackarmgang.constant:4,12. Each journal branch's
-// opposite-gang outer condition is blackarm < 3 or phoenix < 9 (:16,114).
 const PHOENIX_JOINED: i32 = 9;
 const BLACKARM_JOINED: i32 = 3;
 static UNKNOWN: LazyLock<Gap> = LazyLock::new(|| Gap {
@@ -75,9 +73,6 @@ pub(crate) fn resolve_normalized(quest: &FactKey, text: &str) -> GangEvidence {
 /// The ranges of a journal that shows the gang quest not yet joined: either
 /// not started or introduced but not yet joined. `None` when neither holds.
 fn unjoined_signals(text: &str) -> Option<Arc<[SignalRange]>> {
-    // Unique pre-join active lines; the pinned enclosing conditions prove
-    // BOTH ranges below joining even if both introductions were started.
-    // Source :8-10,18,22,26,31,44-46,118-122,134-135.
     let not_started = text.contains("i can start this quest by speaking to reldo")
         && text.contains("or by speaking to the tramp");
     let prejoin = [
@@ -208,8 +203,6 @@ impl GangRead {
             modal.value.root != crate::quest_journal::ROOT_289
                 && (modal.value.root != -1 || !modal.value.texts.is_empty())
         }) {
-            // Let a foreign MAIN owner close before JournalMachine begins.
-            // The existing deadline still bounds this read.
             return Some(Poll::Pending);
         }
         match tick.actions.begin::<JournalMachine>(

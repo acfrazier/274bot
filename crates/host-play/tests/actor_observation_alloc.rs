@@ -215,7 +215,6 @@ fn selected_actor_owner_retains_bounded_scalar_state() {
         std::mem::size_of::<ActorObserver>(),
         std::mem::size_of::<ScenarioRunner>()
     );
-    // Measured optional owner / borrowed view / observer: 8 / 136 / 136 B + 64 B.
     assert!(std::mem::size_of::<Option<Box<ActorObserver>>>() <= 72);
     assert!(std::mem::size_of::<ActorObservationView<'_>>() <= 200);
     assert!(std::mem::size_of::<ActorObserver>() <= 200);

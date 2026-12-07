@@ -335,8 +335,6 @@ pub(super) fn native_filter_invoke<'s>(
     if let Some(filter) = private_data(scope, predicate, FILTER_DATA)? {
         return native_filter_row(scope, data, filter);
     }
-    // Explicit caller filters retain their normalized public-row argument.
-    // Built-in filters never construct or read that echoed view.
     let mut view = cb::get(scope, data, "view")?;
     if view.is_undefined() {
         let original = cb::get(scope, data, "original")?;

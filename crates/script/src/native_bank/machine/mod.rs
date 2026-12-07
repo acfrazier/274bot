@@ -200,9 +200,6 @@ impl BankMachine {
                 self.phase,
                 Phase::Open | Phase::NpcAccess { .. } | Phase::AwaitOpen { .. }
             );
-        // A session that appears after this machine's own open request is
-        // that request's session, with or without its table yet. A session
-        // seen in any later phase may be a player's reopen: it is not noted.
         if bank_open && (opening || matches!(self.phase, Phase::AwaitTable)) {
             let generation = open_generation(cx);
             if self.opened_from.is_some_and(|from| from != generation) {

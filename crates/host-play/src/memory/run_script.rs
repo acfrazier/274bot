@@ -80,8 +80,6 @@ impl Run {
             && self.all_ready_since.is_none()
             && ready == self.config.n
         {
-            // Idle warmup already includes the readiness settle hold. Its game
-            // clock must begin at that same boundary, not after the hold.
             self.gameplay_phases
                 .lock()
                 .expect("gameplay_phases mutex poisoned")

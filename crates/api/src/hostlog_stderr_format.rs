@@ -83,7 +83,6 @@ struct EntryWriter {
 
 impl EntryWriter {
     fn new(plan: Plan) -> Self {
-        // A marker and the newline before it: at most STDERR_MARKER_BYTES + 1.
         let capacity = if plan.lines == 1 {
             plan.len
         } else {

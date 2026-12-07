@@ -24,8 +24,6 @@ impl LoopState {
             return flow;
         }
         let owned = self.execution.is_some();
-        // The owner seat drops held gameplay, but execution stays owned through paint so
-        // a late terminate cannot leak into Resume.
         let output = take_tick_output(
             &mut self.runtime,
             &self.out,
@@ -59,17 +57,12 @@ impl LoopState {
             &mut self.last_forwarded_paint,
             &mut self.last_ignored_randoms,
         );
-        // A tick capped in `finish_tick` polls no held work.
         if self.heap_latch.exhausted() {
             stop_on_heap_exhaustion(&mut self.runtime, &self.out, n, &self.teardown, &self.proof);
             return Flow::Break;
         }
-        // Work that fulfils under hold is still scheduler progress; the owner seat drops
-        // gameplay but keeps lifecycle/releases.
         let (seat_rows, legacy_lifecycle, dropped) =
             self.held_rows(frame, output, lineages, dropped);
-        // Polling held work was the tick's last script phase; a heap limit there forwards
-        // nothing and ends the run.
         if self.heap_latch.exhausted() {
             stop_on_heap_exhaustion(&mut self.runtime, &self.out, n, &self.teardown, &self.proof);
             return Flow::Break;
@@ -83,8 +76,6 @@ impl LoopState {
         let _ = self.out.send(ThreadMsg::Work(WorkMsg::Completed {
             tick: n,
             generation,
-            // A guardian-held frame painted but did not run the
-            // script loop, so it cannot clear an active error.
             successful: false,
             report_errors: true,
         }));
@@ -94,8 +85,6 @@ impl LoopState {
     /// The held tick's paint pass: one `onPaint` and its microtasks, with no more user JS once the
     /// execution is claimed. `Some` when the heap limit ends the run.
     fn held_paint(&mut self, n: u64, generation: u64, script_paint: bool) -> Option<Flow> {
-        // Paint-only held tick: one paint pass using the global `__rs_bot`; run no more
-        // user JS if execution was claimed.
         let halted = execution_halted(&self.heap_latch, &self.teardown);
         if script_paint && !halted {
             let _ = call_interruptible(&mut self.runtime, &self.teardown, |runtime| {
@@ -111,7 +100,6 @@ impl LoopState {
         if !halted {
             run_microtasks(&mut self.runtime, &self.out, n, generation, &self.teardown);
         }
-        // The heap limit ends the tick and the run.
         if self.heap_latch.exhausted() {
             stop_on_heap_exhaustion(&mut self.runtime, &self.out, n, &self.teardown, &self.proof);
             return Some(Flow::Break);

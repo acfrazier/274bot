@@ -45,9 +45,6 @@ pub(crate) fn native_bank_seed(
         name,
         kind: StepKind::Perform {
             send: Box::new(move |c, _| {
-                // Resolve every fixture against the loaded cache before
-                // sending a command. A missing or contradictory certificate
-                // definition must fail closed, never become a name-only seed.
                 for seed in &seeds {
                     if !native_seed_definition_valid(&c.cache.objs, *seed) {
                         return false;
@@ -194,9 +191,6 @@ pub(crate) fn native_seed_deposit_attempt(
     let mut ix = Interactions::new(snapshot, c);
     match ix.interact(OpTarget::Item(item), ActionSpec::Operation(op)) {
         SendResult::Sent { .. } => Ok(SeedDepositProgress::DepositSent),
-        // The snapshot raced the client's live state between rebuild
-        // and dispatch. Retry on the next observed game tick. The
-        // shop-banker opener treats the same reasons as transient.
         SendResult::Refused {
             reason: SendReason::SceneUnavailable | SendReason::OffScene | SendReason::StaleTarget,
             ..

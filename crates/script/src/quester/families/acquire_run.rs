@@ -393,8 +393,6 @@ impl AcquireRun {
         if self.steps[self.index].advances {
             self.waiting_for_read = true;
         }
-        // The child's trace events are already queued for the caller to drain this tick, ahead
-        // of the settle's own events.
         if reentry && !self.waiting_for_read && cx.tick.cx.may_continue_this_tick() {
             return self.poll_pass(cx, false);
         }
@@ -454,8 +452,6 @@ impl StepRun for AcquireRun {
         {
             return Some(incoming);
         }
-        // Capacity belongs to the boundary before begin, not to receipts
-        // already delivered by a running child.
         if self.capacity_pending {
             self.steps.get(self.index)?.incoming.as_ref()
         } else {

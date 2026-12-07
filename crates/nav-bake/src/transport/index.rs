@@ -1,10 +1,6 @@
 use super::*;
 use crate::pack::{mapsquare_coords, parse_npc_row};
 
-// ---------------------------------------------------------------------------
-// Content reads.
-// ---------------------------------------------------------------------------
-
 /// One loc placement read from a jm2 file (all levels). `level` is the
 /// engine's game plane, not the raw LOC plane (see [`parse_jm2_locs`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,12 +163,8 @@ fn parse_jm2_loc(line: &str, mx: i32, mz: i32) -> Option<(Placement, i32)> {
     }
     let mut d = data.split_whitespace();
     let id = d.next()?.parse::<i32>().ok()?;
-    // Same token layout and defaults as m8aq `readMapsquare`: the second
-    // token is the shape, the third the angle.
     let shape: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
     let angle: i32 = d.next().and_then(|t| t.parse().ok()).unwrap_or(0);
-    // Keep the raw plane and local coordinates for MapPack's
-    // `level << 12 | x << 6 | z` sort, before the bridge adjustment.
     let packed_coord = (level << 12) | (x << 6) | z;
     let placement = Placement {
         id,

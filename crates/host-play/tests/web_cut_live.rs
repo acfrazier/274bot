@@ -166,8 +166,6 @@ fn login_fresh(
         |s| s.ingame() && s.attached() && s.scene_state() == 2 && s.tile().is_some(),
     );
 
-    // Fresh accounts need the off-island tutorial skip and a cold logout/login before the
-    // inventory side tab is bound into snapshots.
     let tutorial_island_tile = snapshot.tile();
     interact::mainland_hop(&mut client);
     assert!(interact::cheat(&mut client, "getvar tutorial").is_sent());
@@ -219,9 +217,6 @@ fn login_fresh(
         "inventory tab after tutorial-skip relog",
         |s| s.ingame() && s.attached() && s.scene_state() == 2 && inventory_tab_available(s),
     );
-    // Fresh-account post-relog reseed: the kit-close queue has already run
-    // in the new session. The slash-equipped scenario wields a bronze
-    // scimitar below, which needs `tutorial > 400` for the combat tab.
     let baseline = scenario::tutorial::chat_baseline(&snapshot);
     let reseed = scenario::tutorial::PostRelogTutorial::new(baseline);
     reseed.send_reseed(&mut client);
@@ -895,8 +890,6 @@ fn live_fresh_accounts_cross_both_mage_arena_webs_with_content_actions() {
         });
         let run_dir = save_capture(&evidence_root, scenario, &username, &receipt, &mut client);
         println!("PASS: web_cut_live {scenario} {receipt}");
-        // Each account reads the shared web state before starting its route.
-        // A slashed state is only accepted after at least 100 observed ticks.
         logout(&mut client, &mut snapshot, &mut pump);
         assert!(run_dir.starts_with(&evidence_root));
     }

@@ -28,15 +28,11 @@ fn nav_door() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // The headless twin never writes shots: explicit no-op sink (the same
-    // behavior as the runner's default). Both fleet slots get minted
-    // per-run accounts — never the shared `test`/`test2` saves.
     let mut entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));
         mint_seed(&mut r, n)
     };
-    // Diagnostic control: preserve roles, change only their login order.
     if std::env::var("BOT_NAV_DOOR_REVERSE_LOGIN").as_deref() == Ok("1") {
         entries.reverse();
     }
@@ -56,9 +52,6 @@ fn nav_door() {
     });
     runner.lock().unwrap().set_obj_names(play.obj_names());
 
-    // The fleet gate: both slots ingame with scene 2 (the walker's own
-    // mainland seed gate still decides when it may tele; the closer needs
-    // its slot up before it can close the door).
     wait_ingame(&play, 2, Duration::from_secs(150), "nav_door");
 
     // Poll the shared runner for a terminal status; a FAIL or a timeout

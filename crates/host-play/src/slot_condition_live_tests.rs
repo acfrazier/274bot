@@ -38,7 +38,6 @@ struct Live {
 
 impl Live {
     fn observe(&mut self, client: &client::client::Client) {
-        // Preparation relogs. Use the condition owner's session-local clock.
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         self.player_info_generation = client.gens.player_info;
@@ -310,7 +309,6 @@ fn run_condition_cell(super_dose: bool, deposit: bool) {
                 let snapshot = &live.snapshot;
                 let sent = match action {
                     Manual::Poison => {
-                        // Engine A's [debugproc,poison] uses the configured "~" prefix.
                         interact::cheat(client, "~poison 27") == client::CheatSend::Sent
                     }
                     Manual::Open => matches!(

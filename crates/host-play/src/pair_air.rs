@@ -369,7 +369,6 @@ impl AirSlotRecord {
         if self.saw_wrong_partner {
             self.drop_episode();
         } else if offer_rising {
-            // A new offer ends the old episode even before its partner is known.
             self.drop_episode();
             expire_runecraft_work(self);
             if named_partner {
@@ -388,12 +387,6 @@ impl AirSlotRecord {
         if observation.partnerless_confirm() {
             self.drop_episode();
         } else if observation.trade_confirm_open && named_partner {
-            // The offer-to-confirm interface swap can post
-            // inactive snapshots for a tick before the confirm
-            // screen (the flax witness's gap rule,
-            // `pair_flax.rs` `confirm_belongs_to_episode`):
-            // a confirm on the gap tick or the one after it
-            // still belongs to this episode.
             let after_gap = self.confirm_gap_tick.is_none_or(|gap_tick| {
                 observation.tick >= gap_tick && observation.tick.saturating_sub(gap_tick) <= 1
             });

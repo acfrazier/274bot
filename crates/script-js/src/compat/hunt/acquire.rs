@@ -170,8 +170,6 @@ impl Acquire {
     fn settle(&mut self, ok: bool, cx: &mut Cx<'_>) -> Result<Step<Value>, Ended> {
         match self.phase {
             AcquirePhase::Start => Ok(Step::Done(self.state())),
-            // A leave or a bank stop that never happened is a reason to
-            // stop rather than press on into the Jailer fight.
             AcquirePhase::Leaving if !ok => Ok(Step::Done(self.state())),
             AcquirePhase::Leaving => self.bank(cx),
             AcquirePhase::Banking if !ok => Ok(Step::Done(self.state())),

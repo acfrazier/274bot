@@ -187,7 +187,6 @@ fn repeated_failures_keep_one_bounded_entry_and_replace_their_text() {
             std::thread::sleep(Duration::from_millis(1));
         }
     };
-    // Warm up: the report book and the status rings fill.
     for _ in 0..300 {
         fail_once(&mut session);
     }

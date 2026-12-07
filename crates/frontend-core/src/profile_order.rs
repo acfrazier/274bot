@@ -369,9 +369,6 @@ impl ProfileOrder {
         live.extend(rest_live);
         self.names = names;
         self.live = live;
-        // The leading marked entries already above every unmarked one keep
-        // their keys; the moved ones go just above the first unmarked (an
-        // unmarked profile exists, so `top` is in range).
         let low = first_unmarked
             .checked_sub(1)
             .map(|index| self.live[index].key);

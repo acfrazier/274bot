@@ -247,8 +247,6 @@ fn live_frame(
                 Ok(())
             }
             SeedPhase::WaitTutorial => {
-                // Pre-relog proof (island exit); the durable post-relog proof
-                // below uses a fresh same-session baseline.
                 if scenario::tutorial::tutorial_confirmed(&snapshot, 0) {
                     state.phase = SeedPhase::Logout;
                 }
@@ -258,9 +256,6 @@ fn live_frame(
                 let ifaces = Arc::clone(&client.ifaces);
                 if api::interact::logout(client, &ifaces) {
                     state.phase = SeedPhase::WaitRelog;
-                    // The fixture's own logout consumed the login. Post a real
-                    // one-shot Login before waiting for the new session; an unlatched
-                    // slot with auto-login would also reconnect by itself.
                     arm.arm_explicit_login();
                     Ok(())
                 } else {
@@ -280,7 +275,6 @@ fn live_frame(
                 Ok(())
             }
             SeedPhase::ReseedTutorial => {
-                // Post-relog reseed after the kit-close queue has run.
                 let baseline = scenario::tutorial::chat_baseline(&snapshot);
                 send_cheat(client, scenario::tutorial::TUTORIAL_SETVAR)?;
                 send_cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
@@ -513,7 +507,6 @@ fn compat_foreground_witness(play: &Play, sender: &str, receiver: &str) -> serde
             || play.script_state(name) == script::RunState::Running,
         );
     };
-    // The journal read needs the Romeo & Juliet rules to have a stage.
     play.cheat(sender, "setvar rjquest 30")
         .expect("seed the Romeo & Juliet stage");
     thread::sleep(Duration::from_secs(3));
@@ -534,8 +527,6 @@ fn compat_foreground_witness(play: &Play, sender: &str, receiver: &str) -> serde
         COMPAT_FOREGROUND_SENDER_SOURCE,
     );
     let mut sender_logs = Vec::new();
-    // Admission: the host owns the read and the slot's foreground is held,
-    // before the sender emits anything on the next tick.
     wait_until(
         "compat journal read admitted and owning the foreground",
         Duration::from_secs(60),
@@ -663,15 +654,12 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         .expect("resolve local-289 profile")
         .prepare_template()
         .expect("prepare cold local-289 template");
-    // The compat phase needs a second real account for its channel receiver.
     let names = play_bootstrap::mint_live_names(if cfg!(feature = "js") { 2 } else { 1 });
     let credentials = mint_live_entries(&names);
     let account = names.first().expect("minted Gather account").clone();
     let setup = Arc::new(Mutex::new(LiveSetup::default()));
     let frame_setup = Arc::clone(&setup);
     let frame_account = account.clone();
-    // The fixture relogs a scriptless bot before its script starts, so it
-    // owns the arm that posts the operator Login after its own logout.
     let arm = SlotArm::new(274_279_003, true);
     let frame_arm = Arc::clone(&arm);
     let mut play = run_with_template(
@@ -701,8 +689,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
             },
             None,
             None,
-            // The Gather account's fixture relogs itself; the receiver keeps
-            // the default arm (it never logs out before its script).
             (index == 0).then(|| Arc::clone(&arm)),
         )
         .expect("spawn minted live account");
@@ -732,8 +718,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         },
     );
 
-    // The terminal below comes from a manual takeover; a paused script would
-    // not resume with it.
     play.set_pause_script_on_manual_walk_abort(false);
     let rejected_before_api = live_rejected_rows(&play, &account);
     play.script_start_luau(&account, luau_gather_source(tile), None)
@@ -741,8 +725,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     wait_until("Luau script Running", Duration::from_secs(30), || {
         play.script_state(&account) == script::RunState::Running
     });
-    // The Luau VM exists only after Start, so its metrics are first readable
-    // here, before the Gather session has a published status.
     let metrics_before = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics before API session");
@@ -774,9 +756,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
     let yielded_before_reconnect = live_page["status"]["yielded"]
         .as_i64()
         .expect("published yielded count");
-    // The start batch carried the gameplay row beside the Gather start. The
-    // seat rejected exactly that row, and the start itself was delivered:
-    // the session runs, owns the foreground, and has published a status.
     let rejected_after_start = live_rejected_rows(&play, &account);
     assert_eq!(
         rejected_after_start,
@@ -824,15 +803,9 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         api_owns_foreground(&play, &account),
         "the session keeps the foreground across a kept reconnect"
     );
-    // A kept reconnect discards gameplay rows still in the seat, so the
-    // counter may move here; it never goes back.
     let rejected_after_reconnect = live_rejected_rows(&play, &account);
     assert!(rejected_after_reconnect >= rejected_after_start);
 
-    // A manual walk one tile from where the player stands takes the slot from
-    // the Gatherer, which ends the session with a blocked terminal that the
-    // waiting script logs. The reconnect has to finish loading first: a wire
-    // command for an account that is not in game is not queued.
     let mut here = None;
     wait_until(
         "the player is back in game after the reconnect",
@@ -920,7 +893,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         "no rejected game row is retained past the terminal"
     );
 
-    // The VM retires with Stop, so its metrics are read at the terminal.
     let metrics_after = play
         .memory_script_metrics(&account)
         .expect("real Play memory metrics after the Gather terminal");
@@ -929,8 +901,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         play.script_state(&account) == script::RunState::Idle
             && play.script_api_live_probe(&account)["gather"].is_null()
     });
-    // The same slot now keeps the foreground through a compat walk, which the
-    // Luau phase above cannot do after admission.
     #[cfg(feature = "js")]
     let compat_foreground = compat_foreground_witness(
         &play,

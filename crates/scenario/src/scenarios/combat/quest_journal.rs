@@ -121,7 +121,6 @@ pub(crate) fn answer_quest_journal_dialogs(
                 .join("\n"),
         );
         if state.answered.as_ref() == Some(&identity) {
-            // Already answered this dialog; the next one has not landed.
             return true;
         }
         let choice = quest_option_position(snapshot, Some(QUEST_SELECT_INDIVIDUAL), None)
@@ -137,7 +136,6 @@ pub(crate) fn answer_quest_journal_dialogs(
                 state.answered = Some(identity);
                 true
             }
-            // Nothing pressable in that snapshot: retry on the next game tick.
             SendResult::Refused { .. } => true,
         };
     }
@@ -172,18 +170,12 @@ pub(crate) fn answer_quest_journal_dialogs(
 /// send lands once the player is free. The send stays quiet while a
 /// choice dialog is already open, so it cannot close the dialog it opened.
 pub(crate) fn quest_prereq_steps(prereq: NativeQuestPrereq) -> [Step; 2] {
-    // The machine is re-entered once per observed game tick by the runner's `Repeat`
-    // arm; its "already answered this dialog" state is behind a mutex so
-    // the step closure stays `Fn + Send + Sync` (the `StepKind` bound).
     let state = std::sync::Mutex::new(QuestJournalState::default());
     [
         Step {
             name: "open the native quest-journal prerequisite dialog before Start",
             kind: StepKind::Repeat {
                 send: Box::new(|c, snapshot| {
-                    // Never re-send into the dialog the last send opened:
-                    // `@debug_quests` starts with `if_close`, which would
-                    // close the choice the fixture is about to answer.
                     if snapshot.chat_options().is_empty() {
                         cheat(c, QUEST_JOURNAL_CHEAT);
                     }

@@ -67,7 +67,6 @@ fn import_preview_stage(ui: &Ui, session: &mut Session) {
     ui.text_disabled("Existing profiles:");
     let policy = session.profile_import.policy();
     let mut next = policy;
-    // The two choices share a line when it fits them.
     let style = ui.clone_style();
     let radio = |label: &str| {
         ui.frame_height() + style.item_inner_spacing()[0] + ui.calc_text_size(label)[0]
@@ -89,7 +88,6 @@ fn import_preview_stage(ui: &Ui, session: &mut Session) {
             Targets::Application,
         );
     }
-    // The preview's lines say which accounts and why.
     let unusable = session
         .profile_import
         .plan()
@@ -142,8 +140,6 @@ struct PathBarState {
 fn import_path_bar(ui: &Ui, session: &mut Session, bw: f32, state: PathBarState) -> (bool, bool) {
     let mut changed = false;
     if ui.button_with_size("Preview", [bw, 0.0]) || state.entered {
-        // Script names map through the catalog: register it from its
-        // known root first (no folder prompt).
         let _ = session.submit(OperatorCommand::ImportCatalog, Targets::Application);
         let _ = session.submit(OperatorCommand::PreviewProfileImport, Targets::Application);
         changed = true;
@@ -225,9 +221,6 @@ fn import_preview_action(session: &mut Session) {
                 session.profile_import.cancel_staged_account(index);
             }
         }
-        // Import replans the preview against the current vault
-        // before any account row exists; a refused replan is
-        // refused as the preview it repeats.
         Err(error) => session.refuse_command(
             OperatorCommand::PreviewProfileImport,
             &[],
@@ -258,7 +251,6 @@ fn import_report_bar(ui: &Ui, session: &mut Session, bw: f32, stack: bool) -> (b
         }
     }
     {
-        // The report stays until its writes are saved.
         let _saving = ui.begin_disabled_with_cond(session.import_writing());
         if ui.button_with_size("Done##rs2b0t-import", [bw, 0.0]) {
             session.close_profile_import();

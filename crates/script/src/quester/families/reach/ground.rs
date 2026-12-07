@@ -142,7 +142,6 @@ impl Reach {
             .as_mut()
             .expect("dispatch bound")
             .evaluate(cx.evidence(), ready, held_count(cx, key.id), rows);
-        // Inventory wins even when a refusal or removal arrives in this drain.
         if let Some(TakeOutcome::Picked { .. }) = outcome {
             self.ground_outcome = outcome;
             return Poll::Ready(Ok(true));

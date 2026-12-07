@@ -394,7 +394,6 @@ pub(crate) async fn run_nearest_compact_search(
 ) -> Result<(Result<CompactRoute, RouteError>, usize), SearchCursorError> {
     let SearchEnv { graph, .. } = env;
     let CursorLimits { budget, progress } = limits;
-    // No goal can be reached: answer at once, with no table, heap or search.
     if targets.is_empty() {
         return Ok((Err(RouteError::NoPath), 0));
     }

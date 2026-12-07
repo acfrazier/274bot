@@ -159,8 +159,6 @@ impl StagedEntityPages {
             ..
         } = generation;
 
-        // Defer releasing old V8 globals until after the RefCell borrow ends.
-        // This runs on the live isolate thread while its HandleScope is active.
         let mut retired = EntityPages::default();
         {
             let mut current = state.borrow_mut();

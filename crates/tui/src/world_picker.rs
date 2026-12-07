@@ -138,8 +138,6 @@ impl WorldPicker {
         if popup.height == 0 || popup.width < 3 {
             return popup;
         }
-        // The title is written over the top border, not handed to the
-        // block: a block title is a fresh `Line` every frame.
         buf.set_stringn(
             popup.x + 1,
             popup.y,

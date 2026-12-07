@@ -25,11 +25,6 @@ pub(super) fn settle_pending_bank_op(
         pending.kind,
         script::slot::PendingBankOpKind::WithdrawXAction
     ) {
-        // Raw open-only `Withdraw X`: the accepted menu action is
-        // the result the frozen caller awaits (it types the amount
-        // + Enter itself), so no bank or inventory delta can exist
-        // yet. Acknowledge on the same generation/bank-open gate
-        // the counted ops settle through.
         slot.complete_bank_op(true);
         return false;
     }

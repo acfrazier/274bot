@@ -130,9 +130,6 @@ impl Run {
             for name in &self.names {
                 play.script_stop(name);
             }
-            // A Load slot reaps its isolate asynchronously, and a
-            // Stopping slot gets no client frame, so these counts are
-            // final.
             self.q4_stop_counts = Some(
                 frame_delivery_observations(&self.names).ok_or("q4_stop_counters_unavailable")?,
             );

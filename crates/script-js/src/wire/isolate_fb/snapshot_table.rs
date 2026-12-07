@@ -415,8 +415,6 @@ fn add_table_walk<'b>(
         table.add_walk_remaining_request_id(native.walk_remaining_request_id);
         table.add_walk_remaining(native.walk_remaining);
         table.add_walk_outcome_cancel_reason(input.walk_outcome_cancel_reason.into());
-        // the observed "no named short", so a clear is never omitted. Only a
-        // caller that supplied no list at all omits the slot.
         if let Some(off) = children.walk_missing_carry_off {
             table.add_walk_missing_carry(off);
         }
@@ -508,9 +506,6 @@ fn add_table_native_a<'b>(
             table.add_client_adapter(off);
         }
     }
-    // Both slots or neither: the generation is pushed only from the same
-    // `Some` that produced the table, so no buffer can carry a generation
-    // without a board (or a board without its generation).
     if let Some((off, generation)) = children.puzzle_board_slot {
         table.add_puzzle_board(off);
         table.add_puzzle_board_generation(generation);
@@ -538,9 +533,6 @@ fn add_table_native_b<'b>(
     if mask.chat_page_fingerprint {
         table.add_chat_page_fingerprint(native.chat_page_fingerprint);
     }
-    // A keyframe with no marks leaves the slot absent (no observation), so it
-    // stays byte-identical to one from before the field. A delta writes the
-    // value whenever it changed, an explicit 0 included.
     if mask.local_attack_marks && (native.local_attack_marks != 0 || !mask.keyframe) {
         table.add_local_attack_marks(native.local_attack_marks);
     }

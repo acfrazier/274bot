@@ -180,7 +180,7 @@ pub fn parse_html_color(raw: &str, fallback: [u8; 3]) -> [u8; 3] {
             let mut out = [0u8; 3];
             for (i, b) in bytes.iter().enumerate() {
                 match hex_nibble(*b) {
-                    Some(d) => out[i] = d * 17, // doubled digit: 0xF -> 0xFF
+                    Some(d) => out[i] = d * 17,
                     None => return fallback,
                 }
             }

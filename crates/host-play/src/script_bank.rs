@@ -77,10 +77,6 @@ pub(crate) use work_charge::BANK_PICK_JOB_BYTES;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub(crate) use worker::AdmittedBankPickJob;
 
-// Host-worker ranking has a wall-time bound, not an observed-tick budget.
-// Per-frame polls signal admitted work's fallback without PLAYER_INFO.
-// Unadmitted native picks publish their timeout at the same deadline.
-// `Select` counts its receipt deadline from the same window.
 const BANK_SELECTION_WINDOW: Duration =
     Duration::from_millis(script::native_bank::BANK_PICK_HOST_WINDOW_MS);
 const BANK_SELECTION_TIMEOUT_DETAIL: &str = "bank selection timed out";

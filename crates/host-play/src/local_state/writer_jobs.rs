@@ -143,9 +143,6 @@ impl Shared {
             };
             let first = *preference_readback_retry.first.get_or_insert(now);
             preference_readback_retry.delay(now);
-            // Saves accepted over a store that cannot open within
-            // their deadline settle `Busy` with the cause; the open
-            // keeps being retried.
             if matches!(store.file, FileState::Cold)
                 && now.saturating_duration_since(first) >= PREFERENCE_DEADLINE
             {
@@ -187,7 +184,6 @@ impl Shared {
             );
             return;
         }
-        // A newer queued bank save replaces this retry.
         if let StoreKey::BankHint { .. } = key {
             if let Some(next) = state
                 .stores
@@ -435,9 +431,6 @@ impl Shared {
             "local state: reading {} panicked: {message}",
             key.domain()
         );
-        // The first preferences read panicked: refuse the store for
-        // this run, with its cause and remedy, so Starts and bank
-        // loads go on and saves settle with the refusal.
         if matches!(key, StoreKey::Preferences)
             && state
                 .stores
@@ -458,8 +451,6 @@ impl Shared {
         queued: &Queued,
         message: &str,
     ) {
-        // What the store holds is no longer known: fail this write
-        // and those queued behind it, and read the file again.
         let domain = key.domain();
         let mut failed = vec![queued.terminal()];
         if let Some(store) = state.stores.get_mut(key) {

@@ -258,8 +258,6 @@ pub fn solve_puzzle(board: &Board) -> Option<Vec<usize>> {
     for group in GROUPS {
         let mut pieces = [0u8; MAX_GROUP];
         for (index, target) in group.iter().enumerate() {
-            // A valid board holds every target exactly once, so this is the
-            // slot the piece belonging on `target` now stands in.
             pieces[index] = work.iter().position(|cell| *cell == Some(*target))? as u8;
         }
         let gap = work.iter().position(Option::is_none)? as u8;
@@ -294,8 +292,6 @@ fn search(
         return Some(Vec::new());
     }
     let start_key = encode_state(start, start_gap);
-    // state → the state it came from and the click that got there. The start's
-    // own move is never read: the walk back stops when it reaches that key.
     let mut from: std::collections::HashMap<u64, (u64, u8)> =
         std::collections::HashMap::with_capacity(64);
     from.insert(start_key, (start_key, NONE));
@@ -317,7 +313,6 @@ fn search(
                     continue;
                 }
                 if from.len() >= GROUP_VISIT_CAP {
-                    // Fail closed: a group this large is not a live board's.
                     return None;
                 }
                 from.insert(reached, (key, step as u8));

@@ -39,8 +39,6 @@ pub(in super::super) fn edges(input: EntranceInputs<'_>) {
     for id in locs {
         producer.entrance_loc(id, &empty_loc_facts);
     }
-    // Irrelevant item assignments can prove the same trajectory. Compact
-    // only this producer's suffix without another allocation or old edits.
     producer.compact_suffix();
 }
 
@@ -442,7 +440,6 @@ fn placement_stands(
             },
         ]);
     } else if placement.shape == 4 && obstacle == Some(obstacles::Class::Window) {
-        // Wall-decoration reach always permits the loc's own tile.
         stands.push(at);
     } else if matches!(placement.shape, 10 | 11 | 22) {
         stands.extend(approach_stands(at, def, placement, collision)?);

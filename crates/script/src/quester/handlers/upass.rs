@@ -195,9 +195,6 @@ fn compile(args: Args, cx: &CompileContext<'_>) -> Result<Arc<dyn StepPlan>, Com
     }))
 }
 
-// ---------------------------------------------------------------------------
-// The route model: what the step knows, and which tiles that proves safe.
-
 mod grid;
 pub use self::grid::*;
 

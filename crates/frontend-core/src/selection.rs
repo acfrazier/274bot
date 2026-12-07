@@ -34,8 +34,6 @@ impl ProfileIdentity {
     /// A deterministic fallback for UI-only fixtures that have no vault row.
     /// Production rows should always use [`Self::uid`].
     pub fn synthetic(name: &str) -> Self {
-        // FNV-1a with a high-bit domain marker keeps synthetic IDs disjoint
-        // from ordinary positive account UIDs used by the host.
         let mut hash = 0xcbf29ce484222325_u64;
         for byte in name.as_bytes() {
             hash ^= u64::from(*byte);

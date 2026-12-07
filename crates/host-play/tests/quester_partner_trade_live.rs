@@ -161,7 +161,6 @@ fn live_quester_partner_trade_moves_the_phoenix_key() {
     let folder = write_folder_path(&evidence).expect("write the folder Path");
     let source = scenario::quester::reload_quester_path_source(QUEST, Some(&folder))
         .expect("publish the folder Path");
-    // A folder Path the bundled index does not list is served as a draft.
     assert!(
         matches!(source, "folder" | "draft"),
         "the cell must run its own Path document, not a bundled one (source {source})"
@@ -188,8 +187,6 @@ fn live_quester_partner_trade_moves_the_phoenix_key() {
                     "blackarm_tile": snapshots[1].tile(),
                 })));
             }
-            // While the trade is open the key sits in the offer container, so
-            // neither backpack holds it; a second copy is the only impossible state.
             if phoenix + black_arm > 1 {
                 return Err(format!(
                     "the key was duplicated: phoenix={phoenix} blackarm={black_arm}"

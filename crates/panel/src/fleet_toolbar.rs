@@ -124,8 +124,6 @@ impl FleetLabels {
         }
         self.generation = Some(model.generation());
         let counts = model.counts();
-        // The mark set itself, not the per-row count: it is right before the
-        // first session sync too, and the plan acts on it.
         self.marked = model.marks().len();
         self.scope = if self.marked > 0 {
             self.marked
@@ -286,7 +284,6 @@ pub(crate) fn header(ui: &Ui, session: &mut Session, label: &str) -> bool {
 
 /// names the drop-down that owns an open card search.
 pub(crate) fn body(ui: &Ui, session: &mut Session, site: Site, open: bool) {
-    // Keep the header as the last item until its tooltip and drag handling finish.
     crate::app::panel_member_feedback_line(ui, session, &["fleet_toolbar_open"]);
     session.fleet_labels.sync(&session.fleet_model);
     session
@@ -478,9 +475,6 @@ fn sort_width(ui: &Ui) -> f32 {
 /// model's filter while no item is being edited. Returns whether the
 /// operator edited it this frame.
 fn filter_field(ui: &Ui, session: &mut Session) -> bool {
-    // The field edits a buffer the session keeps (an `ImString`: ImGui
-    // edits it in place, so a frame allocates nothing). It follows the
-    // model's filter while no item is being edited.
     let edit = &mut session.fleet_filter_edit;
     let committed = session.fleet_model.filter().text();
     if edit.to_str() != committed && !ui.is_any_item_active() {
@@ -644,9 +638,6 @@ pub(crate) fn result_line(ui: &Ui, session: &Session) {
     ui.text_wrapped(result.text());
     if ui.is_item_hovered() {
         ui.tooltip(|| {
-            // `text_wrapped` would push its own wrap position (the window
-            // edge) over this one, and a tooltip sizes itself to its text:
-            // the edge is then zero wide and the text stacks one letter high.
             let _wrap = ui.push_text_wrap_pos(scale_px(ui, 420.0));
             ui.text(result.text());
         });

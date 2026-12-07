@@ -10,8 +10,6 @@ use script::work_admission::cancellation::WorkCancellation;
 use std::sync::{Arc, Weak};
 
 pub(super) struct PendingInspect {
-    // Taken only during submission, then restored on refusal. Keeping the
-    // allocation across Full retries avoids allocating on every slot turn.
     pub(in crate::script_runtime::route_inspect) job: Option<InspectJob>,
     pub(in crate::script_runtime::route_inspect) submission: InspectSubmission,
 }
@@ -36,7 +34,6 @@ pub(crate) struct InspectNav {
     pub polling: bool,
     pub submitting: bool,
     pub submitting_id: u64,
-    // The phase union and preflights belong to a request, not every idle bot.
     pub(in crate::script_runtime::route_inspect) pending: Option<Box<PendingInspect>>,
     pub running_id: u64,
     pub pending_id: u64,

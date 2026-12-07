@@ -151,7 +151,6 @@ impl<'a> FirstPartitionRun<'a> {
     /// compare each destination's own-zone completion on equal tick counts.
     fn merge_pass(&self, merge: &mut FirstPartitionMerge, result: PartitionMerge, ordered: bool) {
         merge.completion_partitions += 1;
-        // The shared mask remains live while this completion runs.
         let mut result = result;
         result.capacities.zone_mask_words += self.filter.mask_words();
         merge.merged.settled += result.settled;
@@ -219,7 +218,6 @@ pub(crate) fn first_search(
     if targets.is_empty() && !fallback.is_empty() {
         return fallback_only_first_search(env, query, opts, relax, budget, reachable_budget);
     }
-    // Grants are fallback permissions, never permission to skip safe routing.
     let Some(filter) = zone_filter(graph, state, &[from], &ZoneExempt::NONE) else {
         return first_search_core(FirstSearchCore {
             env,
@@ -336,9 +334,6 @@ fn run_first_partitions(run: FirstPartitionRun<'_>) -> FirstRouteSearch {
         merged: run.shared_pass(),
         completion_partitions: 0,
     };
-    // Ordinary first-goal searches prefer safe arrivals. Ordered bank goals
-    // also compare each destination's own-zone completion before transit
-    // grants.
     if !run.opts.prefer_target_order && FirstPartitionRun::settled_enough(&merge.merged) {
         return merge_into_search(merge);
     }
@@ -354,7 +349,6 @@ fn run_first_partitions(run: FirstPartitionRun<'_>) -> FirstRouteSearch {
                 &mut merge,
             );
         }
-        // Goal entry never requires granting unrelated danger-zone transit.
         if merge.merged.route.is_ok() {
             merge.merged.fallback = None;
             break;
@@ -613,7 +607,6 @@ fn core_kernel_outcome(
         opts.prefer_target_order,
     ))?;
     let mut goals = Goals::First(Box::new(first));
-    // The goal sets hold the budgets.
     let search = drive_to_completion(search_kernel(
         env,
         from,

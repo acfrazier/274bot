@@ -14,9 +14,6 @@ pub(super) fn dispatch<'s>(
     let op = operation.int32_value(scope).unwrap_or(-1);
     if op < MINING_LABEL {
         remember_tile(scope, args.get(1))?;
-        // A build without local game data loads every script that imports a catalog module:
-        // the constant tables are then empty (or `undefined` for a single row), and only a
-        // member that needs a table refuses.
         if gather_camps::mining_camps().is_err() {
             return Ok(unavailable_table(scope, op));
         }

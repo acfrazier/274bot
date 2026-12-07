@@ -100,7 +100,6 @@ fn axis_field(value: i32) -> Option<u32> {
 
 fn axis_gap(a: u32, b: u32, shift: u32) -> i32 {
     let (a, b) = ((a >> shift) & AXIS_MASK, (b >> shift) & AXIS_MASK);
-    // Both are below 2^14, so the difference fits an i32.
     a.abs_diff(b) as i32
 }
 

@@ -140,7 +140,6 @@ pub(crate) fn popup(ui: &Ui, session: &mut Session) {
     let mut picked = None;
     {
         let Some(_popup) = ui.begin_popup(POPUP) else {
-            // Closed by Esc or a click away: nothing was picked.
             session.world_picker.open = None;
             return;
         };
@@ -155,7 +154,6 @@ pub(crate) fn popup(ui: &Ui, session: &mut Session) {
     let Some(world) = picked else {
         return;
     };
-    // A pick closes the popup (Dear ImGui closes it on the menu item).
     if let Some(open) = session.world_picker.open.take() {
         if open.current != Some(world) {
             session.plan_world_switch(open.target.as_deref(), world);

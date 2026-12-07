@@ -135,7 +135,6 @@ impl SlotScript {
             }
             AfterStop::Fail(e) => self.fail_setup(e),
             AfterStop::CutLimit(error) => self.finish_cut_limit(error),
-            // The cooldown was stamped when the restart was decided.
             AfterStop::Restart => {
                 self.respawn_retained_surface(true, "watchdog restart: no retained identity")
             }
@@ -261,8 +260,6 @@ impl SlotScript {
         }
         self.clear_stopped_slot_work();
         self.teardown_stop_native_owners(reason);
-        // A failed setup already ends Idle with its diagnostic; a Stop
-        // during its reap must not turn that into a silent cancel.
         if self.state == RunState::Stopping && matches!(self.after_stop, AfterStop::Fail(_)) {
             return;
         }
@@ -270,12 +267,9 @@ impl SlotScript {
         self.teardown_compiled(reason);
 
         self.active_tick_error_generation = None;
-        // A Start that has not reached Ready never ran: nothing to commit.
         self.settle_start(StartOutcome::Cancelled);
 
         if self.state == RunState::Stopping {
-            // Already reaping: a queued Start or a watchdog restart after
-            // it is dropped, and the reap ends Idle.
             self.after_stop = AfterStop::Idle;
             self.setup_generation_base = None;
             self.want_run = false;
@@ -342,9 +336,6 @@ impl SlotScript {
         self.evidence_wait_run = None;
         self.retained = None;
         self.revoke_native_input();
-        // The compiled clue machine's abort belongs to the pump thread: mark it
-        // here and let `sync_compiled_clue` apply it. Stop is a fresh task
-        // instance; `reset_session_work` is only a connection boundary.
         if !self.surface_active() && self.state != RunState::Stopping {
             self.card_stop_owed = true;
             self.card_abort_owed = false;

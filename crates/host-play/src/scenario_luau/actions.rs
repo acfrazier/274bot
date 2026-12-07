@@ -227,8 +227,6 @@ fn wear_action(
     id: Option<i32>,
     slot: Option<i32>,
 ) -> Result<FileAction, String> {
-    // Use the same carried identity as the host dispatch. The API
-    // takes the first Wear, then Wield, then Equip option.
     let item = carried(snapshot, id, slot, name)?;
     let row = snapshot
         .inventory()
@@ -264,7 +262,6 @@ fn loc_action(
     action: &str,
     id: Option<i32>,
 ) -> Result<FileAction, String> {
-    // script_interact::dispatch_loc takes the first row at the tile.
     let loc = snapshot
         .locs()
         .iter()
@@ -297,7 +294,6 @@ fn booth_action(
     id: i32,
     action: Option<&str>,
 ) -> Result<FileAction, String> {
-    // api open_booth_at sends Use-quickly; a named open sends `action`.
     let label = action.unwrap_or("Use-quickly");
     let loc = snapshot
         .locs()
@@ -318,8 +314,6 @@ fn withdraw_action(
     name: &str,
     action: &str,
 ) -> Result<FileAction, String> {
-    // script_interact::dispatch_withdraw takes the bank row of this
-    // name and the option `action_op_in` selects.
     let rows: Vec<&ItemView> = snapshot
         .bank()
         .iter()
@@ -540,7 +534,6 @@ impl ActionRoot {
         let boundary = barrier
             .boundary()
             .ok_or("barrier closed without a boundary")?;
-        // Closure watch: no product effect from send through the applied reply 2.
         closure_watch(sent, barrier, snapshot, boundary)?;
         guard_stat_watch(sent, &self.contract.closure, snapshot)?;
         Ok(Some(json!({

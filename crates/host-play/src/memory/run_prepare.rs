@@ -15,7 +15,6 @@ struct PrepareChoices {
 
 impl PrepareChoices {
     fn read(config: &Config, frontend: &'static str) -> Result<Self, String> {
-        // Fail closed on panel-only / conflicting flags before minting vaults.
         let render_policy = parse_render_policy(frontend)?;
         let raster_plan = match std::env::var("BOT_MEMORY_RASTER_PLAN") {
             Ok(value) => Some(parse_raster_plan(&value, config.n)?),
@@ -91,8 +90,6 @@ impl SampleOutputs {
             .create_new(true)
             .open(&output_path)
             .map_err(|e| format!("{}: {e}", output_path.display()))?;
-        // JSON's Display writes individual tokens. Coalesce those writes,
-        // especially when the samples file lives on a VM's shared volume.
         let output = BufWriter::new(output);
         let qualification_output = std::fs::OpenOptions::new()
             .write(true)
@@ -162,8 +159,6 @@ impl Run {
         frontend: &'static str,
         state: Option<(Arc<crate::local_state::LocalStateService>, String)>,
     ) -> Result<Self, String> {
-        // A frontend `main` marks the epoch first; this only guarantees the
-        // epoch predates this run's own timer for any other caller.
         mark_process_start();
         clear_frame_delivery();
         let choices = PrepareChoices::read(&config, frontend)?;
@@ -175,7 +170,6 @@ impl Run {
         let path = dir.join("vault");
         let mut profile_store = open_profile_store(&dir, &path, state, &pass)?;
         profile_store.commit(&mint_profile_changes(&names, &choices))?;
-        // Seeds install after Play exists (or via prepare's LoadDefault path).
         *SEEDS.lock().expect("SEEDS mutex poisoned") = Some(HashMap::new());
 
         let scenario_name = run_scenario_name(&config, &choices);

@@ -73,7 +73,6 @@ fn title_op<'s>(
     Ok(v8::undefined(scope).into())
 }
 
-// Batched body rows: one crossing spends the pending line count.
 fn rows_op<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,

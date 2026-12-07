@@ -1,5 +1,3 @@
-// Embedded sources for every shim URL served by the runtime.
-// Keep this table as the single source for runtime modules and on-demand imports.
 pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
     ("/rs2b0t/client/config/worlds.js", include_str!("worlds.js")),
     (

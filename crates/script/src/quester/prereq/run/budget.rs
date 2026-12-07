@@ -13,7 +13,6 @@ pub struct PrereqBudget {
     visited_len: u8,
 }
 impl PrereqBudget {
-    // The logical reissue cap is global; session revalidation spends it too.
     pub const MAX_RE_ISSUES: u8 = MAX_DISTINCT_ROWS;
     pub(in crate::quester::prereq) fn journal_refresh(&mut self) -> bool {
         if self.journal_refresh_used || self.re_issues >= Self::MAX_RE_ISSUES {

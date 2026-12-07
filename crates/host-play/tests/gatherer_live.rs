@@ -677,7 +677,6 @@ impl Cell {
                 _ => 12,
             }),
         );
-        // Older G1/G2 fixtures remain explicit Power cases.
         bag.insert(
             "disposition".into(),
             json!(if matches!(
@@ -777,8 +776,6 @@ impl Cell {
             bag.insert("bank".into(), json!("Nearest"));
         }
         if case == LiveCase::FishBankSoak {
-            // The user's 0.2.0.2 configuration: the Catherby site, net
-            // fishing, Bank disposition, nearest bank, radius 32.
             bag.insert("location".into(), json!("Site"));
             bag.insert("site".into(), json!(self.site_id()));
         }
@@ -839,7 +836,6 @@ enum LiveCase {
     DeathRespawnRegion,
     DeathNoStock,
     DeathReturnRefused,
-    // Run by the `live-probe` watchdog cells; the unit tests construct both.
     DeathWatchdogPending,
     DeathWatchdogProving,
     FishNet,
@@ -1850,13 +1846,9 @@ impl DeathReturnStopWitness {
         } else {
             self.terminal_request_id = request_id;
         }
-        // AbortWalk retires the completed request to zero. Only a later
-        // nonzero request is a rearm; zero must still have no active work.
         self.request_retired |= request_id == Some(0);
         self.navigation_evidence_missing |= request_id.is_none();
         self.terminal_stopped = stopped;
-        // The terminal frame may still contain the completed walk's cleanup.
-        // Later game ticks must contain neither active work nor a new request.
         if tick > terminal_tick {
             for key in [
                 "armed",
@@ -2289,11 +2281,6 @@ fn relog_step_seen(steps: &[String], step: &str) -> bool {
 /// The trip steps a restarted bank trip must publish, in this order, after
 /// the new session (other steps may lie between).
 fn relog_steps_in_order(steps: &[String], fired_step: &str) -> bool {
-    // A cut at Deposit leaves the character at the bank: the restart reopens
-    // the bank without walking to the access tile again. When the server
-    // processed the deposit before the cut, the pack is already empty and the
-    // core skips the Deposit step, so only the reopen is required here; the
-    // receipt proves the deposit by the bank contents.
     let order: &[&str] = if fired_step == "Deposit" {
         &["Open"]
     } else {
@@ -2397,7 +2384,6 @@ impl api::hostlog::Sink for LiveCapture {
                     .and_then(|tick| parse_gas_hazard_end(message, tick))
                 {
                     if let Ok(mut gas) = self.gas.lock() {
-                        // Each live cell has at most a subject and one helper.
                         if gas.len() < 2 || gas.contains_key(account) {
                             gas.insert(
                                 account.to_owned(),
@@ -2680,8 +2666,6 @@ impl GatherSlot {
             let at_boundary = match self.relog.step {
                 "Open" => !self.snapshot.bank_loaded(),
                 "Access" => {
-                    // Mid-walk: the character has left the tile it stood on
-                    // when the walk to the bank began.
                     let Some(here) = self.latest.as_ref().and_then(|row| row.tile) else {
                         return;
                     };
@@ -2701,8 +2685,6 @@ impl GatherSlot {
             if self.relog.dead_server {
                 self.relog_pause_requested = true;
             } else {
-                // The decoded opcode DIAG-PROTO-74 saw: 289 size 0, no
-                // handler. Dispatched through the client's own seam.
                 let mut payload = client::io::Packet::new(vec![]);
                 client.ptype = 74;
                 client.psize = 0;
@@ -2743,9 +2725,6 @@ impl GatherSlot {
     }
 
     fn observe_reprovision_bank(&mut self, observation: &Observation) -> Result<(), String> {
-        // A slot with no prepared Gatherer settings has no deposit set to account
-        // against; its frame oracle settles a deposited item against the bank
-        // increase it left behind (`UnsettledItem::bank_before`).
         if !self.is_real_content_death_reprovision()
             || !self.snapshot.bank_loaded()
             || self.bank_config.is_none()
@@ -2941,8 +2920,6 @@ impl GatherSlot {
 
     fn publish(&mut self, client: &client::client::Client) -> Observation {
         let drain = self.pump.drain_client(client);
-        // Match the worker's PLAYER_INFO clock across login/session resets;
-        // GameSnapshot::tick resets at login and is not the native evidence clock.
         self.native_tick = self.native_tick.wrapping_add(drain.packet_delta);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         self.capture()
@@ -3725,9 +3702,6 @@ impl GatherSlot {
         let bank_active = self.bank_conservation_active();
         let drop_baseline = self.last_observed_dropped;
         let product_drop_baseline = self.last_observed_product_drops;
-        // Inventory, equipment and bank counts arrive in separate packets.
-        // Every banked item settles only after its expected bank increase;
-        // protected tools still must reappear in inventory or equipment.
         let bank_counts = if !self.unsettled_items.is_empty() && self.snapshot.bank_loaded() {
             self.snapshot_bank_counts()
         } else {
@@ -3953,9 +3927,6 @@ impl GatherSlot {
             self.case,
             LiveCase::WoodcuttingBank | LiveCase::WoodcuttingBankUnwieldable
         ) {
-            // Stamp this frame's durable sighting. The pack state and the
-            // equipment state are exclusive here, so one frame makes at most
-            // one sighting and the shared counter keeps their order.
             let worn = self
                 .snapshot
                 .equipment()
@@ -4302,8 +4273,6 @@ impl GatherSlot {
     }
 
     fn status_claims_bank_close(&self, status: &script::native::ScriptStatus) -> bool {
-        // The acquisition completion event also follows wear-only requests.
-        // A missing bank field does not prove that no bank was involved.
         text_field(status, "last_event") == Some("bank closed; validating equipment")
             && (text_field(status, "bank") != Some("—")
                 || self.witness.pending_bank_trip.is_some()
@@ -4336,8 +4305,6 @@ impl GatherSlot {
             ));
         }
 
-        // The core skips an empty deposit, including its status and event.
-        // Its observed pack and bank still prove the zero-item boundary.
         let empty_deposit = self
             .witness
             .pending_bank_trip
@@ -4489,10 +4456,6 @@ impl GatherSlot {
             Prep::WaitRelog => {
                 if self.snapshot.ingame() && self.snapshot.scene_state() == 2 {
                     if self.case == LiveCase::BankTripRelog && !self.relog_prep_hop_sent {
-                        // The product's own hop is off for this cell (see
-                        // `run_cell`), so the preparation sends it once here,
-                        // where the product would have sent it, before the
-                        // planned cut. The cut is never followed by one.
                         interact::mainland_hop(client);
                         self.relog_prep_hop_sent = true;
                     }
@@ -4502,7 +4465,6 @@ impl GatherSlot {
                 }
             }
             Prep::ReseedTutorial => {
-                // Post-relog reseed after the kit-close queue has run.
                 let baseline = scenario::tutorial::chat_baseline(&self.snapshot);
                 send_cheat(client, scenario::tutorial::TUTORIAL_SETVAR)?;
                 send_cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
@@ -4540,7 +4502,6 @@ impl GatherSlot {
                         "setstat attack 5"
                     },
                 )?;
-                // Isolate gathering from the mine's aggressive scorpions.
                 send_cheat(client, "setstat defence 99")?;
                 if !self.case.bank_tool_only()
                     && (!self.fixture_helper || self.case == LiveCase::OakRespawn)
@@ -4766,10 +4727,6 @@ impl GatherSlot {
             self.case,
             LiveCase::WoodcuttingBank | LiveCase::WoodcuttingBankUnwieldable
         ) {
-            // After seeding, before the script starts. This fixture banks the
-            // axe, so a correct Start has it in neither the pack nor the
-            // equipment; the wield oracle requires it to be absent from the
-            // equipment here and observed unworn later.
             self.witness.tool_worn_at_start = self.item_equipped();
             if self.witness.tool_worn_at_start {
                 self.witness
@@ -4787,8 +4744,6 @@ impl GatherSlot {
             .map(|row| row.count)
             .sum();
         let seeded_products = if self.case == LiveCase::FishBankSoak {
-            // The soak starts with a full pack of raw shrimp so its first
-            // bank trip is due at once.
             SOAK_SEED_FISH as i32
         } else {
             i32::from(seeded_gem)
@@ -4894,8 +4849,6 @@ impl GatherSlot {
                 status.card
             ));
         }
-        // Match SnapshotView::bank_session: only an in-game decoded modal
-        // can prove closure. Never bridge an offline frame or login session.
         if !self.snapshot.ingame() {
             self.witness.bank_open_login_session = None;
         } else {
@@ -5045,8 +4998,6 @@ impl GatherSlot {
                 self.witness.pending_bank_trip = Some(receipt);
                 return Err(format!("{}: {error}", self.name()));
             }
-            // A supply-only visit verifies its empty deposit boundary, but is
-            // not a completed deposit trip and must not produce such a receipt.
             if receipt.is_deposit_trip() {
                 self.witness.bank_trips.push(receipt);
             }
@@ -5168,8 +5119,6 @@ impl GatherSlot {
                 let expected = self.tool_id.to_string();
                 if tool == expected {
                     self.witness.tool_selected_observed = true;
-                    // A bare id is the selected tool in the pack, unworn:
-                    // the bank-close row and any row before the wear action.
                     self.witness
                         .record_tool_sighting(ToolSightingSource::Status, false);
                 } else if let Some(id) = tool.strip_suffix(" (worn)") {
@@ -5240,8 +5189,6 @@ impl GatherSlot {
                 && text_field(status, "phase") == Some("walking")
             {
                 if let Some(latest) = self.latest.as_ref() {
-                    // A build can load along the queued route before the next
-                    // observed player position; retain the native walk request.
                     self.witness
                         .first_edge_oak_approach_tick
                         .get_or_insert(latest.tick);
@@ -6313,8 +6260,6 @@ fn auto_search_beyond_start_ring(start: WorldTile, area: &str) -> bool {
 
 fn auto_approach_options(width: i32, height: i32) -> api::query::SceneReachOptions {
     api::query::SceneReachOptions {
-        // A tree outside the 32-tile ring can exceed the API's 400-expansion
-        // default. Search the observed scene, not an unbounded world region.
         max_steps: Some(
             u32::try_from(width)
                 .unwrap_or(0)
@@ -6697,8 +6642,6 @@ fn fixture_plan(
         _ => {}
     }
     if case == LiveCase::DeathReturnRefused {
-        // Start with a disposable carried tool, so only the post-death return
-        // crosses the forbidden wilderness boundary.
         plan.inventory_seed.push(("bronze_axe".into(), 1));
     }
     if case.is_death_recovery() {
@@ -6714,8 +6657,6 @@ fn fixture_plan(
         | LiveCase::DeathWatchdogProving => fixture_tile(cell.tile_env(case), DRAYNOR_OAK_TARGET)?,
         LiveCase::DeathRespawnRegion => fixture_tile(cell.tile_env(case), DEATH_REGION_START)?,
         LiveCase::DeathReturnRefused => {
-            // Use a quiet authored wilderness oak. After death, returning to it
-            // crosses the forbidden boundary with allowWilderness still false.
             fixture_tile(cell.tile_env(case), DEATH_RETURN_REFUSED_TARGET)?
         }
         LiveCase::FishNet => fixture_tile("GATHERER_FISH_TILE", FISH_NET_START)?,
@@ -6744,8 +6685,6 @@ fn fixture_plan(
         LiveCase::LocationAuto => fixture_tile("GATHERER_AUTO_START_TILE", AUTO_START)?,
         LiveCase::GasHazard => {
             let tile = fixture_tile("GATHERER_GAS_TILE", GAS_START)?;
-            // Expected identity only. The helper calls the content's gas proc;
-            // it never seeds a loc or arms the random mining-event selector.
             plan.inject_after_progress = Some(seed(tile, "ironrock1", GAS_HAZARD_LOC_ID));
             tile
         }
@@ -7151,8 +7090,6 @@ fn run_cell_with_fixture(
             )))
         })
     };
-    // The preparation relogs each bot before any script runs: each slot's arm
-    // is owned here so the fixture can post the Login after its own logout.
     let subject_arm = SlotArm::new(274_289_304, true);
     state.lock().expect("state mutex poisoned").login_arm = Some(Arc::clone(&subject_arm));
     let helper_arm = helper_state.as_ref().map(|helper| {
@@ -7199,9 +7136,6 @@ fn run_cell_with_fixture(
                 };
                 if let Some(helper_state) = &frame_helper_state {
                     if let Ok(mut helper) = helper_state.lock() {
-                        // The foreign random event comes from the helper's own
-                        // `~macro_event 4` debug cheat (our 289 engine), after the
-                        // subject has released its own event and yielded again.
                         let spawn_foreign_event = frame_state.lock().ok().is_some_and(|main| {
                             main.case == LiveCase::RandomEvent
                                 && main.witness.random_owned_released
@@ -7316,15 +7250,11 @@ fn run_cell_with_fixture(
                     )
                 })
                 .unwrap_or((false, false, None));
-            // The subject's own random event comes from the engine's
-            // `~macro_event 4` debug cheat (our 289 engine) once it has yielded.
             if spawn_owned_event && interact::cheat(client, "~macro_event 4").is_sent() {
                 if let Ok(mut slot) = frame_state.lock() {
                     slot.witness.random_owned_command_sent = true;
                 }
             }
-            // The content's `[debugproc,maze]`: the natural event's teleport,
-            // reward and briefing, without waiting for the random-event RNG.
             let send_maze = frame_state.lock().ok().is_some_and(|slot| {
                 !hold
                     && slot.case == LiveCase::MazeRandom
@@ -7414,8 +7344,6 @@ fn run_cell_with_fixture(
                     }
                 }
             }
-            // Completions land here; the driver loop already waits for the
-            // result under a 20 s deadline, which is the bounded flush.
             let completed = frame_capture_job.lock().ok().and_then(|mut job| {
                 let outcome = frame_evidence.poll(&job.as_ref()?.job)?;
                 let result = outcome.into_error().map_or(Ok(()), Err);
@@ -7433,9 +7361,6 @@ fn run_cell_with_fixture(
         *handle = Some(play.script_start_handle());
     }
     let mut subject = mint_profile(&account, &password, 1)?;
-    // `GATHERER_MAZE_RANDOM_EVENTS=off`: the operator's random-event toggle
-    // is off, so no guardian solves the Maze and the Gatherer must block
-    // inside it instead of staying frozen.
     if case == LiveCase::MazeRandom
         && std::env::var("GATHERER_MAZE_RANDOM_EVENTS").as_deref() == Ok("off")
     {
@@ -7845,7 +7770,6 @@ fn run_cell_with_fixture(
                         "gatherer-bank-relog-pause {}",
                         json!({"connection": connection})
                     );
-                    // Connection 0 means no game connection was seen yet.
                     relay_paused = connection != 0;
                 }
             }
@@ -7909,8 +7833,6 @@ fn run_cell_with_fixture(
                     slot.witness.death_restart_xp = slot.latest.as_ref().map_or(0, |row| row.xp);
                     slot.witness.last_status_yielded = 0;
                     slot.reset_after_stop_for_restart();
-                    // The castle respawn courtyard has no admitted normal tree
-                    // within twelve tiles; this fresh Start selects a wider area.
                     let mut restart_settings = settings.clone();
                     restart_settings.insert("radius".into(), json!(32));
                     println!(
@@ -7968,8 +7890,6 @@ fn run_cell_with_fixture(
         }
         if case == LiveCase::FishBankSoak && witness.soak.block_pending {
             if !soak_stop_requested {
-                // The user's recovery: stop the blocked run and start again
-                // with the same settings. The receipt keeps every block.
                 play.script_stop(&account);
                 soak_stop_requested = true;
                 soak_stop_at = Instant::now();
@@ -8507,9 +8427,6 @@ fn run_cell_with_fixture(
             "tool_worn": witness.tool_worn_first.is_some(),
             "tool_held_not_worn": witness.tool_held_not_worn_first.is_some(),
             "tool_worn_at_start": witness.tool_worn_at_start,
-            // The wield proof depends on the order of these two sightings, so
-            // the receipt carries the first sighting's recorder path and index
-            // for each; a passing receipt shows held-before-worn.
             "tool_held_not_worn_source": witness.tool_held_not_worn_source.map(ToolSightingSource::as_str),
             "tool_held_not_worn_seq": witness.tool_held_not_worn_first,
             "tool_worn_source": witness.tool_worn_source.map(ToolSightingSource::as_str),
@@ -9385,8 +9302,6 @@ fn relog_steps_must_restart_at_access_then_open_then_deposit() {
         "Access"
     ));
     assert!(!relog_steps_in_order(&[], "Access"));
-    // A cut at Deposit restarts at the open bank: no Access step is required,
-    // and an already-emptied pack skips the Deposit step.
     assert!(relog_steps_in_order(
         &steps(&["Deposit", "Open", "Deposit"]),
         "Deposit"
@@ -9763,8 +9678,6 @@ mod bank_conservation_tests {
             .unwrap();
         let receipt = slot.witness.pending_bank_trip.as_ref().unwrap();
         assert!(receipt.deposit_verified);
-        // The status text alone is not closure evidence; the decoded modal going
-        // from open to closed is.
         assert!(!slot.witness.bank_closed_observed);
         slot.snapshot
             .seed_bank_observation(-1, 2, Some(vec![]), vec![]);
@@ -10198,8 +10111,6 @@ mod bank_conservation_tests {
         assert!(second.complete());
         assert_ne!(first.expected_products, second.expected_products);
 
-        // A later casket slot lowers the second catch, while the two actual
-        // deposits still contain 54 items.
         let legacy_start = counts(&[(HARPOON_ID, 1)]);
         let legacy_capacity = 28 - legacy_start.len() as u32;
         let old_first_pack = counts(&[(HARPOON_ID, 1), (SWORDFISH_ID, 27)]);
@@ -11096,7 +11007,6 @@ fn is_mining_gem(id: i32) -> bool {
 
 fn record_bank_return_step(witness: &mut Witness, step: &str) {
     if step == "Return" {
-        // Return is persistent runner evidence that Close completed.
         witness.bank_return_step_seen = true;
         witness.bank_closed_observed = true;
     }
@@ -11555,8 +11465,6 @@ mod bank_closure_oracle_tests {
             false,
         );
         slot.snapshot.seed_ingame(2);
-        // Keep the existing deposit guard active. Verify a real fixture
-        // transfer before testing either the legacy text or decoded closure.
         let mut receipt = BankTripReceipt::new(
             1,
             BTreeMap::from([(1521, 1)]),
@@ -11993,7 +11901,6 @@ mod fish_spot_move_tests {
             10,
             100,
         );
-        // Switching targets is not a content move.
         witness.observe(
             &BTreeMap::from([(1, fish(2836)), (2, fish(2838))]),
             Some(2),
@@ -12001,7 +11908,6 @@ mod fish_spot_move_tests {
             110,
         );
         assert!(witness.moves.is_empty());
-        // The now inactive spot moving is not an interruption either.
         witness.observe(
             &BTreeMap::from([(1, fish(2844)), (2, fish(2838))]),
             Some(2),
@@ -12212,8 +12118,6 @@ mod gatherer_real_content_fixture_tests {
     }
 
     fn auto_real_scene_trees() -> BTreeSet<(i32, i32, i32)> {
-        // Complete ground-plane 1276/1278 placements in this 104x104 scene,
-        // from the authored map census m50_50 through m52_52.
         BTreeSet::from([
             tile_key(world_tile(3241, 3268)),
             tile_key(world_tile(3241, 3332)),
@@ -12621,7 +12525,6 @@ mod gatherer_real_content_fixture_tests {
             None,
             false,
         );
-        // A real Hazard end for ironrock2 is not evidence for injected ironrock1.
         slot.observe_gas_hazard_trace(trace);
         assert!(!slot.witness.gas_hazard_observed);
         slot.plan.inject_after_progress.as_mut().unwrap().id = 2122;
@@ -12693,7 +12596,6 @@ mod gatherer_real_content_fixture_tests {
             slot.qualifies().is_err(),
             "yield without escape is not a pass"
         );
-        // Moving sideways while remaining adjacent (distance 1) does not count as escaped.
         observation.tile = Some((GAS_START.x - 1, GAS_START.z + 1, 0));
         slot.record_g2_observation(None, &observation);
         assert!(

@@ -98,8 +98,6 @@ impl<Io> OperatorSession<Io> {
             if !wait {
                 return;
             }
-            // Synchronous flushes wait on the receipt, never fail on temporary
-            // WorkAdmission fullness. Frame polling above never parks the UI.
             if nothing_ready {
                 std::thread::park_timeout(Duration::from_millis(5));
             }
@@ -126,8 +124,6 @@ impl<Io> OperatorSession<Io> {
         if assign {
             return self.staged_assignment_intent(source, profile);
         }
-        // Settings-only edits carry the same-card copy's original baseline,
-        // never the assignment inherited from another card's projection.
         self.native_edits
             .get(&(source.to_owned(), card.to_owned()))
             .and_then(|prior_op| self.preparations.get(prior_op))
@@ -259,8 +255,6 @@ impl<Io> OperatorSession<Io> {
             .native_identity()
             .expect("native draft identity");
         if !self.preparation_is_current(&name, &source, &card, op, &pending) && result.is_ok() {
-            // Invalid drafts remain failed even if an unrelated durable write
-            // overtook them. They were never eligible for persistence.
             self.operations.set(op, &name, Outcome::CANCELLED);
             if pending.mirror.is_native_settings() {
                 self.settings_writes.push(SettingsWrite {
@@ -291,9 +285,6 @@ impl<Io> OperatorSession<Io> {
             .is_some_and(|hold| now >= hold.deadline)
             && !worker.as_ref().is_some_and(PreparedTask::is_finished)
         {
-            // Abandon the exact job; its worker and charge remain in
-            // custody until the shared WorkAdmission worker returns.
-            // Its late result cannot be persisted after this failed copy.
             return Err("settings copy timed out during native preparation".to_string());
         }
         if pending
@@ -393,8 +384,6 @@ impl<Io> OperatorSession<Io> {
         } else {
             "native parameters"
         };
-        // Preparation owns this card's entry, not a snapshot of the whole
-        // profile. Preserve unrelated writes that landed while it ran.
         if let Some(mut latest) = self
             .vault
             .as_ref()

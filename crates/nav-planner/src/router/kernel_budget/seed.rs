@@ -68,9 +68,6 @@ pub(super) async fn init_kernel_seed<B: Budget>(
     if B::METERED {
         reserve_reached(&mut reached, goals)?;
     }
-    // Teleports leave from every settled tile. Resolve their immutable gates
-    // once, keeping original indexes for reconstruction; metered carried
-    // requirements are checked against each label before the hop is debited.
     let allowed_teleports =
         resolve_allowed_teleports(graph, state, resources, relax, use_teleports)
             .await
@@ -110,7 +107,6 @@ fn allocate_seed(budget: usize, cooperative_table_init: bool) -> Result<Allocate
         Ok(table) => table,
         Err(_) => return Err(SearchStop::Allocation),
     };
-    // Start the heap at the record table's initial capacity.
     let Some(heap) = PackedMinMaxHeap::try_new(table.capacity()) else {
         return Err(SearchStop::Budget);
     };
@@ -155,9 +151,6 @@ async fn resolve_allowed_teleports<B: Budget>(
     {
         return Err(());
     }
-    // Teleports leave from every settled tile. Resolve their immutable gates
-    // once, keeping original indexes for reconstruction; metered carried
-    // requirements are checked against each label before the hop is debited.
     for (index, edge) in graph.teleports().enumerate() {
         work_unit().await;
         if resources.allowed(state, edge, relax) {

@@ -93,8 +93,6 @@ impl Case {
             format!("setstat {} 40", self.skill()),
         ];
         if matches!(self, Self::Shrimp) {
-            // Fresh HP 10 and Defence 60 produce combat 18, above the
-            // selected Draynor level-7 wizard zone's combat cap of 14.
             commands.push("setstat defence 60".into());
         }
         commands.extend([
@@ -307,8 +305,6 @@ impl LiveState {
                 self.relogged = true;
                 println!("{}", json!({"phase":"fixture-relogged", "sample":sample}));
             } else {
-                // mainland_hop deliberately leaves tutorial side icons locked.
-                // The normal logout/login is required before tools are observable.
                 if !self.relog_requested
                     && sample.tick >= 3
                     && sample

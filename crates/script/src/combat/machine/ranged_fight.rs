@@ -25,9 +25,6 @@ impl Combat {
     }
 
     pub(super) fn ranged_prepare(&mut self, frame: &Frame<'_>, tick: u16) -> bool {
-        // A converging switch owns the style's exhaustion (the target style is
-        // the answer to it) and a settle holds it for its first `Idle` tick
-        // (T1 runs there), so nothing below may abort the engagement meanwhile.
         let weapon = self
             .weapon_for(Style::Ranged, frame)
             .and_then(|id| ranged::weapon(&self.tables, id));
@@ -138,8 +135,6 @@ impl Combat {
             return None;
         }
 
-        // `counters.ticks` advances once per fresh combat observation; the
-        // poll's evidence guard prevents same-tick re-polls aging this wait.
         let since = match (root_matches, self.ranged().readiness_wait) {
             (false, RangedReadinessWait::CombatRoot { since })
             | (true, RangedReadinessWait::StyleEcho { since }) => since,
@@ -279,8 +274,6 @@ impl Combat {
             self.ranged_mut().sweep_done = true;
             return;
         }
-        // Killed is latched from observed zero health, not disappearance. Ignore
-        // its residual event row, but never ignore a respawn reusing the slot.
         let corpse = self
             .engaged
             .filter(|actor| actor.kind == ActorKind::Npc && Self::no_npc_row(frame, *actor));

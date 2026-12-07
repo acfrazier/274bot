@@ -35,7 +35,6 @@ fn panel_window_body(
     slot_config_row(ui, session);
     let order = resolve_heading_order(&session.ui.section_order);
     panel_member_feedback_line(ui, session, &["section_order"]);
-    // The log fills the leftover height only when nothing follows it.
     let log_last = !crate::ui_state::panel_section_visible(&session.ui, "parameters")
         && order
             .iter()
@@ -60,9 +59,6 @@ fn panel_sections(ui: &Ui, session: &mut Session, order: &[String], log_last: bo
         match id.as_str() {
             "status" => status_section(ui, session),
             "resource" => {
-                // The rail's own resource card is the readout while the
-                // rail is shown; with it hidden (single bot, Grid) the
-                // strip carries the same sample.
                 if !session.rail_shown() {
                     resource_section(ui, session);
                 }
@@ -71,7 +67,6 @@ fn panel_sections(ui: &Ui, session: &mut Session, order: &[String], log_last: bo
             "script" => script_section(ui, session),
             "debug" => debug_section(ui, session),
             "log" => log_section(ui, session, log_last),
-            // The rail carries the toolbar while it is shown.
             "fleet" if !session.rail_shown() => fleet_section(ui, session),
             _ => {}
         }
@@ -94,7 +89,6 @@ fn title_row(ui: &Ui, session: &mut Session) {
     if !stack {
         gap_line(ui);
     }
-    // Grid is a MultiBox submode: hide the rail, Game pane lays members.
     {
         let _grid_disabled = if !session.multibox {
             Some(ui.begin_disabled())
@@ -250,8 +244,6 @@ fn render_fault_banner_with(
 /// the notice says it once.
 pub(super) fn banner(ui: &Ui, session: &Session, progress: Option<StartupProgressView>) {
     let detail = session.core.fleet_view().detail();
-    // A shown line is one line of at most `LINE_MAX` characters: the whole
-    // text of anything longer is in the log (`frontend_core::notice_line`).
     if let Some(err) = &session.error {
         ui.text_colored(ERROR, frontend_core::notice_line(err));
     }
@@ -272,7 +264,6 @@ pub(super) fn banner(ui: &Ui, session: &Session, progress: Option<StartupProgres
             );
         }
     } else if let Some(detail) = detail {
-        // An error state line that says the notice's failure is not repeated.
         if detail.row().login_notice() != Some(detail.state()) {
             slot_banner(ui, detail);
         }

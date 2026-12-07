@@ -54,8 +54,6 @@ fn selects_package(section: &str, name: &str, version: Option<&str>) -> bool {
         && version.is_none_or(|version| quoted_field(section, "version") == Some(version))
 }
 
-// PNG's high-compression encoder uses flate2. Other consumers can retain a
-// different miniz_oxide version without changing this encoder backend.
 fn flate_miniz_version(lock: &str) -> &str {
     let flate = package_section(lock, "flate2", None);
     let mut references = flate

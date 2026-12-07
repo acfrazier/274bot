@@ -8,11 +8,8 @@ const ARDY_CAKES_BALLAST_KNIVES: i32 = 22;
 // The content-and-live model in `crate::lib.rs:680-718` gives a 305-game-tick
 // 95th percentile for the first cake fill and bank walk; round up to 320.
 pub(crate) const ARDY_CAKES_BANK_WATCH_TICKS: u32 = 320;
-// Finish back-to-back Guard fights inside the bounded post-Start stall watch.
 const ARDY_CAKES_FIGHT_LEVEL: i32 = 70;
-// Readiness, two stall sessions and one bank round trip remain wall-bounded.
 const ARDY_CAKES_FIGHT_DEADLINE: Duration = Duration::from_secs(360);
-// The 900-game-tick arm cap is 540s; the 360s wall can pre-empt it.
 const ARDY_CAKES_FIGHT_WATCH_TICKS: u32 = 900;
 pub(crate) const ARDY_CAKES_GUARD_READY: Proof = Proof::NpcNameUnengagedInSight {
     name: "Guard",
@@ -279,7 +276,6 @@ pub(crate) fn ardy_cakes_scenario() -> Scenario {
             Proof::ArrivedNear { x, z, .. } if x == ARDY_BANK.x && z == ARDY_BANK.z
         );
         let mut step = bank_fletcher_watch(step_name, arm);
-        // The fill plus the bank walk: see ARDY_CAKES_BANK_WATCH_TICKS.
         if bank_arrival {
             step.wait.budget_ticks = ARDY_CAKES_BANK_WATCH_TICKS;
         }
@@ -436,9 +432,6 @@ pub(crate) fn ardy_cakes_fight_scenario() -> Scenario {
         COMBAT_SCIMITAR_ID,
     ));
     steps.push(select_strength_combat_style_step());
-    // A full pack can be stolen without any combat when the roaming guards
-    // are elsewhere or already fighting. Do not Start the FightBack cell
-    // until the server's bounded guard-catch prerequisites are observable.
     steps.push(bank_fletcher_watch(
         "wait for an unengaged Guard in sight of the stall stand before Start",
         ARDY_CAKES_GUARD_READY,

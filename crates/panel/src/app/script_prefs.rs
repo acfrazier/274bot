@@ -344,8 +344,6 @@ fn slot_config_button(ui: &Ui, session: &mut Session, label: &str, w: f32) {
             ui.set_item_tooltip("edit saved server profiles and add presets");
         }
         "Loadouts" => {
-            // Only a closed Loadouts starts on the first preset; an
-            // open one keeps its selection and unsaved draft.
             if ui.button_with_size("Loadouts", [w, 0.0])
                 && session.open_window(PanelWindow::Loadouts)
             {

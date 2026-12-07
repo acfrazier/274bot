@@ -206,10 +206,6 @@ impl<R> GameplaySeat<R> {
         kind: NativeKind,
         api_foreground: bool,
     ) -> Result<(u8, Option<RequestId>), Refusal> {
-        // Admission is ordered: a Session may start beside existing
-        // capability roots. Other Session roots block a new root,
-        // including a Capability under Hunt's non-filtering foreground.
-        // A busy CastNpc root alone reaches its no-dispatch false result.
         let class = kind.policy().class();
         let busy_cast_npc =
             kind == NativeKind::CastNpc && api_foreground && self.foreground().is_some();

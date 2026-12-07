@@ -70,7 +70,6 @@ impl WorldState {
         e.worn_all_req().is_empty() || self.worn_all_items_allow(e.worn_all_req())
     }
 
-    // Keep the equipment lookup loop out of the common ungated edge predicate.
     #[inline(never)]
     fn worn_all_items_allow(&self, ids: &[i32]) -> bool {
         ids.iter().all(|id| self.worn.contains(id))
@@ -79,8 +78,6 @@ impl WorldState {
     /// The fixed snapshot requirements neither a bank trip nor a journal
     /// read can supply, plus the content exclusions. This excludes
     /// `item_req`/`worn_req` and quest-stage gates.
-    // Keep this strict predicate flat in the hot edge path. Its entrance
-    // diagnosis sibling repeats these checks to omit exclusions.
     #[inline(always)]
     pub(crate) fn fixed_reqs_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         self.fixed_reqs_allow_without_loc_state(e) && self.conditions_hold(e.conditions())

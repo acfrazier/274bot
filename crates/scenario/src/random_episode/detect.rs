@@ -49,8 +49,6 @@ fn onset_present(episode: &RandomEventEpisode, frame: &Frame, baseline: &Frame) 
         Oracle::Trap(trap) => trap_area_is(frame, trap),
         Oracle::LostTool { tool_ids } => !frame.holds_any(tool_ids),
         Oracle::LostGear { gear_id } => frame.count(gear_id) < baseline.count(gear_id),
-        // The patched cheat's answer is the onset (no client-visible
-        // owner tell for the changed loc / fishing spot).
         Oracle::Endure { .. } => episode.acked,
     }
 }
@@ -127,10 +125,6 @@ pub(super) fn judge_fight(
     if episode.hold_rise.is_none() || frame.hold {
         return None;
     }
-    // The hold is released. Every end the product bounds is accepted: the
-    // actor gone (killed or removed), the hand over to Flee after the
-    // fight, and the whole-episode failure budget with the actor still
-    // standing. Any other release is the Guardian giving the fight up.
     fight_release_verdict(episode, frame, npc, attacker)
 }
 
@@ -203,9 +197,6 @@ fn track_fight_distance(
         "escaped",
         json!({"distance": distance, "maxrange": maxrange}),
     );
-    // The hand over to Flee is a bound the product has, but only
-    // after the fight: an escape with no attack and no damage is
-    // the Flee the Guardian had before it could fight.
     if episode.fight_started_tick.is_none() || episode.first_damage_tick.is_none() {
         return Some(Verdict::Fail(format!(
             "the Guardian fled from {} at game tick {} ({distance} tiles from its \
@@ -309,9 +300,6 @@ pub(super) fn judge_evade(
         }
     }
     returned_observation(episode, frame, (x, z), attacker, maxrange, targeting);
-    // After the Guardian let go, the same attacker must not be hitting
-    // the bot: a hit while it targets the bot means the evade ended
-    // before the attacker gave up (the bot is left to fight it).
     if let Some(verdict) = evade_post_release_hit(
         episode,
         frame,

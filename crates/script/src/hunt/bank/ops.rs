@@ -208,8 +208,6 @@ pub(super) fn count_stage(rt: &mut BankRuntime, proj: &BankProj) -> Option<Value
     if !ready_with(rt, proj, &obs) {
         return Some(rt.yield_value(false));
     }
-    // The acquire stop is not a trip: frozen `acquireKey` neither counts
-    // it nor heads back.
     if proj.acquire {
         return Some(rt.yield_value(true));
     }
@@ -306,8 +304,6 @@ fn op_proved(rt: &BankRuntime, obs: &BankObservation) -> bool {
     match pending.kind {
         OpKind::CloseWear | OpKind::CloseHeal | OpKind::CloseFinal => !obs.bank_open,
         OpKind::Wear => equip_has_name(obs, &pending.name),
-        // Only the selected id leaving the pack proves this deposit: another
-        // row of the same name, or any freed slot, is not this row.
         OpKind::Deposit | OpKind::SlotFree => {
             obs.bank_generation == pending.generation
                 && obs.bank_op_result
@@ -391,7 +387,6 @@ fn finish_withdraw(rt: &mut BankRuntime, proj: &BankProj, name: &str) {
             rt.food_rounds += 1;
         }
     }
-    // Frozen `needOne`.
     if rt.stage == Stage::Gear {
         rt.log(format!("withdrew {name}"));
     }

@@ -115,7 +115,6 @@ pub(crate) fn jive_crafting_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // Two bank<->furnace loops of 13 makes each at Al Kharid, with margin.
     jive_scenario(JiveScenarioPlan {
         name: "jive_crafting",
         card: "JiveCrafting",

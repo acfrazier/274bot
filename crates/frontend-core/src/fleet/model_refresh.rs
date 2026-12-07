@@ -54,17 +54,10 @@ impl FleetModel {
         placed.clear();
         placed.resize(projected.len(), false);
         let mut len = 0;
-        // The saved Load order: a loaded profile takes its projected row,
-        // the others an unloaded row. The members follow the same order,
-        // so the projected row is usually the next one.
         let mut hint = 0;
         self.place_order_rows(session, projected, &mut placed, &mut len, &mut hint);
-        // A loaded slot the order lacks (no vault row): last, in load
-        // order.
         self.place_orphan_slots(session, projected, &placed, &mut len);
         self.placed = placed;
-        // A vault profile the order does not hold yet (the session
-        // reconciles at its next poll).
         self.place_extra_profiles(session, &mut len);
         self.rows.truncate(len);
         self.ids.truncate(len);

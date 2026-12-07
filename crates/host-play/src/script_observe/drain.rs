@@ -54,9 +54,6 @@ pub(super) fn drain_slot_interacts(
         if slot.state() != script::RunState::Running {
             return;
         }
-        // The seat admits controls and filters captured gameplay before
-        // this host stage. A live API Session still fences a carried
-        // pre-seat route, not releases or already-admitted rows.
         let (update, reqs, owned) = drain_observed_host_interacts(slot, nav);
         if let Some(update) = update {
             pass.run_policy_update = Some(update);
@@ -164,8 +161,6 @@ pub(super) fn pump_slot_channels(
     up: bool,
     pass: &mut ObservePassState,
 ) {
-    // Channel requests are the broker's, never the game's. A frame with
-    // none allocates nothing, and an untracked slot takes no lock.
     let is_channel = |queued: &script::interact::QueuedInteract| {
         matches!(
             queued.req,
@@ -264,10 +259,7 @@ pub(crate) fn take_script_interacts<T: std::borrow::Borrow<script::interact::Int
                     inp.enqueue_script_mouse_at(*identity, *down, *x, *y, *button);
                 }
             }
-            script::interact::InteractReq::RunPolicyOverride { .. } => {
-                // Host callers split these before dispatch. A raw/direct caller
-                // cannot turn host policy into a game interact.
-            }
+            script::interact::InteractReq::RunPolicyOverride { .. } => {}
             _ => out.push(req),
         }
     }

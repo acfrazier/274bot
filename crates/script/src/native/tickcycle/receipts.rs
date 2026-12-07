@@ -106,8 +106,6 @@ impl TickCycle {
     ) -> Option<CycleStep> {
         if accepted {
             policy.add_wire_events(2);
-            // A continuing Act is only a recovered host click: its receipt
-            // cannot prove the original terminal row executed in time.
             let recovered_act =
                 self.spec.shape == Shape::Continuing && obligation.kind == ObligationKind::Act;
             if let Phase::Armed { act, late, .. } = &mut self.phase {
@@ -232,14 +230,9 @@ impl TickCycle {
                     pending,
                 };
             }
-            Phase::Idle { .. } => {
-                // A proven depleting outcome stays idle while the runner walks
-                // to a replacement; only a live cycle is unobserved on a skip.
-            }
+            Phase::Idle { .. } => {}
         }
 
-        // The higher-priority skipped-edge disposition does not hide a fletch
-        // from an unresolved Asked action. Preserve it and create one recovery.
         if signals.fletch && self.has_asked_obligation() {
             self.start_fallback(tick);
             return self.fallback_step(tick);

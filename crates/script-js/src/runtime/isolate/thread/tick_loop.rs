@@ -10,7 +10,6 @@ pub(super) fn extends_stale_window(cmd: &IsolateCmd, generation: u64, latest: &m
             mode,
             ..
         }) => {
-            // A queued seat page keeps the window open and raises nothing; the skip never drops it.
             if *g == generation && !matches!(mode, TickMode::SeatPage { .. }) {
                 *latest = (*latest).max(*tick);
             }
@@ -153,7 +152,6 @@ pub(super) struct LoopState {
     pub(super) counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
     #[cfg(feature = "memory-profile")]
     pub(super) last_heap_sample: Option<Instant>,
-    // Last field so `runner` (which holds `HeldPromise`) drops before `v8::Isolate`.
     pub(super) runtime: Runtime,
 }
 
@@ -211,30 +209,19 @@ pub(super) fn tick_loop(
         compat: host.compat,
         execution,
         paused: false,
-        // A reconnect holds the script's work until the relogged session's first tick; it and Pause
-        // each freeze that work, and `work_frozen` is the freeze last applied.
         session_held: false,
         work_frozen: false,
-        // Execution waits parked, as this thread's tick batches counted them; a session boundary
-        // restates the host's zeroed count.
         parked_waits: 0,
         pending: VecDeque::new(),
-        // Host-owned hold gate, set from the posted snapshot, never from a JS-writable value.
         host_hold: false,
         event_producer: crate::scene::events::NativeEventProducer::new(),
-        // One reusable encode buffer for interact batches; paint frames cross typed, not encoded.
         ipc: crate::wire::IsolateBuf::new(),
         last_forwarded_paint: None,
-        // The ignore list last forwarded; the host starts from the same empty
-        // list, so a bot without one never sends it.
         last_ignored_randoms: Vec::new(),
         mouse_gestures: MouseGestureIdentities::default(),
-        // Broker deliveries held for the next tick, oldest first.
         channel_events: VecDeque::new(),
         runner: Runner::new(host.compat),
-        // The script's own stop, until the run retires.
         clean_stop: None,
-        // The last tick that entered V8, for a stop no tick reports itself.
         last_tick: 0,
         heap_latch,
         #[cfg(feature = "memory-profile")]
@@ -242,13 +229,9 @@ pub(super) fn tick_loop(
         #[cfg(feature = "memory-profile")]
         last_heap_sample: None,
     };
-    // Declared after the state so they drop first: machine rows (and any V8 handles they hold)
-    // never outlive the isolate.
     let _finish = TickLoopFinish(host.proof);
     let _machines = MachinesStop;
     loop {
-        // Whatever command reached the heap limit has returned. No other
-        // command runs on this runtime.
         if st.heap_latch.exhausted() {
             stop_on_heap_exhaustion(
                 &mut st.runtime,

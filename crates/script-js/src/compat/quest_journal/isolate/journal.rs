@@ -35,8 +35,6 @@ impl QuestJournal {
             Ok(None) => return Step::Wait,
             Err(done) => return Step::Done(done),
         };
-        // The click's seat row carries this row's identity as its
-        // `mirror_owner`: the host's drain finds it by that.
         RUNTIME.with(|rt| rt.borrow().note_owner(cx.request_id()));
         cx.emit(InteractReq::IfButton { component_id });
         Step::Wait
@@ -114,8 +112,6 @@ impl Family for QuestJournal {
     }
 
     fn abort(&mut self, why: AbortReason) {
-        // A newer run continues the same owned token. Reset and termination
-        // kill it; a newer begin already changed the runtime token.
         if why == AbortReason::Superseded {
             return;
         }

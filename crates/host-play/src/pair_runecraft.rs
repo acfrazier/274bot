@@ -111,10 +111,6 @@ pub(super) fn observe_runecraft_work(
         craft_events,
         post_exchange_craft_events,
     } = counters;
-    // Keep unconsumed receipt credit through ingame LoadingScene while
-    // carrying received essence. Never complete a partly observed craft
-    // across temple leave or scene_state != 2, and never treat loading
-    // inventory/XP as consume or product.
     if expire || (*consumed > 0 && !observation.in_temple) {
         *input_from_exchange = 0;
         forget_consumed(consumed, xp_at_consume, air_at_consume, from_exchange);

@@ -138,9 +138,6 @@ pub(crate) fn ship_map_bundle(
         MapProfileDescriptor::new(input.revision(), image, catalogue)?.with_input(input)?;
     let shipped = ShippedMap::at(out.join(SHIPPED_MAP_DIR));
     refuse_existing_shipped_maps(&shipped, &descriptor)?;
-    // A scratch cache on the output's volume: the same manager, producer,
-    // writer and publication as a local bake. The Images demand derives the
-    // catalogue first, so one bake publishes both artifacts to ship.
     let scratch = out.join(format!(".map-bake-{}", std::process::id()));
     let root = MapCacheRoot::from_root(&scratch);
     let result = (|| {
@@ -217,8 +214,6 @@ fn drain_cancelled_scratch_bake(
     handle: &MapDemandHandle,
     progress: &mut impl FnMut(&MapJobStatus),
 ) {
-    // Shutdown can return before a request thread exits. Keep the
-    // scratch cache until its terminal status arrives.
     handle.cancel();
     loop {
         let status = handle.status();
@@ -415,9 +410,6 @@ fn decode_walk_map_png(bytes: &[u8]) -> Result<Vec<u8>, WalkMapDecodeFailure> {
     use nav_planner::map::spatial::{TILE_PIXELS, TILE_RGBA_BYTES};
 
     check_walk_map_png_header(bytes)?;
-    // The former decoder applied no ICC/gamma transformation, so unused text
-    // and ICC metadata cannot affect RGBA. Skip text/ICC parsing and inflation;
-    // png retains one bounded eXIf copy, included in the WorkAdmission charge.
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);

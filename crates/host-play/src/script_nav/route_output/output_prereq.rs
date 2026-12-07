@@ -244,8 +244,6 @@ fn scan_route_gate(
     gate: &api::prereq_steps::ActionableGate,
     scan: &mut RouteGateScan,
 ) -> Option<()> {
-    // Journal evidence is acquired before route acceptance. It does
-    // not invent a server crossing message or refusal classifier.
     if catalog.for_journal(&gate.gate).is_some() {
         return Some(());
     }

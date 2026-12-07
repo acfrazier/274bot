@@ -77,8 +77,6 @@ impl Combat {
     }
 
     pub(super) fn reselect_npc_target(&mut self, frame: &Frame<'_>, tick: u16) {
-        // Only authored NPC selection depends on the executable style's reach.
-        // Keep player engagement, self-defence and suspended-target policy.
         if matches!(
             self.request.target,
             Target::Npc { .. } | Target::ExactNpc { .. }
@@ -122,8 +120,6 @@ impl Combat {
         ) || (self.engaged.is_none()
             && select::requested_worth(&self.request, &self.tables));
         if worth {
-            // A target picked after Prep handed off still earns its opening
-            // drink before Engage can issue the first attack.
             if self.flags & BOOST_WORTH == 0 && self.phase == Phase::Engage {
                 self.phase = Phase::Prep;
             }
@@ -233,9 +229,6 @@ impl Combat {
         let ty = row.r#type.map_or(-1, |id| id as i32);
         let same = ty == self.engaged_type();
         let listed = match &self.request.target {
-            // An NPC fought as an intruder is not listed, and it
-            // stays the engaged target while the listed one is
-            // suspended behind it.
             Target::Npc { types, .. } => types.contains(&ty) || self.suspended.is_some(),
             Target::ExactNpc { npc_type, .. } => ty == *npc_type || self.suspended.is_some(),
             _ => same,
@@ -289,9 +282,6 @@ impl Combat {
     }
     fn observe_no_target(&mut self, frame: &Frame<'_>, tick: u16) {
         if self.phase != Phase::Escape && select::stand_pending(&self.request, frame) {
-            // Walking to the stand is not lost-target time. Leave the
-            // clock unarmed until arrival, even if polls skip ticks.
-            // Only failed walks spend the step's approach counter.
             self.flags &= !LOST;
         } else {
             self.stand_walk_failures = 0;
@@ -353,8 +343,6 @@ impl Combat {
             "combat resumes the suspended target {actor:?} after {:?}",
             self.engaged,
         );
-        // The intruder is dead or gone: the refusals it caused ended with
-        // it, so the run of unanswered windows starts again.
         self.single_way_lines = 0;
         self.flags2 &= !SW_WINDOW;
         self.engage(actor, frame);

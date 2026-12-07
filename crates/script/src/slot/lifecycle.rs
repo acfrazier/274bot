@@ -58,7 +58,6 @@ impl SlotScript {
                 isolate.pause();
             }
             {
-                // A recovery walk is resumed with the script, not dropped.
                 let _ = self.watchdog.defer_recovery();
                 let _ = self.watchdog.set_frozen(true, Instant::now());
             }

@@ -26,8 +26,6 @@ impl BankRow {
         cx: &mut ActionContext<'_>,
         env: &mut BankPollEnv<'_>,
     ) -> Poll<Result<Value, ActionError>> {
-        // A same-frame continuation can change policy but never replenishes
-        // the slot's action or transition budget.
         loop {
             let job = std::mem::replace(&mut self.job, Job::Finished);
             let step = self.poll_job(job, actions, cx, env);
@@ -107,7 +105,6 @@ impl BankRow {
                 then,
             } => self.poll_log(message, asked, then),
             Job::Settled(value) => PollStep::Ready(Ok(value)),
-            // `Finished` is the job slot a completed poll leaves behind.
             _ => PollStep::Ready(Err(ActionError::Stale)),
         }
     }
@@ -269,9 +266,6 @@ impl BankRow {
                 PollStep::Pending
             }
             Poll::Ready(Ok(value)) => PollStep::Ready(Ok(value)),
-            // A replaced session or a cancelled owner ends the sort
-            // as the upstream closed-bank round does, with the
-            // progress the machine retained.
             Poll::Ready(Err(ActionError::Stale | ActionError::Cancelled)) => {
                 PollStep::Ready(Ok(handle
                     .inspect(Sort::closed_result)
@@ -347,8 +341,6 @@ impl BankRow {
         } else {
             actions.begin::<Transfer>(args, cx).map(Job::Transfer)
         };
-        // The begin may emit. Never complete its owner before that
-        // emission reaches the host's dispatch lane.
         match started {
             Ok(job) => {
                 self.job = job;
@@ -541,7 +533,6 @@ impl BankRow {
                 self.job = Job::Return { deadline };
                 PollStep::Pending
             }
-            // Frozen BankNearest does not use the walk's result.
             Err(_) => PollStep::Ready(Ok(json!(true))),
         }
     }
@@ -559,9 +550,6 @@ impl BankRow {
         }
         match walk.poll(actions, cx, slot_state) {
             Poll::Ready(Ok(receipt)) if receipt.end == crate::native::WalkEnd::Cancelled => {
-                // Pause ended the host follow, not the bank trip.
-                // Revalidate its return target without extending
-                // the original active-time bound.
                 self.job = Job::Return {
                     deadline: Some(deadline),
                 };

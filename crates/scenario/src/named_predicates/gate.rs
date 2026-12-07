@@ -264,7 +264,6 @@ fn param_variant_name_tail(params: &NamedPredicateParams) -> &'static str {
         NamedPredicateParams::WorldSpeedChanged(_) => "WorldSpeedChanged",
         NamedPredicateParams::RevisionLandingIdle(_) => "RevisionLandingIdle",
         NamedPredicateParams::DuelRoundTrip(_) => "DuelRoundTrip",
-        // `param_variant_name_head` already names the first seven variants.
         NamedPredicateParams::None
         | NamedPredicateParams::CompanionsPrepared(_)
         | NamedPredicateParams::QuesterStartExact(_)

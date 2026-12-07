@@ -59,8 +59,6 @@ impl Scene {
 
     fn observe_scene(&mut self) {
         let view = self.latest();
-        // Partial synthetic posts need not invent scene identity. Production
-        // keyframes carry both fields; subsequent posts retain them.
         let Some(ingame) = view.ingame() else {
             return;
         };
@@ -371,7 +369,6 @@ fn apply_chat(p: &mut Post<'_>, snap: &Snapshot<'_>, strings: &mut Interner) {
         p.chat_text(strings.text(snap.chat_text().unwrap_or_default()));
     }
     if snap.has_chat_options() {
-        // Empty texts stay: the 1-based answer index is the posted slot.
         p.chat_options(chat_option_texts(snap));
         p.chat_option_ids(chat_option_ids(snap));
     }

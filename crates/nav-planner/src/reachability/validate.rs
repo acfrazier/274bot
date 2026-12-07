@@ -253,7 +253,6 @@ fn check_closures(
             if end > rows as u64 {
                 return Err(bad("atlas closure run is out of bounds"));
             }
-            // A run that touches the previous one is not maximal.
             if previous_end.is_some_and(|prev| first <= prev) {
                 return Err(bad(
                     "atlas closure runs are not sorted, disjoint and maximal",

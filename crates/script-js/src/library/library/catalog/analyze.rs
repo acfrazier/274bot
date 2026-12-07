@@ -143,8 +143,6 @@ impl CatalogDiffWork {
         Ok(())
     }
 
-    // Parses the registry index and charges every registration against the
-    // source limit; returns the index, its cards and the bytes charged so far.
     fn read_catalog_registrations(
         root: &Path,
         source_limit: usize,

@@ -72,7 +72,6 @@ pub(super) fn dispatch_settings<'s>(
         "isUrlOverride" => {
             settings_string_arg(scope, args.get(1), "SettingsStore name")?;
             settings_string_arg(scope, args.get(2), "SettingsStore key")?;
-            // Native catalog sessions have no browser URL override source.
             Ok(v8::Boolean::new(scope, false).into())
         }
         "save" => save_setting(scope, &state, &args),
@@ -122,7 +121,6 @@ fn clear_setting<'s>(
         .as_ref()
         .ok_or_else(|| settings_error(scope, "SettingsStore local-state service is unavailable"))?;
     let identity = slot.identity(LocalStateDomain::ScriptRuntimeSettings);
-    // Clear the legacy row too so it cannot reappear on the next read.
     for namespace in std::iter::once(name.as_str()).chain(settings_fallback_namespace(&name)) {
         let edit = RuntimeSettingsEdit::try_remove(identity.clone(), None, namespace, &key)
             .map_err(|error| {

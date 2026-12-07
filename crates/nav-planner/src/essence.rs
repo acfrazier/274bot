@@ -122,31 +122,26 @@ pub fn essence_return_edge(at: WorldTile, session: &EssenceSession) -> Transport
 /// player to after entering through that wizard.
 fn essence_return_anchor(wizard_npc: i32) -> Option<WorldTile> {
     match wizard_npc {
-        // aubury: 0_50_53_53_9
         553 => Some(WorldTile {
             x: 3253,
             z: 3401,
             level: 0,
         }),
-        // head_wizard (Sedridor): 0_48_149_34_36
         300 => Some(WorldTile {
             x: 3106,
             z: 9572,
             level: 0,
         }),
-        // guild_wizard (Distentor): 0_40_48_31_14
         462 => Some(WorldTile {
             x: 2591,
             z: 3086,
             level: 0,
         }),
-        // ardounge_wizard (Cromperty): 0_41_51_60_58
         844 => Some(WorldTile {
             x: 2684,
             z: 3322,
             level: 0,
         }),
-        // gnome_brimstail: 0_37_153_22_18
         171 => Some(WorldTile {
             x: 2390,
             z: 9810,

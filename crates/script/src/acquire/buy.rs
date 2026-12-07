@@ -147,9 +147,6 @@ impl Dispatch {
             }
         }
         let content_final = self.refusal.is_some_and(|line| {
-            // A partial update already present when the line first appeared
-            // is not new transfer evidence on a repeated snapshot. Two later
-            // PLAYER_INFO edges also put the cycle's pack flush behind us.
             line_was_known
                 && (observation.held > line.held || observation.tick.saturating_sub(line.tick) >= 2)
         });
@@ -418,7 +415,6 @@ impl NativeMachine for BuyMachine {
         self.observe_stock(cx);
         self.observe_dispatch(cx, SettlementWitness::Content)?;
         loop {
-            // Keep phase changes within the tick's shared transition budget.
             if !cx.budget.transition() {
                 return Poll::Pending;
             }

@@ -271,10 +271,6 @@ pub(crate) fn paint_frame(
                 );
             }
         }
-        // `mainredraw` is the fidelity seam: it runs the
-        // `check_minimap` render half (loading splash + minimap
-        // image) and `follow_camera` before dispatching game/title
-        // draw.
         frame = Some(head.paint(client));
         slot.raster_ns = slot.raster_ns.wrapping_add(t_r.elapsed().as_nanos() as u64);
         slot.paint_n = slot.paint_n.wrapping_add(1);
@@ -300,17 +296,10 @@ fn attach_head(
         },
     ) {
         Ok(head) => {
-            // A new head owns a blank 512×512 minimap. Dirty
-            // the Client latch (a backend/next-login mode
-            // change keeps draw on, so `set_draw` does not)
-            // or `check_minimap` will skip.
             client.minimap_level = -1;
             slot.head = Some(head);
             slot.attach_error = None;
         }
-        // Refused (the head cap is full): no picture this
-        // paint, shown in the slot's own cell; the next paint
-        // asks again.
         Err(error) => {
             if slot.attach_error != Some(error) {
                 host_log!(
@@ -412,11 +401,6 @@ pub(crate) fn detach_head_phase(
     if client.draw && !backend_flip {
         return;
     }
-    // Retire the head, then drop any GPU `FrameOutput::Texture`
-    // *before* the backend: the handle's view aliases
-    // `GpuBackend.frame_texture`. 49 heads detaching at once
-    // (only-render-selected) would otherwise leave mailboxes / ImGui
-    // bound to destroyed textures.
     render_head::detach(slot.head.take(), render.map(|render| &**render.output()));
     if !client.draw {
         slot.attach_error = None;
@@ -428,14 +412,6 @@ pub(crate) fn detach_head_phase(
         slot.raster_last = None;
         slot.raster_was_on = false;
     }
-    // A draw-off detach must not leave headed data on the sim:
-    // drop the overlay meshes a headed build/attach wrote (keep
-    // the compact tile stamps) and re-arm the attach materialize,
-    // so the next head's first paint restores them without a
-    // rebuild (rule 6 of the head design). Fires on the falling
-    // edge only. A GPU↔CPU / mem flip drops the head while `draw`
-    // stays on: overlay meshes on the sim survive, loc models do
-    // not — re-arm share-light and dirty the minimap pixmap latch.
     let edge = if !client.draw && slot.draw_was_on {
         Some(slot_cadence::HeadDropEdge::DrawOff)
     } else if backend_flip {
@@ -489,8 +465,6 @@ pub(crate) fn cadence_paint(
             edge,
         );
     }
-    // Passing dirtiness through the draw gate is essential: on a
-    // draw-off logout edge it must not construct a renderer.
     slot_cadence::raster_this_tick(
         client.draw,
         paced_at,

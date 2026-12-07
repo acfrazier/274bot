@@ -34,7 +34,6 @@ impl Config {
         let Ok(n) = std::env::var("BOT_MEMORY_N") else {
             return Ok(None);
         };
-        // The Luau release lane pilots the smallest Gatherer fleet, two bots.
         let luau_pilot = n == "2"
             && std::env::var("BOT_MEMORY_SCENARIO")
                 .is_ok_and(|scenario| LuauGathererArm::parse(&scenario).is_some());

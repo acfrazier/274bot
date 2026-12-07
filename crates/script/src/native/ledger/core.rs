@@ -18,7 +18,6 @@ pub struct Ledger {
     pub(crate) interaction_request: Option<NonZeroU64>,
     pub(crate) pick: Option<PickReceipt>,
     pub(crate) pick_request: Option<PendingPick>,
-    // Keep the 72-byte terminal envelope lazy instead of widening every native ledger.
     pub(crate) server_ordered: Option<Box<crate::native::ServerOrderedCompletion>>,
     pub(crate) server_ordered_request: Option<NonZeroU64>,
     pub(crate) assess_owner: Option<Arc<Owner>>,
@@ -200,8 +199,6 @@ impl Ledger {
     pub fn quiet_read(&mut self, now: Instant) -> Option<QuietReadOwner> {
         let quiet = self.quiet_lease?;
         let owner = Arc::clone(self.owner.as_ref()?);
-        // Independent of the active action clock: a paused or stranded
-        // reader must not keep hiding a modal indefinitely.
         if now >= quiet.hold_until && owner.quiet(quiet.lease) {
             owner.release_quiet(quiet.lease);
             self.cancel_undispatched_interaction(&owner);
@@ -279,7 +276,6 @@ impl Ledger {
         let lease = self.modal_wait()?;
         let deadline_tick = match self.modal_wait_deadline.as_mut() {
             Some((id, deadline)) if *id == lease => deadline.owner_tick(active_now, tick),
-            // Unreachable: a lease without its deadline ends at the host's margin.
             _ => 0,
         };
         Some((lease, deadline_tick))

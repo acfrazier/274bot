@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Gnome gliders: the 2004 Gnome Air network (fixed platform table).
-// ---------------------------------------------------------------------------
-
 /// The Grand Tree glider hub (Ta Quir Priw): `^ta_quir_priw =
 /// 3_38_54_33_45` in `scripts/areas/area_gnome/configs/glider.constant`
 /// (the Gnome pilot spawns one tile west).
@@ -25,7 +21,7 @@ pub(super) const GLIDER_PADS: &[(WorldTile, bool)] = &[
             level: 0,
         },
         true,
-    ), // Gandius (Gnome Stronghold)
+    ),
     (
         WorldTile {
             x: 2850,
@@ -33,7 +29,7 @@ pub(super) const GLIDER_PADS: &[(WorldTile, bool)] = &[
             level: 0,
         },
         true,
-    ), // Sindarpos (Al Kharid)
+    ),
     (
         WorldTile {
             x: 3320,
@@ -41,7 +37,7 @@ pub(super) const GLIDER_PADS: &[(WorldTile, bool)] = &[
             level: 0,
         },
         false,
-    ), // Lemanto Andra (Varrock): one-way
+    ),
     (
         WorldTile {
             x: 3284,
@@ -49,7 +45,7 @@ pub(super) const GLIDER_PADS: &[(WorldTile, bool)] = &[
             level: 0,
         },
         true,
-    ), // Kar-Hewo (Karamja)
+    ),
 ];
 
 /// Gnome pilot (npc.pack 170): the `Talk-to` target at every platform.
@@ -68,8 +64,6 @@ pub(super) fn glider_edges(content_root: &Path, graph: &mut TransportGraph) {
     if !declared_once("[opnpc1,gnomepilot]", pilots) {
         return;
     }
-    // The pilot's members-only Grand Tree arm opening the glider menu is
-    // modelled by handler name.
     let members_req = true;
     let journal = JournalLinks::from_content(content_root);
     let Some(complete) = journal.constant("grandtree_complete") else {

@@ -281,8 +281,6 @@ impl BankPickRequest {
     }
 
     fn preferred_tile(&self, index: usize, tiles: &[WorldTile]) -> WorldTile {
-        // Timeout fallback remains candidate order, not a
-        // reachability claim. Normal native ranking routes all tiles.
         tiles
             .iter()
             .copied()

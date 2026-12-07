@@ -139,9 +139,7 @@ impl SlotScript {
     /// Surface runs own their lifecycle hooks on their runtime thread.
     pub fn sync_compiled_clue(&mut self, held: bool) {
         let now = std::time::Instant::now();
-        // The safety lease uses wall time even when no script tick is eligible.
         let _ = self.native_quiet_read(now);
-        // Pause, hold, not-ready, recovery hold and Blocked freeze the clock.
         let eligible = self.dispatch_open() && !held;
         self.native_runtime.observe_eligibility(now, eligible);
         if self.surface_active() {

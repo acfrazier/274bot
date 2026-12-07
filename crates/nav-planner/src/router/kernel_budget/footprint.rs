@@ -208,9 +208,6 @@ pub(super) async fn expand_footprint<B: Budget>(
     collision: &WorldCollision,
     essence: Option<&EssenceSession>,
 ) -> bool {
-    // Footprint edges are indexed at each admissible stand; process those
-    // only at cur, not again through neighbouring index entries. Other
-    // transports remain indexed at their radius-one target anchor.
     if !collision.standable(run.cur) {
         return false;
     }
@@ -230,13 +227,6 @@ pub(super) async fn expand_footprint<B: Budget>(
             }
         }
     }
-    // The essence-mine return: never packed — the pack carries
-    // wizard → mine-pad entry edges only. When a session is
-    // latched, each mine exit portal placement is relaxed from any
-    // standable tile within the interact radius, landing on the
-    // entry wizard's overworld anchor. Without a session the mine
-    // is a sealed dead end, so `find` never treats it as a
-    // corridor between arbitrary overworld tiles.
     if let Some(session) = essence {
         for (portal, &at) in ESSENCE_MINE_PORTALS.iter().enumerate() {
             work_unit().await;

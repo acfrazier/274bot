@@ -15,9 +15,6 @@ use support::{snapshot, spawn_with, tick};
 
 const CARD: &str = "binding-test";
 
-// ---------------------------------------------------------------------------
-// Sources
-
 const FIELDS: [(&str, &str); 9] = [
     ("apiVersion", "2"),
     ("name", "\"Miner\""),
@@ -85,9 +82,6 @@ fn setting_def(id: &str, ty: &str, default: &str) -> SettingDef {
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
-
-// ---------------------------------------------------------------------------
-// The neutral model
 
 /// Every field of the neutral model, every setting type and every optional
 /// setting field, with the comment forms, both quote styles, escapes, the
@@ -206,7 +200,6 @@ fn a_full_manifest_equals_the_neutral_model_field_by_field() {
     }
     assert_eq!(got, &want);
 
-    // The statement is exactly the text from `manifest` to its closing brace.
     let statement = &FULL[read.statement()];
     assert!(statement.starts_with("manifest {\n    apiVersion"));
     assert!(statement.ends_with("capabilities = {},\n}"));
@@ -225,7 +218,6 @@ fn the_compact_form_gives_the_same_manifest() {
         read_manifest(&spaced).expect("spaced reads").manifest()
     );
     let read = read_manifest(compact).expect("compact reads");
-    // The statement takes its closing `;`, and a byte-order mark stays outside it.
     assert!(compact[read.statement()].ends_with("capabilities={}};"));
     assert_eq!(read.statement().start, '\u{feff}'.len_utf8());
 }
@@ -250,20 +242,14 @@ fn a_file_of_exactly_the_limit_reads_and_one_byte_more_is_refused() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// No VM
-
 /// A body that no compiler accepts, and one that never returns when it runs.
 const BROKEN_BODY: &str = "local = = =\nwhile true do end\nerror(\n";
 
 #[test]
 fn reading_a_manifest_runs_no_luau_code_and_needs_no_valid_body() {
     let source = format!("{}{BROKEN_BODY}", manifest_with(&[]));
-    // A VM would stop at the syntax error, or run `while true`. The reader
-    // returns the manifest, because it reads the statement and nothing else.
     let read = read_manifest(&source).expect("the manifest reads");
     assert_eq!(read.manifest().name(), "Miner");
-    // The erased body still holds the broken text: nothing parsed or ran it.
     assert!(read.erased_source(&source).ends_with(BROKEN_BODY));
 }
 
@@ -286,7 +272,6 @@ fn a_refused_manifest_stops_the_start_before_the_compile() {
         message.starts_with("luau-manifest: manifest-unknown-field"),
         "{message}"
     );
-    // The body is invalid Luau. The compile never saw it.
     assert!(!message.contains("luau-compile"), "{message}");
 }
 
@@ -297,9 +282,6 @@ fn spawn_error(source: &str) -> String {
         Err(other) => panic!("unexpected error {other:?}"),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Refusals
 
 /// The first statement is `manifest { ... }` and nothing else.
 #[test]
@@ -375,7 +357,6 @@ fn code_after_the_table_in_the_same_statement_is_refused() {
             "{suffix}"
         );
     }
-    // A new statement, a `;`, a comment and the end of the file all end it.
     for suffix in [
         "",
         "\nlocal x = 1",
@@ -427,7 +408,6 @@ fn a_manifest_holds_literals_only() {
         assert_eq!(error.reason, ManifestReason::Expression(kind), "{value}");
         assert_eq!(error.line(), 3, "{value}: the name is on the third line");
     }
-    // The same in a nested position.
     let error = read(&field(
         "settings",
         "{ s = { type = \"string\", default = NAME } }",
@@ -463,8 +443,6 @@ fn malformed_numbers_and_strings_are_refused() {
     ] {
         assert_eq!(read(&field("name", value)).code(), code, "{value:?}");
     }
-    // The accepted escapes decode. Control characters are legal in a setting
-    // default, which is a value and not display text.
     let read = read_manifest(&field(
         "settings",
         r#"{ s = { type = "string", default = "a\nb\rc\td\\e\"f\'g\u{41}\u{1F600}" } }"#,
@@ -533,7 +511,6 @@ fn keys_follow_the_closed_grammar() {
         let error = read(&source);
         assert_eq!(error.reason, ManifestReason::Key(key), "{source}");
     }
-    // A duplicate in a nested table, and in a spelling with a quoted key.
     let nested = field(
         "settings",
         "{ s = { type = \"string\", default = \"a\", [\"default\"] = \"b\" } }",
@@ -544,7 +521,6 @@ fn keys_follow_the_closed_grammar() {
         "{ s = { type = \"boolean\", default = true }, s = {} }",
     );
     assert_eq!(read(&twice).code(), "luau-manifest-duplicate-key");
-    // A `type` key is no reserved word.
     read_manifest(&field(
         "settings",
         "{ s = { type = \"boolean\", default = true } }",
@@ -584,7 +560,6 @@ fn the_nine_fields_are_required_and_unknown_fields_are_refused() {
         assert_eq!(error.reason, ManifestReason::UnknownField(unknown.into()));
         assert_eq!(error.field_path, format!("manifest.{unknown}"));
     }
-    // An empty table is no manifest; a positional table is not a map.
     assert_eq!(read("manifest {}").code(), "manifest-required-field");
     assert_eq!(read("manifest { \"a\" }").code(), "manifest-field-type");
 }
@@ -636,7 +611,6 @@ fn field_values_follow_the_rules_of_the_neutral_model() {
             "{key} = {value}"
         );
     }
-    // The tag `ore` and a name with inner space are fine; an empty tag list too.
     let ok = manifest_with(&[("name", Some("\"Bone  Burier\"")), ("tags", Some("{}"))]);
     assert_eq!(
         read_manifest(&ok).expect("reads").manifest().tags().len(),
@@ -765,17 +739,12 @@ fn a_refusal_names_the_field_and_the_position() {
     let error = read(&source);
     assert_eq!(error.field_path, "manifest.settings.mode.type");
     assert_eq!(&source[error.span.clone()], "\"list\"");
-    // `--!strict`, a blank line, `manifest {`, seven fields, then `settings`
-    // on line 11 and `mode` on line 12.
     assert_eq!((error.line(), error.column()), (12, 25));
     let text = error.to_string();
     assert!(text.starts_with("setting-type-unknown: "), "{text}");
     assert!(text.contains("manifest.settings.mode.type"), "{text}");
     assert!(text.contains("line 12, column 25"), "{text}");
 }
-
-// ---------------------------------------------------------------------------
-// Erasure
 
 fn newline_offsets(text: &str) -> Vec<usize> {
     text.bytes()
@@ -833,7 +802,6 @@ fn erasure_keeps_every_byte_offset_and_line_break() {
             "{label}: the statement is spaces and line breaks"
         );
         let before = if source.starts_with('\u{feff}') {
-            // The byte-order mark becomes three spaces: the compiler never sees it.
             assert!(erased.starts_with("   -- { ö }\n"), "{label}");
             '\u{feff}'.len_utf8()
         } else {
@@ -847,9 +815,6 @@ fn erasure_keeps_every_byte_offset_and_line_break() {
         assert!(!erased.contains("manifest"), "{label}");
     }
 }
-
-// ---------------------------------------------------------------------------
-// The run
 
 /// A manifest of nine lines, then code. The 1-based line of `marker` in `source`.
 fn line_of(source: &str, marker: &str) -> usize {
@@ -904,8 +869,6 @@ fn the_vm_has_no_manifest_global_and_a_second_statement_fails_at_load() {
         manifest_with(&[])
     );
     let message = spawn_error(&twice);
-    // The second statement calls a global that does not exist. It starts on
-    // the line after the first statement's last line.
     let second = manifest_with(&[]).lines().count() + 1;
     assert!(message.starts_with("luau-load:"), "{message}");
     assert!(message.contains("attempt to call a nil value"), "{message}");
@@ -960,8 +923,6 @@ fn a_syntax_error_after_the_manifest_reports_the_file_line() {
 
 #[test]
 fn a_leading_directive_comment_survives_the_erasure() {
-    // `--!nonstrict` is a comment to the reader and a directive to the compiler.
-    // The compiler still sees it, because only the statement is erased.
     let source = format!(
         "--!nonstrict\n{}return {{ tick = function(api) api.log(\"ok\") end }}\n",
         manifest_with(&[])

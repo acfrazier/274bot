@@ -286,9 +286,6 @@ const REASON_LABELS: [(u8, &str); 13] = [
 fn abort_reason(reason: AbortReason) -> u8 {
     match reason {
         AbortReason::Unprotected(unprotected) => unprotected_reason(unprotected),
-        // A player intruder that stops being attackable, or an NPC that
-        // single-way combat will not let the bot attack, ends the fight like
-        // any target that cannot be attacked.
         AbortReason::Unattackable | AbortReason::PvpRefused(_) | AbortReason::SingleWayBlocked => {
             REASON_UNATTACKABLE
         }

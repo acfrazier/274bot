@@ -407,7 +407,6 @@ fn fixture_frame(
             .equipment()
             .iter()
             .any(|item| item.def.id == AXE && item.count == 1);
-        // Preserve the first sighting: banker.npc:1-29 makes this NPC stationary.
         if probe.banker_index.is_none() {
             probe.banker_index = snapshot
                 .npcs()
@@ -539,8 +538,6 @@ fn fixture_frame(
         }
         return;
     }
-    // Offline/welcome frames are held. Observe the actual logout edge before
-    // respecting that gate; otherwise the fixture can never reach WaitRelog.
     if !client.ingame && (state.phase == 3 || (journal && state.phase == 7)) {
         state.phase += 1;
         return;
@@ -555,8 +552,6 @@ fn fixture_frame(
                 state.phase = 1;
             }
             1 => {
-                // Only replies newer than this sequence prove this getvar's
-                // value; a line latched before it must not satisfy the gate.
                 state.tutorial_baseline = scenario::tutorial::chat_baseline(&snapshot);
                 cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
                 state.phase = 2;
@@ -576,10 +571,6 @@ fn fixture_frame(
                     state.phase = 3;
                 }
                 Some(PreRelogTutorialAction::Reseed) => {
-                    // The kit-close queue set tutorial=1 after the hop seed.
-                    // Seed completion exactly once, then require the reseed's
-                    // own fresh reply in phase 10; that phase refuses a
-                    // second `1`, so the reseed cannot loop.
                     state.tutorial_reseed_baseline = scenario::tutorial::chat_baseline(&snapshot);
                     cheat(client, scenario::tutorial::TUTORIAL_SETVAR)?;
                     cheat(client, scenario::tutorial::TUTORIAL_GETVAR)?;
@@ -605,8 +596,6 @@ fn fixture_frame(
                     state.phase = 3;
                 }
                 Some(PreRelogTutorialAction::Reseed) => {
-                    // The step reseeds only in the initial phase; fail closed
-                    // rather than ever reseeding a second time.
                     return Err(
                         "fixture tutorial gate: a second pre-relog reseed is refused".into(),
                     );
@@ -619,13 +608,7 @@ fn fixture_frame(
                     .iter()
                     .any(|tab| tab.index == 3 && tab.available) =>
             {
-                // Closing a fresh character-design modal queues tutorial=1 after
-                // the initial hop. Seed completion on this clean relog before
-                // preparing equipment or the quest witness.
                 if !journal {
-                    // Baseline before the reseed send: only a strictly newer
-                    // same-session `getvar` reply proves the durable value.
-                    // The bronze axe wear below needs `tutorial > 400`.
                     let baseline = scenario::tutorial::chat_baseline(&snapshot);
                     state.tutorial_reseed =
                         Some(scenario::tutorial::PostRelogTutorial::new(baseline));
@@ -636,8 +619,6 @@ fn fixture_frame(
                 } else {
                     cheat(client, "setstat woodcutting 1")?;
                     if state.seed_combat_stats {
-                        // Keep combat below White Wolf Mountain's level-50
-                        // route cutoff while retaining high HP and defence.
                         cheat(client, "setstat attack 1")?;
                         cheat(client, "setstat strength 1")?;
                         cheat(client, "setstat defence 98")?;
@@ -842,8 +823,6 @@ fn start_fixture_with_options(
     }));
     let frame_state = Arc::clone(&state);
     let frame_account = account.clone();
-    // The fixture relogs a scriptless bot before its script starts, so it
-    // owns the arm that posts the operator Login after its own logout.
     let arm = SlotArm::new(274_289_303, true);
     let frame_arm = Arc::clone(&arm);
     let mut play = run_with_template(
@@ -1428,9 +1407,6 @@ fn compat_teleport_cell() {
             "the refused cast changed {key}: {refused}"
         );
     }
-    // The refusal sent no press: the Driver trace holds no component-1164
-    // request until the law rune is given (`run_captured` counts exactly one,
-    // the cast below).
     fixture
         .lock()
         .expect("fixture mutex poisoned")
@@ -1511,7 +1487,6 @@ fn runtime_cell(restart: bool) {
         let keep = logged(&logs, "runtime-keep: ");
         assert_eq!(keep["ok"], true, "{keep}");
         let names = keep["value"].as_array().expect("native keep-list result");
-        // `keep_list::food_forms` lowercases food names; extras retain their spelling.
         assert!(names.iter().any(|name| name == "trout"), "{keep}");
         assert!(names.iter().any(|name| name == "Coins"), "{keep}");
         observed_logs.push(logs);
@@ -2102,8 +2077,6 @@ fn luau_walk_cell() {
     play.script_start_luau(&account, LUAU_WALK_SOURCE.into(), None)
         .expect("start real Luau walk run");
     let mut logs = Vec::new();
-    // Two steps of at most 90 game ticks each (the `walk` scenario budget)
-    // are 108 s at 600 ms per tick; the harness deadline adds start-up.
     wait_for(
         &play,
         &account,
@@ -2584,8 +2557,6 @@ fn owner_lifecycle_cell() {
     let second = arm.session_key().expect("session_key failed");
     assert!(!arm.login_latched());
 
-    // The local profile has one fixed Engine A endpoint; this exercises
-    // SwitchWorld's turnover/fence, not public-world routing.
     arm.switch_world(1);
     play.wake(&account);
     wait_for(&play, &account, &fixture, Duration::from_secs(60), |_| {
@@ -3052,9 +3023,6 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         receipt["driver"] =
             json!({"trace":trace,"accepted_requests":requests,"packet_ticks":packets});
     } else if cell == "script_api_compat_journal_twice" {
-        // Each compat read is its own transaction: the Driver must see the
-        // open button and then the close for read one before the open for
-        // read two, so a cached second answer sends no second pair.
         let button =
             client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
         let close =
@@ -3073,8 +3041,6 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
         receipt["driver"] = json!({"trace":trace,"accepted_requests":requests,
             "packet_ticks":packets,"journal_transactions":transactions});
     } else if cell == "script_api_compat_teleport" {
-        // The Driver trace names each request. The refused cast sent none and
-        // the cast sent exactly one: the Varrock button, component 1164.
         let presses = text
             .lines()
             .filter(|line| {
@@ -3343,8 +3309,6 @@ mod pre_relog_tutorial_tests {
             pre_relog_tutorial_step(PreRelogTutorialPhase::Initial, 6, &first),
             Ok(Some(PreRelogTutorialAction::Reseed)),
         );
-        // After the reseed, the pre-reseed `1` (sequence 7) is at the new
-        // baseline and the reply after it proves the seeded value.
         let after = [line(9, COMPLETE_REPLY), line(7, KIT_CLOSE_REPLY)];
         assert_eq!(
             pre_relog_tutorial_step(PreRelogTutorialPhase::AfterReseed, 8, &after),

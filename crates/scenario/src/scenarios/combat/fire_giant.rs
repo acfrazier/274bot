@@ -154,9 +154,11 @@ pub(crate) fn fire_giant_bank_scenario() -> Scenario {
             tele: FIRE_GIANT_ROOM,
             radius: 10,
         },
-        CombatFood { food_alias: "lobster", food_id: LOBSTER_ID, food_count: // Level-40 Rune kills need 250-360 ticks, across two 200-tick Fight
-        // bursts. Four food banked before the first kill; stock both bursts.
-        8 },
+        CombatFood {
+            food_alias: "lobster",
+            food_id: LOBSTER_ID,
+            food_count: 8,
+        },
         CombatKit {
             weapon_alias: "rune_scimitar",
             weapon_id: RUNE_SCIMITAR_ID,

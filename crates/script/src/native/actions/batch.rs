@@ -19,7 +19,6 @@ pub(super) fn native_interaction(request: &InteractReq) -> bool {
 }
 
 pub(super) fn not_an_interaction() -> ActionError {
-    // One process allocation, never a new error string per refusal.
     static REASON: LazyLock<Arc<str>> =
         LazyLock::new(|| Arc::from("not a native interaction: walks use ActionContext::walk"));
     ActionError::Unavailable(Arc::clone(&REASON))
@@ -191,8 +190,6 @@ impl Drop for ModalWaitLease {
 
 impl<M: NativeMachine> Drop for ActionHandle<M> {
     fn drop(&mut self) {
-        // No user code runs until the host authority is invalidated. Contain a
-        // second panic from cleanup during unwinding as well as ordinary Drop.
         self.owner.revoke();
         if let Some(mut machine) = self.machine.get_mut().take() {
             if let Err(payload) = catch_unwind(AssertUnwindSafe(|| machine.cancel())) {
@@ -302,7 +299,6 @@ impl NativeActions {
         let owner = Owner::new(run, ledger.next_id()?);
         ledger.owner = Some(Arc::clone(&owner));
         cx.action_id = owner.id.get();
-        // A machine that begins now was not interrupted by an earlier hold.
         cx.budget.clear_hold();
         let result = catch_unwind(AssertUnwindSafe(|| begin(cx)));
         match result {
@@ -508,7 +504,6 @@ fn resume_after_hold<M: NativeMachine>(
     active: &mut M,
 ) -> Option<Poll<Result<M::Output, ActionError>>> {
     match cx.after_hold() {
-        // The guardian's last request can still be taking effect.
         AfterHold::Settling => Some(Poll::Pending),
         AfterHold::Resume => {
             let resumed = catch_unwind(AssertUnwindSafe(|| active.after_hold(cx)));
@@ -518,7 +513,6 @@ fn resume_after_hold<M: NativeMachine>(
                     log_hold_resume(&handle.owner.id.to_string(), resume);
                     None
                 }
-                // The tick's event allowance is spent: try next tick.
                 Ok(Err(ActionError::BudgetExhausted)) => Some(Poll::Pending),
                 Ok(Err(error)) => {
                     cx.take_hold_resume();

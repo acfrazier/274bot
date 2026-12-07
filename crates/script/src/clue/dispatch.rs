@@ -194,12 +194,8 @@ pub fn dispatch(selected: Option<&SelectedGameData>, input: &Value, pages: &dyn 
                 None,
             )
         }),
-        // Machine-state seats: no page step and no token.
         "ownsEquipment" | "retry" | "abandon" => machine_seat(op),
-        // Paint rows; `[]` lets the caller print its own idle line.
         "paint" => RUNTIME.with(|rt| paint_rows(&rt.borrow())),
-        // Frozen `setTeleports` / `trailWalkOpts`: the choice lives for the
-        // isolate's life.
         "setTeleports" => set_teleports(input),
         "trailWalkOpts" => trail_walk_opts(),
         _ => json!({ "kind": "notImpl", "reason": "unknown clue op" }),

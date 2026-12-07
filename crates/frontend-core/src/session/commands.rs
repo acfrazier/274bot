@@ -88,8 +88,6 @@ impl<Io> OperatorSession<Io> {
         now: Instant,
         surface: &mut S,
     ) -> Result<Submitted, SubmitError> {
-        // Target names are scratch for one resolution; none left over from
-        // an earlier command may name this refusal's bots.
         let mut names = std::mem::take(&mut self.commands.names);
         self.commands.pool.clear(&mut names);
         self.commands.names = names;
@@ -98,8 +96,6 @@ impl<Io> OperatorSession<Io> {
             let bots = self.refused_bots(targets);
             self.record_refusal(command, &bots, &error.to_string());
             if command == OperatorCommand::Quit {
-                // A refused Quit has no report to dispatch, but must still
-                // retire Play (including workers without a status row).
                 self.close_play();
             }
         }
@@ -367,9 +363,6 @@ impl<Io> OperatorSession<Io> {
         self.log_refusals(request, command);
         let ran_plan = self.commands.planned.take();
         if let Some(plan) = ran_plan {
-            // A planned Log in can load the first members: with nothing
-            // selected, focus the remembered (else first) one, as Load all
-            // does. An existing selection is never taken.
             if plan.action() == crate::FleetAction::Login && self.selected.is_none() {
                 let hint = self.focus_hint.clone();
                 if let Some(name) = super::pick_focus(self.members(), hint.as_deref()) {

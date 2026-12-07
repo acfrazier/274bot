@@ -69,8 +69,6 @@ impl SlotScript {
         } else {
             Vec::new()
         };
-        // The same run continues in a new session: evidence, owners and
-        // receipts stamped before the boundary cannot meet a fence after it.
         if let Some(run) = self.compiled.as_mut() {
             run.rekey_session(self.work_epoch);
         }
@@ -92,9 +90,6 @@ impl SlotScript {
         self.update_bank_preferences(Default::default());
         self.shop_session_boundary(reconnect);
         if !self.surface_active() {
-            // As with Stop, registered hooks run on the pump thread.
-            // A connection boundary aborts live work but retains session
-            // state. It does not request a whole-card instance reset.
             self.card_abort_owed = true;
         }
         self.finish_session_boundary(reconnect, &discarded_walks)

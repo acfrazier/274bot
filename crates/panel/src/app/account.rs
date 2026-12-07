@@ -12,8 +12,6 @@ pub(super) fn vault_unlock_prompt(ui: &Ui, session: &mut Session) {
             false
         }
     };
-    // A new vault needs a non-empty passphrase; existing vaults open with
-    // whatever passphrase decrypts them.
     let hint = if exists {
         "vault passphrase".to_string()
     } else {

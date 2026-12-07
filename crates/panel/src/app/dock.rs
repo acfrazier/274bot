@@ -203,12 +203,7 @@ pub(super) fn dock_host(ui: &Ui, state: &mut PanelState) {
     let pos = viewport.pos();
     let vs = viewport.size();
     let (need_w, _) = os_window_size(rail_open);
-    // Until winit applies a grow, lay out against the need so the blit
-    // is not parked under the panel/rail for a frame.
     let size = [vs[0].max(need_w * scale), vs[1].max(1.0)];
-    // Zero host padding: the split ratio divides the viewport width, so the dockspace must span it.
-    // Default 8px padding (16px total) starves the game leaf below the 765px blit, which then
-    // clamps flush-left.
     let _host_pad = ui.push_style_var(StyleVar::WindowPadding(DOCKHOST_PADDING));
     ui.window("##274bot-dockhost")
         .flags(

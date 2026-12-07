@@ -70,7 +70,6 @@ fn nav_tele() {
         return;
     }
 
-    // Single slot with the mainland hop (lands the Lumbridge courtyard).
     let seed = [("test", "test")];
     let mut opts = options();
     opts.mainland = true;
@@ -79,8 +78,6 @@ fn nav_tele() {
 
     let world = NavWorld::load_pack(&default_pack_path())
         .unwrap_or_else(|e| fail(&format!("nav_tele: nav pack must load: {e:?}")));
-    // The dueling ring rubs to more than one destination (Duel Arena and
-    // Castle Wars); this twin needs the arena edge.
     let Some(e) = world
         .graph
         .teleports()
@@ -100,10 +97,6 @@ fn nav_tele() {
             "nav_tele: ring rub edge lacks the charged item req: {e:?}"
         ));
     }
-    // The arena is walkable in the bake, so the layer's contribution is
-    // the rub leg itself: without the ring the gated rub edge must never
-    // route (the search falls back to the plain walk), and with the ring
-    // the 2-tick rub always beats the walk.
     let empty = find_allow_teleports(
         &world.collision,
         &world.graph,
@@ -164,10 +157,6 @@ fn nav_tele() {
             routed.legs.len()
         );
     }
-    // A default find (layer off) never uses a packed teleport — the
-    // arena may be walkable in the bake, but never through the layer.
-    // Walk-unreachable with the layer off is fine (the arena then
-    // requires allow_teleports); the routed-tele check is above.
     if let Ok(route) = find_with(
         &world.collision,
         &world.graph,
@@ -210,8 +199,6 @@ fn nav_tele_follow() {
     let mainland = scenario.seed.mainland;
     let n = scenario.seed.profiles.len();
     let runner = Arc::new(Mutex::new(ScenarioRunner::new(scenario)));
-    // Mint a fresh per-run account: the engine auto-registers unknown
-    // names, so this run never logs the shared `test` save.
     let entries = {
         let mut r = runner.lock().unwrap();
         r.set_shot_sink(Box::new(|_, _| {}));

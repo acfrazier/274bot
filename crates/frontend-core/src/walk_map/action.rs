@@ -98,7 +98,6 @@ fn refusal_error_kind(error: &host_play::walk_map::ActionError) -> WalkActionErr
         E::WrongAction => WalkActionErrorKind::WrongAction,
         E::InvalidCoordinates => WalkActionErrorKind::InvalidCoordinates,
         E::RunningScript => WalkActionErrorKind::RunningScript,
-        // `kind` routes the nine movement and search refusals before here.
         _ => unreachable!("kind routes every non-refusal error before this helper"),
     }
 }

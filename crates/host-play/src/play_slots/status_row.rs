@@ -42,11 +42,6 @@ struct StatusRowInput<'a> {
 impl<'a> SlotFrameRunner<'a> {
     pub(super) fn publish_catalog_and_paired(&self, status: &RandomStatus, session_boundary: bool) {
         let name = self.ctx.username;
-        // `script_observe_cached_with_channels` below reaps the isolate and can
-        // publish a Stop receipt. The next frame attaches that bounded value
-        // here before status publication; pending panel logs are never consumed
-        // by this read. `status` is this frame's client_frame publication,
-        // copied onto the slot row below.
         let copies_inspect = self.ctx.args.slot_catalog_core.copies_route_inspect();
         let inspect = if copies_inspect {
             let navs = self
@@ -87,8 +82,6 @@ impl<'a> SlotFrameRunner<'a> {
         input: &FrameStatusInput<'_>,
     ) -> PublishedFrameStatus {
         let name = self.ctx.username;
-        // The slot's paint frame is read before the status lock
-        // (`scripts -> statuses` is the only order the two mutexes may nest).
         let paint = script_paint_of(&self.ctx.args.slot_scripts, name);
         let survival =
             script_survival_of(&self.ctx.args.slot_scripts, &self.ctx.args.slot_navs, name);
@@ -137,8 +130,6 @@ impl<'a> SlotFrameRunner<'a> {
         let survival = input.survival;
         let login_latch_reason = input.login_latch_reason;
         let input = input.frame;
-        // Keep the producer gate closed until a current player
-        // observation can authorize game actions.
         s.ingame = input.ready;
         s.scene_state = self.nav_snapshot.scene_state();
         s.login_latched = login_latch_reason.is_some();
@@ -174,9 +165,6 @@ impl<'a> SlotFrameRunner<'a> {
         s: &mut crate::play_status::SlotStatus,
         input: &FrameStatusInput<'_>,
     ) {
-        // The snapshot fact, not the chat head: the box survives
-        // chat-ring turnover and clears on a click that bumps no
-        // family. Bool copy.
         s.tutorial_pending = self.nav_snapshot.tutorial_pending();
         s.random = if input.session_boundary {
             RandomStatus::default()

@@ -389,21 +389,13 @@ impl Play {
             let _ = handle.join();
         }
         let world_round = self.resolve_spawn_world_round(&profile)?;
-        // Keep the vault credentials on the wall for later spawns and
-        // publish a changed world preference to an existing slot before
-        // the already-spawned early return.
         self.remember_profile(profile.clone());
         if self.slots.spawned.contains(&profile.username) {
             return Ok(());
         }
         let state = self.prepare_spawn_state(&profile, mailbox, arm)?;
-        // A slot lifetime owns exactly one row/script/command set. Publish
-        // every entry synchronously before the worker can run; each lock is
-        // released before the next is acquired, so this adds no lock-order edge.
         let username = profile.username.clone();
         let slot_input = input.unwrap_or_else(SlotInput::new);
-        // One resolution feeds both the local-state binding and the bank hint,
-        // so a name the server would refuse at login warns once.
         let slot_state = self
             .local_state
             .as_ref()
@@ -434,21 +426,13 @@ impl Play {
         mailbox: Option<Arc<FrameBuf>>,
         arm: Option<Arc<SlotArm>>,
     ) -> Result<SpawnState, String> {
-        // One `SlotKey` per worker lifetime: every render head the worker
-        // attaches carries it, so a respawned profile is a new slot even when
-        // its name is reused. Minted before any spawn state changes, so a
-        // refused mint leaves nothing behind.
         let slot_key = SLOT_KEYS.mint().map_err(|error| error.to_string())?;
         self.slots.spawned.insert(profile.username.clone());
         let arm = arm.unwrap_or_else(|| SlotArm::new(profile.uid, true));
-        // Store through the shared inner fields so a caller's own clone
-        // cannot retain stale profile settings.
         sync_profile_arm(&arm, profile);
         self.slots
             .arms
             .insert(profile.username.clone(), Arc::clone(&arm));
-        // The control wake: `Play::wake` kicks the parked slot thread on
-        // focus/draw/stop/spawn changes; the slot thread polls the park end.
         let (wake, park) = wake_channel();
         let slot_render =
             mailbox.map(|mailbox| SlotRender::new(slot_key, mailbox, Arc::new(wake.clone())));
@@ -473,8 +457,6 @@ impl Play {
             world_round: prep.world_round,
             slot_input: prep.slot_input,
             slot_render: prep.state.slot_render,
-            // The park end survives re-login rounds (`run_client` is entered
-            // once per ingame stretch), so wrap it once here.
             park: Some(Arc::new(prep.state.park)),
             slot_wake: prep.state.worker_wake,
             arm: prep.state.arm,
@@ -648,11 +630,6 @@ impl Play {
         username: &str,
         slot_state: Option<&Arc<SlotState>>,
     ) -> crate::slot_bank_memory::SlotBankMemory {
-        // The account's bank memory, keyed by the login identity every
-        // spelling of the name shares (its hint identity), and its hint
-        // port on the process state service, both resolved here on the
-        // spawning thread (design-bank-snapshot §1.2, §1.4): the slot
-        // thread never resolves a root.
         let bank_memory = Arc::clone(
             self.scripting
                 .bank_memories

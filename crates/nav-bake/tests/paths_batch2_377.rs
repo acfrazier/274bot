@@ -22,9 +22,6 @@ fn tile(x: i32, z: i32, level: i32) -> WorldTile {
 #[ignore = "requires an explicitly baked revision-377 NAV_377_PACK"]
 fn server_only_wall_3550_blocks_the_real_map_boundary() {
     let world = NavWorld::load_pack(&path("NAV_377_PACK")).unwrap();
-    // Canon m34_49.jm2:4968 places 3550 at (25,33), wall shape 0,
-    // angle 0. Opcode 74 must not remove its engine-side west/east wall.
-    // The pack retains wall faces; load_pack does not attach the raw flags sidecar.
     assert_ne!(
         world.collision.walkable_word(2201, 3169, 0) & client::dash3d::CollisionFlag::W_W as u32,
         0
@@ -111,8 +108,6 @@ fn morgan_cupboard_route_returns_to_ground_floor() {
     let mut rows = Vec::new();
     let mut failed = false;
     let to = tile(3232, 3500, 0);
-    // Match take-hammer-coins: the native ground interaction uses radius-six
-    // Reach, not an exact stand on the palace alcove's coin spawn.
     let probe = CollisionArrivalProbe::new(|tile: WorldTile| {
         Some(world.collision.walkable_word(tile.x, tile.z, tile.level) as i32)
     });

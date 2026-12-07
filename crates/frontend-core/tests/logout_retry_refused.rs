@@ -118,8 +118,6 @@ fn one_path(
         },
         |_| attempts.load(Ordering::SeqCst) >= base + 2,
     );
-    // The retry loop alternates between its backoff and a new attempt: the
-    // phase seen right now is one of its states, and Log out is offered.
     let (phase, eligibility) = row(driver, "bob");
     println!(
         "{path}: attempts={} phases={states:?} now={phase:?}/{eligibility:?}",
@@ -136,8 +134,6 @@ fn one_path(
         "{path}: alice never logged in"
     );
 
-    // Count accepts from the moment Log out is sent: the window opens before
-    // the command, nothing is discarded.
     let at_logout = attempts.load(Ordering::SeqCst);
     let sent = Instant::now();
     log_out(driver);
@@ -228,14 +224,12 @@ fn log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_flee
     assert_eq!(row(&driver, "bob").1, LogoutEligibility::NotLoggedIn);
     assert_eq!(attempts.load(Ordering::SeqCst), 0, "nothing logs in alone");
 
-    // 1. The single command the panel button and the TUI key submit.
     one_path(&mut driver, &attempts, "single", |driver| {
         driver
             .submit(OperatorCommand::Logout, Targets::Profile("bob"))
             .unwrap();
     });
 
-    // 2. The Fleet Log out plan, over both bots: alice is skipped.
     one_path(&mut driver, &attempts, "fleet", |driver| {
         let planned = driver
             .submit(

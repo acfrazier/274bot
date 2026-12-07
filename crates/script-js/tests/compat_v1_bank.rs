@@ -124,8 +124,6 @@ globalThis.__facts = {{
         "a removed member uses the generic unknown-member trap"
     );
     assert_eq!(facts["siblings"], true, "supported Bank siblings remain");
-    // Only the `Bank.js` module block: `bankRules.depositAllExcept` (the
-    // `Banking.depositAllExcept` re-export) stays.
     let start = INDEX_D_TS
         .find("declare module '*api/bank/Bank.js' {")
         .expect("index.d.ts declares the Bank module");
@@ -144,7 +142,6 @@ globalThis.__facts = {{
 #[test]
 fn compat_v1_bank_bankpaceticks_removed() {
     assert_export_removed("../../api/bank/Banking.js", "bankPaceTicks");
-    // The supported sibling stays importable.
     let value = run(
         &bot(
             "import { bankPace, purgePackAtBank, withdrawCoins } from '../../api/bank/Banking.js';",
@@ -189,7 +186,6 @@ fn compat_v1_bank_bankcostfornavigator_removed() {
 #[test]
 fn compat_v1_bank_bank_depositallexcept_removed() {
     assert_bank_member_removed("depositAllExcept");
-    // `Banking.depositAllExcept` (the supported predicate builder) stays.
     let value = run(
         &bot(
             "import { depositAllExcept } from '../../api/bank/Banking.js';",
@@ -203,8 +199,6 @@ fn compat_v1_bank_bank_depositallexcept_removed() {
 #[test]
 fn compat_v1_bank_bank_opennearestworld_removed() {
     assert_bank_member_removed("openNearestWorld");
-    // The clue adapter that used it keeps its export through the private
-    // typed request.
     let value = run(
         &bot(
             "import { openClueBank } from '../../api/ai/clues/bankAccess.js';",
@@ -245,9 +239,6 @@ globalThis.__junk = {
     );
     let value = run(&src, "__junk");
     assert_eq!(value["table"], true, "QUEST_JUNK is the native table");
-    // Findings follow table order, one callback per matched entry, duplicate
-    // input ids do not duplicate entries, a string id never matches, and an
-    // unlisted id produces nothing.
     let order: Vec<i64> = value["tableOrderIds"]
         .as_array()
         .unwrap()
@@ -282,7 +273,6 @@ globalThis.__junk = {
     let dragon = found.iter().find(|row| row["id"] == 1538).unwrap();
     assert_eq!(dragon["status"], "inProgress");
     assert_eq!(dragon["droppable"], false);
-    // An oversized list is rejected before any callback runs.
     assert_eq!(value["oversized"], "RangeError");
     assert!(!value["asked"]
         .as_array()
@@ -327,7 +317,6 @@ fn compat_v1_bank_bank_normalbackpacksnapshot_contract() {
     input.inv = &rows;
     input.inv_size = 28;
 
-    // Ready, closed, 28 slots: slot/id/name/count rows only.
     post(&iso, &input, true);
     iso.on_game_tick(1);
     assert_eq!(
@@ -338,13 +327,11 @@ fn compat_v1_bank_bank_normalbackpacksnapshot_contract() {
         ])
     );
 
-    // An empty but ready 28-slot pack is `[]`, not null.
     input.inv = &[];
     post(&iso, &input, true);
     iso.on_game_tick(2);
     assert_eq!(iso.probe("__snap").unwrap(), serde_json::json!([]));
 
-    // An untransmitted pack, an open bank, or a locked inv tab is null.
     input.inv = &rows;
     post(&iso, &input, false);
     iso.on_game_tick(3);

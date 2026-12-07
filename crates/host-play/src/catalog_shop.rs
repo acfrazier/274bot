@@ -127,9 +127,6 @@ fn shop_same_purchase(left: &Observation, right: &Observation, id: i32) -> bool 
 
 impl ShopBuyoutCycle {
     pub fn observe(&mut self, spec: ShopBuyoutSpec, baseline: &Observation, now: &Observation) {
-        // Inv/shop/bank packets can publish later frames in the same game tick.
-        // Reject only backwards ticks; identical no-delta replays must still
-        // fail the stage predicates below rather than this cadence gate.
         if now.tick < self.last_tick.unwrap_or(baseline.tick) {
             return;
         }
@@ -172,8 +169,6 @@ impl ShopBuyoutCycle {
             if self.deposited.is_none() {
                 self.earned_quantity = self.earned_quantity.max(now.item_id(id));
             }
-            // First loaded bank of this trip: latch the product count only
-            // while the pack still holds the earned product.
             if self.trip_bank_product.is_none()
                 && now.bank_open
                 && now.bank_loaded
@@ -207,10 +202,6 @@ impl ShopBuyoutCycle {
             stand_radius,
             ..
         } = spec;
-        // Retained funding is recordable on the deposit observation when
-        // carried and bank coins did not move, so a later open-bank tick is
-        // not required. A real withdrawal in the same session overwrites as
-        // TopUp so retained coins are not mislabeled as withdrawn.
         if let Some(deposited) = &self.deposited {
             if now.bank_open && now.bank_loaded && now.bank_generation == deposited.bank_generation
             {

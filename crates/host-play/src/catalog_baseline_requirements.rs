@@ -1,6 +1,5 @@
 use super::*;
 
-// Per-case Start baseline requirement text, grouped so each lookup stays within the complexity budget.
 pub(super) fn baseline_requirement_bone_burier(case: CoreCase) -> Option<&'static str> {
     let requirement = match case {
         CoreCase::BoneBurier => "Lumbridge mainland and five Bones",

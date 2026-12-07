@@ -72,11 +72,9 @@ impl PreparedConfig {
 
 impl Drop for PreparedConfig {
     fn drop(&mut self) {
-        // UI, a rejected delivery, or a detached worker may release last; contain destructors at the owner.
         let value = self.value.take();
         if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)))
         {
-            // A custom panic payload may itself panic when destroyed.
             std::mem::forget(payload);
         }
     }

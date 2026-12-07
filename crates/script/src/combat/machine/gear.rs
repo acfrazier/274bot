@@ -72,8 +72,6 @@ impl Combat {
             if self.wear_skipped(slot) {
                 continue;
             }
-            // A two-hander and a shield never share a plan: the shield waits
-            // until the right hand is observed (PVP-DESIGN-1026 §4.4).
             if converging
                 && slot == 5
                 && self

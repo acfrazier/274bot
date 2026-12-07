@@ -72,12 +72,9 @@ fn wall_tile_blocks_through_wall_steps_and_the_router_avoids_it() {
     let wc = bake_from_maps(&fix.0, &locs, &door_ids).unwrap();
     let g = TransportGraph::default().build();
 
-    // South face of wall 980: cannot enter that tile from the south.
-    // Entering it from the west is a walk along the wall, not through it.
     assert!(!step_ok(&wc, tile(2816, 3436, 0), (0, 1)));
     assert!(step_ok(&wc, tile(2815, 3437, 0), (1, 0)));
     assert!(!step_ok(&wc, tile(2816, 3438, 0), (0, 1)));
-    // A genuinely open neighbour still passes.
     assert!(step_ok(&wc, tile(2815, 3437, 0), (0, 1)));
     assert!(step_ok(&wc, tile(2815, 3437, 0), (-1, 0)));
 
@@ -85,7 +82,5 @@ fn wall_tile_blocks_through_wall_steps_and_the_router_avoids_it() {
     let Leg::Walk { tiles } = &r.legs[0] else {
         panic!("walk-only route");
     };
-    // Crossing the wall's south face is still rejected; the path stays
-    // on the open side.
     assert!(!tiles.contains(&tile(2816, 3436, 0)));
 }

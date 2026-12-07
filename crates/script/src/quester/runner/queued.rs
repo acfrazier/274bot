@@ -311,9 +311,6 @@ impl QueuedQuester {
                 value: StatusValue::Text(Arc::clone(&failure.message)),
             });
         }
-        // The active executor is gone by now. The row keeps where it
-        // stopped, so a Blocked status names the quest, stage and step
-        // instead of only the queue reason.
         if let Some(parked) = self
             .blocked_row()
             .and_then(|index| self.queue.parked(index))
@@ -397,8 +394,6 @@ impl QueuedQuester {
         let status = reported
             .and_then(|index| self.queue.status(index))
             .unwrap_or(QueueStatus::Blocked);
-        // A requirement block can be changed in Script prefs; a parked run
-        // (a refused walk, a failed action) can't, so don't send the user there.
         let recovery = if status == QueueStatus::Blocked {
             "review Quests/Skip and requirements in Script prefs, resolve the condition, then start the Quester again"
         } else {
@@ -454,8 +449,6 @@ impl QueuedQuester {
                 active.max_deaths = self.max_deaths;
                 active.anchor = self.anchor;
                 active.death = DeathLatch::from_watermark(tick.cx.retained().quester().death_seq);
-                // A new Path is a new NPC-pin scope: the previous Path's pin
-                // stays in the slot's retained cell until this clears it.
                 active.new_npc_scope(tick);
                 active.required_vs_live = skill_status_fields(&result.skill_gates);
                 active.tested_stats_warning = tested_stats_warning(&active.path, tick);
@@ -530,9 +523,6 @@ impl QueuedQuester {
             self.publish(tick.output, NativePhase::Waiting);
             return Ok(Some(ScriptFlow::Continue));
         }
-        // Baseline old chat once at Start, before the off-pump Path compile.
-        // A recreated card instead keeps the prior watermark, including deaths
-        // received while its old instance was absent.
         if tick.cx.retained().quester().death_seq.is_none() {
             let mut baseline = DeathLatch::default();
             baseline.observe(tick.cx.snapshot());
@@ -577,9 +567,6 @@ impl QueuedQuester {
                             self.queue.refresh_blocked();
                         }
                         ScriptFlow::Blocked(failure) => {
-                            // The executor is dropped here; keep where it
-                            // stopped so the queue-level Blocked status still
-                            // names the stage and step that parked it.
                             self.queue.mark_parked(
                                 index,
                                 super::super::queue::ParkedRun {
@@ -614,9 +601,6 @@ impl QueuedQuester {
             self.publish(tick.output, NativePhase::Blocked);
             return Ok(Some(ScriptFlow::Blocked(self.blocked())));
         }
-        // Login publishes the quest-list family separately from the scene.
-        // Unknown evidence is not an ineligible quest: retain admission until
-        // it arrives, without compiling paths or emitting gameplay effects.
         if self.queue.next_candidate().is_some() && tick.cx.snapshot().quest_statuses().is_none() {
             let now = tick.cx.active_now();
             if self.quest_status_since.is_none() {
@@ -680,8 +664,6 @@ impl QueuedQuester {
         self.dirty = true;
         if self.queue.all_done() {
             self.publish(tick.output, NativePhase::Complete);
-            // Completion ends the allowance just like Stop. A later operator
-            // Start can reuse the slot, but must not inherit this finished run.
             *tick.cx.retained().quester() = super::super::QuesterRetained::default();
             Ok(ScriptFlow::Complete)
         } else {

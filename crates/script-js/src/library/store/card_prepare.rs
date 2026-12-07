@@ -15,9 +15,6 @@ pub enum CardPreparationOutcome {
     },
 }
 
-// `Clone` is needed: `catalog.rs` clones the retained template out of the
-// snapshot map once per card it prepares (`existing.get(&name).cloned()`).
-
 #[derive(Debug, Clone)]
 pub(super) struct CardPreparationTemplate {
     pub(super) name: String,
@@ -91,8 +88,6 @@ impl CardPreparationTemplate {
         unloadable: Option<UnloadReason>,
     ) -> JsCard {
         let checked = compiled.checked();
-        // Catalog metadata comes from the registry; a File card leaves
-        // picker metadata empty.
         let (description, category, tags) = if self.source == ScriptSource::Catalog {
             (
                 self.description.clone(),
@@ -194,7 +189,6 @@ impl CardPreparationSnapshot {
             .map_or(remaining, |limit| remaining.min(limit)))
     }
 
-    // Bytes the immutable snapshot retains; the source and siblings share what remains.
     fn retained_snapshot_bytes(&self) -> Result<usize, String> {
         let mut retained = self
             .template
@@ -320,7 +314,6 @@ impl CardPreparationSnapshot {
         }
     }
 
-    // Refuses a cached object larger than the result limit before it is read.
     fn ensure_cached_object_fits(&self, cache: &JsCache, origin: &str) -> Result<(), String> {
         let object = cache.object_path(
             CacheRole::Entry,

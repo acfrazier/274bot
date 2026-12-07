@@ -81,8 +81,6 @@ fn inputs() -> Result<Inputs, String> {
         return Err("TUTORIAL_LIVE_EVIDENCE must be an absolute evidence directory".into());
     }
     fs::create_dir_all(&evidence).map_err(|error| format!("evidence directory: {error}"))?;
-    // The caller owns throwaway isolation (`isohome`): the decoded cache
-    // lives under that HOME.
     let home = PathBuf::from(env::var_os("HOME").ok_or("throwaway HOME is required")?);
     let cache = home.join(".274bot/unpack-289");
     let engine =
@@ -316,7 +314,6 @@ fn run_tutorial_skip() -> Result<(), String> {
         .join(format!("tutorial-skip-tui_{name}_{stamp}"));
     fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
 
-    // A fresh account, left in the tutorial (no mainland seed).
     let mut session = TuiSession::new_bound(std::sync::Arc::clone(&template));
     session.persist_ui = false;
     let server = session.launcher.launch_vault_server();
@@ -333,7 +330,6 @@ fn run_tutorial_skip() -> Result<(), String> {
     app.show_screen(crate::Screen::Overview);
     app.key_focus = crate::layout::Pane::Detail;
 
-    // The core's probe reads the fresh account's state and offers the skip.
     let mut trail = Trail::default();
     pump_until(
         &mut session,
@@ -353,7 +349,6 @@ fn run_tutorial_skip() -> Result<(), String> {
     });
     capture_both(&mut app, &dir, "01-offered", &offered)?;
 
-    // The production key: one SkipTutorial command.
     let refusals = session.core.refusals();
     let action = app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
     if action != super::AppAction::SkipTutorial {
@@ -364,9 +359,6 @@ fn run_tutorial_skip() -> Result<(), String> {
     if session.core.refusals() != refusals {
         return Err(format!("the skip was refused: {:?}", app.error));
     }
-    // The skip's reply, then a 1000 read-back asked after it (after the
-    // design-close script, and after the one follow-up setvar if the engine
-    // read 1), and the durable write.
     pump_until(
         &mut session,
         &mut app,
@@ -424,8 +416,6 @@ fn run_tutorial_skip() -> Result<(), String> {
             app.tutorial_skip
         ));
     }
-    // A clean logout: the engine saves the account before the restart logs
-    // it in again.
     let logout = session.submit(
         frontend_core::OperatorCommand::Logout,
         frontend_core::Targets::Profile(&name),
@@ -445,7 +435,6 @@ fn run_tutorial_skip() -> Result<(), String> {
     session.core.set_play(None);
     drop(session);
 
-    // A restart reads the saved row, logs in again and reads the engine.
     let mut restarted = TuiSession::new_bound(template);
     restarted.persist_ui = false;
     restarted.unlock_at(&vault_path, &passphrase)?;

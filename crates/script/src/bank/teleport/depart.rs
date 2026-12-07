@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- depart ----
-
 #[derive(Deserialize)]
 pub struct DepartArgs {
     to: Tile,

@@ -77,8 +77,6 @@ fn stamp_mouse_gesture_identity(
         gestures.unpairable -= 1;
         *identity = 0;
     } else {
-        // FIFO is deliberate: if a second down precedes the first
-        // up, that old up must retain the oldest gesture identity.
         *identity = gestures.pairs.pop_front().unwrap_or(0);
     }
 }
@@ -161,17 +159,12 @@ pub(super) struct IsolateHost {
 /// thread-safe isolate handle back, then run the tick loop.
 pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
     let _loc_projection_reset = LocProjectionInterestReset(host.loc_projection_interest.clone());
-    // The hunt steppers read the posted scene, the selected content and the
-    // walk-wait table through `script::hunt`'s lens; lend them this
-    // thread's stores before any script hook can run.
     crate::compat::hunt_host::install();
     #[cfg(feature = "memory-profile")]
     let _heap_lifetime = crate::runtime::memory_profile::HeapLifetime(host.counters.clone());
     #[cfg(feature = "memory-profile")]
     let _current_counters =
         crate::runtime::memory_profile::CurrentCountersScope::enter(host.counters.clone());
-    // Declared before `runtime` so the counter decrements only after the
-    // Runtime destructor has completed.
     let _runtime_lifetime: RuntimeLifetime;
     let mut runtime = match Runtime::new(Some(MAX_HEAP)) {
         Ok(runtime) => runtime,
@@ -184,8 +177,6 @@ pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
     };
     _runtime_lifetime = RuntimeLifetime::enter();
     announce_interrupt(&mut runtime, &host);
-    // Declared after `runtime`, so a failed wire (whose module code may
-    // have started a machine) drops the rows before the isolate.
     let _machines = MachinesStop;
     let execution = load.execution;
     let compat = matches!(
@@ -317,8 +308,6 @@ fn publish_machine_state(host: &IsolateHost, execution: Option<api::identity::Ex
 /// Runs the startup evals and reports the wiring ready to setup. Returns whether the native-event
 /// consumer ships with this runner.
 fn announce_ready(runtime: &mut Runtime, host: &IsolateHost) -> bool {
-    // The native-event consumer ships only with the compat runner; native and v2 shapes have no
-    // events API, so no batch is built. A future v2 `api.on` only has to define the flush global.
     let events_consumed = crate::materialize::lineage_v8::eval::<bool>(
         runtime,
         "typeof globalThis.__rs2b0t_flush_native_events === 'function'",

@@ -68,8 +68,6 @@ const STRUNG_WILLOW_SHORTBOW_ID: i32 = 849;
 /// another product. All bank stock is prepared before the script starts.
 pub(crate) fn bank_fletcher_scenario() -> Scenario {
     let xp = Proof::StatXpGain { id: 9, min: 1 };
-    // Selected content awards 33.3 XP per willow shortbow: the 27 carried logs
-    // alone can produce at most 899 integer XP. This requires a banked log.
     let second_batch_xp = Proof::StatXpGain { id: 9, min: 900 };
     let bank = VARROCK_WEST_BANK;
     Scenario {

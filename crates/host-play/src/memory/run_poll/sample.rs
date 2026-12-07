@@ -33,9 +33,6 @@ fn sum_metric(metrics: &[serde_json::Value], key: &str) -> u64 {
     metrics.iter().filter_map(|m| m[key].as_u64()).sum::<u64>()
 }
 
-// sample_process first field is peak. Windows: never Some(0)
-// (fail/zero → None). Unix: preserve prior Some(sample.0)
-// including Some(0) when getrusage/sentinel yields 0.
 fn peak_resident_bytes() -> Option<u64> {
     let peak = crate::sample_process().0;
     #[cfg(windows)]
@@ -78,8 +75,6 @@ impl Run {
         value["proved"] = seed_counts.map(|(_, proved)| proved).into();
         value["game_data"] = self.game_data_json(play);
         writeln!(self.output, "{value}").map_err(|e| e.to_string())?;
-        // Flush complete rows before returning a terminal result; a
-        // frontend may exit without running destructors.
         self.output.flush().map_err(|e| e.to_string())?;
         if self.diagnostics {
             self.write_diagnostics(play, None)?;
@@ -134,9 +129,6 @@ impl Run {
             value["frame_delivery"] = frame_delivery_samples(now);
             if let Some(cell) = self.q4_frame_cell {
                 value["q4_frame_cell"] = cell.as_str().into();
-                // Running scripts this row must show: the pause and stop
-                // cells park them on purpose (0 while paused or after
-                // stop, null in a transition the run itself bounds).
                 value["q4_expected_active"] = self.q4_expected_active().into();
             }
         }
@@ -240,7 +232,6 @@ impl Run {
         mut render_sample: Option<&mut RenderHeadSample<'_>>,
     ) {
         PANEL_CALLBACKS.write_snapshot(value);
-        // Requested mode metadata only — not observed GPU/cadence proof.
         value["single_renderer"] = self.single_renderer.into();
         value["render_policy"] = self.render_policy.as_str().into();
         value["render_policy_requested"] = true.into();

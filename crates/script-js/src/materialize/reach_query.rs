@@ -107,7 +107,6 @@ pub(crate) fn arrived_at(x: f64, z: f64, level: f64, radius: f64) -> bool {
     if f64::from(here.level) != level {
         return false;
     }
-    // JS `Math.max(Math.abs(dx), Math.abs(dz))`: NaN in, NaN out.
     let (dx, dz) = ((f64::from(here.x) - x).abs(), (f64::from(here.z) - z).abs());
     let dist = if dx.is_nan() || dz.is_nan() {
         f64::NAN
@@ -127,9 +126,6 @@ pub(crate) fn arrived_at(x: f64, z: f64, level: f64, radius: f64) -> bool {
             z: z as i32,
             level: here.level,
         };
-        // Preserve the requested integer goal region for the shared reach
-        // budget. NaN keeps the comparison-only fallback; fractional radii
-        // cover the same integer tiles as their floor.
         let bound = if radius.is_nan() {
             dist as i32
         } else {
@@ -319,8 +315,6 @@ fn v1_arrived<'s>(
     let level = optional_field(scope, dest, "level")?;
     let x = to_number(scope, x);
     let z = to_number(scope, z);
-    // `me.level !== dest.level` is strict: only a number can be equal. An
-    // absent level is the shim's `?? 0`.
     let level = match level {
         Some(level) if !level.is_null_or_undefined() => {
             if level.is_number() {

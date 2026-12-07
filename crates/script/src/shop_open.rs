@@ -67,9 +67,6 @@ pub fn is_cant_reach(text: &str) -> bool {
 pub(crate) fn open_deadline_ticks(route: KeeperRoute) -> u64 {
     match route {
         KeeperRoute::Steps(tiles) => (u64::from(tiles) + OPEN_SLACK_TICKS).min(OPEN_CAP_TICKS),
-        // A straight-line distance is a lower bound on the walk, not an
-        // upper one: a keeper two tiles away can be a long walk round a
-        // wall. The core never trades an unreachable keeper.
         KeeperRoute::Unknown(_) | KeeperRoute::Unreachable => OPEN_CAP_TICKS,
     }
 }
@@ -375,7 +372,6 @@ impl OpenCore {
         };
         match self.state {
             State::Trade(attempt) if attempt.pending_on(tick, facts.session) => return false,
-            // No Trade went out yet: a shop seen mid-walk is not this call's.
             State::Walking => return false,
             _ => {}
         }

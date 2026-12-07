@@ -47,12 +47,10 @@ impl Session {
         self.expire_error(Instant::now());
         self.clear_resolved_error();
         self.core.advance_removals(Instant::now());
-        // The fleet model follows the core's rows and the vault at each sync, drawn or not.
         self.fleet_model.refresh(&self.core);
         if self.background_ack_open && self.background_bot_count() == 0 {
             self.background_ack_open = false;
         }
-        // Per-frame mirrors: sidecar-50 cadence, focused-render ownership, speaker teardown.
         self.sync_sidecar_cadence();
         self.sync_render_focus();
         self.sync_nav_publish();
@@ -61,8 +59,6 @@ impl Session {
             self.settle_without_play();
             return;
         }
-        // Start/Stop return before the isolate is up or reaped; the core resolves them for every
-        // slot, then the panel commits the Starts that settled.
         self.core.poll_host();
         self.core.poll_map_demand(&mut self.map_desk);
         self.settle_writes_and_scripts();
@@ -106,7 +102,6 @@ impl Session {
         {
             self.error = Some(error);
         }
-        // Script lifecycle lines also feed the JS external proof.
         #[cfg(feature = "js")]
         self.core
             .live_runner()

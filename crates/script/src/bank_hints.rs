@@ -53,13 +53,9 @@ pub fn account_component(account: &str) -> Result<String, UnsafeAccount> {
     {
         return Err(unsafe_account());
     }
-    // The admitted alphabet is ASCII, so bytes are characters: the raw
-    // length, spaces and underscores included, is what the server sees.
     if account.len() > MAX_ACCOUNT_CHARS {
         return Err(unsafe_account());
     }
-    // The decoder answers `invalid_name` for a hash that spells no account;
-    // of what `to_userhash` can return, that is exactly zero.
     let identity = api::bank_memory::login_identity(account).ok_or_else(unsafe_account)?;
     debug_assert!(
         vault::valid_component(&identity),

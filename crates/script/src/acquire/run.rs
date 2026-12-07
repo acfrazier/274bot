@@ -101,10 +101,8 @@ pub struct AcquireRun {
     walk_retry: Option<Box<WalkRecovery>>,
     bank_return_to: BankReturnTarget,
     withdrawals: Option<Arc<[Withdrawal]>>,
-    // Planned and post-purchase steps share one queue, bounded by 2 * MAX_MEMO.
     wears: Option<Box<[WearStep]>>,
     purchases: Option<Arc<[Purchase]>>,
-    // One purchase per need, bounded by MAX_MEMO (64).
     purchase_index: u8,
     shop: Option<Box<super::shop_run::ShopRun>>,
     bought: u32,

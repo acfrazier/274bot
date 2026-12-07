@@ -40,7 +40,6 @@ const MOSS_GIANT_BANK: WorldTile = WorldTile {
     z: 3332,
     level: 0,
 };
-// The open booth immediately south of the seeded stand.
 const MOSS_GIANT_BANK_BOOTH: WorldTile = WorldTile {
     x: 2615,
     z: 3331,

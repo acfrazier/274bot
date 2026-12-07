@@ -197,8 +197,6 @@ fn run() -> Result<(), String> {
         login_scene(&mut client, &mut snapshot, &mut pump, &username)?;
         record("initial-scene2", &snapshot, json!({}));
 
-        // Fixture preparation only. Establish all action baselines after this
-        // acknowledgement and the clean relog that releases tutorial controls.
         interact::seed_at(&mut client, 0, 3220, 3212);
         wait_for(
             &mut client,
@@ -215,9 +213,6 @@ fn run() -> Result<(), String> {
         }
         record("baseline-after-preparation", &snapshot, json!({}));
 
-        // Walk around the courtyard and castle perimeter. The natural Hans
-        // patrol extends west/north of the initial view. Each leg must land
-        // before the next is sent; finding him never substitutes for movement.
         let mut observed_npc = None;
         for (leg, (x, z)) in [
             (3221, 3212),
@@ -314,9 +309,6 @@ fn run() -> Result<(), String> {
             |s| s.modals().chat == -1,
         )?;
 
-        // The nearest door by distance can be inside the castle while Hans
-        // and the player are outside its wall. Walk back along the perimeter
-        // to the exterior house door that the original 274 cell exercised.
         let (x, z, _) = snapshot.tile().ok_or("missing door approach origin")?;
         let approach: &[(i32, i32)] = if x >= 3218 {
             &[(3225, 3214)]
@@ -461,7 +453,6 @@ fn run() -> Result<(), String> {
         Ok(())
     })();
     if client.ingame {
-        // Failure cleanup is local teardown; it never satisfies the logout proof.
         client.logout();
     }
     result

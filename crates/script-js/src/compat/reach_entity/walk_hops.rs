@@ -192,7 +192,6 @@ impl WalkHops {
         let arrive = self.hops[hop].arrive;
         let arrived = here().filter(|t| t.level == arrive.level && arrive.distance_to(*t) <= 5);
         if arrived.is_some() {
-            // `return Game.tile()`, then the final leg.
             return self.finish(cx);
         }
         if cx.clock().bound_reached() {

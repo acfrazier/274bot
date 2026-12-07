@@ -191,7 +191,6 @@ impl WalkMapRenderer {
             operates,
         } = markers;
         let mut gpu = gpu;
-        // Route is vector-drawn; overlay must not depend on bot movement.
         self.sync_open(
             &mut gpu,
             view,

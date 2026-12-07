@@ -50,7 +50,6 @@ fn index<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     name: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // The shim's `String(name).toLowerCase()` runs before it reads stats.
     let wanted = lower_string(scope, name)?;
     let stats = stats(scope)?;
     let unused_name = v8::undefined(scope).into();
@@ -63,8 +62,6 @@ fn stat<'s>(
     operation: &'static str,
     field: &'static str,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // `mustStat` runs `stats().findIndex(...)` and then calls `stats()` again
-    // for the row. Keep the second snapshot read, even when it differs.
     let rows = stats(scope)?;
     let unused_wanted = v8::undefined(scope).into();
     let position = find_index(scope, rows, name, unused_wanted, true)?;
@@ -79,8 +76,6 @@ fn stat<'s>(
         return Err(cb::not_impl(scope, operation));
     }
 
-    // The old shim reads this field once for typeof and again for its return.
-    // The second getter result is intentionally returned without revalidation.
     if !cb::get(scope, row, field)?.is_number() {
         return Err(cb::not_impl(scope, operation));
     }
@@ -103,7 +98,6 @@ fn hp_fraction<'s>(
 }
 
 fn stats<'s>(scope: &mut v8::PinScope<'s, '_>) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // Mirror `_kernel.js`: host() || {}, then snapshot || {}, then stats || [].
     let global = scope.get_current_context().global(scope);
     let host = cb::get(scope, global.into(), "__rs2b0t_host")?;
     let host = if cb::truthy(scope, host) {
@@ -129,8 +123,6 @@ fn lower_string<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     value: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // Use the actual global String call (not abstract ToString): String(Symbol)
-    // is legal, and a script may observe or replace the global function.
     let global = scope.get_current_context().global(scope);
     let string = cb::get(scope, global.into(), "String")?;
     let undefined = v8::undefined(scope).into();
@@ -186,8 +178,6 @@ fn skill_row_matches<'s>(
             return Ok(false);
         }
 
-        // Both property reads are intentional: the JS expression uses one for
-        // typeof and a fresh second read before calling toLowerCase.
         if !cb::get(scope, row, "name")?.is_string() {
             return Ok(false);
         }

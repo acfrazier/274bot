@@ -50,13 +50,7 @@ impl<'a> TickBorrows<'a> {
                 frame.canlight,
             )
         });
-        // The compiled tick borrows the account's bank memory through this read
-        // guard and nothing after it does (design-bank-snapshot §1.2): the guard
-        // ends with this function, before effect dispatch, logging and queued cheats.
         let bank_memory = frame.bank_memory.map(parking_lot::RwLock::read);
-        // Keep the real lifecycle gate stable through this callback.
-        // Its guard drops when this function returns, before the caller
-        // dispatches host effects.
         let service_gate_guard = if slot.native_run().is_some() || slot.surface_active() {
             frame.service_arm.map(SlotArm::session_gate)
         } else {
@@ -106,9 +100,6 @@ fn tick_condition_facts(
     (
         bot.and_then(|bot| bot.condition.current().copied()),
         bot.map(|bot| bot.condition.unknown_pulse()),
-        // The cached, worker-built projection of the shared
-        // preferences; a cold or refused store reads as no
-        // setting, which a combat request then treats as off.
         bot.and_then(|bot| bot.walk_globals_store.as_ref())
             .and_then(|preferences| preferences.pvp_globals().ok()),
     )
@@ -159,10 +150,6 @@ fn tick_held_isolate(
     if !frame.guardian_hold && !slot.surface_active() {
         slot.seat_held_tick();
     }
-    // Isolate: tick for onPaint only (hold gate inside V8 via
-    // snapshot.hold). Recovery hold is distinct from guardian hold:
-    // nav follow of the owned recovery route continues, but script
-    // walk arms are not provided. Compiled: skip on guardian hold.
     #[cfg(feature = "js")]
     if slot.surface_active() && matches!(slot.surface_input_delivery(), InputDelivery::Posted) {
         slot.on_game_tick(&mut ScriptCtx {
@@ -425,8 +412,6 @@ fn dispatch_seat_answer(
             *wrote = true;
         }
     } else {
-        // Poll only the answered consumers, then publish what
-        // the poll produced as one page and one seat dispatch.
         #[cfg(feature = "js")]
         if slot.on_seat_answer(ctx) {
             let carried = slot.seat_answer_seq();
@@ -463,11 +448,6 @@ pub(super) fn step_guardian_fight_child(
     host_results_dirty: bool,
     wrote: &mut bool,
 ) -> bool {
-    // The Guardian's Fight child (design V11D 4.2, step 5). It steps on the
-    // fresh snapshot under the Guardian's own hold, only for the token the
-    // Guardian published this frame, and never inside a card's tick. Its
-    // rows go out through the one dispatch below, and the walk out of a
-    // fight that handed over goes through its upkeep guard first.
     let Some((token, online)) = frame.service_arm.and_then(|arm| arm.fight.open()) else {
         return false;
     };

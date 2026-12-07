@@ -3,17 +3,6 @@
 
 use std::sync::Mutex;
 
-// Test lock order, outermost first. Taking an earlier lock while this thread
-// holds a later one panics in tests instead of deadlocking another test:
-//   1. `crate::IMGUI_CTX_TEST_GUARD` (`test_support::imgui_context_guard`)
-//   2. `FLAGS_TEST_LOCK` (`lock_nav_statics`; reentrant)
-//   3. the picker nav data mutexes (`PACK`, `FLAGS`, `BOUND_NAV_FLAGS`,
-//      `REACH`, `REACH_BINDING`, `FLOOD_CACHE`, `FLOOD_REPORT`, `ROUTE_TILES`),
-//      always taken through `lock_data`.
-// A holder of a data mutex that goes on to call a nav-locking API must take
-// `lock_nav_statics` first (see `lock_route_path`). Production keeps only the
-// data mutexes; the nav lock and the order checks compile away.
-
 /// Serialize tests (and cfg(test) mutators) touching process-static picker nav state.
 /// Reentrant, so tests may hold it across ensure/drop while the APIs also lock it.
 #[cfg(test)]

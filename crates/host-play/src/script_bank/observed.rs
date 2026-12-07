@@ -81,8 +81,6 @@ pub(crate) fn dispatch_observed_bank_op(
     let generation = snapshot.bank_session_generation();
     match req {
         InteractReq::Deposit { name, id } => {
-            // A selected id names exactly one bank-side item type; a noted
-            // stack and the unnoted food of the same name differ by id.
             let item = item_by_name(snapshot.bank_side(), obj_names, name, *id)?;
             let op = ops::all_op_in(&item.actions)?;
             let before_count = counted(snapshot.bank_side(), item.def.id);

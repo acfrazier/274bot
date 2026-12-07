@@ -39,9 +39,6 @@ fn walk_verb(step: &Value, kind: &str) -> Option<InteractReq> {
             allow_prereq_dialogue: None,
             allow_quest_start: None,
         }),
-        // Native-only loc approach requires Sherlock's `Reach` action. The
-        // compatibility verb path has no such handoff, so reject rather than
-        // silently degrading to a radius walk that may stop at a blocked side.
         "walk-near" if step.get("loc_id").is_none() => Some(InteractReq::WalkNear {
             x: i32_field(step, "x")?,
             z: i32_field(step, "z")?,

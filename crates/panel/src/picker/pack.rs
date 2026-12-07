@@ -22,10 +22,8 @@ pub fn set_pack(world: Option<Arc<NavWorld>>) {
     *lock_data(&PACK) = world;
     drop_flags_sidecar();
     clear_reach_cache();
-    // Map-owned flood leases clear here and on WalkTo close via release_map_leases.
     release_map_leases();
     if detaching {
-        // Session/pack teardown must not leak the process-static bundled reach Arc.
         unbind_reach();
     }
 }

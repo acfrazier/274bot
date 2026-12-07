@@ -19,7 +19,6 @@ struct CastNpcRun {
 
 #[derive(Default)]
 pub(super) struct CastNpcSeat {
-    // Keep this family's large live state out of every otherwise idle API seat.
     active: Option<Box<CastNpcRun>>,
     values: Vec<(RequestId, Vec<u8>)>,
 }

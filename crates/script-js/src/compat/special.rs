@@ -43,7 +43,6 @@ impl Family for Special {
     fn step(&mut self, _cx: &mut Cx<'_>) -> Step<bool> {
         let armed =
             observed::with(|scene| armed_observation(scene, self.armed_varp, self.armed_value));
-        // An unposted varp keeps the transition pending within its bound.
         if armed == Some(self.target_armed) {
             return Step::Done(true);
         }
@@ -68,8 +67,6 @@ impl Special {
         let armed = observed::with(|scene| {
             armed_observation(scene, controls.armed_varp, controls.armed_value)
         });
-        // The frozen `Special.armed()` reads a posted varp: an unposted one
-        // is a missing fact, not a false.
         let armed = armed.ok_or_else(|| Begin::Refuse("missing special attack varp".into()))?;
         if armed == target_armed {
             return Ok(Begin::Done(true));

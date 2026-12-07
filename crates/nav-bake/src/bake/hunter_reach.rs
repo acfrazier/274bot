@@ -70,7 +70,6 @@ fn npc_step_ok(
     if size == 1 {
         return single_step_open(flag, x, z, dx, dz, strategy);
     }
-    // Sizes 2 and up: the engine's size-2 cases equal this general form.
     match (dx, dz) {
         (0, -1) => {
             open(x, z - 1, SOUTH_WEST)
@@ -369,8 +368,6 @@ fn member_mask(scan: &ReachScan<'_>, zone: &Zone, reach: MobileReach) -> Vec<boo
     let mut member = vec![false; width * (zone.max_z - zone.min_z + 1) as usize];
     for z in zone.min_z..=zone.max_z {
         for x in zone.min_x..=zone.max_x {
-            // HuntIterator acquires through a clear hunt ray even where no
-            // attack is possible. Pursuit can reach attack tiles later.
             let acquired = (z - hunt..=z + hunt)
                 .any(|npc_z| hunt_row_acquires(scan, reach, x, z, hunt, npc_z));
             member[(z - zone.min_z) as usize * width + (x - zone.min_x) as usize] = acquired;
@@ -441,7 +438,6 @@ pub(super) fn append_mobile_reach_carves(
         .map_err(|_| crate::GenerationError::ZoneCarveIndexOverflow { index })?;
     let level = i32::from(zone.level);
     let width = (zone.max_x - zone.min_x + 1) as usize;
-    // (min_x, max_x, carve position) of the runs that end on the previous row.
     let mut open_runs: Vec<(i32, i32, usize)> = Vec::new();
     for z in zone.min_z..=zone.max_z {
         let row = &member[(z - zone.min_z) as usize * width..][..width];

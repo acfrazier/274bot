@@ -69,10 +69,6 @@ impl FlaxSlotRecord {
         };
         let (contributing_generation, contributing_floor) =
             self.contributing_packet(my_generation, their_generation);
-        // Empty container packets can precede modal-open. Only the side that
-        // contributes items must advance after that floor; an unchanged empty
-        // counteroffer contributes no delivery credit. Positive counteroffers
-        // and stale contributing contents remain refused.
         if contributing_generation <= contributing_floor.unwrap_or(0)
             || my_generation < self.episode_offer_my_inventory_floor.unwrap_or(0)
             || their_generation < self.episode_offer_their_inventory_floor.unwrap_or(0)

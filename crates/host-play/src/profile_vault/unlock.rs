@@ -25,7 +25,6 @@ pub fn unlock(
         }
         Err(error) => return Err(error.into()),
     };
-    // Refuse a wrong passphrase or older format before opening saved state.
     let (key, opened) = vault::authenticate(&bytes, passphrase)?;
     drop(bytes);
     let Opened::Sealed {

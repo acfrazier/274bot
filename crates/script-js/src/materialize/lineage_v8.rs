@@ -182,7 +182,6 @@ pub(crate) fn read_lineage(scope: &mut v8::PinScope) -> Lineage {
     let Ok(mapping) = v8::Local::<v8::Object>::try_from(current) else {
         return Lineage::Foreign;
     };
-    // A foreign Proxy can run traps when the lineage symbol is inspected.
     if mapping.is_proxy() {
         return Lineage::Foreign;
     }

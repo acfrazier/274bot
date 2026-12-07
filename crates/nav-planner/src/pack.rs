@@ -391,8 +391,6 @@ fn checked_grid_cells(width: usize, height: usize) -> Result<usize, PackError> {
 
 fn read_grid_doors<R: PackRead>(r: &mut R) -> Result<Vec<DoorEdge>, PackError> {
     let n_doors = read_u32(r)? as usize;
-    // Cap the preallocation at what the remaining bytes can hold; the reads
-    // themselves still fail with Truncated past the real end.
     let remaining = r.remaining();
     let mut doors = Vec::with_capacity(n_doors.min(remaining / DOOR_BYTES));
     for _ in 0..n_doors {

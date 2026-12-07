@@ -628,12 +628,7 @@ fn boot_inputs(
     let mut pending_nav_members = HashMap::new();
     apply_walk_permissions_to_nav(&mut ui.nav, walk_permissions, &mut pending_nav_members);
 
-    // Loaded now through the service. A file it refused leaves the form
-    // empty with the reason, which the Loadouts window shows as its status.
     let loadouts = LoadoutForm::operator_of(core);
-    // A missing catalogue-reference source is a first run; a refused or
-    // corrupt source is said out loud (and nothing is saved over it):
-    // logged once and shown on the banner by `follow_core_preferences`.
     if let Some(error) = library_error {
         core.report_library_error(error);
     }

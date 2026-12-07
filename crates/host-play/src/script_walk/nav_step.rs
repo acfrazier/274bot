@@ -44,21 +44,13 @@ pub(crate) fn step_nav_bot<D: Driver>(
     reach: impl FnOnce() -> Arc<api::query::ReachQueryView>,
 ) {
     if step_pre_follow_guards(driver, &cx) || cx.hold {
-        // The random-event freeze: the follow is not stepped while the
-        // guardian holds the slot, and the armed route stays latched so it
-        // resumes when the hold lifts. BankBudget steps freeze the same way.
         return;
     }
     if step_disconnected_or_bank_fetch(driver, &cx) {
         return;
     }
-    // Resolve arrival before the follow lock: the reach view lives behind
-    // the script slot, and the slot locks before navs, never after.
     let armed = read_armed_route(&cx);
     let arrival = evaluate_route_arrival(&cx, &armed, reach);
-    // Refresh newly observable geometry, or a vanished footprint whose old
-    // stand no longer satisfies tile arrival. An unchanged estimate never
-    // restarts its worker.
     let suppress_follow = if arrival.invalid_endpoint {
         let mut refresh = None;
         match prepare_endpoint_refresh(&cx, &armed, &mut refresh) {
@@ -134,8 +126,6 @@ fn finish_walk_cleanup<D: Driver>(
     bot: &mut NavBot,
 ) -> bool {
     finish_walk_guard(driver, cx.snapshot, bot, Some(cx.name));
-    // Only the first pacing window defers navigation. Cleanup
-    // may watch one off retry while later follow/bank work runs.
     if !bot
         .walk_guard_off
         .as_ref()
@@ -161,8 +151,6 @@ pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
         let mut all = lock_navs(cx.navs);
         if let Some(bot) = all.get_mut(cx.name) {
             record_walk_no_progress(cx.name, bot, cx.here, cx.snapshot.tick(), None);
-            // A missing player cannot open/withdraw/wear; abort the latched
-            // non-Walk step so disconnect does not hang with follow frozen.
             if bank_fetch_freezes_follow(bot) {
                 abort_bank_fetch(bot, "no player tile (disconnected)");
             }
@@ -193,9 +181,6 @@ pub(super) fn step_disconnected_or_bank_fetch<D: Driver>(
                 cx.here,
                 cx.map_members,
             );
-            // Freeze follow for Open / Withdraw / Withdraw-X / Wear /
-            // Close. Walk with a stand sub-route armed falls through
-            // to Traveller::follow — never final_route mid-session.
             if bank_fetch_freezes_follow(bot) {
                 record_walk_no_progress(
                     cx.name,
@@ -307,8 +292,6 @@ pub(super) fn prepare_endpoint_refresh(
         };
     }
     if bot.route_work_pending() || cx.world.is_none() {
-        // A stale route cannot settle while route work is pending,
-        // or before a world is available to refresh it.
         return EndpointRefreshOutcome::Ready {
             suppress_follow: true,
         };
@@ -336,8 +319,6 @@ pub(super) fn prepare_endpoint_refresh(
             bot.admission.as_deref(),
         ),
     });
-    // Keep the live owner and request correlation; only the old
-    // endpoint and its Traveller run are replaced by route work.
     bot.traveller.clear();
     bot.clear_route();
     EndpointRefreshOutcome::Ready {

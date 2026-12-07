@@ -101,8 +101,6 @@ impl<Io> OperatorSession<Io> {
         }
         let stage = match self.set_world_preference(name, WorldChoice::World(world)) {
             Applied::Operation(op) => SwitchStage::Saving(op),
-            // The saved world already is `world` (the bot is elsewhere
-            // after a world error or an automatic choice): relog at once.
             Applied::Done => SwitchStage::Relogging(None),
             refused => return refused,
         };
@@ -161,8 +159,6 @@ impl<Io> OperatorSession<Io> {
             .report(switch.request)
             .and_then(|report| report.member(switch.subject))
             .is_some_and(|member| member.pending().is_some());
-        // A later Log in, Log out or Remove settled it (superseded or
-        // retired): nothing more is posted.
         if !pending {
             return false;
         }
@@ -203,8 +199,6 @@ impl<Io> OperatorSession<Io> {
             );
             return false;
         }
-        // The bot may have left the game while the save was
-        // written: its next login uses the saved world.
         let row = self
             .fleet_view()
             .rows()
@@ -275,14 +269,6 @@ impl<Io> OperatorSession<Io> {
             ));
         }
         if !arm.login_wanted() && arm.session_key().is_none_or(|key| Some(key) == previous) {
-            // No login is owed and no new session began. A command the book
-            // posted (Log in, Log out, Relog now, another switch) settled the
-            // member when its post was recorded, so the login was withdrawn
-            // by the slot's latch or by a row posted outside the book (the
-            // logout Remove posts first): name the latch, as the book does
-            // (`CommandBook::withdrawn_words`), or say only "cancelled"
-            // when there is none. (A new session that is not ready yet owes
-            // no login either; it settles above once ready.)
             let latch = arm.login_latch_reason().map(|reason| match reason {
                 LoginLatchReason::OperatorLogout => ParkReason::OperatorLogout,
                 LoginLatchReason::PersistedLogout => ParkReason::PersistedLogout,
@@ -301,9 +287,6 @@ impl<Io> OperatorSession<Io> {
     /// admitted on). The book is asked first, so a refused member never
     /// reaches the slot's mailbox.
     fn post_world_switch(&mut self, switch: &mut WorldSwitch) -> bool {
-        // No arm: the slot was stopped, removed or reaped, or play closed.
-        // No detail: the result reads "the session or slot it was for
-        // ended", which holds for each.
         let Some(arm) = self.play.as_ref().and_then(|play| play.arm(&switch.name)) else {
             self.settle_switch(
                 switch,
@@ -318,8 +301,6 @@ impl<Io> OperatorSession<Io> {
             .may_post(switch.request, switch.subject, arm.slot())
             .is_err()
         {
-            // The slot was replaced since admission: this lifetime is not
-            // the one the command was for.
             self.settle_switch(
                 switch,
                 Settlement::Cancelled(Cancellation::ScopeInvalidated),
@@ -328,8 +309,6 @@ impl<Io> OperatorSession<Io> {
             return false;
         }
         let previous = arm.session_key();
-        // `None` only for a closed mailbox: the slot's lifetime ended
-        // (Remove, stop or shutdown came first).
         let Some(receipt) = arm.post_intent(Intent::SwitchWorld(switch.world)) else {
             self.settle_switch(
                 switch,
@@ -338,8 +317,6 @@ impl<Io> OperatorSession<Io> {
             );
             return false;
         };
-        // Supersedes the member's older pending Log in / Log out / Relog.
-        // The book allowed this post just above, so it records it.
         let recorded =
             self.commands
                 .book

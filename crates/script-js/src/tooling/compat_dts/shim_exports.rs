@@ -113,7 +113,6 @@ fn members_export(name: &str, members: Vec<Member>) -> CompatExport {
 }
 
 fn member_value_export(name: &str, member: &MemberExpr) -> CompatExport {
-    // `export const LoopingBot = globalThis.LoopingBot`
     if let (Expr::Ident(obj), MemberProp::Ident(prop)) = (member.obj.as_ref(), &member.prop) {
         if obj.sym.as_ref() == "globalThis" {
             return CompatExport::Value {

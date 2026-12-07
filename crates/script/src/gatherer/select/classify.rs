@@ -75,8 +75,6 @@ pub(super) fn classify_fishing_placement(
     let Some(bounds) = movement_bounds(spot) else {
         return PlacementClass::Absent;
     };
-    // Live actors were considered first. An exclusion or hazard in the
-    // observed part of a moving spot's envelope says nothing about the rest.
     if !region_loaded(bounds, world) || !region_visible(bounds, here) {
         return PlacementClass::Unloaded;
     }

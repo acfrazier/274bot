@@ -4,9 +4,6 @@
 
 use crate::materialize::callback_v8::{self, Throw};
 
-// An interact row has a bounded wire shape (walk avoids are the deepest
-// valid value). Refuse unexpected deep or broad object graphs, including
-// cycles, instead of keeping a mutable reference in the queued row.
 const MAX_INTERACT_SNAPSHOT_DEPTH: usize = 8;
 const MAX_INTERACT_SNAPSHOT_ITEMS: u32 = 1024;
 

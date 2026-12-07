@@ -501,7 +501,6 @@ fn apply_mode_change(styles: &mut HunterAttackStyles, raw_mode: String) {
     if let Some(style) = hunter_attack_style(&mode) {
         styles.include(style);
     } else if !mode.is_empty() && !is_script_identifier(&mode) {
-        // An unresolved expression can select either attack mode.
         styles.melee = true;
         styles.ap = true;
     }

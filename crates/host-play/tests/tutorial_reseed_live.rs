@@ -129,8 +129,6 @@ fn live_tutorial_reseed_wields_bow() {
         |s| s.ingame() && s.attached() && s.scene_state() == 2 && s.tile().is_some(),
     );
 
-    // Fresh accounts need the off-island tutorial skip and a cold
-    // logout/login before the inventory side tab binds.
     let island_tile = snapshot.tile();
     interact::mainland_hop(&mut client);
     assert!(interact::cheat(&mut client, "getvar tutorial").is_sent());
@@ -173,9 +171,6 @@ fn live_tutorial_reseed_wields_bow() {
         |s| s.ingame() && s.attached() && s.scene_state() == 2 && inventory_tab_available(s),
     );
 
-    // Shared post-relog reseed with a fresh same-session confirm. The
-    // baseline is captured after the relog session is ready and before the
-    // reseed send, so a pre-relog line cannot satisfy the wait.
     let baseline = scenario::tutorial::chat_baseline(&snapshot);
     let reseed = scenario::tutorial::PostRelogTutorial::new(baseline);
     reseed.send_reseed(&mut client);
@@ -202,7 +197,6 @@ fn live_tutorial_reseed_wields_bow() {
         thread::sleep(Duration::from_millis(20));
     }
 
-    // Wield a requirement-free shortbow and prove the bow combat tab binds.
     assert!(interact::cheat(&mut client, "give shortbow 1").is_sent());
     wait_for(
         &mut client,

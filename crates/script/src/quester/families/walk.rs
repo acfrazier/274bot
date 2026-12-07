@@ -223,8 +223,6 @@ impl StepRun for WalkRun {
         let handle = match self.handle.as_mut() {
             Some(handle) => handle,
             None => {
-                // A failed attempt was judged recoverable: the episode sends the next one on a
-                // later observed tick.
                 let request = self.plan.request(cx.required_after);
                 let begun =
                     std::task::ready!(begin_approach_walk(&mut self.recovery, request, cx))?;

@@ -132,8 +132,6 @@ pub struct QuestPathRow {
 impl From<ProgressPage> for serde_json::Value {
     fn from(page: ProgressPage) -> Self {
         match page {
-            // Reading is only an internal host acknowledgment, never a public
-            // terminal result. Null prevents it from masquerading as one.
             ProgressPage::Reading { .. } => Self::Null,
             ProgressPage::Done { token, row } => serde_json::json!({
                 "end": "done",

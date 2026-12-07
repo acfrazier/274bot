@@ -203,7 +203,6 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
     );
     let dir = std::env::temp_dir().join(format!("274bot-command-alloc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("test directory");
-    // Hermetic: no world pack from the operator's home (see memory_notice.rs).
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let play = host_play::run_with_io(
         &PlayOptions {
@@ -249,7 +248,6 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
             &mut surface,
         )
         .expect("select");
-    // A fresh channel, so its send numbers match the calibration's.
     let (sender, probe) = InputSender::probe();
     surface.desk.set_input_sender(Some(sender));
 
@@ -273,7 +271,6 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
             )),
             "the input was delivered"
         );
-        // The probe's channel is the only receiver; drain so it stays bounded.
         while probe.try_recv().is_ok() {}
     };
     for _ in 0..WARM_UP {

@@ -94,8 +94,6 @@ impl NavBot {
     pub(crate) fn mark_walk_outcome_posted(&mut self, posted_seq: u64) {
         if self.walk_outcome_seq == posted_seq {
             self.walk_live_refusal_id = 0;
-            // The final crossing can arrive on the same tick as the terminal
-            // outcome. Keep it until the matching snapshot is accepted.
             if self
                 .door_crossing
                 .as_ref()
@@ -185,8 +183,6 @@ impl NavBot {
         self.walk_outcome_level = to.level;
         self.walk_outcome_radius = radius;
         self.walk_outcome_allow_teleports = allow_teleports;
-        // A failure raised here names no short: only the strict find's own
-        // diagnosis attaches a shopping list, and it lands after this.
         self.native_walk_blocked = None;
         self.walk_outcome_detail = None;
         self.walk_missing_carry.clear();
@@ -233,15 +229,11 @@ impl NavBot {
         self.walk_outcome_radius = radius;
         self.walk_outcome_allow_teleports = allow_teleports;
         self.native_walk_blocked = None;
-        // The request arm clears stale detail. Keep this route's host detail
-        // for its correlated terminal receipt.
         self.walk_missing_carry.clear();
         self.walk_live_refusal_id = 0;
     }
 
     pub(crate) fn clear_walk_outcome(&mut self) {
-        // AbortWalk releases the current operation, not the script run:
-        // preserve its published UserInput terminal until an isolate sees it.
         if self.walk_outcome_cancel_reason == script::native::WalkCancelReason::UserInput {
             return;
         }
@@ -265,8 +257,6 @@ impl NavBot {
         self.walk_outcome_detail = None;
         self.walk_live_refusal_id = 0;
         self.walk_outcome_cancel_reason = script::native::WalkCancelReason::None;
-        // The family posts a present empty vector: a routed outcome names no
-        // short, and the clear is never omitted.
         self.walk_missing_carry.clear();
     }
 
@@ -295,7 +285,6 @@ impl NavBot {
     pub(crate) fn cancel_for_manual_input(&mut self) {
         let current = self
             .requested_route
-            // A live outer family may outlast an already-settled route leg.
             .filter(|_| {
                 self.walk_request_id != 0 && self.walk_outcome_request_id != self.walk_request_id
             })
@@ -361,8 +350,6 @@ impl NavBot {
             self,
             script::native::WalkEnd::UserInput,
         );
-        // Route-less walking families still advance the dispatch fence, but
-        // cannot manufacture a correlated receipt for legacy request id zero.
         self.bump_walk_outcome_seq();
         self.manual_takeover_watermark = self.walk_outcome_seq;
         if let Some((request_id, to, radius, teleports, generation)) =
@@ -379,8 +366,6 @@ impl NavBot {
             self.walk_outcome_level = to.level;
             self.walk_outcome_radius = radius;
             self.walk_outcome_allow_teleports = teleports;
-            // Native terminals travel directly to their typed owner; this
-            // isolate-only guard has no compiled-slot release path.
             self.walk_live_refusal_id = if native_owner { 0 } else { request_id };
         }
         self.manual_walk_cancelled_detail = true;
@@ -497,9 +482,6 @@ fn gate_refusal_observation(
 /// its last refusal, and any other failure names its outcome.
 fn native_follow_detail(outcome: &nav_executor::TravelOutcome) -> Option<Arc<str>> {
     match outcome {
-        // The typed stall keeps its fields in the receipt; a refused
-        // agility crossing names that refusal in the detail, which the
-        // receipt prefers.
         nav_executor::TravelOutcome::Stalled {
             at,
             aiming,

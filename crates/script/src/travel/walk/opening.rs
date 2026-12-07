@@ -142,7 +142,6 @@ impl WalkOpening {
                 .push_back("walk interrupted by a runtime event — yielding to the runtime".into());
             return Some(false);
         }
-        // The arrival page can also carry the crossing that finished this segment.
         if host.has(LOG) {
             self.queue_measured_crossing();
         }
@@ -395,7 +394,6 @@ impl DirectWalk {
         if interrupted(host) {
             return Start::Done(false);
         }
-        // `while (performance.now() < deadline)` never runs a zero bound.
         if args.timeout_ms == 0 {
             return Start::Done(false);
         }

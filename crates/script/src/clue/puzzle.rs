@@ -106,16 +106,9 @@ impl ClueRuntime {
         observed_tick: Option<u64>,
     ) -> Value {
         if self.puzzle.as_ref().is_some_and(|puzzle| puzzle.latch) {
-            // The arm's own latch guard: the `Steady` dispatch above already
-            // falls through to `steady()` once the latch is set, so this is
-            // never the re-talk — it only keeps this arm from opening or
-            // closing a board it is done with while the step stays held.
             return self.emit("wait");
         }
         let Some((page, live)) = Self::posted_live(pages, selected) else {
-            // No posted board page, or no live board read from one: the frozen
-            // `boardNow()` cannot read one either, so the held box is opened
-            // again — or the attempt is over — exactly as a closed board is.
             return self.puzzle_closed(box_id, name);
         };
         {
@@ -123,13 +116,9 @@ impl ClueRuntime {
             state.opened = true;
         }
         if self.puzzle.as_ref().is_some_and(|puzzle| puzzle.closing) {
-            // The one close is out and this call's board is still posted.
             return self.puzzle_closing();
         }
         if clue_puzzle::is_puzzle_solved(&live) {
-            // The frozen `isPuzzleSolved` read over the reconstructed board:
-            // never the posted row count and never the board generation, which
-            // only says whether this page is the session in hand.
             return self.puzzle_close();
         }
         if let Some(early) = self.settle_outstanding(&live, observed_tick) {
@@ -155,9 +144,6 @@ impl ClueRuntime {
     fn settle_outstanding(&mut self, live: &Board, observed_tick: Option<u64>) -> Option<Value> {
         let outstanding = self.puzzle.as_ref().and_then(|puzzle| puzzle.want)?;
         if *live == outstanding {
-            // Landed: the live board is the one the click was expected to
-            // produce, so the frozen loop's own counters advance and this
-            // call plans again from that board.
             if let Some(state) = self.puzzle.as_mut() {
                 state.want = None;
                 state.moved += 1;
@@ -165,12 +151,8 @@ impl ClueRuntime {
             }
             None
         } else if self.clock.bound_reached() {
-            // The settle bound ran out with the board unmoved: the click
-            // was refused or the engine dropped the stale slot.
             Some(self.puzzle_stall(observed_tick))
         } else {
-            // Sent is not observed: wait, and read the board again next
-            // call rather than replaying anything.
             Some(self.emit("wait"))
         }
     }
@@ -190,24 +172,15 @@ impl ClueRuntime {
             .map(|puzzle| (puzzle.moved, puzzle.stall))
             .unwrap_or_default();
         if moved >= MAX_MOVES || stall >= STALL_LIMIT {
-            // The frozen loop's own condition, read before the next plan.
             return self.puzzle_close();
         }
         let Some(slot) = Self::next_slot(&live) else {
-            // Unsolvable as read: a mixed picture set, a plan that does not
-            // converge. The frozen branch retries from a fresh read and counts
-            // a refusal.
             return self.puzzle_stall(observed_tick);
         };
-        // The posted row the click rides: its own id, the slot it sits in and
-        // the posted component, with this call's board generation. A slot the
-        // page did not post a piece on is the frozen `clickPiece` refusal.
         let Some(row) = page.rows.iter().find(|row| row.slot == slot as i32) else {
             return self.puzzle_stall(observed_tick);
         };
         let Some(generation) = page.generation else {
-            // The page did not post the board's session: no click is sent on
-            // an invented one, and the identity the host checks stays whole.
             return self.emit("wait");
         };
         let mut want = live;
@@ -244,25 +217,15 @@ impl ClueRuntime {
             (state.opened, state.closing)
         };
         if closing {
-            // The one close is already out and this call's page posts no
-            // readable board — the shape the landed close itself leaves, or a
-            // board that followed it away.
             return self.puzzle_closing();
         }
         if opened {
-            // A live board went unreadable mid-solve with no close out yet: the
-            // modal the Open landed on may still be up, so the attempt exits
-            // through the close rather than latching with the modal open.
             return self.puzzle_close();
         }
         if self.clock.deadline.is_none() {
-            // The first Open of this attempt arms the frozen window; the
-            // repeats are page-driven and do not extend it.
             self.clock.arm(OPEN_WAIT_MS);
         }
         if self.clock.bound_reached() {
-            // `puzzle box did not open`: the attempt ends without a close,
-            // because no board was ever opened.
             if let Some(state) = self.puzzle.as_mut() {
                 state.latch = true;
             }

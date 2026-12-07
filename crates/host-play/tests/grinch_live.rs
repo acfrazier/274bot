@@ -281,8 +281,6 @@ mod return_boundary {
                     }
                 }
                 Prep::Ready => {
-                    // Refill only during an already active return, before it
-                    // reaches Start. The script remains running throughout.
                     if self.returning
                         && self.refills < 2
                         && self.banked >= (self.refills + 1) * 28

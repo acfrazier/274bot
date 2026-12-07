@@ -84,20 +84,11 @@ pub(crate) fn nav_shantay_scenario() -> Scenario {
                 kind: StepKind::Perform {
                     send: Box::new(|c, _| {
                         cheat(c, "~clearinv");
-                        // The gated branch shows its first-crossing
-                        // disclaimer dialog (three mesboxes + a "Go into
-                        // Desert?" choice) when the player lacks the
-                        // disclaimer item — give the disclaimer the script
-                        // hands out after any prior crossing so the branch
-                        // goes straight to the pass-handover chat the
-                        // traveller drives for the loc-4031 hop.
                         cheat(c, "give thshantaydisc 1");
                         cheat(c, "give shantay_pass 1");
                         true
                     }),
                 },
-                // Wait for the pass to land so the following Walk's
-                // WorldState can prove its consumed-item requirement.
                 wait: Wait {
                     arm: Proof::Item {
                         name: "Shantay pass",
@@ -120,13 +111,6 @@ pub(crate) fn nav_shantay_scenario() -> Scenario {
                     budget_ticks: 600,
                 },
             },
-            // This scenario's Never routing overlay refuses the desert walk
-            // for the new level-3 account: Ugthanki (L42) and Desert Wolves
-            // (L27) hunt (`desert.npc` `huntmode=cowardly`,
-            // `check_nottoostrong=outside_wilderness`) players up to combat
-            // 84 and 54. Seed the account's own melee stats to 99 (combat
-            // 113), so neither can hunt it and the route is safe under the
-            // overlay, then drain the level-up dialogs.
             Step {
                 name: "set melee stats to 99 so the desert hunters ignore the account",
                 kind: StepKind::Perform {
@@ -186,9 +170,6 @@ pub(crate) fn nav_shantay_scenario() -> Scenario {
                     budget_ticks: 120,
                 },
             },
-            // The upstream fixture check before the walk: the toll coins are in
-            // the backpack. ItemId is a lower bound (>= 10); the cleared
-            // inventory and worn slots are the fixture's exact-stack part.
             Step {
                 name: "the backpack holds the 10 toll coins before the walk",
                 kind: StepKind::Perform {

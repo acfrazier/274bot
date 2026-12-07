@@ -2,9 +2,6 @@
 //! lanes, the fall into a pit and the climb out.
 use super::*;
 
-// ---------------------------------------------------------------------------
-// The step.
-
 pub(super) struct Plan {
     pub(super) arrival: WorldTile,
     pub(super) hand_holds_id: i32,
@@ -365,8 +362,6 @@ impl Run {
                 );
             }
             _ => {
-                // A tile the route proved safe trapped: the stored route is
-                // not this player's route any more.
                 memory.clear_route();
                 api::host_log!(
                     api::hostlog::Category::ScriptTrace,
@@ -546,8 +541,6 @@ impl Run {
                 "Underground Pass grid: {CLIMB_ATTEMPTS} climbs did not leave the pit"
             ))));
         }
-        // The player stands on one of the four hand holds
-        // (`0_37_149_27_23` plus 0 or 1 on x and z, `:94`).
         let args = ClimbClickArgs {
             x: here.x,
             z: here.z,
@@ -564,8 +557,6 @@ impl Run {
                 };
                 Poll::Pending
             }
-            // Another action or this tick's event allowance holds
-            // the slot: try again next tick.
             Err(ActionError::Busy | ActionError::BudgetExhausted) => Poll::Pending,
             Err(error) => Poll::Ready(Err(error)),
         }
@@ -600,9 +591,6 @@ impl Run {
                 };
                 Poll::Pending
             }
-            // The host dropped or refused the click (the scene may
-            // still be loading after the fall): the same click is
-            // tried again next tick, within the attempt bound.
             Poll::Ready(Err(ActionError::Failed(_))) => {
                 self.click = None;
                 self.phase = Phase::Climb {
@@ -662,7 +650,6 @@ impl Run {
             return self.held_result(cx, tick, held);
         }
         let advanced = self.advance(cx, tick);
-        // A route learned this tick is sent this tick.
         self.store.pump(cx.tick.state, tick, &self.memory);
         match advanced {
             Poll::Ready(result) if !self.store.settled() => {

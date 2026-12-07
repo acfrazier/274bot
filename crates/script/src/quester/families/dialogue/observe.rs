@@ -24,12 +24,9 @@ pub(in crate::quester::families) struct ChatObs<'a> {
     pub(super) in_combat: bool,
     pub(super) attacker_evidence: bool,
 }
-// 56 B measured on 0cd550dfa (+8 B headroom): borrowed poll observations.
 const _: () = assert!(std::mem::size_of::<ChatObs<'static>>() <= 64);
 
 impl ChatObs<'_> {
-    // A newer snapshot is not an acknowledgement; the page must change. Fingerprinting avoids
-    // copying each page.
     pub(super) fn page_fingerprint(&self) -> u64 {
         chat_page_fingerprint(
             self.texts,
@@ -58,7 +55,6 @@ pub(in crate::quester::families) struct MainObs<'a> {
     pub(super) in_combat: bool,
     pub(super) attacker_evidence: bool,
 }
-// 80 B measured on 0cd550dfa (+16 B headroom): borrowed Main-surface observations.
 const _: () = assert!(std::mem::size_of::<MainObs<'static>>() <= 96);
 
 impl MainObs<'_> {
@@ -215,8 +211,6 @@ pub(in crate::quester::families) fn tick_stamp(tick: u64) -> u32 {
 
 pub(in crate::quester::families) fn combat_attacker_evidence(cx: &ActionContext<'_>) -> bool {
     let snapshot = cx.snapshot();
-    // The slot-owned local target is only a face entity, not a hit source, and can be stale after
-    // a teleport; it counts only while the actor it names is in the rebuilt scene.
     let slot_target = slot_target_live(snapshot);
     let Some(local_index) = snapshot
         .local_player()

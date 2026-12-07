@@ -484,7 +484,6 @@ fn run_cell(variant: Variant) {
     let _ = api::hostlog::install_sink(&SLOT_LOG);
     let template = SharedClientTemplate::load(Arc::clone(&profile)).expect("client template");
     let seed_ready: fn(&GameSnapshot) -> bool = match variant {
-        // Bank seeds are not visible in the pack.
         Variant::Banked => |_| true,
         Variant::StaleHint => rod_held,
     };
@@ -781,7 +780,6 @@ fn status_transitions_accept_run_tagged_gatherer_lines() {
 #[test]
 fn status_transitions_reject_unrelated_and_malformed_lines() {
     let lines = [
-        // The retired untagged shape: the formatter no longer writes it.
         "native Gatherer phase=working failure=none last_event=bank trip due",
         "native Quester run=1 phase=working failure=none last_event=bank trip due",
         "script: native Gatherer run=1 phase=working failure=none last_event=bank trip due",
@@ -912,7 +910,6 @@ fn blocked_park_with_open_bank_keeps_observing() {
     for variant in [Variant::Banked, Variant::StaleHint] {
         let mut trace = valid_trace(variant);
         trace.final_bank_open = Some(true);
-        // The first-Blocked verdict would reject this early sample.
         assert!(verdict(variant, &trace).is_err());
         assert_eq!(blocked_verdict(variant, &trace), None);
     }

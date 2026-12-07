@@ -20,8 +20,6 @@ use nav_planner::world::NavWorld;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-// The frozen T1.2 policy gives the complete Route family 192 MiB. An isolated
-// arrival phase cannot exceed that complete-job reservation.
 const ROUTE_CAP_BYTES: usize = 192 * 1024 * 1024;
 const SQ_BLOCKED: i32 = CollisionFlag::SQ_BLOCKED;
 

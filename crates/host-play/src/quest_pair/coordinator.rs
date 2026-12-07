@@ -153,7 +153,6 @@ impl QuestPairCoordinator {
                 return true;
             }
             if let Some(id) = entry.lease {
-                // A bounded phase has at most two account entries.
                 retired[count] = id;
                 count += 1;
             }
@@ -208,7 +207,6 @@ impl QuestPairCoordinator {
             };
             entry.lease = None;
             if lease.joined[side].is_some() {
-                // Reservation alone does not make the peer part of this attempt.
                 entry.cancelled = Some(error.clone());
                 entry.admission_wait = false;
             }
@@ -356,7 +354,6 @@ impl QuestPairCoordinator {
                 && binding.protocol == request.plan.protocol
                 && binding.digest == request.plan.digest
         }) {
-            // An earlier queue row is not a participant in this phase.
             state
                 .entries
                 .get_mut(account)

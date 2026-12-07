@@ -32,7 +32,6 @@ pub(crate) struct TalkArgs {
     #[serde(default)]
     pub(super) anchor: Option<AnchorArg>,
     /// Maximum NPC interaction distance; 0 or omitted means 1 tile.
-    // The anchor gate measures this leash from the player to the anchor.
     #[serde(default)]
     pub(super) leash: u16,
     /// Text fragments to prefer, checked in the given order.
@@ -129,8 +128,6 @@ fn talk_target(
         .npc_by_config(&npc)
         .ok_or_else(|| CompileError::code("unresolved-npc").with_detail(npc.as_str()))?;
     let id = row.id;
-    // 377 multinpc roots have no static name but may declare operations; require Talk-to
-    // there and observe the current form in nearest_talk (a leaf's capabilities can be null).
     let observed_menu = cx.selected.revision() == 377 && row.display.is_none();
     if !observed_menu || !row.ops.is_empty() {
         offered(&row.ops, "Talk-to")?;
@@ -203,8 +200,6 @@ pub(super) struct TalkRun {
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     pub(super) open_page: bool,
 }
-// Dialogue, its last-send receipt, PrereqWalk and the walk recovery episode remain inline.
-// Measured 1040 B with combat interruption, plus 32 B headroom.
 const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 1072) as usize];
 impl TalkRun {
     /// The anchor walk in flight, if any: `Some` while it is pending or when it ends the pass.
@@ -244,8 +239,6 @@ impl TalkRun {
                 .local_player()
                 .map(|player| player.value.player.network);
             let near = here.is_some_and(|here| reach::within(here, tile, i32::from(self.leash)));
-            // The anchor gates the player's approach, not NPC identity:
-            // a visible same-type NPC may serve this talk from elsewhere.
             let locally_reachable = !near
                 && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
                     if dialogue::locally_reachable(&cx.tick.cx, *id));
@@ -279,7 +272,6 @@ impl TalkRun {
         };
         self.dialogue = Some(handle);
         self.started = true;
-        // Talk-to spent the event; an adopted live page drives now.
         if cx.tick.cx.may_continue_this_tick() {
             None
         } else {

@@ -352,8 +352,6 @@ impl CampKeyFact {
             Self::BaitVendor => "BaitVendor",
             Self::Notes => "Notes",
             Self::RecommendedCombat => "RecommendedCombat",
-            // `variant` routes the leading properties here first; this arm
-            // is unreachable by construction.
             Self::Name
             | Self::Spot
             | Self::BankStand

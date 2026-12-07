@@ -178,11 +178,8 @@ impl<I: Retiree> Pass<I> {
                 }
                 let lines = row.isolate.take_logs();
                 self.receipts.push((row.done, lines));
-                // The isolate drops here, before the registry is locked again.
             }
             Settlement::Quarantine => {
-                // A gameplay slot releases J only with this credited A
-                // transfer. Validation keeps its permit until real join.
                 let mut lines = row.isolate.take_logs();
                 lines.push("JS isolate quarantined after join deadline".into());
                 if let Some(handle) = row.isolate.thread().take() {
@@ -358,9 +355,6 @@ static SUPERVISOR: LazyLock<Result<Arc<Supervisor>, String>> = LazyLock::new(|| 
             worker.run();
         })
         .map_err(|error| error.to_string())?;
-    // A delayed worker must not become orphaned after the caller's bounded
-    // ready wait: retain its sole owner and refuse admission while `alive`
-    // is false, rather than discarding the service and its thread.
     let _ = ready_rx.recv_timeout(Duration::from_secs(1));
     Ok(service)
 });
@@ -518,8 +512,6 @@ impl Supervisor {
         done: Sender<StopCompletion>,
         validation: bool,
     ) {
-        // Setup retains its original 10-second deadline, followed by the
-        // 2-second join allowance. A ready isolate needs only join.
         let setup = isolate
             .setup
             .lock()
@@ -573,8 +565,6 @@ impl Supervisor {
         let mut registry = self.lock_registry();
         let now = Instant::now();
         registry.reap();
-        // Both deadline and retirement work leave the process registry
-        // before taking isolate locks or dropping an isolate.
         expired.clear();
         registry.take_expired(now, expired);
         drop(registry);

@@ -86,9 +86,6 @@ const REQUIRED_CYCLES: u32 = 60;
 const PROBE_CYCLES: u32 = 300;
 const PROBE_TICK_BUDGET: u32 = 2_400;
 const CELL_TICK_BUDGET: u32 = 800;
-// Content requires at least 280 ticks between fishing spot moves.
-// In 800 ticks, one move can occur at an unknown phase, plus
-// floor(800 / 280) later moves. One more log covers the arm.
 const NET_MOVE_MIN_TICKS: u32 = 280;
 const NET_LOG_COUNT: i32 = 2 + (CELL_TICK_BUDGET / NET_MOVE_MIN_TICKS) as i32;
 const RUNE_XP_TICK_BUDGET: u32 = 60;
@@ -151,11 +148,8 @@ impl Case {
         match self {
             Self::Probe | Self::Fly => 20,
             Self::Net => 1,
-            // Accepted S6b correction: the real mithril tool requires Mining 21.
             Self::Iron => 21,
             Self::Oak => 15,
-            // The rune pickaxe's own level gate is 41; this is a real usable
-            // iron-rock action whose catalogue row is specifically no-gain.
             Self::Rune => 41,
         }
     }
@@ -810,8 +804,6 @@ impl LiveRun {
             case.tool().1,
             STARTUP_TICK_BUDGET,
         )?;
-        // Asset initialization is not a live host frame or a cadence observation.
-        // Complete it before the slot's fixed setup deadline starts.
         let mut bootstrap = template.prepare_client(0, true)?;
         bootstrap.set_draw(false);
         bootstrap.maininit();
@@ -959,9 +951,6 @@ impl LiveRun {
                 if let Some(error) = &setup.error {
                     return Err(error.clone());
                 }
-                // The fixture logs its bot out to complete the tutorial. Post a real
-                // one-shot Login once after that logout; an unlatched slot with
-                // auto-login would also reconnect by itself.
                 if setup.phase == SetupPhase::WaitRelogin && !login_posted {
                     login_posted = true;
                     if let Some(arm) = self.play().arm(&self.account) {
@@ -1038,8 +1027,6 @@ impl LiveRun {
                     return Ok(());
                 }
             } else {
-                // Fast iron content yields and depletes on the same tick.
-                // New native XP and a cleared animation identify that event.
                 let depleted_frame = if self.case == Case::Iron {
                     let baseline_xp = self
                         .baseline
@@ -1792,8 +1779,6 @@ mod tests {
         assert_eq!(status.completed_cycles().unwrap(), 32);
         assert!(status.has_required_cycles(32).unwrap());
         assert!(!status.has_required_cycles(33).unwrap());
-        // A cycle cell must not depend on a chance catch, and XP must not
-        // substitute for missing bot-recorded cycles.
         let mut status = status;
         status.tick_verified = Some(48);
         assert!(status.has_required_cycles(REQUIRED_CYCLES).unwrap());

@@ -345,8 +345,6 @@ impl DeltaMask {
             collision: next.collision != last.collision,
             main_modal_texts: next.main_modal_texts != last.main_modal_texts,
             client_adapter: next.client_adapter != last.client_adapter,
-            // The generation rides inside the board row, so one comparison
-            // covers both slots.
             puzzle_board: next.puzzle_board != last.puzzle_board,
             bank_selection: next.bank_selection != last.bank_selection,
             self_anim: next.self_anim != last.self_anim,

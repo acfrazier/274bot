@@ -39,8 +39,6 @@ use serde_json::{json, Value};
 const COOK_PATH_JSON: &str = include_str!("../../script/paths/289/cook.json");
 const CAPTAIN_TAUNT: &str = "Very well, if you're challenging me, let's get on with it!";
 const BLACKCOG_SOURCE: &str = "live Clock Tower spawn observed at [2613,9639,0] before Start";
-// desert_heat.rs2 drains water every 60 ticks in this iron kit. Twelve
-// drinks cover the fixture's 300-second deadline without random thirst damage.
 const DESERT_ITEMS: &[(&str, i32)] = &[("lobster", 6), ("water_skin4", 3)];
 const DESERT_STAGE_REPLY: &str = "get desertrescue: 3";
 const PRIEST_STAGE_REPLY: &str = "get priestperil: 1";
@@ -213,8 +211,6 @@ fn make_cell_with_requirements(
     selected: Arc<SelectedGameData>,
     requirements: Vec<QuestRequirementDocument>,
 ) -> (Cell, scenario::quester::QuesterSeed, Vec<String>) {
-    // Cook is a Base40 profile-table key; the exact target quest state is
-    // staged separately so every cell still begins at its authored target.
     let mut path = family_path(
         "cook",
         "Cook Base40 fixture root",
@@ -283,7 +279,6 @@ fn family_path(
     steps: Vec<StepDocument>,
     terminal: bool,
 ) -> PathDocument {
-    // Keep a released R289 Path envelope and replace only its action sequence.
     let mut document: PathDocument =
         serde_json::from_str(COOK_PATH_JSON).expect("decode released Cook Path source");
     document.id = FactKey::new(path_id);
@@ -338,8 +333,6 @@ fn family_path(
             in_progress: stage_key.clone(),
             complete: stage_key,
         },
-        // Like the released Cook Path, use journal colour when no text rule is
-        // needed. Every colour maps to this fixture's single authored stage.
         rules: Vec::new(),
         flags: Vec::new(),
         monotonic: false,
@@ -599,12 +592,9 @@ fn insert_quest_stage_query(
     expected: &'static str,
     ground: Option<(i32, WorldTile)>,
 ) -> Arc<AtomicI32> {
-    // Permanent server-only quest variables do not survive in the client
-    // cache. Query the retained server value after relog, before native Start.
     let query_baseline = Arc::new(AtomicI32::new(i32::MAX));
     let send_baseline = Arc::clone(&query_baseline);
     let send = Box::new(move |client: &mut _, snapshot: &GameSnapshot| {
-        // Repeat only observes the real spawn. It sends the query once.
         if send_baseline.load(Ordering::Relaxed) != i32::MAX {
             return true;
         }
@@ -734,8 +724,6 @@ fn dialogue_texts_after(snapshot: &GameSnapshot, after: i32) -> Vec<String> {
                 .map(|line| line.text.clone()),
         )
         .collect();
-    // chat.rs2 splits one speech across adjacent chat widgets. Preserve the
-    // rendered page as well as individual choices and system messages.
     let mut page = String::new();
     for text in snapshot
         .widgets()
@@ -1319,9 +1307,6 @@ fn live_quester_families_ground_use_on() {
         require_item(snapshot, water_id, 1, "bucket_water")?;
         require_item(snapshot, empty_bucket_id, 0, "bucket_empty")?;
         require_item(snapshot, cog_id, 0, "blackcog")?;
-        // Selected R289 exports blackcog's exact item identity but no
-        // source-map spawn row. Fail closed unless the real pre-Start scene
-        // snapshot proves that exact item at the authored tile and exposes Take.
         let ground = snapshot
             .ground_items()
             .iter()
@@ -1432,9 +1417,6 @@ fn live_quester_families_main_documents() {
     let ui = *selected
         .dialogue_ui()
         .expect("selected main-document controls");
-    // Ordinary quest sequences reselect from observable skip predicates.
-    // These informational reads do not change inventory or quest state, so
-    // prove each family action in its own cell instead of inventing a cursor.
     for (label, alias, root, fragments) in [
         (
             "live-quester-families-main-scroll",
@@ -1587,10 +1569,6 @@ fn live_dialogue_answer_once_filliman_repeated_menu() {
         DRUIDSPIRIT_STAGE_REPLY,
         None,
     );
-    // After the conversation closes, read the server-side stage again. The
-    // quest varp is not transmitted to the client, so a `getvar` reply is
-    // the only direct proof of `spoken_filliman`. This is a read-only
-    // per-account diagnostic, not a seed.
     let saw_open = Arc::new(AtomicBool::new(false));
     let saw_chat = Arc::clone(&saw_open);
     let await_closed = Step {
@@ -1702,9 +1680,6 @@ fn live_dialogue_answer_once_filliman_repeated_menu() {
         )],
         true,
     );
-    // The one step's completion has no account-local evidence to author as
-    // skip_if; ordered order advances its cursor at settle, so the terminal
-    // sequence finishes instead of replaying the door.
     document.roles[0].sequences[0].order = SequenceOrder::Ordered;
     let start = family_start(document, Arc::clone(&selected), Arc::clone(&quests));
     let mut menu_openings = 0;
@@ -1718,9 +1693,6 @@ fn live_dialogue_answer_once_filliman_repeated_menu() {
         }) {
             step_seen = true;
         }
-        // Count a menu opening once, not each poll of the same page. Text
-        // frames may still arrive after the option rows; the rows identify
-        // the menu. Freeze at the first close.
         let closed = snapshot.modals().chat == -1;
         if first_menu_pages.is_none() {
             let menu = snapshot
@@ -1971,7 +1943,6 @@ fn live_quester_families_until_drop_on_entrana() {
         )],
         true,
     );
-    // This proof consumes its steps once while the fixture journal stays cook:0.
     document.roles[0].sequences[0].order = SequenceOrder::Ordered;
     document.roles[0].sequences[0].steps[0].comment = Some(format!(
         "{ENTRANA_ZOMBIE_SOURCE}. The step must loot the chance-only drop itself."
@@ -2123,9 +2094,7 @@ fn single_way_outcome(
 #[test]
 fn single_way_windows_count_one_per_engine_window() {
     assert_eq!(single_way_windows(&[]), 0);
-    // Refusals on consecutive ticks are one window.
     assert_eq!(single_way_windows(&[100, 101, 102, 107]), 1);
-    // The tick the window closes opens the next one.
     assert_eq!(single_way_windows(&[100, 108]), 2);
     assert_eq!(single_way_windows(&[100, 101, 108, 109, 116]), 3);
 }
@@ -2137,7 +2106,6 @@ fn single_way_oracle_accepts_bounded_runs_and_rejects_loop_or_unfinished_runs() 
         single_way_outcome(1, 1, steps, true, 1).unwrap(),
         "retargeted_after_refusal"
     );
-    // Many refusal lines inside one window are not a loop.
     assert_eq!(
         single_way_outcome(9, 1, steps, true, 1).unwrap(),
         "retargeted_after_refusal"
@@ -2185,9 +2153,6 @@ fn live_quester_families_combat_single_way_retarget() {
         Arc::clone(&selected),
     );
     cell.scenario.settings.deadline = Duration::from_secs(600);
-    // The fixture's own proof (exact stats, side tab 3, kit, lobsters) runs at
-    // SAFE_STAND. The hall teleport follows it and is the last step before
-    // Start; nothing waits in the hall.
     let proof_step = cell
         .scenario
         .steps
@@ -2269,11 +2234,6 @@ fn live_quester_families_combat_single_way_retarget() {
                 knights.len()
             ));
         }
-        // A knight that already targets the bot may have hit it: the
-        // hitpoints may be below the seeded base and the tile off the start
-        // by up to FORTRESS_START_RADIUS. Every other stat, the worn kit and
-        // the lobsters are still exact; with no knight on the bot, the tile
-        // and every stat are exact too.
         let engaged = !hitting_me.is_empty();
         let seed_receipt = if engaged {
             start_seed.observe_start_after_hit(snapshot)?
@@ -2336,7 +2296,6 @@ fn live_quester_families_combat_single_way_retarget() {
         (1..=FORTRESS_KILLS).map(kill_step).collect(),
         true,
     );
-    // This proof consumes its steps once while the fixture journal stays cook:0.
     document.roles[0].sequences[0].order = SequenceOrder::Ordered;
     let start = family_start(document, Arc::clone(&selected), Arc::clone(&quests));
     let mut steps_seen: Vec<String> = Vec::new();
@@ -2347,8 +2306,6 @@ fn live_quester_families_combat_single_way_retarget() {
     let mut attackers: Vec<usize> = Vec::new();
     let mut polls = 0u32;
     let mut trace: Vec<Value> = Vec::new();
-    // The local target when the last refusal was read, until it changes to a
-    // knight that targets the bot.
     let mut awaiting_retarget: Option<(u32, Option<usize>)> = None;
     let mut retargets: Vec<Value> = Vec::new();
     let observe: ObserveFamily = Box::new(move |snapshot, status, lifecycle| {
@@ -2402,8 +2359,6 @@ fn live_quester_families_combat_single_way_retarget() {
                     line.sequence,
                     line.text
                 );
-                // Every refusal line, read from the chat window, with the game
-                // tick of the poll that first saw it.
                 refusal_log.push(json!({"sequence": line.sequence, "text": &line.text,
                     "tick": snapshot.tick(), "poll": polls,
                     "local_target": local_target,
@@ -2506,8 +2461,6 @@ fn live_quester_families_combat_single_way_retarget() {
 fn timed_jailer_cell(
     selected: Arc<SelectedGameData>,
 ) -> (Cell, scenario::quester::QuesterSeed, Vec<String>) {
-    // These levels prepare only the fixture account against the real Jailer.
-    // They are not Scorpion Catcher quest requirements.
     let requirements = ["attack", "defence", "strength", "hitpoints"]
         .into_iter()
         .map(|skill| QuestRequirementDocument {
@@ -2859,7 +2812,6 @@ fn live_quester_families_make_from_open_fletching_menu() {
                 }),
                 false,
                 empty_any(),
-                // skill_multi3 opens chat products, not the modal_open main panel.
                 empty_all(),
             ),
             step(
@@ -3353,8 +3305,6 @@ fn prerequisite_path(goal: WorldTile, recipe: bool) -> PathDocument {
         )],
         true,
     );
-    // This fixture owns one walk, not an authored rule that repeats until a
-    // changing skip predicate excludes it after the fresh pass has settled.
     document.roles[0].sequences[0].order = script::quester::path::SequenceOrder::Ordered;
     if recipe {
         let mut released: PathDocument =
@@ -3876,9 +3826,6 @@ fn run_quester_prereq_case(case: PrereqLiveCase, expected_failure: Option<&'stat
     let recipe = case.holy && case.mort.is_none();
     let mut document = prerequisite_path(case.goal, recipe);
     if expected_failure == Some("quest_start is not allowed") {
-        // The accepted consent rule (`docs/scripting/quest-guides.md`, "Prerequisite
-        // switches") lets only a per-walk `false` forbid: a header `false` adds no
-        // grant and leaves the default-on global grant in place.
         document.roles[0].sequences[0].steps[0].args["allow_quest_start"] = json!(false);
     }
     let start = family_start(document, Arc::clone(&selected), quests);

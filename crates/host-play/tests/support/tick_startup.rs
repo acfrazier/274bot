@@ -38,7 +38,5 @@ pub fn first_arm_budget(
         .map(|fact| fact.native_arm)
         .or(arm.native_arm)
         .ok_or_else(|| format!("no selected native-arm offset for {method_id} and tool {tool}"))?;
-    // Start first emits the ordinary click. Allow its real client-to-server
-    // window, then the content's native roll delay, before expecting Knife.
     Ok(start_edges + 1 + u32::from(native_arm))
 }

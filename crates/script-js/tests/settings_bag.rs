@@ -1,6 +1,3 @@
-// Task 5: operator settings bag — prelude reads host-posted values; store
-// persists overrides keyed by (source, name) at 0o600.
-
 use {script::ScriptSource, script::SettingDef, script_js::LoadIsolate, script_js::LoadShape};
 
 const SETTINGS_PROBE: &str = r#"
@@ -78,9 +75,6 @@ export default class T extends LoopingBot {
     iso.join();
 }
 
-// The posted bag is the value `JSON.parse` would give: ordinary objects at
-// every level, JS Numbers for every integer, and object values a shim can
-// stringify.
 #[test]
 fn posted_bag_values_are_plain_json_and_saved_ignores_host_bag() {
     let src = r#"

@@ -320,9 +320,6 @@ impl BankMachine {
             }
             None => return PhaseStep::Pending,
         }
-        // A deposit the lost session applied is credited from the new session's
-        // pack before this session chooses a click: the owed capacity delta and
-        // the deposited tally continue, never restart.
         if self.in_flight.is_some() {
             let Some(pack) = pack else {
                 return PhaseStep::Pending;
@@ -400,13 +397,7 @@ impl BankMachine {
         if !self.same_session(cx) {
             return self.transfer_lost(cx);
         }
-        // An increased bank or decreased side count without the corresponding
-        // held-count fall is an applied transfer whose inventory packet is
-        // still delayed. This also covers notes, whose bank destination has a
-        // different id. Retain the existing transfer wait bound; never replay
-        // it.
         let snapshot = cx.snapshot();
-        // Reconcile the old transfer once in Act, before rescanning.
         if cx.evidence().run == evidence.run
             && cx.evidence().sequence > evidence.sequence
             && snapshot.inventory().is_some()
@@ -458,8 +449,6 @@ impl BankMachine {
                 session.value.open && session.value.generation == self.session
             });
         if !same_session {
-            // Withdrawals are held targets: the new session reads the held
-            // count again and owes only the remainder.
             if !withdrawing {
                 self.in_flight = Some(flight);
             }
@@ -468,8 +457,6 @@ impl BankMachine {
         if let Err(step) = transfer_protected(self, pack) {
             return step;
         }
-        // The clicked id's held count: a withdraw raises it, a deposit lowers
-        // it.
         let current = pack.map(|rows| ops::count_id(rows, item_id));
         let moved = if withdrawing {
             current.is_some_and(|now| now > before)

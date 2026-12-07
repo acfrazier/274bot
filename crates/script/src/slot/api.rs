@@ -328,7 +328,6 @@ impl SlotScript {
         self.tick_api_gather_admit(&mut seat);
         let (installed, user_input) = self.tick_api_gather_join(&mut seat);
         if installed {
-            // Publish the install page before the first native tick.
             self.api = Some(seat);
             if user_input {
                 self.signal_api_gather(|script| script.user_input());

@@ -181,7 +181,6 @@ fn door_setup<'a>(
     positions: &HashMap<i32, Vec<Placement>>,
     graph: &TransportGraph,
 ) -> DoorSetup<'a> {
-    // Loc-backed kinds only: an NPC hop's `loc_id` is an npc.pack id.
     let covered: HashSet<i32> = graph
         .edges
         .iter()
@@ -197,8 +196,6 @@ fn door_setup<'a>(
         })
         .map(|e| e.loc_id)
         .collect();
-    // `ladders.rs2`/`stairs.rs2` blocks belong to the ladder/stairs
-    // producer, which prices them per loc name (an unpriced one stays out).
     let vertical = vertical_rule_names(content_root);
     let mut names: HashMap<i32, Vec<&'a str>> = HashMap::new();
     for (name, &id) in ids {

@@ -156,7 +156,6 @@ impl Gatherer {
         if !tick.cx.may_continue_this_tick() {
             return true;
         }
-        // While selecting, keep the prior plan if no distinct target can be ranked.
         if matches!(attempt, WalkAttempt::Alternative(_)) && self.scratch.walk.prepared.is_none() {
             self.hold_prior_plan(attempt);
             return false;
@@ -292,7 +291,6 @@ impl Gatherer {
         let Some(player) = tick.cx.snapshot().local_player() else {
             return false;
         };
-        // Native walk arrival follows the path head, not the rendered pose.
         let tile = player.value.player.network;
         tile.level == target.tile.level
             && tile
@@ -435,9 +433,6 @@ impl Gatherer {
         ) {
             return false;
         }
-        // A loaded resource can disappear while walking, including
-        // when another player depletes it. This is not failed reach
-        // to a still-present Loc; re-observe before choosing again.
         api::host_log!(
             api::hostlog::Category::NavTrace,
             api::hostlog::Level::Debug,
@@ -454,7 +449,6 @@ impl Gatherer {
         result: WalkReceipt,
         tick: &mut NativeTick<'_>,
     ) -> Option<WalkReceipt> {
-        // Only this owner's untyped approach refusal can recover generically.
         let untyped = self.scratch.walk.kind != GatherWalkKind::Return;
         match self
             .scratch
@@ -511,8 +505,6 @@ impl Gatherer {
                 false
             }
             TripStep::Idle if self.target.is_some() => {
-                // Retain identity until begin_idle rechecks live resource and
-                // footprint evidence, after the normal admission boundaries.
                 self.hazard_escape = None;
                 self.set_event("arrived; observing selected resource");
                 true

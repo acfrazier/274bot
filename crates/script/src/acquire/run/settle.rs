@@ -39,8 +39,6 @@ impl AcquireRun {
         match select.poll(tick.actions, &mut tick.cx, tick.state) {
             Poll::Pending => self.active = Active::Select(select),
             Poll::Ready(Err(ActionError::Failed(detail))) if no_candidate => {
-                // Only the typed NoCandidate receipt keeps Acquire's
-                // stable terminal contract; unrelated failures propagate.
                 return Err(self.no_bank_candidate(Some(detail)));
             }
             Poll::Ready(Err(error)) => return Err(self.attach_last_access_reason(error)),

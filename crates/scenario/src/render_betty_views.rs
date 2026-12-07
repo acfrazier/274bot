@@ -98,8 +98,6 @@ const CASES: &[ViewCase] = &[
         orbit_yaw: 512,
         orbit_pitch: RENDER_BETTY_PITCH,
     },
-    // Operator's CPU cave-wall hole at this tile. Pitch128/yaw0 was recorded
-    // on the same mine run; the operator frame itself has no atomic camera.
     ViewCase {
         scenario_name: "render_betty_views_dwarven_wall_yaw0",
         shot_label: "dwarven_wall_yaw0",
@@ -192,8 +190,6 @@ fn scenario_for(case: ViewCase) -> Scenario {
         },
     });
     steps.push(Step {
-        // Drain continue/choice chat from late debug replies; tut_com_message
-        // is cleared by the shared tutskip+relog seed above, not close_modal.
         name: "drain stray chat and settle render view",
         kind: StepKind::DrainDialogs { choice: 1 },
         wait: Wait {

@@ -24,7 +24,6 @@ impl Session {
     /// title-screen slots handshake. A finished worker is reaped and recreated with its
     /// retained IO. One-shot unless auto-login is set.
     pub fn login_all(&mut self) {
-        // An empty fleet logs in nobody; not an error.
         let submitted = {
             let (core, mut surface) = self.core_and_surface();
             core.submit(OperatorCommand::Login, Targets::Everyone, &mut surface)
@@ -45,7 +44,6 @@ impl Session {
     /// handshake back in.
     pub fn logout_all(&mut self) {
         let (core, mut surface) = self.core_and_surface();
-        // Nobody to log out is not an error.
         let _ = core.submit(OperatorCommand::Logout, Targets::Everyone, &mut surface);
     }
 
@@ -88,18 +86,13 @@ impl Session {
         let turning_off = self.multibox && !on;
         self.multibox = on;
         if on {
-            // `SetMultiBox(true)` re-seeds the fleet (cancelling rail teardown, restoring
-            // retained IO) first.
             self.wall.on_multibox_on();
-            // After the seed, restore `last_focus` when it is on the wall, else the first member.
             let focused = self.focused_name();
             let need = match focused.as_deref() {
                 None => true,
                 Some(f) => !self.core.fleet().contains(f),
             };
             if need {
-                // Live boots never restore the operator's disk last_focus;
-                // the first wall member / later `select(&names[0])` wins.
                 let last = if self.persist_ui {
                     self.load_ui_state().and_then(|state| state.last_focus)
                 } else {
@@ -119,8 +112,6 @@ impl Session {
             .expect("focus lock is never poisoned")
             .wall_open = on;
         self.sync_wall_focus();
-        // The wall policy change flips every member's draw state; kick all
-        // so parked threads re-read it within a frame.
         self.core.wake_all_slots();
         if turning_off {
             self.maybe_offer_background_ack();
@@ -195,8 +186,6 @@ impl Session {
             self.core.wake_slot(name);
             self.sync_render_focus();
             self.map_desk.set_input_sender(None);
-            // Last focused slot gone and no neighbour: no remaining drawer
-            // will publish, so release the flags sidecar here.
             crate::picker::drop_flags_sidecar();
         }
     }

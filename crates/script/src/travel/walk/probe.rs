@@ -51,8 +51,6 @@ impl ProbeDest {
         ) else {
             return Start::Done(json!({"ok": false, "terminal": null}));
         };
-        // The count is accepted at the API boundary, but native routing uses
-        // NODE_BUDGET just like the walk verifier.
         let token = host
             .inspect_wait(&json!({
                 "op": "begin",

@@ -1,7 +1,5 @@
 use super::*;
 
-// Keep one maximum-size bounded card source plus metadata room for a first
-// fill, then scale with measured index and retained origins.
 pub(super) fn catalog_source_budget(
     measured: usize,
     snapshot: usize,
@@ -16,8 +14,6 @@ pub(super) fn catalog_source_budget(
     Ok(growth.min(MAX_CATALOG_SOURCE_BYTES).min(available))
 }
 
-// A single card preparation needs the same minimum scratch as its bounded
-// result; larger catalog input scales scratch up to the catalogue hard cap.
 pub(super) fn catalog_scratch_budget(source_limit: usize) -> Result<usize, CatalogSnapshotError> {
     let derived = source_limit
         .checked_mul(CATALOG_SCRATCH_GROWTH_FACTOR)
@@ -25,8 +21,6 @@ pub(super) fn catalog_scratch_budget(source_limit: usize) -> Result<usize, Catal
     Ok(derived.clamp(MAX_PREPARATION_RESULT_BYTES, MAX_CATALOG_SCRATCH_BYTES))
 }
 
-// Keep one card result possible for a small catalog and scale room for more
-// output with measured source input, never past the catalog result ceiling.
 pub(super) fn catalog_result_budget(source_limit: usize) -> Result<usize, CatalogSnapshotError> {
     let derived = source_limit
         .checked_mul(CATALOG_RESULT_GROWTH_FACTOR)
@@ -79,7 +73,6 @@ pub(super) fn registry_card_bytes(card: &script::card::RegistryCard) -> Option<u
     Some(bytes)
 }
 
-// Tag storage: the tag slots plus each tag's text.
 fn tags_bytes(bytes: &mut usize, tags: &[String], capacity: usize) -> Option<()> {
     add_catalog_bytes(bytes, capacity.checked_mul(std::mem::size_of::<String>())?).ok()?;
     for tag in tags {
@@ -88,7 +81,6 @@ fn tags_bytes(bytes: &mut usize, tags: &[String], capacity: usize) -> Option<()>
     Some(())
 }
 
-// Sibling storage: the pair slots plus each relative path and source text.
 fn sibling_pairs_bytes(
     bytes: &mut usize,
     siblings: &[(String, String)],

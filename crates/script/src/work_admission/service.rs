@@ -45,9 +45,6 @@ impl WorkService {
         let worker = match spawn(Arc::clone(&shared)) {
             Ok(worker) => Some(worker),
             Err(_) => {
-                // The unavailable service keeps its process identity and
-                // typed condition so every later caller receives the frozen
-                // restart-required refusal, never a transient Full/start error.
                 latch_outage(&shared, ConditionCause::StartFailed, shared.clock.now());
                 None
             }
@@ -248,8 +245,6 @@ impl WorkService {
         }
     }
 
-    // Only shutdown can declare an unreturned worker unavailable by time.
-    // Admission is already stopped, so a late return cannot poison later work.
     pub(super) fn shutdown_deadline_error(&self) -> WorkShutdownError {
         if !self.worker_joined && !self.shared.exited.load(Ordering::Acquire) {
             latch_outage(
@@ -264,8 +259,6 @@ impl WorkService {
         }
     }
 
-    // Only shutdown calls this method. Finished handles may be discarded by
-    // pump cleanup, but pump paths never join a thread.
     pub(super) fn join_finished_threads(&mut self) {
         if self._worker.as_ref().is_some_and(JoinHandle::is_finished) {
             let worker = self._worker.take().expect("finished worker handle");
@@ -357,8 +350,6 @@ impl WorkService {
                 }
                 (Arc::clone(&service.shared.notifier), epoch)
             };
-            // Check for one slow-step warning periodically. Elapsed time does
-            // not settle the job or declare the background worker unavailable.
             notifier.wait_for_change(epoch, WORKER_HEALTH_RECHECK_INTERVAL);
         }
     }
@@ -486,8 +477,6 @@ impl Drop for WorkService {
                     api::hostlog::Level::Error,
                     "{error}",
                 );
-                // Dropping a handle detaches it. Its thread still owns the
-                // shared ledger and exact job custody until actual return.
                 return;
             }
             let epoch = self.publication_epoch();

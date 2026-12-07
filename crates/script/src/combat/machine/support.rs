@@ -42,8 +42,6 @@ pub(super) fn op_kind(kind: RowKind) -> OpKind {
         RowKind::Attack => OpKind::Attack,
         RowKind::Pickup => OpKind::Pickup,
         RowKind::Cast => OpKind::Cast,
-        // Autocast buttons share Style's IfButton cadence; the zero-wire
-        // SideTab row is skipped in projected_schedule and settled separately.
         RowKind::Style | RowKind::Arm => OpKind::Style,
         RowKind::Empty => unreachable!("empty pending operation"),
     }

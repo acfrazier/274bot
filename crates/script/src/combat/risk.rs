@@ -339,7 +339,6 @@ pub struct RoutePlan {
     pub pack: Option<PackId>,
     pub intervals: Box<[ZoneInterval]>,
     pub crossings: Box<[CrossingGeom]>,
-    // Walk-leg starts are derived from the retained route, not separately allocated.
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Crossing {

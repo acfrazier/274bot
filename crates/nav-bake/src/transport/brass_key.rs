@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Edgeville brass-key hut door.
-// ---------------------------------------------------------------------------
-
 pub(super) const BRASS_KEY_DOOR_NAME: &str = "brasskeydoor";
 pub(super) const BRASS_KEY_NAME: &str = "edgevilledungeonkey";
 pub(super) const BRASS_KEY_OPEN_LABEL: &str = "open_edgeville_dungeon_door";

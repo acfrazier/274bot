@@ -761,11 +761,7 @@ fn receipt_has_site_arrival(receipt: &serde_json::Value) -> bool {
 fn return_trigger_ready(status: &ScriptStatus, tile: Option<(i32, i32, i32)>) -> bool {
     text(status, "bank").ends_with("; Return")
         && fish_site_verified(status)
-        && tile.is_some_and(|(x, z, level)| {
-            // Match the diagnosed final-hop fixture, after its accepted send
-            // from (2835,3436), not an earlier hop from the bank.
-            level == 0 && (2837..=2843).contains(&x) && z <= 3436
-        })
+        && tile.is_some_and(|(x, z, level)| level == 0 && (2837..=2843).contains(&x) && z <= 3436)
 }
 
 fn failure_json(status: &ScriptStatus) -> Option<serde_json::Value> {
@@ -1137,8 +1133,6 @@ fn run_live(mode: Mode) {
                     });
 
                 if mode == Mode::ReturnStall {
-                    // Observe a new native authority, not a status string or
-                    // an inner Traveller retry of the same walk request.
                     let request = play
                         .nav
                         .navs

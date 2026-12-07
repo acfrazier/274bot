@@ -70,9 +70,6 @@ impl CombatRun {
             end: report.end,
         });
         match report.end {
-            // A configured finish owns the post-kill dialogue; other runs proceed
-            // to loot only after the combat machine reports `Killed`
-            // (design-combat.md §2.3, §5; combat-s3a-ReviewCombatFable.md F5).
             CombatEnd::Killed if self.finish.is_some() => {
                 self.enter_finish_wait(cx.tick.cx.evidence().tick);
                 Poll::Pending
@@ -91,8 +88,6 @@ impl CombatRun {
                 if matches!(&self.request.target, Target::Attacker { .. })
                     && has_live_attacker(&cx.tick.cx.snapshot(), &self.tables) != Some(true) =>
             {
-                // Preserve the caller-owned walk-out when no live attacker
-                // remains; otherwise use the same guarded escape as other aborts.
                 self.finish(cx)
             }
             CombatEnd::Aborted(_) => {

@@ -83,8 +83,6 @@ fn cache_live() {
     let cache_dir = cache.to_string_lossy().into_owned();
     let unpack_dir = unpack.to_string_lossy().into_owned();
 
-    // What the root already holds decides which proof this run is: no complete
-    // snapshot yet is the cold run, a complete one is the warm run.
     let warm = matches!(
         snapshot_state(&cache_dir, &unpack_dir),
         Ok(SnapshotState::Ready(_))
@@ -251,8 +249,6 @@ fn login_key_live() {
     if !live() {
         return;
     }
-    // Engine A serves client.js without a decimal login modulus. The reader
-    // must refuse that body so the host can retain its existing fallback.
     let port = host_play::live_ports::env_port("WORLD_HTTP_PORT", 1080);
     assert_eq!(
         client::client::Client::fetch_login_modulus_checked(

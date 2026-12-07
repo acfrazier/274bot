@@ -10,7 +10,6 @@ impl ScriptWalkArm {
     ) {
         let mut navs = self.navs.lock().expect("navs mutex poisoned");
         let bot = navs.entry(self.name.clone()).or_default();
-        // Do not bump route_generation or clear a retained route / bank-fetch.
         bot.note_failure(
             bot.route_generation,
             request_id,

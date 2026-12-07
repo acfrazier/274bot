@@ -90,8 +90,6 @@ impl CombatCoreCycle {
                     .saturating_sub(now.inventory_count("airrune"))
                     >= 2;
             }
-            // `combatStyle=range`: the source picks the rapid combat mode and fires
-            // the worn stack down, so both are observed transitions of this branch.
             CombatStyleWitness::Ranged => {
                 self.style_xp |= now.skill_xp("ranged") > baseline.skill_xp("ranged");
                 self.combat_mode |= now.varp(COMBAT_MODE_VARP) == RAPID_COMBAT_MODE;
@@ -125,9 +123,6 @@ impl CombatCoreCycle {
                     self.dormant_indexes.insert(npc.index);
                     self.dormant_tiles.insert(npc.index, npc.tile);
                 }
-                // Preserve the existing index OR tile identity match. An
-                // unrelated index and tile cannot count as activation; this
-                // predicate does not separately rule out reuse of an old slot.
                 if name == spec.target
                     && (self.dormant_indexes.contains(&npc.index)
                         || self.dormant_tiles.values().any(|tile| *tile == npc.tile))
@@ -141,10 +136,6 @@ impl CombatCoreCycle {
     fn observe_consumable(&mut self, spec: CombatSpec, baseline: &Observation, now: &Observation) {
         match spec.consumable {
             CombatConsumable::None => {}
-            // `useSpecial=true`: arming alone is not an execution, the pool has to
-            // pay the wielded weapon's cost. A full cost below either the pre-Start
-            // pool or the highest pool seen since is that payment; the energy only
-            // ever regenerates, so a fall of this size cannot be anything else.
             CombatConsumable::Special => {
                 self.special_armed |= now.varp(SA_ARMED_VARP) == SA_ARMED_VALUE;
                 let energy = now.varp(SA_ENERGY_VARP);
@@ -154,8 +145,6 @@ impl CombatCoreCycle {
                     || self.special_energy_peak.saturating_sub(energy)
                         >= DRAGON_DAGGER_SPECIAL_COST;
             }
-            // `usePotions=true`: the sip shows up as the three-dose flask becoming
-            // its two-dose form in a fight, and the boost has to land afterwards.
             CombatConsumable::Potions => {
                 if !self.potion_dose {
                     let attack_sip = baseline.inventory_count("3dose2attack")
@@ -207,10 +196,6 @@ impl CombatCoreCycle {
         if new_spawn {
             self.currently_engaged.remove(&npc.index);
         }
-        // Defeated indexes stay dead until a positive-health respawn. A known
-        // zero-health bar (total_health > 0) is a corpse/death frame — selected
-        // combat on it must not open a new engagement or mark further work.
-        // total_health == 0 remains unknown (no bar), not universally dead.
         let stale_defeated = prev.as_ref().is_some_and(|prev| prev.defeated) && !new_spawn;
         let known_corpse = npc.total_health > 0 && npc.health == 0;
         let was_engaged = self.currently_engaged.contains(&npc.index);
@@ -340,8 +325,6 @@ impl CombatCoreCycle {
                     && self.mind_rune_consumed
                     && self.air_runes_consumed
             }
-            // Ranged XP alone is not the branch: the source's rapid combat mode and
-            // a projectile that actually left the quiver are both required.
             CombatStyleWitness::Ranged => {
                 self.style_xp && self.combat_mode && self.projectile_fired
             }
@@ -538,7 +521,6 @@ impl CombatBankCycle {
             && via_ready
             && open
             && at_stand
-            // A fresh session: the pre-Start bank state cannot satisfy this.
             && now.bank_generation > baseline.bank_generation
             && deposited
         {
@@ -638,7 +620,6 @@ impl ChickenKillerBankCycle {
             && now.bank_loaded
             && now.bank_generation > self.return_bank_generation
         {
-            // Initial return plus at most CHICKEN_BANK_MAX_RESTARTS further returns.
             if self.returns > api::CHICKEN_BANK_MAX_RESTARTS {
                 self.restart_limit_spent = true;
                 self.further = false;

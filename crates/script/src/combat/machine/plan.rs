@@ -117,7 +117,6 @@ impl Combat {
         cx: &ActionContext<'_>,
         threat: &PlanThreat,
     ) {
-        // Emergency uses the original danger, before free reducers project it.
         if (threat.danger != Some(0) || threat.poison_fire > 0)
             && threat.hp
                 <= threat.lines.emergency.max(policy::critical_floor(
@@ -162,9 +161,6 @@ impl Combat {
         if plan.closed(&self.tables) {
             return Ok(PlanFlow::Stop);
         }
-        // A sticky target beyond lost_radius is dropped after a grace; interrupt
-        // the server's queued chase before the terminal report (design-combat.md
-        // §1.1, §2.6; combat-s3a-ReviewCombatFable.md F5).
         if self.flags & LOST != 0 && self.engaged.is_some() && self.phase != Phase::WindDown {
             self.plan_leash(plan, frame, tick, cx)?;
             return Ok(PlanFlow::Stop);
@@ -206,8 +202,6 @@ impl Combat {
         threat: &PlanThreat,
         prayer: &PrayerPlanState,
     ) -> Result<PlanFlow, ActionError> {
-        // The client can briefly show a moved weapon in neither inventory nor equipment
-        // while it applies the separate inventory and equipment updates.
         if matches!(self.phase, Phase::Prep | Phase::Engage) {
             if let Some(flow) = prep_flow(self.check_prep_missing_weapon(frame, tick)) {
                 return Ok(flow);
@@ -293,8 +287,6 @@ impl Combat {
                 .cloned();
             if receipt.is_none() && !arrived {
                 if cx.walk_unsent(id) {
-                    // A hold can discard a queued request before the host sees
-                    // it. Re-issue this attempt, not a fresh plan.
                     self.pending_walk = None;
                     retreat.recovery.suspend_follow();
                 } else if cx.after_hold() != AfterHold::Settling
@@ -359,8 +351,6 @@ impl Combat {
             CombatEnd::Aborted(if arrived {
                 AbortReason::Retreated
             } else {
-                // The compact CombatReport carries the stable terminal code;
-                // the slot log carries the last route's actual diagnostic.
                 let detail: &dyn std::fmt::Display = match (&host_detail, &error) {
                     (Some(detail), _)
                     | (None, ActionError::Blocked(detail) | ActionError::Failed(detail)) => detail,
@@ -391,7 +381,6 @@ impl Combat {
         };
         if self.retreat.is_none() {
             if let Some(id) = self.pending_walk.take() {
-                // This request belongs to the fight that the retreat replaces.
                 cx.cancel_request(id.get());
             }
         }

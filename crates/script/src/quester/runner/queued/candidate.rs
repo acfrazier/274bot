@@ -163,8 +163,6 @@ impl QueuedQuester {
                 self.preparing = Some(worker);
             }
             Err(preparation::PreparationError::Refused(api::work::SubmissionRefusal::Full)) => {
-                // No Path failed. The bounded queue retains this candidate
-                // and the next game tick retries admission without blocking.
                 self.active_index = None;
             }
             Err(error) => {

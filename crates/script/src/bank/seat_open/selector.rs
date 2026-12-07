@@ -88,8 +88,6 @@ impl SelectorCore {
     ) -> Result<Option<SelectionResult>, ActionError> {
         match outcome {
             BankPickOutcome::Selected(selected) => Ok(selected_bank(&self.facts, selected)),
-            // Opening keeps its existing scene fallback and false/backoff
-            // contract. Strict native selection retains the NoPath detail.
             BankPickOutcome::NoCandidate { .. } => Ok(None),
             BankPickOutcome::Refused { denial, .. } => {
                 Err(crate::native_bank::bank_pick_refused(denial))

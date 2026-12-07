@@ -55,7 +55,6 @@ pub(super) fn visit_collision_facts(
                     reach: reach_bits.is_none_or(|bits| reached(bits, &world.collision, tile)),
                 })?;
             }
-            // The checked offsets above bound this tile to the baked grid.
         }
     }
     Ok(())

@@ -217,7 +217,6 @@ impl UseOnRun {
         let observed_id = self.until.map(|(id, _)| id).or(self.product);
         match (observed_id, self.round_before) {
             (Some(id), Some(before)) => inventory_count(cx, id).is_some_and(|count| count > before),
-            // Nothing observable to wait for: the round ends on acceptance.
             _ => true,
         }
     }
@@ -317,7 +316,6 @@ impl StepRun for UseOnRun {
         if self.resume_after_hold(&mut cx.tick.cx).is_pending() {
             return Poll::Pending;
         }
-        // One same-poll reentry after a Dialogue is begun on a live page; the loop top polls it.
         let mut adopt = true;
         loop {
             match self.poll_pass(cx, &mut adopt) {

@@ -4,9 +4,6 @@ pub fn combat_baseline_ready(baseline: &Observation, spec: CombatSpec) -> bool {
     let food_ok = combat_food_ready(baseline, spec);
     let style_ok = combat_style_ready(baseline, spec);
     let extra_ok = combat_extra_ready(baseline, spec);
-    // The consumable branch starts from an unspent, unboosted state: a seeded
-    // boost or an already-armed bar would let the run "pass" without the sip
-    // or the special it is meant to prove.
     let consumable_ok = combat_consumable_ready(baseline, spec);
     near(baseline.tile, spec.stand, spec.radius)
         && baseline.level("hitpoints") >= COMBAT_ATTACK_LEVEL
@@ -43,8 +40,6 @@ fn combat_style_ready(baseline: &Observation, spec: CombatSpec) -> bool {
                 && baseline.inventory_count("mindrune") == AUTO_FIGHTER_MAGE_CASTS
                 && baseline.inventory_count("airrune") == AUTO_FIGHTER_MAGE_AIR_RUNES
         }
-        // Both ranged pieces worn: the bow in the weapon slot and the projectile
-        // stack in the ammo slot the source fires from.
         CombatStyleWitness::Ranged => {
             baseline.level("ranged") >= RANGED_LEVEL
                 && baseline.equipment_id(spec.weapon_id) >= 1
@@ -101,8 +96,6 @@ fn combat_consumable_ready(baseline: &Observation, spec: CombatSpec) -> bool {
 }
 
 pub(super) fn prepared_combat_baseline_ready(case: CoreCase, baseline: &Observation) -> bool {
-    // Mage is 70 Magic/Defence/HP with staff+shield. Rune armour and a
-    // scimitar would falsify this branch; check it before armour_ready.
     if case == CoreCase::GreenDragonMagePrepared {
         return green_dragon_mage_prepared_ready(baseline);
     }

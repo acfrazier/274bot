@@ -277,16 +277,12 @@ pub(crate) fn auto_fighter_bank_scenario() -> Scenario {
                     x: ARDOUGNE_GUARD.x,
                     z: ARDOUGNE_GUARD.z,
                     level: ARDOUGNE_GUARD.level,
-                    // AutoFighter LootDrops: default leash 8 + pickup margin 4.
                     radius: 12,
                 },
                 budget_ticks: AUTO_FIGHTER_FLOOR_CLEAR_TICKS,
             },
         },
     );
-    // The extra bank cycle measured at NIGHTLY-QUAL-1025/report.md cell 4
-    // lands inside this last watch: the bot re-banks after taking new Bones
-    // following the return, so only this step gets the wider budget.
     scenario
         .steps
         .iter_mut()
@@ -294,18 +290,8 @@ pub(crate) fn auto_fighter_bank_scenario() -> Scenario {
         .expect("auto_fighter_bank has its fresh Strength XP watch")
         .wait
         .budget_ticks = AUTO_FIGHTER_BANK_FRESH_XP_WATCH_TICKS;
-    // Preserve the existing post-Start allowance. Only the content-derived
-    // pre-Start guard adds time, at Engine A's ordinary 600 ms game tick.
     scenario.settings.deadline +=
         Duration::from_millis(u64::from(AUTO_FIGHTER_FLOOR_CLEAR_TICKS) * 600);
-    // The wider last watch replaces the 150-tick ordinary watch the shared
-    // 180 s deadline was sized with, so the whole-cell cap grows by exactly
-    // the added 170 ticks (102 s), from 301.2 s to 403.2 s. The 320-tick
-    // watch alone runs 192 s, longer than the 180 s shared cap. In the
-    // slowest measured run (report cell 4, run 3) the return witness holds
-    // before the second Bones take at host tick 183, so the watch starts at
-    // tick 183 at the latest: 183 + 320 = 503 observed ticks would pass the
-    // old 502-tick cap.
     scenario.settings.deadline += Duration::from_millis(
         u64::from(AUTO_FIGHTER_BANK_FRESH_XP_WATCH_TICKS - SCRIPT_GOLD_WATCH_TICKS) * 600,
     );

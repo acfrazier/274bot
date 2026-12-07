@@ -26,9 +26,6 @@ pub fn debug_main_buttons_for(class: ProfileClass, show_tutskip: bool) -> Vec<&'
 
 /// Named dest cheats for the Teles popup (`[debugproc]` names).
 pub fn debug_dest_cheats() -> &'static [DebugDest] {
-    // Engine debugprocs are `::<debugProcChar><name>` with debugProcChar
-    // default `~` (`::~home`). Engine commands (`tele`, `setvar`,
-    // `setstat`) have no tilde.
     &[
         DebugDest {
             label: "Lumbridge",

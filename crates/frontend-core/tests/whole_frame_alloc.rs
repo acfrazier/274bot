@@ -114,7 +114,6 @@ fn scratch(label: &str) -> PathBuf {
 /// `loaded` of them loaded (no worker threads) and projected.
 fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
     let dir = scratch(label);
-    // Hermetic: no world pack from the operator's home.
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let play = host_play::run_with_io(
         &PlayOptions {
@@ -174,8 +173,6 @@ fn the_whole_frame_refresh_allocates_nothing() {
         assert!(model.refresh(&session));
         assert_eq!(model.rows().len(), loaded + unloaded);
 
-        // Warm with advancing virtual time so every once-a-second cadence
-        // (the capacity gate, the resource sampler) fires and settles.
         let t0 = Instant::now();
         for tick in 0..4u32 {
             assert!(
@@ -187,9 +184,6 @@ fn the_whole_frame_refresh_allocates_nothing() {
                 "warm frame {tick} moved"
             );
         }
-        // Make a resource sample due, then wait for the worker's state to
-        // show completion. A published sample need not allocate or change the
-        // view on this polling thread.
         let before_drain = session.resource_probe_generation();
         session.poll_at(t0 + Duration::from_secs(6));
         let steady = t0 + Duration::from_millis(6_500);
@@ -203,8 +197,6 @@ fn the_whole_frame_refresh_allocates_nothing() {
         );
         assert!(!model.refresh(&session), "the drain frame moved");
 
-        // The measured frames repeat one instant: both cadences skip, the
-        // rows and statuses are unchanged, and no probe is in flight.
         let steady = t0 + Duration::from_millis(6_500);
         assert!(
             !whole_frame(&mut session, &mut model, steady),

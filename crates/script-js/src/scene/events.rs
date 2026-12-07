@@ -132,7 +132,6 @@ impl NativeEventProducer {
             self.reset_baselines();
             self.chat_seeded = true;
             self.last_chat_seq = last_chat_seq;
-            // Compare the first online line with the last delivered sequence.
             return ObserveResult::default();
         }
         if self.offline {
@@ -203,7 +202,6 @@ impl NativeEventProducer {
             ));
         }
         if !snap.has_inv() && self.current_inv_size != size {
-            // Scalar size change without rows: do not fabricate removals.
             self.last_inv = None;
             self.current_inv = None;
         }

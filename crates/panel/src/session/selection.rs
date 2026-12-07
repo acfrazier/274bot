@@ -105,8 +105,6 @@ impl Session {
     }
 
     pub(super) fn cancel_startup_focus_for_removed_profile(&mut self, name: &str) {
-        // Before hydration, Restore can still resolve to any vault profile.
-        // A named save only depends on that one profile.
         if self.startup_focus_pending.as_ref().is_some_and(|focus| {
             matches!(focus, StartupFocus::Restore)
                 || matches!(focus, StartupFocus::SavedProfile(target) if target == name)
@@ -116,13 +114,8 @@ impl Session {
     }
 
     pub(crate) fn apply_focus(&mut self, name: &str) {
-        // Every profile-selection path converges here, including a repeated
-        // selection of the current bot. Operator intent supersedes startup.
         self.cancel_startup_focus();
         self.persist_last_focus(name);
-        // The core owns selection and mirrors it onto the play;
-        // `focus.focused` is the render mirror the slot threads read.
-        // Destination is not a bot: switching focus keeps the pending tile.
         let (old, capture) = {
             let focus = self.focus.lock().expect("focus lock is never poisoned");
             if focus.focused.as_deref() == Some(name) {
@@ -136,19 +129,13 @@ impl Session {
         let mut focus = self.focus.lock().expect("focus lock is never poisoned");
         focus.focused = Some(name.to_string());
         drop(focus);
-        // Wake the outgoing slot first even when its render-focus bit was
-        // already off. Its frame hook must clear nav input without a paint.
         if let Some(old) = old.as_deref() {
             self.core.wake_slot(old);
         }
         self.core.wake_slot(name);
         self.sync_render_focus();
-        // The overlay follows the focused traveller: switching focus may
-        // show a different (or no) route, so force a rebuild.
         self.route_gen += 1;
         self.transfer_capture(old, capture, name);
-        // Detach before waking the outgoing worker: its first disabled
-        // drain releases held input even if the UI has not run ownership.
         self.submit(OperatorCommand::Select, Targets::Profile(name));
         self.mirror_profile_display(name);
     }

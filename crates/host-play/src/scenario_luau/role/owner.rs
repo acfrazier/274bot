@@ -92,10 +92,6 @@ impl Role {
             && client.stream.is_some()
             && !inputs.held
         {
-            // The snapshot can see the new session before the slot
-            // lifecycle records the clean owned logout and next session
-            // (the tutorial preamble waits the same way). Wait for that
-            // record within the logout cap; never accept a foreign session.
             if !inputs.arm.confirms_file_relog(relog.intent, relog.before) {
                 if relog.sent_at.elapsed() >= LOGOUT_CAP {
                     return Err("new session does not match the owned relog".into());
@@ -149,7 +145,6 @@ impl Role {
         snapshot: &GameSnapshot,
         inputs: &OwnerInputs<'_>,
     ) -> Result<(), String> {
-        // Value-mode journal: sampled endpoint differences since the last poll.
         state.journal.observe(snapshot, snapshot.gens().session)?;
         if let Some(packets) = state.packets.as_mut() {
             packets.drain(client, &mut state.journal)?;
@@ -170,8 +165,6 @@ impl Role {
         snapshot: &GameSnapshot,
         inputs: &OwnerInputs<'_>,
     ) -> Result<bool, String> {
-        // A fixture or relog waits behind any open root: a later seed must
-        // never change the closure precondition of an earlier action.
         let queued = if inputs.held || state.root.is_some() || state.action.is_some() {
             None
         } else {
@@ -180,8 +173,6 @@ impl Role {
         let Some(call) = queued else {
             return Ok(false);
         };
-        // A seed, server_var or relog owns the client observer next:
-        // release the provider and mark the packet history gap.
         if let Some(packets) = state.packets.take() {
             packets.release(client, &mut state.journal)?;
         }
@@ -299,8 +290,6 @@ impl Role {
             && state.relog.is_none()
             && state.queued.is_none()
         {
-            // Optional provider: when it cannot arm, packet checks are
-            // refused at admission instead of passing on partial history.
             state.packets_attempted = true;
             let key = inputs
                 .arm

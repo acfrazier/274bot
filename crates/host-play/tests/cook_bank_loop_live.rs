@@ -332,9 +332,6 @@ fn build_case(case: FixtureCase) -> Result<(Cell, StartFamily, [i32; 3]), String
             "selected Cook identity does not match the canonical fresh-account seed".into(),
         );
     }
-    // The unchanged Cook Path uses quest-tab colour for cook:0 and has no
-    // stage-zero varp hint. Reuse its existing explicit fresh-start scenario
-    // instead of fabricating a hint for the generic authored-stage builder.
     let mut scenario = scenario::quester_stage(
         name,
         "Cook's Assistant",

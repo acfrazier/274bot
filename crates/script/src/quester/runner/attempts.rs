@@ -205,8 +205,6 @@ impl Quester {
         }
         self.attempt_step = None;
         self.step_attempts = 0;
-        // A settled prelude step (the jail escape) is no progress against the
-        // relocation streak; a settled main step is.
         if !self.in_prelude {
             self.relocations = 0;
         }
@@ -226,7 +224,6 @@ impl Quester {
         if !user_input {
             self.fail_streak = self.fail_streak.saturating_add(1);
         }
-        // `include_outcome` is the settle timeout of a step that ran to its end.
         if include_outcome && !user_input && self.completed_attempt_observed(tick) {
             self.watchdog.attempt_completed();
         }

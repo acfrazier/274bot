@@ -14,8 +14,6 @@ pub(super) fn candidate_landing(
     at: WorldTile,
     stand: Option<WorldTile>,
 ) -> Option<(WorldTile, Option<WorldTile>)> {
-    // Engine faults terminate without rolling back an earlier move. Unsupported or
-    // bounded execution cannot prove that the remaining script leaves it in place.
     if !matches!(
         path.end,
         End::Finished | End::AwaitingInput | End::EngineError(_)

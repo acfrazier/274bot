@@ -199,7 +199,6 @@ impl BankingOpen {
         log_enabled: bool,
     ) -> Poll<Result<(), ActionError>> {
         let tile = destination.tile;
-        // The wire drops the upstream label, so log only a unique catalog match.
         let destination_name = if log_enabled {
             unique_bank_name_at(facts, tile)
         } else {

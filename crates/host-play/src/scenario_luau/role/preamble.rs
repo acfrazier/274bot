@@ -79,8 +79,6 @@ impl Role {
         client: &mut Client,
         snapshot: &GameSnapshot,
     ) -> Result<(), String> {
-        // Existing guarded hop: api::interact::mainland_hop and the
-        // Table runner's exact MAINLAND_LANDING check.
         let gens = snapshot.gens();
         send_cheat(client, &format!("tele {}", api::interact::OFF_ISLAND_TELE))?;
         send_cheat(client, TUTORIAL_SETVAR)?;

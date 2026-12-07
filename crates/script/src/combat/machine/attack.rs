@@ -2,7 +2,6 @@ use super::*;
 
 impl Combat {
     pub(super) fn style(&mut self, plan: &mut TickPlan, frame: &Frame<'_>, tick: u16) {
-        // A converging switch emits no style row (PVP-DESIGN-1026 §4.4).
         if self.switch.pending().is_some() {
             return;
         }
@@ -54,7 +53,6 @@ impl Combat {
         }) {
             return true;
         }
-        // A preceding wear may still be waiting for its new exact tab.
         self.pending
             .iter()
             .any(|pending| pending.row.kind == RowKind::Wear && pending.row.aux == 3)
@@ -114,10 +112,6 @@ impl Combat {
     }
     pub(super) fn leash_cancel_tile(&self, frame: &Frame<'_>) -> Option<api::WorldTile> {
         let stand = self.request.stand?;
-        // The fight spot is read from the network tile, as every other
-        // arrival check is: a rendered tile that lags behind it would send a
-        // walk to a spot the player already reached, and that walk gives no
-        // driver movement to cancel the chase.
         if !select::stand_reached(stand, frame.local) {
             return Some(stand);
         }
@@ -142,8 +136,6 @@ impl Combat {
                 })
                 .map(|row| row.network),
         }?;
-        // A walk back to an already-reached stand produces no driver movement;
-        // move just beyond its radius to cancel the live server chase instead.
         let away_x = (frame.here.x - target.x).signum();
         let away_z = (frame.here.z - target.z).signum();
         [

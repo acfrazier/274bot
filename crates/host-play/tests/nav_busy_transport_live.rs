@@ -336,8 +336,6 @@ fn two_bots_cross(shortcut: &Shortcut) {
         })
         .collect();
 
-    // Start both follows in the same loop pass, so both interactions reach
-    // the server in the same game tick.
     let started_at = Instant::now();
     let deadline = started_at + Duration::from_secs(300);
     let mut started = false;
@@ -406,8 +404,6 @@ fn two_bots_cross(shortcut: &Shortcut) {
                 assert_eq!(*message, shortcut.message, "{}: refusal text", bot.name);
                 assert!(*tries >= 1, "{}: a refusal follows a send", bot.name);
                 busy_refusals += 1;
-                // The hold is counted in observed ticks: the next send is
-                // exactly the content's hold after the refusal.
                 let sent_again = seen[index + 1..].iter().find_map(|later| match later {
                     Seen::Attempt {
                         tick,

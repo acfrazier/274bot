@@ -137,7 +137,6 @@ fn local_player(input: &RiskInput) -> LocalPlayerView {
                 running: false,
                 in_combat: false,
             },
-            // A replayed stand is stationary: the path head is its tile.
             network: input.pos,
             combat_level: input.combat.map_or(0, i32::from),
             skill_level: 0,
@@ -169,7 +168,6 @@ where
         duration = duration.max(ctx.path.interval_end_tick(row)?);
         risk::checkpoint(checkpoint).await;
     }
-    // An endpoint does not retire an origin attacker or its queued impact.
     for live in ctx.input.live_iter() {
         duration = duration.max(origin_duration(live, ctx.tables)?);
         if let Some(due) = live.due() {
@@ -319,8 +317,6 @@ impl<'a> Sim<'a> {
         let ctx = self.ctx;
         let line = eat_line_cooperative(ctx, self.i, checkpoint).await?;
         let upcoming_crossing = top_up_due(ctx, self.i, checkpoint).await;
-        // The exact caller floor already includes its poison reserve.
-        // Pass the pulse separately for the live danger and burst tiers.
         let (danger, burst) = window_damage(ctx, tick, checkpoint).await?;
         let account = self.account;
         let frame = Frame {
@@ -399,7 +395,6 @@ where
 {
     let point = ctx.path.point(sim.i);
     let input_held = point.is_some_and(|point| point.input_held(tick));
-    // Entry is checked before its first hit, including transport-entered endpoints.
     let floor = estimated_floor_cooperative(ctx, sim.i, checkpoint).await?;
     if sim.entry_due(tick, checkpoint).await && floor.is_none_or(|floor| sim.hp <= floor) {
         return Ok(Some(sim.result(false, Some(tick))));

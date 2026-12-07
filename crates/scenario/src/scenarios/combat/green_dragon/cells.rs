@@ -342,9 +342,6 @@ fn green_dragon_special_scenario_with_preparation(
                 "wield and acknowledge Dragon dagger before hostile-field teleport",
                 DRAGON_DAGGER_ID,
             ),
-            // The card only arms when `Special.energy() >= cost`, so the pool
-            // has to already cover the dagger's 250 before Start; a low pool
-            // must fail this acknowledgement instead of passing unarmed.
             bank_fletcher_watch(
                 "acknowledge the worn dagger's special cost is covered before Start",
                 Proof::Varp {

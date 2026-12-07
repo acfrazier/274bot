@@ -88,8 +88,6 @@ impl<Io> OperatorSession<Io> {
         detail: Option<&str>,
     ) {
         let subject = Subject::Profile(self.profile_identity_or_synthetic(name));
-        // A member already settled by a condition or a slot event keeps
-        // its one terminal.
         self.settle_brief(request, subject, terminal, detail);
     }
 
@@ -136,7 +134,6 @@ impl<Io> OperatorSession<Io> {
             }
         }
         self.commands.posts = posts;
-        // Members with no post settle from their operation outcome.
         let names = std::mem::take(&mut self.commands.names);
         let op = self.operations_last_for(command);
         for name in &names {
@@ -215,8 +212,6 @@ impl<Io> OperatorSession<Io> {
                 .and_then(|report| report.member(owned.subject))
                 .is_some_and(|member| member.pending().is_some());
             let settled = match self.operations.get(owned.op) {
-                // The operation book keeps a report with a pending member;
-                // one gone before this read settled and was evicted.
                 None => Some((
                     Settlement::Cancelled(Cancellation::ScopeInvalidated),
                     Some("operation report evicted".to_string()),

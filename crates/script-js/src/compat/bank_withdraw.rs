@@ -183,8 +183,6 @@ impl Family for WithdrawTo {
     type Output = Value;
 
     fn begin(args: WithdrawToArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
-        // Another bank op is in flight: as the shim's pending guard, no op
-        // of this run could be sent, so nothing is gained.
         if crate::machine::bank_transfer_busy() {
             return Begin::Done(json!(0));
         }
@@ -285,7 +283,6 @@ impl WithdrawTo {
     ) -> Option<Step<Value>> {
         let mut args = BankSeatArgs::new(BankSeatOperation::WithdrawDelta);
         args.set_item_name(Some(self.name.clone()));
-        // The same integral i32 bound as the Bank withdraw-X primitive.
         args.set_quantity(Some(n as i64));
         match NativeBankChild::start(args, &[], cx) {
             Ok(waiting) => {
@@ -461,7 +458,6 @@ impl CloseConfirm {
     }
 
     fn confirm(&mut self, cx: &mut Cx<'_>) -> Option<Step<bool>> {
-        // The caller's `count` is required, as frozen.
         let count = match self.counter.read(cx) {
             Counted::Ask(call) => return Some(Step::Call(call)),
             Counted::Threw(thrown) => return Some(Step::Fail(thrown)),

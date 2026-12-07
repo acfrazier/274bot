@@ -301,8 +301,6 @@ impl StepRun for Run {
         if let Some(outcome) = self.poll_walk(cx) {
             return outcome;
         }
-        // The riddle pages are read wherever they pass, before the dialogue
-        // driver clicks Continue on them.
         self.read_riddle_page(&cx.tick.cx);
         let ui_open = lock_ui_open(&cx.tick.cx, &self.lock);
         match self.stage {
@@ -462,8 +460,6 @@ impl Run {
             None,
             cx.required_after,
         );
-        // The gate above is the authored anchor radius; any
-        // standable tile inside it is close enough to open the door.
         request.arrival = nav_planner::contract::ArrivalKind::Area;
         self.walk = Some(std::task::ready!(begin_approach_walk(
             &mut self.recovery,

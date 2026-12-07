@@ -49,8 +49,6 @@ impl PreparationInput {
         charge
             .total_bytes()
             .ok_or(SubmissionRefusal::InvalidArgument)?;
-        // Worker job state stores each checked bound in 32 bits; reject a
-        // bound that cannot be represented before constructing that state.
         for bytes in [input_bytes, scratch_bytes, result_bytes] {
             u32::try_from(bytes).map_err(|_| SubmissionRefusal::InvalidArgument)?;
         }
@@ -189,9 +187,6 @@ impl<R> CooperativePreparationStep<R> {
     }
 }
 
-// Progress is replaceable. Keep the first Prepare observation, then sample
-// at 1,024-action boundaries; always report the final Prepare result. The
-// finite sample budget leaves room for Load/Seal and does not bound work.
 const PREPARE_PROGRESS_INTERVAL: u16 = 1024;
 const MAX_PREPARE_PROGRESS_MILESTONES: u16 = 1024;
 
@@ -363,7 +358,6 @@ where
         }
         match self.phase {
             PreparationPhase::Load => {
-                // Source and immutable owners were captured before submission.
                 self.phase = PreparationPhase::Prepare;
                 step.publish_progress(PreparationPhase::Load, 1, Some(1));
                 let _ = step.consume_unit();
@@ -373,8 +367,6 @@ where
                 let work = self.work.take().expect("prepare phase has work");
                 self.output = Some(FamilyPreparation::within(step, work));
                 self.phase = PreparationPhase::Seal;
-                // The opaque family call may have consumed the slice or been
-                // cancelled. Check again before reporting prepared progress.
                 if !matches!(step.checkpoint(), Checkpoint::Continue) {
                     return StepOutcome::Yielded;
                 }
@@ -427,9 +419,6 @@ pub enum PreparationError {
     Cancelled(Cancellation),
 }
 
-// WorkTicket's frozen marker contains a function pointer, which is not a
-// storable seam field. Keep only the accepted identity and input revision;
-// each service operation reconstructs the exact typed ticket for this kind.
 struct PreparationTicket {
     kind: PreparationKind,
     identity: WorkIdentity,
@@ -515,8 +504,6 @@ impl<R: Send + 'static> PreparedTask<R> {
     /// `is_finished()` first; the wait releases the service mutex. Pending
     /// work on the caller's own background worker returns a typed error.
     pub fn join(mut self) -> Result<R, PreparationError> {
-        // Leave the ticket in `self` until terminal custody transfers. If
-        // waiting or consuming fails, Drop still abandons this exact job.
         let ticket = self.ticket.as_ref().expect("live preparation ticket");
         let terminal = match ticket.kind {
             PreparationKind::Card => {

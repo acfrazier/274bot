@@ -2,8 +2,6 @@
 use super::*;
 
 thread_local! {
-    // Only the synchronous driver suppresses cooperative suspension. Cursor
-    // polls keep one Pending result per bounded work unit.
     pub(crate) static SYNCHRONOUS_WORK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

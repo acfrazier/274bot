@@ -237,7 +237,6 @@ impl SlotScript {
         let seat = self.seat.as_mut().expect("admitted bank seat");
         let answer = seat.take_answer(id);
         if scope == BankPoll::Answered && answer.is_none() {
-            // A seat answer wake polls only the consumer of the answer.
             return false;
         }
         if let Some(answer) = answer {
@@ -333,8 +332,6 @@ impl SlotScript {
         if bank.action_owner == Some(id) {
             bank.action_owner = None;
         }
-        // The typed result the seat publishes for this request: the
-        // live cell's record of what a close or a deposit answered.
         api::host_log!(
             api::hostlog::Category::Echo,
             api::hostlog::Level::Debug,
@@ -382,7 +379,6 @@ impl SlotScript {
     ) {
         let (failed, value) = match result {
             Ok(value) => (false, value),
-            // Existing bank pending guards and lost sessions answer false.
             Err(
                 ActionError::Busy
                 | ActionError::Stale

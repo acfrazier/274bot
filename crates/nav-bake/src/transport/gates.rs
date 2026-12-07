@@ -8,10 +8,6 @@ type InheritedGateDefs = (
     HashMap<i32, HashSet<String>>,
 );
 
-// ---------------------------------------------------------------------------
-// Inherited closed fence gates (quest/area configs).
-// ---------------------------------------------------------------------------
-
 /// The two closed fence-gate categories and their generic category handlers
 /// in `scripts/general_use/scripts/gates.rs2`:
 /// `[oploc1,_gate_main_closed] ~open_gate;` (main) and
@@ -326,9 +322,6 @@ pub(super) fn inherited_closed_gates(
     let (defs, conflicted, names) = collect_inherited_gate_defs(content_root, ids);
     let scripts = content_root.join("scripts");
     let (categories, category_conflicted) = loc_categories(&scripts, ids);
-    // Loc-specific `[oploc1,<name>]` blocks, the resolver's first priority.
-    // Same-line bodies (`[oploc1,foo] ~open_gate;`) are included:
-    // [`script_blocks`] cannot see a header that is not alone on the line.
     let mut overridden: HashSet<String> = HashSet::new();
     visit_rs2(&scripts, &mut |text| {
         oploc1_names(text, &mut overridden);

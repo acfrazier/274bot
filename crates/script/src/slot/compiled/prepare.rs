@@ -481,10 +481,6 @@ pub(in crate::slot) fn prepare_run(
         card.id == crate::CompiledId("Gatherer") && selected.try_gathering().is_none();
     let settings_input =
         PreparationInput::for_settings(run.run, &bag).map_err(StartError::WorkRefused)?;
-    // Charge folder retention only for an enabled source. Keep that exact
-    // source for the worker; a later settings change fails the publish fence.
-    // The Quester-only state lives in its Stage variant. Other cards pay no
-    // per-profile registry allocation or pointer in their admission closure.
     let quester_state = quester.then(|| quester_state(&bag, &banks, nav));
     let input = registration_input(
         run,

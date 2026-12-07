@@ -155,8 +155,6 @@ pub(crate) fn jive_dragons_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // About 11 kills at ~138 server ticks each (~15 min), the Falador
-    // teleport and the deposit, plus seeding, the walk-in and margin.
     jive_scenario(JiveScenarioPlan {
         name: "jive_dragons",
         card: "JiveDragons",
@@ -305,7 +303,6 @@ pub(crate) fn jive_dragons_black_range_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // One 190-HP black dragon at 85 Ranged from the corridor stand.
     jive_scenario(JiveScenarioPlan {
         name: "jive_dragons_black_range",
         card: "JiveDragons",
@@ -522,7 +519,6 @@ pub(crate) fn jive_dragons_potion_restock_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // One at-booth restock: upstream allows its bank trip 60 s.
     jive_scenario(JiveScenarioPlan {
         name: "jive_dragons_potion_restock",
         card: "JiveDragons",
@@ -673,7 +669,6 @@ pub(crate) fn jive_dragons_mixed_food_restock_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // The same at-booth restock as `jive_dragons_potion_restock`.
     jive_scenario(JiveScenarioPlan {
         name: "jive_dragons_mixed_food_restock",
         card: "JiveDragons",

@@ -153,7 +153,6 @@ impl Role {
         if run.plan.scenario.write_images {
             self.request_shot(run, snapshot, Some(seq), label, options)?;
         } else {
-            // A functional twin without a head records the omission.
             state.record(json!({"sequence":seq,"shot":label,"omitted":"functional visual profile, headless caller"}))?;
             state.omitted_shots.push(seq);
         }
@@ -197,8 +196,6 @@ impl Role {
 
 /// Queue a fixture or relog behind the open operations; the owner starts it later.
 fn queue_fixture(state: &mut State, call: ExtensionCall) -> Result<(), String> {
-    // An open root is not an overtake: the owner starts this queued
-    // fixture only after the root closes (see `owner_poll`).
     if state.queued.is_some() || state.seed.is_some() || state.relog.is_some() {
         return Err("fixture or relog cannot overtake another operation".into());
     }

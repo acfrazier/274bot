@@ -51,14 +51,12 @@ impl ScriptRow {
     /// The command this row dispatches as, by the domain that owns it.
     fn command(self) -> OperatorCommand {
         match self {
-            // The coordinator's catalogue rows.
             Self::PickBrowseCard
             | Self::PrepareScriptCard
             | Self::LoadScriptFile
             | Self::ImportCatalog
             | Self::TranspileAll
             | Self::DeferCatalogImport => self.catalog_command(),
-            // The settings, parameter and reload rows.
             Self::SaveOperatorSettings
             | Self::EditParameterText
             | Self::DiscardParameterText
@@ -68,7 +66,6 @@ impl ScriptRow {
             | Self::Reload
             | Self::ConfirmReload
             | Self::CancelReload => self.settings_command(),
-            // A member's own rows: its Start, its card and its paint.
             Self::Start
             | Self::CancelQueuedStart
             | Self::SelectScriptCard
@@ -89,7 +86,6 @@ impl ScriptRow {
             Self::ImportCatalog => OperatorCommand::ImportCatalog,
             Self::TranspileAll => OperatorCommand::TranspileAll,
             Self::DeferCatalogImport => OperatorCommand::DeferCatalogImport,
-            // `command` only reaches this with a catalogue row.
             _ => unreachable!("a catalogue row maps to a catalogue command"),
         }
     }
@@ -106,7 +102,6 @@ impl ScriptRow {
             Self::Reload => OperatorCommand::ReloadScripts,
             Self::ConfirmReload => OperatorCommand::ConfirmReload,
             Self::CancelReload => OperatorCommand::CancelReload,
-            // `command` only reaches this with a settings row.
             _ => unreachable!("a settings row maps to a settings command"),
         }
     }
@@ -122,7 +117,6 @@ impl ScriptRow {
             Self::SaveSettings(kind) => OperatorCommand::SaveScriptSettings(kind),
             Self::ApplySettingsToMarked(kind) => OperatorCommand::ApplySettingsToMarked(kind),
             Self::PaintInput => OperatorCommand::ScriptPaintInput,
-            // `command` only reaches this with a member row.
             _ => unreachable!("a member row maps to a member command"),
         }
     }

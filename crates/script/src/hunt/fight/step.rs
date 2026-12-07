@@ -221,7 +221,6 @@ impl FightRuntime {
             if proj.has_arm_special {
                 self.pending_npc = Some(live.clone());
                 self.mode = Mode::EngagingArm;
-                // Re-engage cadence: arm then idle, not a fresh Attack.
                 self.idle_then = IdleThen::Continue;
                 return Some(self.emit(json!({ "kind": "arm-special" })));
             }
@@ -399,7 +398,6 @@ impl FightRuntime {
         let killed = self.now().saturating_duration_since(self.seen_at)
             < Duration::from_millis(KILL_GRACE_MS);
         if killed {
-            // Frozen `host.countKill(); host.log(`${name} ${idx} down`)`.
             let name = if self.engaged_name.is_empty() {
                 proj.site.target.to_lowercase()
             } else {
@@ -439,8 +437,6 @@ impl FightRuntime {
             }
         };
         if let Some(alt) = alternate_spot {
-            // Caller emits set-safespot then walks. Keep it internal: next pass
-            // reads safespotIndex from projection, so we cannot mutate it here.
             let _ = alt;
         }
         if !hurt

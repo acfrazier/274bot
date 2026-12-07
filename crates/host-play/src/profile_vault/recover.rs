@@ -125,8 +125,6 @@ fn missing_rows<'a>(
 
 /// The first uid no row of this server has used or will reuse.
 fn next_fresh_uid(state: &ProfileState) -> Result<i32, JoinError> {
-    // Above every uid this server ever stored (the binding's high-water,
-    // which a missing or deleted row never lowers) and every surviving row.
     let high = state.binding.as_ref().map_or(0, |binding| binding.uid_high);
     let surviving = state
         .rows

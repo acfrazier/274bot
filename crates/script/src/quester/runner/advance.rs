@@ -132,8 +132,6 @@ impl Quester {
         {
             self.needs_read = true;
             self.dirty = true;
-            // An advancing acquire child reads on its completion tick,
-            // like an advancing root step.
             if pass < SAME_TICK_PASSES
                 && tick.cx.may_continue_this_tick()
                 && !self.survival_deferred
@@ -195,7 +193,6 @@ impl Quester {
             return true;
         }
         if let Some((index, until)) = self.read_after_kill {
-            // The quest progress lands with the killed NPC's removal.
             if tick.cx.evidence().tick < until && npc_in_scene(tick, index) {
                 return false;
             }
@@ -254,11 +251,6 @@ impl Quester {
         self.record_step_success();
         self.retarget_after_settle(tick, true);
         self.on_step_boundary(tick);
-        // Select on the snapshot that proved the settle instead of a
-        // tick later. Anything the next tick's prologue would do first
-        // (park, prayer cleanup, a reread) keeps the old order, and a
-        // tick whose single interaction event is spent, or that first
-        // shows a new scene, waits.
         if !self.parked && !self.prayer_cleanup_pending {
             self.request_contradicted_read(tick);
         }
@@ -295,7 +287,6 @@ impl Quester {
             format_args!("failed: step settle timeout"),
         );
         self.record_step_failure_with_outcome(error, tick, true);
-        // Progress may land after the earlier read while an advancing step settles.
         self.needs_read = !self.parked && (self.needs_read || self.advances);
         self.dirty = true;
         if self.parked {
@@ -375,8 +366,6 @@ impl Quester {
                 self.await_partner_begin(tick);
             }
             Err(ActionError::BudgetExhausted) => {
-                // A composed begin can exhaust the transition allowance
-                // too. Retry without counting a failed step attempt.
                 self.retry_begin();
             }
             Err(error) => self.fail_begin(tick, &stage, step, error),
@@ -496,7 +485,6 @@ impl Quester {
         if let Some(loadout) = self.current_step().and_then(|step| step.loadout.clone()) {
             self.active_loadout = Some(loadout);
         }
-        // The bank's rows are the host's to observe; a receipt adds nothing.
         if outcome
             .receipt
             .as_ref()
@@ -523,8 +511,6 @@ impl Quester {
                 .current_step()
                 .map(|step| step.plan.settle_timeout())
                 .unwrap_or_default();
-        // Settle, reread and select on the snapshot that proved the completion
-        // instead of a tick later.
         if pass < SAME_TICK_PASSES && tick.cx.may_continue_this_tick() && !self.survival_deferred {
             return PollOkOutcome::Reenter;
         }
@@ -638,8 +624,6 @@ impl Quester {
                 self.record_budgeted_attempt(budget, false);
             }
         }
-        // The interrupted conversation's last detail already names the
-        // attempt count (`absorb_combat_interrupt`).
         if !matches!(error, ActionError::CombatInterrupted) {
             self.record_failure(error);
         }
@@ -668,8 +652,6 @@ impl Quester {
         self.capture_failed_acquisition_child();
         self.step = None;
         self.last_outcome = None;
-        // A page that is still open belongs to this step: its retry
-        // continues the page where the content left the player.
         self.open_page_retry =
             page_open(&tick.cx).then_some((self.in_prelude, self.seq_index, self.step_index));
         self.record_step_failure(error, tick);

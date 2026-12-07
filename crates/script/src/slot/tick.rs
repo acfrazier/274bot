@@ -287,9 +287,6 @@ impl SlotScript {
         {
             self.native_runtime.clear_note_progress();
         }
-        // Park this slot's interact queue in the ctx for the tick: the verbs
-        // the card dispatches then land on the same drain the isolate's
-        // forwarded requests ride.
 
         {
             ctx.compiled.interacts = Some(std::mem::take(&mut self.compiled_interacts));
@@ -505,7 +502,6 @@ impl SlotScript {
                 }),
             failure: Some(failure),
         };
-        // Publish through the same change-only logging seam as card statuses.
         run.output.status(status);
         run.output.status.clone()
     }

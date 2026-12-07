@@ -97,7 +97,6 @@ fn escape_runes_for(args: &[Value]) -> Result<Value, String> {
             "level": fact.level,
             "label": fact.label,
         })),
-        // Frozen: an id the catalog does not name casts nothing.
         Err(_) => Ok(json!({ "runes": [], "level": 0, "label": id })),
     }
 }

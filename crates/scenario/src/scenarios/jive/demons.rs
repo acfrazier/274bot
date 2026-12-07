@@ -99,8 +99,6 @@ pub(crate) fn jive_demons_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // The port's 1500 s deadline, kept: seed, tele and the first demon
-    // fight fit well inside it, and no bank leg is gated (see above).
     jive_scenario(JiveScenarioPlan {
         name: "jive_demons",
         card: "JiveDemons",

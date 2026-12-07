@@ -150,7 +150,6 @@ impl CardPicker {
 
     /// Highlight the first or the last card.
     pub fn jump(&mut self, last: bool) {
-        // Row 0 ("Each bot's own card") is always selectable.
         self.cursor = if last {
             self.entries
                 .iter()
@@ -203,8 +202,6 @@ impl CardPicker {
             usize::from(inner.width),
             dim,
         );
-        // The highlighted card's full provenance, wrapped, under the rows:
-        // two cards that share a name and a long path prefix stay apart.
         let footer = card_footer(
             &self.entries,
             self.cursor,
@@ -272,7 +269,6 @@ fn sync_scroll(entries: &[Entry], cursor: usize, scroll: &mut usize, rows_h: usi
     } else if cursor >= *scroll + rows_h {
         *scroll = cursor + 1 - rows_h;
     }
-    // Keep the heading of the cursor's category in view.
     if *scroll > 0 && cursor == *scroll {
         if let Some(Entry::Heading(_)) = entries.get(*scroll - 1) {
             *scroll -= 1;
@@ -294,8 +290,6 @@ fn choice_text(label: &str, current: bool, detail: &str, at: RowAt, width: usize
     let mut text = String::with_capacity(label.len() + 14);
     text.push_str(at.marker());
     text.push_str(label);
-    // A shared name shows the tail of its provenance, where
-    // equal-name files differ, in the cells the row has left.
     if !detail.is_empty() {
         let suffix = if current { CURRENT.len() } else { 0 };
         let room = width.saturating_sub(cells(&text) + cells(SEPARATOR) + suffix);
@@ -386,8 +380,6 @@ fn footer_rows(footer: &[String], inner: Rect, buf: &mut Buffer, dim: Style) {
 fn entry_width(entry: &Entry) -> usize {
     match entry {
         Entry::Heading(name) => name.chars().count() + 4,
-        // A provenance is shown by its tail in what the row has left,
-        // so a card with one asks for room (the area's width caps it).
         Entry::Choice { label, detail, .. } => {
             let tail = if detail.is_empty() {
                 0

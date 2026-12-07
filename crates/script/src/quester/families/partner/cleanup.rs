@@ -60,8 +60,6 @@ impl TradeMachine {
         {
             return Poll::Ready(Err(error));
         }
-        // Closing supersedes any unacknowledged acceptance. Emitting the
-        // cleanup request replaces its native dispatch authority too.
         self.request = None;
         self.phase = TradePhase::Cleanup(TradeCleanup::new(error, self.clock.now()));
         self.poll_cleanup(cx)

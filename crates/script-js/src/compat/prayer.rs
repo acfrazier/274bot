@@ -133,8 +133,6 @@ pub(crate) struct Toggle(PrayerToggle);
 
 impl Toggle {
     fn step(&self, obs: &PrayerObservation, cx: &mut Cx<'_>) -> Step<PrayerDone> {
-        // A matching observation wins over the deadline: a slow page that
-        // arrives late still settles the toggle.
         match self.0.progress(obs, cx.clock().bound_reached()) {
             ToggleProgress::Matched => Step::Done(PrayerDone::matched("toggled")),
             ToggleProgress::TimedOut => Step::Done(PrayerDone::failed("toggle-timeout")),
@@ -161,8 +159,6 @@ impl Clear {
             0
         };
         if self.sweep.observe(obs, timed_out) != 0 {
-            // The one pending click settled or timed out; the next candidate
-            // gets a fresh capacity-one wait window.
             cx.clock().deadline = None;
         }
         if self.sweep.pending_mask() != 0 {
@@ -173,7 +169,6 @@ impl Clear {
                 component_id: click.button_com(),
             });
             cx.clock().arm(TOGGLE_MS);
-            // Admission changes the sweep and must also run in release.
             let accepted = self.sweep.accepted(click);
             debug_assert!(accepted, "clear candidate came from this sweep");
             Step::Wait

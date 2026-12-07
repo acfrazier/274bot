@@ -334,9 +334,6 @@ pub fn hull_targets(
     for (i, l) in route.legs().enumerate().skip(leg) {
         match l {
             LegView::Walk(tiles) => {
-                // The first remaining walk leg counts from `here` onward,
-                // exactly like `remaining_path_tiles` trims it, so the
-                // window is measured from the same remaining start.
                 tile_idx += walk_tiles_from(tiles, i == leg, here).len();
             }
             LegView::Transport(hop) => {

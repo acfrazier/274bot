@@ -1,7 +1,3 @@
-// Copyright 2026, 274bot contributors
-//
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
 //! The per-slot snapshot fingerprint: an owned copy of the snapshot fields
 //! the host last posted, compared against the next input to build the delta.
 

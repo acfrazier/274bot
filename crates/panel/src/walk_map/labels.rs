@@ -62,7 +62,6 @@ pub fn dist2_to_centre(dx: f64, dz: f64) -> u32 {
 /// `cap`.
 pub fn place_map_labels(candidates: &mut [MapLabelCandidate], cap: usize, out: &mut Vec<usize>) {
     out.clear();
-    // Unique `id` is a total order, so this is frame-stable without merge-sort scratch.
     candidates.sort_unstable_by(|a, b| {
         a.content_priority
             .cmp(&b.content_priority)

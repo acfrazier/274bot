@@ -15,7 +15,6 @@ pub(super) fn read_source_map(root: &Path) -> (SourceMap, Vec<Finding>) {
     let mut files = SourceMap::new();
     let mut findings = Vec::new();
     collect_rust_files(root, root, &mut files, &mut findings);
-    // Includes can have any extension and can be outside the source directory.
     let mut pending: Vec<_> = files.keys().cloned().collect();
     let mut visited = HashSet::new();
     while let Some(file) = pending.pop() {

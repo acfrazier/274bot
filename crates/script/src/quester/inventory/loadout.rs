@@ -128,8 +128,6 @@ pub(super) fn collect_loadout_reference(
             collector.add_alias(&carry.item, qty, mark)?;
         }
     } else {
-        // A compiled row without its source header is not expected, but its
-        // display-name values remain the compiler's established resolution form.
         collect_operator_loadout(collector, loadout.row(), marks)?;
     }
 

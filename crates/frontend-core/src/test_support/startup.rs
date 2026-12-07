@@ -137,7 +137,6 @@ pub fn bank_hint_saves<Io>(core: &OperatorSession<Io>, account: &str) -> bool {
     let request = loop {
         match service.submit(DomainEdit::Bank(hint.clone())) {
             SubmitReceipt::Accepted { request } => break request,
-            // The bank store hydrates on its first use.
             SubmitReceipt::Refused(ErrorCode::NotReady { .. }) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(2));
             }

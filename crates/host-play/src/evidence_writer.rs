@@ -386,13 +386,7 @@ impl EvidenceWriter {
         let thread = std::thread::Builder::new()
             .name("evidence-writer".into())
             .spawn(move || worker_loop(worker_inner))
-            .unwrap_or_else(|_| {
-                // The harness runs with threads available; a spawn failure
-                // must still leave a usable writer whose submits fail
-                // loudly instead of hanging the slot. Fall back to a thread
-                // that only marks the writer dead.
-                spawn_dead_writer_thread(fallback_inner)
-            });
+            .unwrap_or_else(|_| spawn_dead_writer_thread(fallback_inner));
         Self {
             inner,
             thread: parking_lot::Mutex::new(Some(thread)),
@@ -573,7 +567,6 @@ fn worker_loop(inner: Arc<WriterInner>) {
                 inner.changed.wait(&mut state);
             }
             if state.queue.is_empty() {
-                // Shutdown: the writer drains the queue before it exits.
                 state.alive = false;
                 inner.changed.notify_all();
                 return;
@@ -581,8 +574,6 @@ fn worker_loop(inner: Arc<WriterInner>) {
             state.active += 1;
             state.queue.pop_front().expect("queue checked non-empty")
         };
-        // A freed slot must wake a submitter blocked on a full queue;
-        // without this the submit stalls until `submit_wait`.
         inner.changed.notify_all();
         let QueuedJob { job, request } = queued;
         #[cfg(test)]

@@ -16,7 +16,6 @@ pub(super) fn has_all<'s>(
     if !every.is_function() {
         return Err(cb::type_error(scope, "reqs.every is not a function"));
     }
-    // Array.prototype.every: length read once, holes skipped, first false exits.
     let length = get(scope, reqs, "length")?;
     let length = number(scope, length)?;
     let length = if length.is_nan() || length <= 0.0 {

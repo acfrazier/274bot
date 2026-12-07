@@ -98,8 +98,6 @@ pub(super) fn compile_bank(header: &QuestHeaderDocument) -> (Option<NamedBank>, 
     }
 }
 
-// Path headers use config aliases; the shared Loadouts consumer uses
-// display names. Resolve each kit row once, without an intermediate copy.
 fn loadout_item_name<'a>(
     selected: &'a SelectedGameData,
     alias: &str,
@@ -167,8 +165,6 @@ pub(super) fn compile_items(
         .iter()
         .map(|item| compile_quest_item(selected, item))
         .collect::<Result<Vec<_>, _>>()?;
-    // Stage order is the compiled sequence order, so gates resolve here
-    // against the authored role sequences before either consumer clones them.
     for item in compiled_items.iter_mut() {
         let Some(gate) = item.from_stage.as_ref() else {
             continue;
@@ -319,8 +315,6 @@ pub(super) fn compile_loadout_carry(
                     sink.add(&entry.item, entry.qty)?;
                 }
             } else {
-                // Shared Loadouts rows use display names, but native consumers
-                // retain authored aliases: different objects can share a name.
                 for entry in &authored.carry {
                     sink.add(&entry.item, entry.qty)?;
                 }

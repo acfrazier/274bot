@@ -185,8 +185,6 @@ fn buy_plan_for_piece<H: GearHost>(
 ) -> Result<Option<BuyPlan>, H::Error> {
     let have = host.count(Count::Held, Item::Piece(piece))?
         + host.count(Count::Bank, Item::Piece(piece))?;
-    // The frozen loop reads the copied piece: a bait piece carries the target as its restock, and
-    // `isFishingBaitPiece` is asked again on that copy.
     let restock = if flagged {
         target
     } else {

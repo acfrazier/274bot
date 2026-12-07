@@ -131,7 +131,6 @@ pub(super) fn live_file_tick(live: &mut LiveFile, session: &mut Session) -> Opti
     let status = live.run.status();
     track_file_scene2(live, session);
     match status {
-        // Retiring: owned Stop, logout and the receipt are still running.
         frontend_core::scenario_luau::RunnerStatus::Seeding
         | frontend_core::scenario_luau::RunnerStatus::Retiring => {}
         frontend_core::scenario_luau::RunnerStatus::Running { step, total } => {

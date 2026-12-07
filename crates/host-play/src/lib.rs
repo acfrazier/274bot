@@ -190,8 +190,6 @@ pub struct Play {
     local_state: Option<Arc<local_state::StateComposition>>,
 }
 
-// Size tripwire: measured 656 B, plus 64 B headroom. A larger value means a
-// field was added or widened; justify it or box the new state.
 const _: () = assert!(std::mem::size_of::<Play>() <= 720);
 
 impl Play {

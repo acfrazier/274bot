@@ -339,8 +339,6 @@ pub(super) fn run_tick_phases(
     if let Phase::StartFailed = runner.phase {
         runner.phase = Phase::Idle;
     }
-    // BotHost tick listeners run before waits. Cards without BotHost keep
-    // their optional listener entry behavior.
     fire_tick_listeners(runtime, teardown);
     if execution_halted(&heap_latch, teardown) {
         return Ok(());
@@ -380,21 +378,15 @@ fn advance_start(
     teardown: &Mutex<Teardown>,
 ) -> Result<(), JsError> {
     match runner.phase {
-        // An onStart a listener or a settled wait just finished lets the
-        // first `loop()` run on this tick.
         Phase::Starting(_) => {
             runner.poll(runtime, out, n, generation);
         }
         Phase::Unstarted => {
-            // onStart is invoked exactly once: a failed call counts as a
-            // failed onStart.
             runner.phase = Phase::StartFailed;
             let start: Settle = call_interruptible(runtime, teardown, |runtime| {
                 runtime.call_global_promise("__rs2b0t_compat_on_start", ())
             })?;
             runner.phase = Phase::Starting(PendingLifecycle { promise: start });
-            // Microtasks run as the call returns, so a synchronous
-            // onStart has settled here.
             runner.poll(runtime, out, n, generation);
         }
         Phase::StartFailed | Phase::Idle | Phase::Running(_) => {}

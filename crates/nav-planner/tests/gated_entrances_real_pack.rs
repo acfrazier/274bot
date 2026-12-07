@@ -41,7 +41,6 @@ fn world() -> &'static NavWorld {
         )
         .expect("decode flags");
         world.collision.attach_flags(flags);
-        // These regressions isolate content access; danger policy has its own suite.
         world.graph.zones = None;
         world
     });
@@ -559,7 +558,7 @@ fn morytania_sites_compare_proof_unknown_and_false_gate_routes() {
     let world = world();
     let east = tile(3422, 3485);
     let underground = tile(3440, 9887);
-    let east_stand = tile(3423, 3485); // holy_barrier.rs2's outward landing.
+    let east_stand = tile(3423, 3485);
     assert!(!world.collision.standable(east));
     assert!(world.collision.standable(east_stand));
     assert!(
@@ -747,7 +746,6 @@ fn grand_tree_stage_decides_the_way_out_of_the_stronghold() {
         )
     };
 
-    // Unknown stage: strict NoPath, and the tree's gate is the one the plan names.
     let unknown = grand_tree_state(None, &establishable);
     assert!(matches!(search(&unknown).route(), Err(RouteError::NoPath)));
     let actionable = find_actionable_quest_gates(
@@ -772,27 +770,22 @@ fn grand_tree_stage_decides_the_way_out_of_the_stronghold() {
                 && window.values.max == Some(160)
     ));
 
-    // The tree window excluded and every other window undecided: no route, and
-    // nothing to name (the other way out needs the stage too).
     let tree_excluded = grand_tree_state(Some((0, 159)), &establishable);
     assert!(matches!(
         search(&tree_excluded).route(),
         Err(RouteError::NoPath)
     ));
 
-    // Not started (0), started (10) and the window after the bar (90): out by the gate.
     for stage in [0, 10, 90] {
         let state = grand_tree_state(Some((stage, stage)), &establishable);
         let result = search(&state);
         let route = result.route().expect("a known stage has a way out");
         assert_eq!(used_loc_ids(route), [190], "stage {stage}");
     }
-    // Completed (160): the tree is the shorter way.
     let done = grand_tree_state(Some((160, 160)), &establishable);
     let result = search(&done);
     let route = result.route().expect("a completed quest has a way out");
     assert_eq!(used_loc_ids(route), [1293]);
-    // Stage 80: the content bars leaving.
     let barred = grand_tree_state(Some((80, 80)), &establishable);
     assert!(matches!(search(&barred).route(), Err(RouteError::NoPath)));
 }

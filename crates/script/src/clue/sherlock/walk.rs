@@ -62,8 +62,6 @@ impl ClueWalk {
         {
             return Poll::Ready(end.map(|_| ()).map_err(clue_walk_recovery_failure));
         }
-        // Fail on this receipt if the trip cannot start another plan.
-        // Otherwise the core waits for the next eligible tick.
         if expired {
             self.finish()
         } else {

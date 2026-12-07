@@ -131,8 +131,6 @@ fn render_all_warn_body(ui: &Ui, session: &mut Session) {
     if cancelled {
         session.wall.render_all_warn_open = false;
     }
-    // "Don't show again" is durable-only: while it is pending, and
-    // after it failed, this window stays open and says so here.
     let notice = Setting::Notice(frontend_core::OperatorNotice::RenderAllWarning);
     setting_feedback_line(ui, session, notice);
 }

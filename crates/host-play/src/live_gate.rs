@@ -282,7 +282,6 @@ pub fn external_core_gate(watch: Option<&ExternalWatch>) -> CoreGate {
                 .failure()
                 .unwrap_or_else(|| "external loader failed".into()),
         ),
-        // Inner 180s/10s live on the watch. BUDGET_S must not replace them.
         ExternalWatchStatus::Ready | ExternalWatchStatus::Running => CoreGate::Pending,
     }
 }

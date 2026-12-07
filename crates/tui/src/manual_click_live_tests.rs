@@ -65,7 +65,6 @@ fn live_inputs() -> Result<LiveInputs, String> {
     );
     assert_eq!(env::var("BOT_NAV_BUILD").as_deref(), Ok("skip"));
     assert_eq!(env::var("BOT_CPU").as_deref(), Ok("1"));
-    // These ignored LIVE cases run serially in their own test process.
     if env::var_os("BOT_LIVE_NAME_PREFIX").is_none() {
         env::set_var("BOT_LIVE_NAME_PREFIX", "mc");
     }
@@ -81,8 +80,6 @@ fn live_inputs() -> Result<LiveInputs, String> {
         .canonicalize()
         .map_err(|error| format!("evidence directory: {error}"))?;
 
-    // The caller owns throwaway isolation: accept any supplied HOME and only
-    // require the copied decoded cache beneath it.
     let home = PathBuf::from(env::var_os("HOME").ok_or("throwaway HOME is required")?);
     let home = home
         .canonicalize()

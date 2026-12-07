@@ -29,8 +29,6 @@ pub(in crate::local_state) fn open_connection(root: &StateRoot) -> Result<Connec
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(io_refusal(&path, error)),
     }
-    // A WAL that is absent or empty holds no commit. SQLite makes it again at
-    // the first read ([`publish_names`]), so its name is published again.
     let [_, wal, _] = database_set(root);
     let new_wal = match fs::symlink_metadata(&wal) {
         Ok(meta) => meta.len() == 0,
@@ -312,19 +310,12 @@ pub(in crate::local_state) fn configure(
     note_pragma("PRAGMA page_size = 4096");
     conn.execute_batch("PRAGMA page_size = 4096")
         .map_err(|error| failed(display, "page_size", error))?;
-    // The durability pragmas run before the switch to WAL mode. A new file
-    // runs its first transaction (the header with the WAL format version)
-    // inside `PRAGMA journal_mode = WAL`, in the rollback journal, and syncs
-    // it as the connection is set when that statement runs. On macOS
-    // `fullfsync` is what turns that `fsync` into `F_FULLFSYNC` (plan §4.5).
     set_durability(conn, display)?;
     #[cfg(test)]
     note_pragma("PRAGMA journal_mode = WAL");
     enter_wal_mode(conn, display)?;
     apply_wal_settings(conn, display)?;
     verify_settings(conn).map_err(|mismatch| {
-        // A database created with another page size cannot hold this
-        // build's WAL and page bounds: name the way out.
         let remedy = if mismatch.contains("page_size") {
             ". Use a compatible 274bot version or a separate correctly owned root"
         } else {
@@ -344,10 +335,6 @@ fn failed(display: &str, what: &str, error: rusqlite::Error) -> SqlFailure {
     )
 }
 
-// What a failed statement means: lock contention asks for a retry, a file
-// that is not a database (or is corrupt) names the recovery, and
-// anything else refuses with the statement. `PRAGMA synchronous` reads the
-// schema, so it can answer any of them before `journal_mode` does.
 fn classify(display: &str, what: &str, error: rusqlite::Error) -> SqlFailure {
     match wait_of(&error) {
         Some(cause) => SqlFailure::Wait(cause),
@@ -473,8 +460,6 @@ fn verify_pragmas(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-// `PRAGMA mmap_size` answers no row when memory mapping is compiled out;
-// either way it must not map.
 fn verify_mmap(conn: &Connection) -> Result<(), String> {
     let mmap: Option<i64> = conn
         .query_row("PRAGMA mmap_size", [], |row| row.get(0))
@@ -714,9 +699,6 @@ pub(in crate::local_state) fn refuse_older_database(path: &Path) -> Result<(), S
     if fs::symlink_metadata(path).map_or(true, |meta| meta.len() == 0) {
         return Ok(());
     }
-    // Read the on-disk version before enabling WAL or changing the file.
-    // A read-only connection can still create a WAL index. The no-lock VFS
-    // and exclusive mode put that index in memory, without ignoring WAL commits.
     let conn = Connection::open_with_flags_and_vfs(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -733,7 +715,6 @@ pub(in crate::local_state) fn refuse_older_database(path: &Path) -> Result<(), S
     match found {
         Ok((APPLICATION_ID, version)) if version < 8 => Err(older_database(path, version)),
         Err(error) if wait_of(&error).is_some() => Err(SqlFailure::Wait(WaitCause::Busy)),
-        // The normal read path classifies malformed or foreign databases.
         _ => Ok(()),
     }
 }

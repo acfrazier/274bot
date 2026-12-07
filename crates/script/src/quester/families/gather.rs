@@ -341,8 +341,6 @@ impl Run {
                     GatherEnd::Full => Poll::Ready(Err(ActionError::Failed(
                         "gather inventory full before goal".into(),
                     ))),
-                    // The shared run tends stray modals. Both callers then
-                    // revalidate and select again after a server refusal.
                     GatherEnd::Refused => Poll::Ready(Ok(())),
                     GatherEnd::Hazard => Poll::Ready(Err(ActionError::Failed(
                         "gather resource became hazardous".into(),
@@ -385,8 +383,6 @@ impl Run {
     ) -> Poll<Result<StepOutcome, ActionError>> {
         let mut request = super::reach::walk_request(anchor, self.radius, None, cx.required_after);
         request.cross = self.cross.iter().cloned().collect();
-        // The approach gate is the authored anchor radius; any
-        // standable tile inside the gather area is enough.
         request.arrival = nav_planner::contract::ArrivalKind::Area;
         let walk = std::task::ready!(super::begin_approach_walk(&mut self.recovery, request, cx,))?;
         if self.pre_harvest_deadline.is_some() {
@@ -450,9 +446,6 @@ impl Run {
         }) else {
             return Poll::Pending;
         };
-        // The step's crossing request, with the stage's, is the same request a
-        // walk makes: the host then answers resource access as it answers a
-        // walk (`WalkDangerQuery::crossing`), and the approach walks carry it.
         let crossing = cx.tick.cx.crossing_declared(&self.cross);
         let walk_danger = cx
             .tick
@@ -493,8 +486,6 @@ impl Run {
         if let crate::gatherer::select::Selection::Danger(failure) = selected.outcome {
             return Poll::Ready(Err(ActionError::Unavailable(failure.to_string().into())));
         }
-        // This is an authored local resource step, not Gatherer's site/Auto
-        // survey. Never widen the area or circle unloaded placements.
         let Some(target) = selected
             .target
             .filter(|target| target.class == PlacementClass::Live)

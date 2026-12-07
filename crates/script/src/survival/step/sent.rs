@@ -97,8 +97,6 @@ impl SurvivalStep {
             return;
         };
         let (hp, hp_max) = hitpoints(&frame);
-        // A bite that is still unjudged when another click replaces it ends
-        // here, so every bite logs once.
         self.close_bite(
             hp,
             hp_max,
@@ -107,7 +105,6 @@ impl SurvivalStep {
         let bite = kind == ClickKind::Food;
         self.sent = Some(SentClick {
             kind,
-            // A bite without a known Hitpoints reading has nothing to watch.
             stage: Stage::Awaiting {
                 watched: bite && hp.is_some(),
             },
@@ -146,8 +143,6 @@ impl SurvivalStep {
             sent.stage = Stage::Judged;
             return false;
         };
-        // `sent.observed` is the frame before the server tick that ran the
-        // bite (`record_settled`), so the bite ran one tick after it.
         let bite_ticks = observed.wrapping_sub(sent.observed).saturating_sub(1);
         let outcome = match eat::heal(i16::from(sent.hp_before), hp, bite_ticks, food) {
             eat::Heal::Pending => return true,
@@ -225,7 +220,6 @@ impl SurvivalStep {
         let observed = low_ticks(cx.evidence().tick);
         let tables = crate::combat::guard::shared_tables_ref_for(cx.revision());
         if !applied {
-            // A bite whose op ended without the count drop did not run.
             if watched {
                 sent.stage = Stage::Judged;
                 if let Some(food) = tables.and_then(|tables| tables.food(i32::from(sent.item_id))) {
@@ -240,7 +234,6 @@ impl SurvivalStep {
         }
         sent.frame_tick = frame.tick.wrapping_sub(1);
         sent.observed = observed.wrapping_sub(1);
-        // The frame that shows the count drop usually shows the heal too.
         if let Some(tables) = tables {
             self.heal_pending(hp, hp_max, tables, observed);
         }

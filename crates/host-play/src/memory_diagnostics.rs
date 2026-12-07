@@ -19,13 +19,6 @@ pub(crate) use verdict::{gatherer_verdict_current, gatherer_verdict_json};
 const GATHERER_RESOURCE_WAIT: &str = "waiting for a resource";
 const GATHERER_WOODCUTTING_STAT: usize = 8;
 const MAX_GATHERER_CHOP_RECEIPTS: usize = 300;
-// Warm restart: Load, Configure, Construct, Seal dispatches per slot on the
-// shared FIFO work-admission worker, each with a soft 10 ms wall-clock slice
-// (script/src/{preparation,work_admission}.rs and slot/compiled.rs). Lifecycle
-// queues every slot in one harness tick. Full admission defers submission;
-// poll_compiled adopts completed work at the next lifecycle observe.
-// N10 measurements put every slot Running 0.43-0.93 s after Start. Three
-// PLAYER_INFO ticks are an N10 qualification bound, not a scheduler guarantee.
 pub(crate) const GATHERER_RESTART_MEASURED_N: usize = 10;
 const GATHERER_RESTART_TICKS: u64 = 3;
 
@@ -507,6 +500,5 @@ pub(crate) fn sample(name: &str) -> Value {
     let Some(slot) = all.get(name) else {
         return Value::Null;
     };
-    // Detailed navigation history belongs to the excluded campaign capture hooks.
     json!({"client":slot.snapshot,"snapshot_age_ms":slot.last_capture.map(|t|t.elapsed().as_millis()),"recent_logs":slot.logs,"recent_requests":slot.requests,"recent_navigation":Value::Null,"request_batches":slot.request_batches,"sent_batches":slot.sent_batches})
 }

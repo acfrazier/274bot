@@ -145,7 +145,6 @@ impl<'de> de::Visitor<'de> for NoDuplicateFields<'_, 'de> {
     where
         E: de::Error,
     {
-        // JSON text cannot contain a non-finite float; match serde_json's fallback.
         Ok(serde_json::Number::from_f64(value).map_or(Value::Null, Value::Number))
     }
 

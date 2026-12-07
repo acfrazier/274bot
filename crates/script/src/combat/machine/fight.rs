@@ -32,7 +32,6 @@ impl Combat {
         {
             return Ok(PrepPlanOutcome::ReturnPlan);
         }
-        // Only completed or in-plan equipment permits engagement.
         if self.missing_equipment(plan, frame) && self.request.allow.equipment {
             return Ok(PrepPlanOutcome::ReturnPlan);
         }
@@ -55,7 +54,6 @@ impl Combat {
         frame: &Frame<'_>,
         tick: u16,
     ) -> Option<PrepPlanOutcome> {
-        // Ranged Prep waits for the exact tab and observed style echo.
         if self.active != Style::Ranged {
             return None;
         }

@@ -57,8 +57,6 @@ impl ScenarioRunner {
             self.begin_terminal_cleanup(speed_ms, TerminalOutcome::Pass);
             return;
         }
-        // Retire through one later observation: a pending planned Stop
-        // joins and `record_pass` takes its last look on a fresh snapshot.
         self.phase = Phase::Retiring;
     }
 
@@ -110,9 +108,6 @@ impl ScenarioRunner {
     }
 
     pub(super) fn begin_terminal_cleanup(&mut self, speed_ms: u32, outcome: TerminalOutcome) {
-        // Terminal cleanup is shared by pass, failure and unavailable
-        // outcomes. The opt-out skips only the teardown command: a pass
-        // still retires through one later observation, as without cleanup.
         if !self.restore_world_speed {
             match outcome {
                 TerminalOutcome::Pass => self.phase = Phase::Retiring,
@@ -241,8 +236,6 @@ impl ScenarioRunner {
                 return;
             }
         }
-        // The last look before the PASS is published. Every PASS goes through
-        // here, also one that waited for the world-speed cleanup.
         if let Some((slot, reason)) = self.host_script.pass_gate.as_ref().and_then(|gate| gate()) {
             self.record_fail(&script_failure_text(&slot, &reason));
             return;
@@ -322,7 +315,6 @@ impl ScenarioRunner {
             .combat_observer
             .as_ref()
             .and_then(|observer| observer.invalid_reason());
-        // Cleanup errors may add a diagnostic but can never erase interference.
         let outcome = if interference.is_some() || self.terminal_cleanup_invalid() {
             "INVALID"
         } else {
@@ -330,10 +322,6 @@ impl ScenarioRunner {
         };
         self.phase = Phase::Done;
         self.fire_terminal_shot();
-        // The most recent reached Await may carry a read-only
-        // terminal summary of what it still waits for. Append it so
-        // the receipt names the unmet terms on budget, deadline and
-        // later-step failures alike.
         let msg = match self.reached_terminal_summary(self.step + 1) {
             Some(summary) => format!("{msg} [{summary}]"),
             None => msg.to_string(),

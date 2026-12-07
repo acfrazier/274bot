@@ -224,7 +224,6 @@ impl BankingOpen {
         let mut walk = walk;
         if let Some((follow, deadline)) = walk.follow.take() {
             if follow.session != cx.run().session {
-                // A replacement session must not borrow the old pick's grant.
                 walk.assessment = None;
             } else {
                 walk = match self.follow_walk(walk, follow, deadline, cx, log) {
@@ -330,8 +329,6 @@ impl BankingOpen {
             retarget_alternative(&mut walk, bank);
             self.access_log_after_walk = None;
         }
-        // An initial request or a different ranked target may already
-        // have observed access. A fresh/re-issued request is re-admitted.
         if matches!(attempt, WalkAttempt::Initial | WalkAttempt::Alternative(_))
             && walk_arrived(cx, walk.target, walk.radius)
         {
@@ -436,8 +433,6 @@ fn settle_receipt(
     cx: &mut ActionContext<'_>,
 ) -> Option<WalkReceipt> {
     if let Some(mut receipt) = receipt {
-        // A radius route may settle as RouteEnded. The
-        // same observed arrival rule still decides access.
         if arrived && receipt.end == WalkEnd::RouteEnded {
             receipt.end = WalkEnd::Arrived;
         }

@@ -70,7 +70,6 @@ pub fn parse_args(
     env_live: Option<&str>,
 ) -> Result<PanelArgs, (i32, String)> {
     let (flags, rest) = parse_flags(args)?;
-    // `--qualify` uses its own File source and must not inherit BOT_LIVE.
     let mut env_live = env_live;
     if flags.qualify_flags.qualify {
         env_live = None;

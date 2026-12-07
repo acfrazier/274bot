@@ -24,8 +24,6 @@ const MAINLAND: WorldTile = WorldTile {
     z: 3220,
     level: 0,
 };
-// The fresh-login tile can be blocked; use the courtyard return tile already
-// exercised by the Maze scenario, one step from the cure destination.
 const CURE_ORIGIN: WorldTile = WorldTile {
     x: 3221,
     z: 3218,
@@ -87,8 +85,6 @@ impl Case {
 
     fn fixture(self, world: &nav_planner::world::NavWorld) -> Fixture {
         match self {
-            // White wolves are aggressive melee NPCs; low-combat account state
-            // makes the server's ordinary hunt logic produce a prayer witness.
             Self::Protect => npc_crossing(world, SENTRY_ID),
             Self::Poison => npc_crossing(world, 134),
         }
@@ -473,8 +469,6 @@ fn frame_hook(
         let tile = snapshot
             .tile()
             .map(|(x, z, level)| WorldTile { x, z, level });
-        // The fresh view counts lifetime player edges. Join runtime receipts
-        // on the session clock anchored at the successful login instead.
         let tick = snapshot.tick_health().server_ticks as u32;
         let hp = stat_value(&snapshot, HP_STAT).map(|(_, effective)| effective);
         let fresh_poison_hitmark = snapshot.hitmarks().and_then(|marks| {
@@ -507,8 +501,6 @@ fn frame_hook(
         let last = state.samples.last_mut();
         match last {
             Some(row) if row["tick"].as_u64() == Some(u64::from(tick)) => {
-                // Scene loading can finish without a new PLAYER_INFO edge.
-                // Keep the coherent scene observation for that edge.
                 if row["scene_state"] != client.scene_state {
                     *row = sample_snapshot(&snapshot, client, tick);
                 }
@@ -603,8 +595,6 @@ fn frame_hook(
                 state.setup_stage = SetupStage::Ready;
             }
             SetupStage::PositionCure => {
-                // The first leg is a spider crossing. Leave its engagement
-                // behind and observe the mainland tile before starting the cure.
                 let command =
                     api::interact::tele_args(CURE_ORIGIN.level, CURE_ORIGIN.x, CURE_ORIGIN.z);
                 if send_cheat(client, &mut state, tick, &command) {
@@ -1007,7 +997,7 @@ fn prayer_off_stable(samples: &[Value], actions: &[Value], destination: WorldTil
                 clear_edges += 1;
                 last_clear = tick;
             }
-            Some(_) if clear_edges == 0 => {} // Wait for the off click's echo.
+            Some(_) if clear_edges == 0 => {}
             _ => return false,
         }
     }

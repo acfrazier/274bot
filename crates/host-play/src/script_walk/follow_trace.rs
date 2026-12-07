@@ -43,47 +43,42 @@ impl FollowTrace {
         let raw_player_info = cx.snapshot.gens().player_info;
         let here = cx.here.map(|(x, z, level)| WorldTile { x, z, level });
         let file_send = &mut self.file_send;
-        Some(Box::new(move |event| {
-            match &event {
-                nav_executor::TravelEvent::WalkAttempt {
-                    aim,
-                    at,
-                    refusal: None,
-                    ..
-                } => {
+        Some(Box::new(move |event| match &event {
+            nav_executor::TravelEvent::WalkAttempt {
+                aim,
+                at,
+                refusal: None,
+                ..
+            } => {
+                *file_send = Some(crate::scenario_luau::WalkSend {
+                    nav_request: request,
+                    aim: *aim,
+                    sent_from: *at,
+                    raw_player_info,
+                    commit: 0,
+                    door: None,
+                });
+            }
+            nav_executor::TravelEvent::TransportAttempt {
+                kind: nav_planner::transport::TransportKind::Door,
+                actual_id,
+                target,
+                option,
+                refusal: None,
+                ..
+            } if crate::scenario_luau::walk_door(*actual_id, *target, *option) => {
+                if let Some(from) = here {
                     *file_send = Some(crate::scenario_luau::WalkSend {
                         nav_request: request,
-                        aim: *aim,
-                        sent_from: *at,
+                        aim: *target,
+                        sent_from: from,
                         raw_player_info,
                         commit: 0,
-                        door: None,
+                        door: Some(*actual_id),
                     });
                 }
-                // Only a contracted door crossing records a send; any
-                // other transport leaves `file_send` empty, so its
-                // commit marks the continuation unsupported below.
-                nav_executor::TravelEvent::TransportAttempt {
-                    kind: nav_planner::transport::TransportKind::Door,
-                    actual_id,
-                    target,
-                    option,
-                    refusal: None,
-                    ..
-                } if crate::scenario_luau::walk_door(*actual_id, *target, *option) => {
-                    if let Some(from) = here {
-                        *file_send = Some(crate::scenario_luau::WalkSend {
-                            nav_request: request,
-                            aim: *target,
-                            sent_from: from,
-                            raw_player_info,
-                            commit: 0,
-                            door: Some(*actual_id),
-                        });
-                    }
-                }
-                _ => {}
             }
+            _ => {}
         }))
     }
 
@@ -178,8 +173,6 @@ pub(super) fn mark_unsupported_continuation(bot: &mut NavBot, cx: &NavStepContex
     any(feature = "live-harness", feature = "test-support")
 ))]
 fn route_off_walk_ground(route: &crate::walk_plan::RoutePath) -> bool {
-    // Ground legs inside the audited walk ground, or one of the
-    // contracted closed doors (plan::WALK_CITATIONS).
     match route.legacy_route() {
         Some(legacy) => legacy_legs_off_walk_ground(legacy),
         None => planned_legs_off_walk_ground(route),

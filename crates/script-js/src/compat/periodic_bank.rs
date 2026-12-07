@@ -330,7 +330,6 @@ impl PeriodicBank {
     fn common_junk_phase(&mut self, cx: &mut Cx<'_>) -> Option<Step<Value>> {
         match self.ask(COMMON_JUNK, Vec::new(), cx) {
             Err(step) => Some(step),
-            // Frozen `commonJunk?.() ?? true`.
             Ok(value) => {
                 self.common_junk = value.as_ref().is_none_or(|v| v.is_null() || truthy(v));
                 self.phase = TaskPhase::ReturnTo;

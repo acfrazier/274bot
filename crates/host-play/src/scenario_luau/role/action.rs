@@ -46,8 +46,6 @@ impl Role {
                 super::super::contracts::Closure::Terminal(_)
             )
         {
-            // A sealed subject cannot admit the silence check or receive a
-            // window that a no-effect closure needs.
             return Err(format!(
                 "subject action contract {} needs a direct File root",
                 contract.id

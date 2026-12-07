@@ -201,9 +201,6 @@ fn check_walk_owner(
         .local_player()
         .is_some_and(|player| player.player.actor.in_combat)
     {
-        // A stun or freeze walktrigger arrives only through combat or a
-        // thieving failure (plan::WALK_CITATIONS); the walk family's
-        // contract excludes both.
         return Err("File walk root crossed combat".into());
     }
     Ok(())

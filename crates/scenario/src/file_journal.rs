@@ -325,8 +325,6 @@ impl FileJournal {
                 gap.generation = gap.generation.saturating_add(1);
             }
         }
-        // Slot events the journal did not see may follow; no earlier slot
-        // state stays a baseline across the gap.
         if kinds.inventories {
             self.packet_slots.slots.clear();
         }
@@ -667,9 +665,6 @@ impl FileJournal {
                 application_serial,
                 client_session,
             } => {
-                // A full redraw or stop-transmit invalidates per-slot baselines
-                // for this container; a Partial packet updates only the slots
-                // it carries and preserves previously observed baselines.
                 if form != PacketInventoryForm::Partial {
                     self.packet_slots
                         .slots

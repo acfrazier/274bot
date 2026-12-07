@@ -19,7 +19,6 @@ pub fn ellipsize(text: &str, max: usize) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     let mut out = String::new();
-    // `…` takes one cell.
     let room = max.saturating_sub(1);
     let mut used = 0;
     let mut buf = [0u8; 4];
@@ -91,8 +90,6 @@ pub fn wrap_cells(text: &str, first_indent: &str, rest_indent: &str, width: usiz
                 has_word = false;
                 continue;
             }
-            // A word wider than the room on an empty row: break it between
-            // characters, at least one per row.
             let end = cells_fit(rest, width - used);
             row.push_str(&rest[..end]);
             rows.push(std::mem::replace(&mut row, rest_indent.to_owned()));

@@ -36,8 +36,6 @@ pub struct WorkCancellation<F: WorkFamilySpec> {
     entry: Weak<JobEntry>,
     identity: WorkIdentity,
     revision: InputRevision,
-    // The seam checker refuses the function pointer in fn() -> F.
-    // Each owning spec must keep this handle Send + Sync.
     family: PhantomData<F>,
     armed: bool,
 }

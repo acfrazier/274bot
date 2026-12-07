@@ -79,7 +79,6 @@ fn wait_for(
     phase: &str,
     mut ready: impl FnMut(&Client, &GameSnapshot) -> bool,
 ) {
-    // This bounds the test harness only; the Engine A dialogue order comes from the content below.
     let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         pump_once(client, snapshot, pump);

@@ -131,7 +131,6 @@ impl Gatherer {
         tick: &NativeTick<'_>,
     ) -> bool {
         let Some(equipment) = tick.cx.snapshot().equipment() else {
-            // Worn items are unobserved: validation re-reads them before any walk starts.
             self.needs_validate = true;
             return true;
         };
@@ -190,8 +189,6 @@ impl Gatherer {
     pub(super) fn observe_progress(&mut self, tick: &mut NativeTick<'_>) {
         let snapshot = tick.cx.snapshot();
         let current = self.progress_sample(&snapshot);
-        // Inventory may arrive after the target's depleted scene row. The
-        // runner owns this baseline across machine completion and reselection.
         let previous = self.observed_progress;
         self.observed_progress = current;
         if matches!(self.retained.recovery, RecoveryState::Pending { .. }) {
@@ -247,8 +244,6 @@ impl Gatherer {
         let gained = products.saturating_sub(old_products);
         let xp = xp.saturating_sub(old_xp).max(0);
         if self.retained.recovery == RecoveryState::Proving {
-            // Inventory and XP can be published on adjacent frames.
-            // Count positive deltas, not a total that disposal can lower.
             self.proof_evidence |= u8::from(gained > 0) | (u8::from(xp > 0) << 1);
             if self.proof_evidence == 3 {
                 self.retained.recovery = RecoveryState::Idle;
@@ -315,8 +310,6 @@ impl Gatherer {
             }
             GatherEnd::TargetGone => self.set_event("target gone"),
             GatherEnd::Depleted => {
-                // Re-observe every tick rather than suppressing an early
-                // respawn behind an avoidance timer.
                 self.set_event("resource depleted");
             }
             GatherEnd::Hazard => self.hazard_ended(target, tick),

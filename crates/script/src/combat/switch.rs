@@ -387,7 +387,6 @@ impl Combat {
             };
             let allowed = i32::from(weapon.levelrequire) <= level;
             let ammo = if ranged::thrown(weapon) {
-                // A thrown weapon is its own ammunition.
                 Some(weapon.levelrequire)
             } else {
                 frame
@@ -560,7 +559,6 @@ impl Combat {
     /// only from `Idle`: a settle evaluates no trigger (§4.4), T1 included.
     pub(super) fn switch_trigger(&self, frame: &Frame<'_>) -> Option<(Style, SwitchCause)> {
         let policy = self.request.switch;
-        // T1: resource exhausted. Any engagement; the first usable style.
         if policy.on_exhaustion && self.style_exhausted(frame) {
             if let Some(to) = self.target_style(frame, |_| true) {
                 return Some((to, SwitchCause::Exhausted));
@@ -569,10 +567,6 @@ impl Combat {
         let opponent = self.engaged_player(frame)?;
         let (now, prev) = (self.opp_protect, self.opp_protect_prev);
         if policy.on_protect {
-            // T2: the opponent protects against the active style on this and the
-            // previous observed frame, and its mask differs from the mask at the
-            // last completed switch. Rotation: the next style after `active` in
-            // the cyclic order of `prefer` whose protect bit is off.
             let bit = self.active.protect_bit();
             if now & bit != 0 && prev & bit != 0 && now != self.last_switch_mask {
                 let prefer = policy.prefer;
@@ -590,9 +584,6 @@ impl Combat {
                     }
                 }
             }
-            // T3: back to `prefer[0]` only while the opponent shows no protect at
-            // all (so it never undoes a T2 rotation), and, for melee, only with
-            // the opponent in reach (so it never undoes a T4 switch).
             let first = policy.prefer[0];
             if first != self.active
                 && now == 0
@@ -634,8 +625,6 @@ impl Combat {
         };
         let rate_old = self.rate(frame);
         if self.wear_set(to, frame) == 0 && self.capability_observed(to, frame) {
-            // Nothing to wear and the capability already observed (an already
-            // worn weapon, unarmed melee, manual magic): complete on this tick.
             self.complete_switch(to, frame, tick, rate_old);
         } else {
             self.switch = SwitchState::Converging {
@@ -721,7 +710,6 @@ impl Combat {
     fn fail_switch(&mut self, to: Style, frame: &Frame<'_>, tick: u16, rate_old: u8) {
         self.switch_failed = self.switch_failed.saturating_add(1);
         self.failed_styles |= 1 << to.index();
-        // Forget the refusals counted against the pending kit's slots.
         for slot in 0..14u8 {
             if self.desired_for(to, slot, frame).is_some() {
                 self.prep_failures &= !(3 << (u32::from(slot) * 3));
@@ -757,11 +745,8 @@ impl Combat {
             since: tick,
             rate_old,
         };
-        // Target selection follows the style now being executed. A rejected
-        // NPC enters the ordinary no-target path instead of retaining a chase.
         let previous = self.engaged;
         self.reselect_npc_target(frame, tick);
-        // A different selected actor already resolves worth in engage().
         if self.engaged == previous || self.engaged.is_none() {
             self.resolve_worth(frame);
         }

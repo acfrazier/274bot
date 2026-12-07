@@ -120,7 +120,6 @@ impl Family for LocOp {
 
     fn begin(args: LocOpArgs, cx: &mut Cx<'_>) -> Begin<Self> {
         let mut reach = Self {
-            // Replaced by `start` before the row runs.
             phase: LocPhase::Top,
             name: args.name,
             op: args.op,
@@ -263,8 +262,6 @@ impl LocOp {
                 self.phase = LocPhase::CloseIn(Box::new(walk));
                 None
             }
-            // `closeIn` is `retry` unless the ladder said unreachable,
-            // which a walk that never started cannot.
             Err(_) => Some("retry"),
         }
     }
@@ -458,7 +455,6 @@ impl LocOp {
             None => false,
         };
         if dispatched {
-            // A window past any representable instant never ends either.
             let clock = cx.clock();
             clock.deadline = self.expect_ms.and_then(|ms| {
                 clock
@@ -468,7 +464,6 @@ impl LocOp {
             self.phase = LocPhase::Watch;
             return Next::Wait;
         }
-        // Not dispatched: one tick, then the next round.
         self.round += 1;
         self.phase = LocPhase::Top;
         Next::Wait

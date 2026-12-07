@@ -65,8 +65,6 @@ impl DistanceProgress {
             self.window_distance,
             self.window_distance - distance,
         );
-        // A previous loss ends exactly where this window starts. Keep its
-        // start only, rather than retain the shared boundary twice per bot.
         let previous = self.losing_from.map(|from| DistanceWindow {
             started: self.losing_started,
             ended: self.window_started,
@@ -76,8 +74,6 @@ impl DistanceProgress {
         self.window_distance = distance;
         self.window_started = now;
         if regressed {
-            // Each window includes a timer return. One loss can be recovered.
-            // Two consecutive losses show a regain rate below the return rate.
             self.losing_started = window.started;
             self.losing_from = Some(window.from);
             Some((window, previous))

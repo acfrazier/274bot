@@ -145,8 +145,6 @@ impl Play {
                 },
                 &[script::interact::InteractReq::NoteProgress],
             );
-            // Evaluate the aged clock before live movement can restamp it.
-            // Sample the real isolate callback; production still owns ArmWalk.
             let action = slot.feed_watchdog(
                 std::time::Instant::now(),
                 Some((here.x, here.z, here.level)),

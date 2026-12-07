@@ -28,7 +28,6 @@ fn is_error(scope: &v8::PinScope, value: v8::Local<v8::Value>) -> bool {
         return false;
     };
     let mut prototype = object.get_prototype(scope);
-    // A proxy in the chain may answer forever; an error's chain is short.
     for _ in 0..64 {
         let Some(current) = prototype else {
             return false;
@@ -68,7 +67,6 @@ pub(crate) fn error_message(
     scope: &mut v8::PinScope,
     exception: v8::Local<v8::Value>,
 ) -> Option<String> {
-    // The reads below may run a getter; what it throws is not this error.
     v8::tc_scope!(let scope, scope);
     if !is_error(scope, exception) {
         return None;
@@ -95,7 +93,6 @@ pub(crate) fn render_exception(
     exception: v8::Local<v8::Value>,
     in_promise: bool,
 ) -> String {
-    // The reads below may run a getter; what it throws is not this error.
     v8::tc_scope!(let tc, scope);
     render_exception_caught(tc, exception, in_promise)
 }
@@ -136,8 +133,6 @@ fn render_error_object(
     object: v8::Local<v8::Object>,
     prefix: &str,
 ) -> String {
-    // A name or message that is present but not a string hides both, as a
-    // typed read of `{ name, message }` does.
     let (name, text) = match (
         string_property(scope, object, "name"),
         string_property(scope, object, "message"),

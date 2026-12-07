@@ -101,8 +101,6 @@ impl<'a> SlotFrameRunner<'a> {
                 guardian_hold,
                 boundary_hold: flags.session_boundary,
             });
-        // This frame's random status is published before observe; its hold
-        // freezes script tick and nav follow.
         flags.hold = !session_ready || !flags.ready || flags.session_boundary;
         flags.guardian_hold = guardian_hold;
     }
@@ -125,9 +123,6 @@ impl<'a> SlotFrameRunner<'a> {
             flags.hold,
             status,
         );
-        // Collect intent before either follow pump or script dispatch; this is
-        // the shared takeover ordering seam. Keep these commands for their
-        // normal late send/hold gate.
         take_manual_walk_ownership(
             &self.ctx.args.slot_scripts,
             &self.ctx.args.slot_navs,

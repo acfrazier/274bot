@@ -128,7 +128,6 @@ fn draw_cube(t: f32, beam: &mut impl Beam) {
         [-0.55, 0.55, 0.55],
         [0.55, 0.55, 0.55],
     ];
-    // Inner octahedron, opposite spin, smaller.
     const OCTA: [(usize, usize); 12] = [
         (0, 2),
         (0, 3),

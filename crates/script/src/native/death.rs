@@ -274,7 +274,6 @@ impl DeathRecovery {
         if !respawned && !host.bound_reached() {
             return Some(Ok(Tick::Wait));
         }
-        // Frozen: the respawn wait's result is not read.
         self.phase = RecoveryPhase::Ticks(posted_tick(host).saturating_add(RESPAWN_TICKS));
         None
     }
@@ -297,7 +296,6 @@ impl DeathRecovery {
         if let Some(Err(thrown)) = host.reply() {
             return Some(Ok(Tick::thrown(thrown)));
         }
-        // Frozen ignores walkBack's result: validate decides.
         Some(Ok(Tick::Done(Value::Null)))
     }
     fn start_walk<H: Host>(
@@ -308,7 +306,6 @@ impl DeathRecovery {
         let Some(anchor) = self.anchor else {
             return Some(Ok(Tick::Done(Value::Null)));
         };
-        // Frozen `walkResilient` returns at once when arrived.
         if arrived(anchor, self.radius) {
             return Some(Ok(Tick::Done(Value::Null)));
         }
@@ -340,7 +337,6 @@ impl DeathRecovery {
         let Some(anchor) = self.anchor else {
             return Some(Ok(Tick::Done(Value::Null)));
         };
-        // The walk's own result is not read: validate decides.
         if arrived(anchor, self.radius) || host.bound_reached() {
             return Some(Ok(Tick::Done(Value::Null)));
         }

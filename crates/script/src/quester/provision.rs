@@ -223,8 +223,6 @@ pub struct Provisioner {
     closer: BankCloser,
 }
 
-// Keep the original 1,184 B ceiling. Cold preparation state is boxed so
-// cached route assessments do not grow the per-bot inline layout.
 const _: () = assert!(std::mem::size_of::<Provisioner>() <= 1184);
 
 impl Default for Provisioner {
@@ -302,11 +300,7 @@ impl Provisioner {
         incoming: Option<&super::compile::incoming::StepIncoming>,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
         let result = self.poll_inner(cx, plan, active_loadout, current_stage, return_to, incoming);
-        // Read after the poll, so a bank that this poll's own kernel opened is
-        // recorded on the tick it appears, even when the poll ends the session.
         self.observe_bank(cx.tick);
-        // An error, or a return to the Path, ends the session. The lease stays
-        // with this provisioner for the queue runner to close.
         if matches!(
             result,
             Poll::Ready(Err(_) | Ok(ProvisionEvent::Ready | ProvisionEvent::Blocked { .. }))
@@ -441,8 +435,6 @@ impl Provisioner {
         }
         let prepared =
             self.poll_prepare(cx, plan, active_loadout, current_stage, return_to, incoming);
-        // A bank trip or recipe started by this plan acts on this tick when
-        // starting it spent nothing (TICK-FIX #4/#7, E-Q7/E-Q8a).
         if prepared.is_pending() && cx.tick.cx.may_continue_this_tick() {
             if let Some(poll) = self.resume_after_prepare(cx, plan, current_stage) {
                 return poll;

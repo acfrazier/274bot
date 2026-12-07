@@ -22,8 +22,6 @@ pub(super) fn next_effect(
     if rt.clock.frozen() {
         return rt.emit(json!({ "kind": "wait" }));
     }
-    // A protect is inserted only after the mode consumed its preceding reply.
-    // Its own queued ack resumes the saved effect, never the mode handler.
     if let Some(effect) = rt.deferred_effect.take() {
         return effect;
     }
@@ -93,8 +91,6 @@ fn mode_simple(rt: &mut FightRuntime, proj: &Projection, reply: Option<&Value>) 
 /// The arm-special step: a re-engage cadence (pending live target already
 /// engaged, inside the re-engage window) idles rather than re-clicks.
 fn mode_engaging_arm(rt: &mut FightRuntime, proj: &Projection) -> Value {
-    // After arm-special during re-engage cadence (pending live target
-    // already engaged), idle rather than re-click.
     if rt.engaged.is_some()
         && rt
             .pending_npc

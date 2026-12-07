@@ -59,7 +59,6 @@ impl Role {
                 .iter_mut()
                 .find(|check| check.seq == sequence && check.outcome.is_some())
                 .and_then(|check| {
-                    // The awaiting VM consumes this handle with the completion.
                     check.handle = false;
                     check.outcome
                 });
@@ -248,8 +247,6 @@ fn activate_follow(
     completed: &[u64],
     finished: &mut Vec<Value>,
 ) -> Result<bool, String> {
-    // A sequential observer starts, and its budget runs, only once
-    // the check it follows has an outcome (declared order).
     let Some(follows) = check.follows else {
         return Ok(true);
     };
@@ -273,9 +270,6 @@ fn close_walk_root(
     proof: Option<&FileCheck>,
     sweep: &mut CheckSweep,
 ) -> Result<bool, String> {
-    // A matching checked tile can close only this direct root's last
-    // actual movement aim, after the owner exhausted the route and a
-    // later PLAYER_INFO than the arrival's confirms the settled cycle.
     let Some(root) = root_slot.as_mut().filter(|root| tile_closes(root, proof)) else {
         return Ok(true);
     };
@@ -299,10 +293,6 @@ fn close_direct_root(
     selected: &api::game_data::SelectedGameData,
     sweep: &mut CheckSweep,
 ) -> Result<bool, String> {
-    // A direct non-walk root closes only from an active check linked
-    // to that root, observing the family's domain and its fresh
-    // post-send terminal record (LD2 §5.1 route 1). Subject roots
-    // stay owned by their fresh terminal observer.
     let Some(root) = action
         .as_mut()
         .filter(|root| !root.subject && check.root == Some(root.request) && root.sent())

@@ -203,6 +203,4 @@ pub struct ScenarioRunner {
     actor_observer: Option<Box<crate::actor::ActorObserver>>,
 }
 
-// Size tripwire: measured 6384 B, plus 64 B headroom. A larger value means a
-// field was added or widened; justify it or box the new state.
 const _: () = assert!(std::mem::size_of::<ScenarioRunner>() <= 6448);

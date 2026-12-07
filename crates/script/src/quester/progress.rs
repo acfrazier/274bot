@@ -186,9 +186,6 @@ fn check_progress_binding(
         ));
     }
 
-    // Identity catalogs know the expected binding. Keep the compiler useful
-    // for synthetic/cache fixtures whose deliberately changed path id is not
-    // present in the identity roster.
     if document.kind == super::path::PathKind::Miniquest {
         if role.role.is_some()
             || role.progress_binding.0.as_ref() != format!("card:{}", document.id.0)
@@ -295,8 +292,6 @@ fn compile_needles(needles: &[String]) -> Result<Arc<[Arc<str>]>, super::compile
 }
 
 fn compile_count(pattern: &str) -> Result<CountCapture, super::compile::CompileError> {
-    // The count field is intentionally not a regex engine. It is only the
-    // bounded decimal capture used by authored journal flags.
     let inner = pattern
         .strip_prefix('(')
         .and_then(|value| value.strip_suffix(')'))
@@ -436,7 +431,6 @@ pub fn quest_colour(
     quests: &QuestCatalog,
     snapshot: SnapshotView<'_>,
 ) -> Option<QuestListStatus> {
-    // A draft Path can retain the selected quest's binding under its own ID.
     let quest = path.progress.binding.0.strip_prefix("journal:")?;
     quest_list_status(quests, quest, snapshot).map(|status| status.value)
 }
@@ -608,8 +602,6 @@ pub fn resolve_journal(
         if let Some(previous) = carried_progress(path, hit, previous, read) {
             stage = previous.stage.clone();
             complete = previous.complete;
-            // `rule` remains the rule matched by this journal read.
-            // A carried stage must not receive a new numeric bound.
         }
     }
 

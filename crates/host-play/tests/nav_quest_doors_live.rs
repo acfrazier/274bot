@@ -411,8 +411,6 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         snapshot.tile()
     );
 
-    // Match the ordinary fresh-account tutorial hop and relog; no route hop is
-    // used after the one account-local placement at ORIGIN.
     interact::mainland_hop(&mut client);
     assert!(interact::cheat(&mut client, "getvar tutorial").is_sent());
     assert!(
@@ -484,8 +482,6 @@ fn live_fortress_disguise_and_secret_wall_use_content_navigation() {
         snapshot.inv(),
         WorldState::from_snapshot(&snapshot).combat_level
     );
-    // Account-local placement near the Wilderness opens the game's warning.
-    // Close it through the ordinary native modal operation before navigation.
     let modals = snapshot.modals();
     if modals.main != -1 || modals.side != -1 || modals.chat != -1 || modals.tutorial != -1 {
         assert!(
@@ -946,8 +942,6 @@ fn run_brimhaven_black_arm_kitchen_refusal() {
         }) {
             return Err("relogin scene timeout".into());
         }
-        // Account-local seeds only. Never create, replace, or open the world loc.
-        // quest_hero.constant:4 and quest.constant:7-8 define these stages.
         let hero = 15;
         let gang = 0;
         let black_arm = 4;
@@ -1357,9 +1351,6 @@ fn record_journal_close(
     let Some(acquired) = *open_page else {
         return;
     };
-    // An empty modal may retain the page's stamp before the next observed
-    // snapshot. Keep tracking this page until the existing strict oracle
-    // can distinguish its close from that stale observation.
     if closed.run != acquired.run
         || (closed.tick, closed.sequence) <= (acquired.tick, acquired.sequence)
     {
@@ -1741,8 +1732,6 @@ fn seed_phoenix_kitchen_account(
             return Err("seed relog scene timeout".into());
         }
 
-        // The Phoenix journal branch requires Black Arm to remain unjoined.
-        // Black Arm stage 4 stays the independent refusal case.
         let seeded = [
             ("tutorial", scenario::tutorial::TUTORIAL_COMPLETE),
             ("heroquest", 3),

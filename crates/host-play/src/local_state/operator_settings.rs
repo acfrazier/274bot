@@ -496,7 +496,6 @@ impl Shared {
                     snapshot.version = version;
                 }
             } else {
-                // Another holder committed between our cached read and this edit.
                 cache.snapshot = None;
                 cache.read_queued = true;
                 cache.read_retry.first = Some(Instant::now());

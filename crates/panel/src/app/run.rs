@@ -164,8 +164,6 @@ fn memory_boot(state: &PanelState, boot: Option<Boot>) -> Option<Boot> {
     match frontend_core::bench::BenchConfig::from_env() {
         Ok(Some(config)) => {
             client::profiling::enable();
-            // The profile is not bound yet (an unbound session reads as
-            // Remote), so check the class of the profile it will bind.
             let class = state
                 .session
                 .launcher
@@ -211,8 +209,6 @@ fn show_state_root_lock_refusal(
         clear_color: BG,
         ini_filename: None,
         restore_previous_geometry: false,
-        // `Wait` paints only on resize or scale change, so a click on Exit
-        // would never reach a frame. A low frame cap keeps the window live.
         redraw: RedrawMode::WaitUntil { fps: 30.0 },
         theme: Some(Theme::Dark),
         ..Default::default()
@@ -235,8 +231,6 @@ fn lock_refusal_frame(ui: &Ui, presentation: &StateRootLockPresentation) -> bool
     let mut exit_requested = false;
     ui.window(presentation.title)
         .opened(&mut open)
-        // ImGui's default (60, 60) places the dialog partly outside
-        // this small OS window at scales below 1.5.
         .position([0.0, 0.0], Condition::Always)
         .flags(WindowFlags::NO_COLLAPSE | WindowFlags::ALWAYS_AUTO_RESIZE)
         .size_constraints(
@@ -311,8 +305,6 @@ fn run_panel_with_refusal(
         },
     );
     let result = run_panel_inner(args, present_refusal, None);
-    // The live tick seals the run on its own verdict; anything else (a
-    // boot, GPU or window failure, or a window closed early) fails it here.
     match &result {
         Err(error) => crate::qualify::fail(&error.to_string()),
         Ok(()) if !crate::qualify::has_verdict() => {

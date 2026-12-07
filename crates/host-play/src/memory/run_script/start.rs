@@ -9,9 +9,6 @@ impl Run {
         name: &str,
         card_bag: &Arc<script::native::SettingsBag>,
     ) -> Result<bool, String> {
-        // Avoid cloning the settings bag while a settings copy holds
-        // admission; the dispatcher rechecks the lock, so a racing hold
-        // stays fail-closed.
         let start_hold = play
             .scripting
             .script_start_hold
@@ -49,9 +46,6 @@ impl Run {
         card_bag: &Arc<script::native::SettingsBag>,
         loadouts: &Arc<[api::loadout::Loadout]>,
     ) -> Result<bool, String> {
-        // This fixture-owned loadout path starts the slot directly; take the
-        // same hold lock as dispatch_start through the slot call, so publishing
-        // a copy cannot race admission.
         let start_hold = play
             .scripting
             .script_start_hold
@@ -65,7 +59,6 @@ impl Run {
         {
             return self.start_sustained_thiever(play, name, card, card_bag);
         }
-        // Fixtures must not read the operator's saved loadouts.
         let slot = crate::script_slot_or_insert(&play.scripting.scripts, name);
         let mut slot = slot.lock().expect("slot mutex poisoned");
         let start = crate::script_runtime::js_surface_start_for_account(

@@ -267,8 +267,6 @@ pub fn draw(ui: &Ui, session: &mut Session) {
         ui.text_colored(ERROR, format!("Debug catalog unavailable: {error}"));
         return;
     }
-    // Clone only the Arc handle: command rows remain borrowed from the
-    // lazily attached catalog while the panel's mutable UI state changes.
     let catalog = session.debug_panel.catalog.clone();
     let commands: &[DebugCommand] = catalog.as_deref().map_or(&[], DebugCatalog::commands);
 

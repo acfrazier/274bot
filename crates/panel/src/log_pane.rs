@@ -350,7 +350,6 @@ pub fn session_log_row(ui: &Ui, session: &mut Session) {
             .setting_failure(frontend_core::Setting::SessionLog)
             .is_none()
     {
-        // The file is the sink's own state, not the saved choice.
         let phase = frontend_core::log_file::session_file_phase();
         if matches!(
             phase,

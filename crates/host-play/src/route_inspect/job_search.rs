@@ -189,7 +189,6 @@ impl InspectJob {
     ) -> Result<(), InspectJobError> {
         match outcome {
             SearchOutcome::BlockingZones(cause) => {
-                // The single-target diagnosis only returns a proven cause.
                 match cause {
                     Some(nav_planner::router::ZoneCause::Proven(keys)) if !keys.is_empty() => {
                         self.phase = InspectJobPhase::BlockerDetail {

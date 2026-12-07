@@ -185,7 +185,6 @@ fn update_route_cache(
     computed: Option<(WalkRouteSource, u64, WalkRoutePath<'_>)>,
     here: Option<WorldTile>,
 ) {
-    // Nav statics first (lock order); tests share one route cache.
     let _nav = lock_nav_statics();
     let mut cache = lock_data(&ROUTE_TILES);
     let Some((source, generation, route)) = computed else {

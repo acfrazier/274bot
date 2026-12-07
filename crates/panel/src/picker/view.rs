@@ -110,11 +110,9 @@ pub fn available_levels(world: &NavWorld) -> Vec<i32> {
     let mut levels = vec![0];
     for level in 1..4 {
         let base = level * plane;
-        // The len guard keeps synthetic single-plane test worlds on [0].
         if c.walk.len() < base + plane {
             continue;
         }
-        // Any face byte or packed blocked bit counts; a word range alone misleads at small sizes.
         let content = (base..base + plane)
             .any(|i| c.walk[i] != 0 || (c.blocked[i >> 6] >> (i & 63)) & 1 != 0);
         if content {
@@ -257,13 +255,9 @@ pub(crate) fn pan_by(
 
 fn pan_axis(c: i32, r: f32, px: f32, scale: f32) -> (i32, f32) {
     let move_tiles = -px / scale;
-    // Split the move into whole tiles (truncated toward zero) and the
-    // fractional leftover, added to the carried remainder.
     let whole = move_tiles.trunc() as i32;
     let mut c = c + whole;
     let mut r = r + move_tiles - whole as f32;
-    // A remainder that reached a full tile carries into the centre so it
-    // stays in (-1, 1).
     if r >= 1.0 {
         c += 1;
         r -= 1.0;

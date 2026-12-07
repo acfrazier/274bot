@@ -148,8 +148,6 @@ fn apply_fleet_sync<Io>(
         .prepared_settings_sync()
         .map(|scope| scope.source().to_owned());
     match scripts.apply_settings_sync(core) {
-        // A member settles from the copy's own outcome for it, under the
-        // name the copy wrote (a planned copy follows a rename).
         Ok(operation) => names
             .iter()
             .map(|name| {

@@ -14,9 +14,6 @@ impl Motion<'_> {
         let entry_modal_closed = std::mem::replace(&mut self.entry_modal_closed, false);
         let dialogue_close_allowed = std::mem::replace(&mut self.dialogue_close_allowed, false);
         if name == "if_close" {
-            // OpLoc closes modals before starting the handler. A later close is
-            // admitted only immediately after structurally proven dialogue
-            // whose opened interfaces have no IF_CLOSE script.
             return self.close_call(
                 CloseGate {
                     entry_modal_closed,
@@ -86,8 +83,6 @@ impl Motion<'_> {
             "~forcemove" | "~agility_exactmove" | "~agility_force_move" => {
                 self.proof_gated_move(name, args, env)
             }
-            // The reviewed gate follows `playerwalk` with a same-target
-            // teleport if the walk did not settle at its destination.
             "~playerwalk"
                 if self.proofs.contains("playerwalk")
                     && self.obstacle == Some(obstacles::Class::Gate) =>
@@ -98,8 +93,6 @@ impl Motion<'_> {
             "p_teleport" | "p_telejump" => self.teleport(args, env),
             "p_delay" => self.delay(args, env),
             "p_arrivedelay" if args.is_empty() => self.price(1),
-            // Temporary loc replacements are part of the interaction, not an
-            // open-door settle token or permission to walk through scenery.
             "loc_change" => self.loc_change(args, env),
             _ => return None,
         };

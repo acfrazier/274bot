@@ -147,7 +147,6 @@ impl ShippedMap {
         root: &MapCacheRoot,
         revision: u16,
     ) -> Result<ShippedImages, MapCacheError> {
-        // The shared lease keeps a pruner away while the directory is copied.
         let mut capacity = root.try_acquire_capacity()?.ok_or(MapCacheError::Busy)?;
         let ready = root
             .open_images(revision, &mut capacity)?
@@ -186,7 +185,6 @@ impl ShippedMap {
         root: &MapCacheRoot,
         revision: u16,
     ) -> Result<ShippedCatalogue, MapCacheError> {
-        // The shared lease keeps a pruner away while the directory is copied.
         let mut capacity = root.try_acquire_capacity()?.ok_or(MapCacheError::Busy)?;
         let ready = root
             .open_catalogue(revision, &mut capacity)?
@@ -439,9 +437,6 @@ impl ShippedCatalogueInstallCursor {
 
 impl MapBakeCursor for ShippedCatalogueInstallCursor {
     fn plan(&self) -> Option<BakePlan> {
-        // Reading the shipped files does not touch cache output. Hand the
-        // writer to the host only after the owned result is ready for
-        // persistence, like the native catalogue cursor.
         self.output.as_ref().map(|_| BakePlan {
             planned_units: 1,
             stage: BakeStage::Catalogue,

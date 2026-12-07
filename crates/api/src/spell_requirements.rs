@@ -214,7 +214,6 @@ fn rune_verdict<'a>(
     };
     let mut waits_for_world = false;
     for rune in runes {
-        // The staff's supply, then the pack.
         let mut undecided = false;
         match right_hand.map_or(Supply::None, |staff| staves.supply(staff, rune.id)) {
             Supply::Free => continue,
@@ -292,9 +291,6 @@ pub fn check<'a>(
     if need.members && world == Truth::False {
         return SpellCheck::Unmet(SpellUnmet::MembersWorld);
     }
-    // A members spell on a world of unknown type decides nothing by itself:
-    // every other requirement is still checked, and a proved unmet one wins.
-    // Only when all of them hold does the verdict wait for the world type.
     let Some(magic) = observer.magic_level() else {
         return SpellCheck::Unobserved(Unobserved::Stats);
     };
@@ -304,9 +300,6 @@ pub fn check<'a>(
             has: magic,
         });
     }
-    // A members staff on a world of unknown type may or may not pay a rune. That
-    // rune is not decided yet. Every other requirement is still checked, and a
-    // proved unmet one wins over the wait for the world type.
     let (verdict, waits_for_world) = later_phases(need, staves, observer, world);
     if let Some(verdict) = verdict {
         return verdict;

@@ -655,11 +655,7 @@ fn introduce_eligible_preset(
             summary.skipped_capacity.push(preset.name.clone());
             Ok(PresetStep::Recorded)
         }
-        PresetWriteOutcome::DatabaseFull => {
-            // SQLite already rolled back the outer transaction and closed all
-            // savepoints on SQLITE_FULL; never execute ROLLBACK TO SAVEPOINT here.
-            Ok(PresetStep::DatabaseFull)
-        }
+        PresetWriteOutcome::DatabaseFull => Ok(PresetStep::DatabaseFull),
     }
 }
 
@@ -721,7 +717,6 @@ pub(super) struct ImportBudget<'conn> {
 
 impl<'conn> ImportBudget<'conn> {
     pub(super) fn new(conn: &'conn Connection) -> Result<Self, SqlFailure> {
-        // Existing roots and shared metadata can be dirtied without allocating pages.
         let fixed: u64 = conn
             .query_row(
                 "SELECT count(*) FROM dbstat WHERE name IN (
@@ -732,7 +727,6 @@ impl<'conn> ImportBudget<'conn> {
             )
             .map_err(|error| db_error(error, "reserving the server import pages"))?;
         let (occupied_before, free_before) = Self::occupied(conn)?;
-        // A freelist trunk contains page_size/4 - 2 entries. Page 1 also changes.
         let freelist_trunks = sql::DB_MAX_PAGES.div_ceil(sql::PAGE_SIZE / 4 - 2);
         Ok(Self {
             occupied_before,
@@ -778,8 +772,6 @@ impl<'conn> ImportBudget<'conn> {
         } else {
             0
         };
-        // Inserts need no further freelist queries once it is empty. If SQLite
-        // releases a page later, page_count alone is a conservative upper bound.
         if free == 0 {
             self.free = None;
         }

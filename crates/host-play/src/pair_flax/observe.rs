@@ -118,7 +118,6 @@ impl FlaxSlotRecord {
         prev: &FlaxPrevious,
         named_partner: bool,
     ) {
-        // Every newly observed offer invalidates the previous local episode.
         self.drop_episode();
         self.local_offer_sequence = self.local_offer_sequence.saturating_add(1);
         if named_partner

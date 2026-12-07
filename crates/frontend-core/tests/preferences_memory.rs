@@ -182,7 +182,6 @@ fn maximum_document() -> Vec<u8> {
     }
     bytes.extend_from_slice(b"  }\n}");
     assert_eq!(bytes.len(), D, "the document must fill the byte limit");
-    // It is the canonical form: what the product stores is these bytes.
     let parsed: serde_json::Map<String, serde_json::Value> =
         serde_json::from_slice(&bytes).expect("a JSON object");
     assert_eq!(
@@ -282,10 +281,6 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
         "the whole saved document was read"
     );
 
-    // Three old durable versions, each held by its own owner from here to
-    // the end of the run: owner `index` holds the document as it was before
-    // save `index` below. Each save replaces the last member by a value of
-    // the same length, so every version is D bytes and its own copy.
     let last_member = format!("m{:03}", MEMBERS - 1);
     let mut old_versions = Vec::with_capacity(OLD_VERSIONS);
     for index in 0..OLD_VERSIONS {
@@ -318,8 +313,6 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
         let mut updates = Vec::with_capacity(SAVES);
         for round in 0..SAVES {
             if round == SAVES - 1 {
-                // The queue holds D bytes less this save: one byte more is
-                // refused for its size, so the nine saves fill it exactly.
                 let refused = preferences
                     .begin_patch(queue_patch(cycle, round, 1))
                     .expect_err("the queue admits D bytes and not one more");
@@ -342,8 +335,6 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
                 Update::Durable => panic!("a change is queued"),
             }
             if round == 0 {
-                // The first save is the one active save; the other eight
-                // queue behind it.
                 entered
                     .recv_timeout(WAIT)
                     .expect("the writer is held in the first save");
@@ -368,7 +359,6 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
             preferences.unprojected_requests().is_empty(),
             "no retained result"
         );
-        // The old versions are unchanged, and each is its own version.
         let current = preferences.snapshot().expect("durable").version();
         for (index, owner) in old_versions.iter().enumerate() {
             let value = owner.document()["bulk"][last_member.as_str()]
@@ -400,17 +390,10 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
     drop(preferences);
     let retained = LIVE.load(Ordering::SeqCst) - baseline;
     println!("T53_RUST_MEMORY peak={peak} retained={retained}");
-    // The durable snapshot alone holds the imported document, so a retained
-    // total under its size means the counter saw releases that it did not
-    // see allocations for (a `realloc` it missed reads negative here).
     assert!(
         retained >= document_bytes,
         "retained {retained} < the imported document's {document_bytes} bytes: the counter missed allocations"
     );
-    // At its peak the fixture holds three old versions of the document, each
-    // its own parsed copy of 268 values, and the values of the nine saves
-    // that wait. A counter that saw the work reads at least that much; a
-    // peak under the floor means the counter stopped counting.
     let document_values = MEMBERS * VALUE_BYTES + FIRST_EXTRA;
     let queued_values = SAVES * SAVE_MEMBERS * QUEUE_VALUE_BYTES + QUEUE_FIRST_EXTRA;
     let floor = (OLD_VERSIONS * document_values + queued_values) as isize;
@@ -478,14 +461,11 @@ fn counter_counts_growth_and_release() {
 fn counter_counts_realloc() {
     const SMALL: usize = 1 << 20;
     const LARGE: usize = 3 << 20;
-    // Other threads of the test harness allocate and free a few hundred
-    // bytes; a missed or doubled `realloc` is off by a megabyte or more.
     const SLACK: isize = 64 << 10;
     let before = LIVE.load(Ordering::SeqCst);
     PEAK.store(before, Ordering::SeqCst);
     let mut block = std::hint::black_box(Vec::<u8>::with_capacity(SMALL));
     block.resize(SMALL, 1);
-    // Growth: the vector asks the allocator to resize its one block.
     block.reserve_exact(LARGE - SMALL);
     std::hint::black_box(&mut block);
     let grown_to = block.capacity() as isize;
@@ -499,7 +479,6 @@ fn counter_counts_realloc() {
         PEAK.load(Ordering::SeqCst) - before >= grown_to - SLACK,
         "the peak did not cover a block grown by realloc to {grown_to} bytes"
     );
-    // Shrinking: the same block gives back all but `SMALL` bytes.
     block.shrink_to(SMALL);
     std::hint::black_box(&mut block);
     let shrunk_to = block.capacity() as isize;

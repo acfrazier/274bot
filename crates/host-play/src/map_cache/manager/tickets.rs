@@ -227,9 +227,6 @@ impl MapDemandManager {
         ticket: MapBakeTicket,
         mut settlement: JobSettlement<MapBakeSpec>,
     ) {
-        // Cache validation stays in the admitted worker. Reuse any immutable
-        // owner still retained by a consumer when publishing that validated
-        // identity, without nesting the cache and manager locks.
         if let Settlement::Completed(result) = &mut settlement {
             self.reuse_retained_owners(result);
         }

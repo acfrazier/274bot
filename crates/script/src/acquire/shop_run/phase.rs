@@ -186,8 +186,6 @@ impl ShopRun {
                     tick,
                 )))),
                 TierAdvance::Exhausted => {
-                    // A walk that failed proves reachability, not
-                    // supply: the content still lists these vendors.
                     let reason = if self.excluded_shops.is_empty() {
                         BlockReason::NoVendor
                     } else {
@@ -259,7 +257,6 @@ impl ShopRun {
             radius: if self.nearest { 0 } else { 6 },
             arrival: nav_planner::contract::ArrivalKind::Reach,
             options: if self.tiered && self.nearest {
-                // Match the service selector's route permissions.
                 WalkOptions {
                     allow_teleports: crate::native::WalkBit::Forbid,
                     ..request.walk

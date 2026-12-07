@@ -78,19 +78,11 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         if session_boundary {
             self.invalidate_slot_paint(name);
         }
-        // Flat model: every slot is a full Client; draw gates the
-        // slot's renderer per the wall policy (focused always,
-        // members when only-render-selected is off).
         let (focused, draw) = {
             let f = self.focus.lock().expect("focus lock is never poisoned");
             (f.focused.clone(), draw_for_slot(&f, name))
         };
         c.set_draw(draw);
-        // Nav-debug scene paint: only the focused drawing slot
-        // publishes; a slot that stops drawing stores None so a
-        // stale paint cannot linger. Flags demand is owned solely by
-        // the focused slot so a non-drawing peer never loads or drops
-        // the shared sidecar out from under the drawer.
         let (layers, settings_generation) = self.nav_publish_config();
         let walk = frame.walk_route();
         #[cfg(feature = "scenario-luau")]
@@ -119,8 +111,6 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
                 c.set_nav_debug_paint(None);
             }
         }
-        // Sound follows the applied client mode, not the queued setting.
-        // The open closure runs on this slot's client-owning thread.
         let change = self.audio_gate_frame(name, &focused, c);
         if change == AudioChange::Closed {
             slot_log(name, Level::Info, "audio: speaker closed");
@@ -186,8 +176,6 @@ impl PanelFrameHook {
         frame: &frontend_core::frames::FrameContext<'_>,
         name: &str,
     ) -> Option<u64> {
-        // A File walk's nav paint counts only frames the renderer painted
-        // after the script-route paint was installed: credit those first.
         let frame_generation = self
             .slot_frames
             .lock()
@@ -223,7 +211,6 @@ impl PanelFrameHook {
             level: 0,
         });
         retire_client_trail(paint.client, here);
-        // Run orb (varp 173 / 274 overlay), not the run animation.
         let run_on = paint.client.run_enabled();
         let is_focused = paint.focused.as_deref() == Some(paint.name);
         let drawing = is_focused && paint.draw;
@@ -268,7 +255,6 @@ impl PanelFrameHook {
             paint.layers,
         );
         let (facts, camera_yaw, candidate, script_drawn) = self.project_nav_paint(paint, prep);
-        // The route borrow and the process-wide navs lock end above.
         if camera {
             apply_path_camera(paint.client, camera_yaw);
         }

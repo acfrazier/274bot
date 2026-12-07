@@ -58,13 +58,11 @@ where
 }
 
 pub(super) fn prayer_points_needed(path: RoutePath<'_>, c: &CrossingGeom) -> Option<i32> {
-    // Protection is prepared at acquisition even when attack reach comes later.
     let first = c.first.min(c.env_first);
     let hold = path.ticks().checked_sub(path.point(first)?.tick)?;
     if hold < 0 {
         return None;
     }
-    // ceil((hold + 4) / 5) + 1, without overflowing hold + 8.
     Some(hold / 5 + 2 + i32::from(hold % 5 >= 2))
 }
 

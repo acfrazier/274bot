@@ -137,18 +137,12 @@ impl ClueRuntime {
         if let Some(shop) = self.shop {
             return self.shop_trip(shop, pages);
         }
-        // The selected pass, by alias: no selected item is no shop at all, and
-        // the id every posted row is joined to is that item's own.
         let item = selected?.item_by_alias(SHANTAY_PASS)?;
         if self.shopped.contains(&item.id) || holds(pages, item.id) {
-            // Already shopped for this token, or the pass is on this call's
-            // posted pack page: there is nothing to buy.
             return None;
         }
         let dest = self.walk_dest?;
         if arrival(dest, pages) != Arrival::Walking || !carry_names(pages, item.id) {
-            // No live walk — an arrived (or unposted) `here` is not the failure
-            // this page is naming — and no posted short for the pass.
             return None;
         }
         self.shopped.push(item.id);
@@ -177,15 +171,11 @@ impl ClueRuntime {
     pub(super) fn shop_trip(&mut self, shop: Shop, pages: &dyn Pages) -> Option<Value> {
         let spawn = shantay_spawn();
         match shop.step {
-            // The trip is over: nothing is observed again, and the exit owes at
-            // most one call per step of its own.
             ShopStep::Exit => self.shop_exit(shop, pages),
             ShopStep::Stand => self.shop_stand(shop, spawn, pages),
             ShopStep::Trade => self.shop_trade(shop, pages),
             ShopStep::Buy => {
                 if holds(pages, shop.id) {
-                    // The short landed on the posted pack page: the trip is
-                    // over and its interface is what is left.
                     return self.shop_exit(shop, pages);
                 }
                 self.shop_wait(shop, pages)
@@ -197,8 +187,6 @@ impl ClueRuntime {
     /// stands there.
     fn shop_stand(&mut self, shop: Shop, spawn: Tile, pages: &dyn Pages) -> Option<Value> {
         match arrival(spawn, pages) {
-            // No posted `here`: no arrival claim to make and no walk to
-            // measure, so the trip waits where it is.
             Arrival::Unknown => self.shop_wait(shop, pages),
             Arrival::Walking => {
                 self.shop = Some(shop);
@@ -211,13 +199,9 @@ impl ClueRuntime {
     /// The keeper's spawn is reached: open this step's own observation window,
     /// then click the Shantay keeper standing on it.
     fn shop_arrived(&mut self, mut shop: Shop, spawn: Tile, pages: &dyn Pages) -> Option<Value> {
-        // The first arrived call opens this step's own observation
-        // window; the walk itself is never bounded by it.
         if self.clock.deadline.is_none() {
             self.clock.arm(SHOP_WAIT_MS);
         }
-        // An open chat is not a tick to click the keeper: the same
-        // rule the talk arm reads, and the count dialog with it.
         let pick = if dialog_ready(pages) || count_open(pages) {
             None
         } else if pages.has_npcs() {
@@ -229,13 +213,9 @@ impl ClueRuntime {
             Some(pick) => {
                 shop.step = ShopStep::Trade;
                 self.shop = Some(shop);
-                // The interface's own window starts with the click.
                 self.clock.arm(SHOP_WAIT_MS);
                 Some(self.npc_verb(&pick))
             }
-            // Arrived with no posted keeper of this identity on the
-            // spawn: stay there and wait it out rather than chasing
-            // a wanderer, and give up when the window ends.
             None => self.shop_wait(shop, pages),
         }
     }
@@ -244,21 +224,15 @@ impl ClueRuntime {
     /// open, or give up when that row is not on it.
     fn shop_trade(&mut self, mut shop: Shop, pages: &dyn Pages) -> Option<Value> {
         if !shop_open(pages) {
-            // No posted open interface: unobserved is not a closed shop,
-            // so this waits rather than clicking blind.
             return self.shop_wait(shop, pages);
         }
         match buy_row(pages, shop.id) {
             Some(row) => {
                 shop.step = ShopStep::Buy;
                 self.shop = Some(shop);
-                // The settle's own window starts with the click.
                 self.clock.arm(SHOP_WAIT_MS);
                 Some(buy_verb(&row, self.token))
             }
-            // The interface is up and this short's own stock row is not
-            // on it: nothing here may be clicked, so the trip gives up
-            // instead of pressing a row it did not read.
             None => {
                 shop.failed = true;
                 shop.step = ShopStep::Exit;
@@ -275,9 +249,6 @@ impl ClueRuntime {
             self.shop = Some(shop);
             return Some(self.emit("wait"));
         }
-        // The step's own posted fact never came: the trip gives up — that is the
-        // exit with `failed` set — and this step never waits again on a window
-        // it already spent.
         shop.failed = true;
         shop.step = ShopStep::Exit;
         self.shop_exit(shop, pages)
@@ -294,8 +265,6 @@ impl ClueRuntime {
     /// before the trip — the second walk, made here so it happens on a page that
     /// posts no `here` at all.
     pub(super) fn shop_exit(&mut self, mut shop: Shop, pages: &dyn Pages) -> Option<Value> {
-        // No step is waiting any more: the exit is driven by this call's posted
-        // interface, the trip's own outcome and the dest, never by a clock.
         self.clock.deadline = None;
         if !shop.closed && shop_open(pages) {
             shop.closed = true;
@@ -303,7 +272,6 @@ impl ClueRuntime {
             return Some(self.emit("close-modal"));
         }
         if shop.failed {
-            // The kind goes out once: the walk back is the next call's.
             shop.failed = false;
             self.shop = Some(shop);
             return Some(self.emit(NO_SHOP));

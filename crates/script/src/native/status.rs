@@ -26,7 +26,6 @@ impl PartialEq for StatusValue {
             (Self::Integer(a), Self::Integer(b)) => a == b,
             (Self::Tile(a), Self::Tile(b)) => a == b,
             (Self::Truth(a), Self::Truth(b)) => a == b,
-            // Progress publications are immutable and shared on change.
             (Self::Quest(a), Self::Quest(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }

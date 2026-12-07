@@ -125,7 +125,6 @@ fn stepper_delta<'s>(
         clear_paint_click(scope, host_object)?;
         Ok(1)
     } else {
-        // The upstream display-only middle click remains pending.
         Ok(0)
     }
 }

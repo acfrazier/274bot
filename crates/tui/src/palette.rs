@@ -127,7 +127,6 @@ pub fn render_palette(
     let status_y = inner.y + inner.height - 1;
     let rows_h = usize::from(inner.height.saturating_sub(2));
     state.cursor = state.cursor.min(commands.len().saturating_sub(1));
-    // The highlighted command's reason, whole, even when its row is cut.
     let status = status_text(app, state, commands);
     buf.set_stringn(inner.x, status_y, &status, usize::from(inner.width), dim);
     if state.cursor < state.scroll {
@@ -181,7 +180,6 @@ fn palette_rows(
 /// The status line: why the highlighted command cannot run, or the count
 /// of commands.
 fn status_text(app: &TuiApp, state: &PaletteState, commands: &[Command]) -> String {
-    // The highlighted command's reason, whole, even when its row is cut.
     let highlighted = commands
         .get(state.cursor)
         .and_then(|command| command.availability(app).err())
@@ -211,7 +209,6 @@ fn row_text(
     let label = command.label(app);
     text.push_str(label);
     if text.chars().count() > 2 + label_w {
-        // A long label is never cut or glued to its scope.
         text.push(' ');
     }
     pad(&mut text, 2 + label_w);

@@ -222,8 +222,6 @@ pub struct CombatFact {
     pub zero_health: bool,
 }
 
-// JSON objects cannot encode tuple keys. Retain each ground-count fact as a
-// named row while keeping the observer's keyed map unchanged.
 pub fn serialize_ground_counts<S: serde::Serializer>(
     counts: &BTreeMap<(i32, i32, i32, i32), i32>,
     serializer: S,

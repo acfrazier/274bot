@@ -122,8 +122,6 @@ impl NativeMachine for AbortHold {
             self.begin_end(AbortHoldOutcome::ThreatFree);
             return Poll::Pending;
         }
-        // The single exhausted escape runs from a live attacker. Without one
-        // the threat-free horizon above ends the hold instead.
         if live_attacker == Some(true)
             && self.protect_unavailable
             && self

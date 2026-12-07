@@ -85,7 +85,6 @@ pub(super) fn emit(scope: &v8::PinScope, stream: Stream, message: &str) {
         text.push_str(line);
         text.push('\n');
     }
-    // A closed or full pipe must not fail the script that logged.
     match stream {
         Stream::Out => {
             let mut out = std::io::stdout().lock();

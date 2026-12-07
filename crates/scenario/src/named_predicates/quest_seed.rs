@@ -273,10 +273,6 @@ fn seed_stats_fail(
             }
             continue;
         };
-        // Current Hitpoints may drop when content at the start tile damages
-        // the bot; the seeded fact is the base level and positive current HP
-        // no greater than the target. Every other skill is exact on both base
-        // and effective.
         let effective_ok = if params.hitpoints_index == Some(expected.index) {
             stat.effective > 0 && stat.effective <= expected.level
         } else {

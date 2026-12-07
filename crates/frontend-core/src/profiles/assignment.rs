@@ -27,8 +27,6 @@ pub(super) fn durable_assignment_changes<'a>(
     store: &'a host_play::profile_vault::ProfileStore,
     batch: &'a [Job],
 ) -> Vec<(OperationId, &'static str, AssignmentChange)> {
-    // Keep parameter-only batches allocation-free. The conservative check
-    // allows rename pairs through when their destination does not exist yet.
     if !might_change_assignment(store, batch) {
         return Vec::new();
     }

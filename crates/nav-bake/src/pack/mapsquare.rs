@@ -121,8 +121,6 @@ fn stamp_map_row(walk: &mut [u8], line: &str) {
     let Some((level, x, z, flags)) = parse_map_line(line) else {
         return;
     };
-    // The 274N grid walk is one level-0 plane; upper-level rows
-    // belong to the whole-world collision bake instead.
     if level != 0 {
         return;
     }
@@ -158,7 +156,6 @@ fn door_edges_for(
                     door_sides.insert((x, z));
                 }
             }
-            // Bidirectional: the same loc opens either way.
             doors.push(door);
             doors.push(DoorEdge {
                 loc: door.loc,
@@ -295,8 +292,6 @@ pub(crate) fn parse_map_line(line: &str) -> Option<(i32, usize, usize, u32)> {
     if x >= SQUARE || z >= SQUARE {
         return None;
     }
-    // The raw `fN` flag byte (client `mapl[level][x][z]`): bit 0 is
-    // BLOCK, bit 1 is LINK_BELOW. A row with no `f` token carries no flags.
     let flags = map_line_flags(rest);
     Some((level, x, z, flags))
 }
@@ -388,9 +383,7 @@ pub(super) fn door_edge(
     };
     let snap = |dx: i32, dz: i32| to_tile(collision.nearest_walkable(door, dx, dz));
     let (from, to) = match loc.angle {
-        // N-S wall (WEST/EAST facing): cross east-west.
         0 | 2 => (snap(-1, 0), snap(1, 0)),
-        // E-W wall (NORTH/SOUTH facing): cross south-north.
         1 | 3 => (snap(0, -1), snap(0, 1)),
         _ => return None,
     };

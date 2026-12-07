@@ -28,8 +28,6 @@ impl ScriptWalkArm {
             compat_tile_intent,
         } = gate;
         if native.is_some() && bot.native_walk.as_ref().is_some_and(|owner| !owner.live()) {
-            // The owner cancelled or replaced its previous walk: that follow
-            // (and any bank session it latched) is abandoned, not in flight.
             crate::script_runtime::script_walk::abort_walk_on_bot(bot);
         }
         let refuse = |bot: &mut NavBot| match native {
@@ -64,9 +62,6 @@ impl ScriptWalkArm {
             && bot.route_compat_tile_intent == compat_tile_intent
             && (bot.route_work_pending() || bot.has_route())
         {
-            // Same-id retransmission and legacy request_id 0 keep the
-            // in-flight find. A later distinct nonzero wait is refused
-            // without restarting search or reassigning the armed id.
             if request_id != 0 && request_id != bot.walk_request_id {
                 log_walk_arm(&self.name, || {
                     format!(

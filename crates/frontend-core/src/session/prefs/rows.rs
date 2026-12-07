@@ -214,8 +214,6 @@ impl<Io> OperatorSession<Io> {
         let Some(preferences) = self.preferences() else {
             return self.refused(setting, no_store());
         };
-        // The saved source is what becomes active: a folder the document
-        // cannot hold (not valid UTF-8) would come back as another path.
         if after.folder().to_str().is_none() {
             return self.refused(
                 setting,
@@ -228,9 +226,6 @@ impl<Io> OperatorSession<Io> {
                 ),
             );
         }
-        // The change is made against what the last accepted write asked
-        // for while it is pending, so toggling back and forth never skips a
-        // write the durable value still needs.
         let before = match self.quester_intent.take() {
             Some(intent) if matches!(self.settings.status(setting), SettingStatus::Pending) => {
                 intent

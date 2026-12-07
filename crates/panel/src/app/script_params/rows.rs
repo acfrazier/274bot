@@ -362,8 +362,6 @@ fn param_array_option(
     let mut on = selected
         .iter()
         .any(|value| resolved.matches_option(value, opt));
-    // Preserved rows (an unavailable quest with its reason)
-    // can only be cleared, never checked.
     let _off = (!on && !resolved.is_selectable_index(index)).then(|| ctx.ui.begin_disabled());
     let shown = resolved.label_for(opt);
     let toggled = ctx

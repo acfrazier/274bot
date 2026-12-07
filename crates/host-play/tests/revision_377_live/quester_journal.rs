@@ -113,9 +113,6 @@ const ROMEO: Quest = Quest {
     qp_delta: 5,
     qp_reward: "5 Quest Points",
 };
-// Magic is stat index 6 (quester_imp.rs). Crafting is 12 (sheep). Attack is 0.
-// Vampire's reward skill is Attack, which the combat fixture also raises, so
-// its witness compares the delta against the post-fixture baseline.
 const HETTY: Quest = Quest {
     key: "hetty",
     label: "Witch's Potion",
@@ -308,8 +305,6 @@ impl Sample {
     }
     fn quest_pre_relog_ready(&self, quest: Quest) -> bool {
         if quest.key == "squire" {
-            // setstat skill rows are verified after the clean relog, when the
-            // server publishes them. Before it, wait only for the visible combat fixture.
             self.combat_level >= 49 && self.safe_to_relog()
         } else {
             self.combat_can_relog()
@@ -360,8 +355,6 @@ impl Sample {
             "romeojuliet" => self.main_text.iter().any(|s| s == q.qp_reward),
             _ => false,
         };
-        // Draynor adds variable Attack XP before Vampire's reward. Squire's
-        // dwarf drops add no Smithing XP, so its reward delta remains exact.
         let xp_delta = self.xp.checked_sub(base_xp);
         let xp_ok = if q.key == "vampire" {
             xp_delta.is_some_and(|gained| gained >= q.xp_delta)
@@ -385,7 +378,6 @@ fn native_run_completed(receipt: Option<&ScriptLifecycleReceipt>, generation: Op
 fn witness_predicate(sample: &Sample, quest: Quest, base_xp: i32, baseline: bool) -> bool {
     if baseline {
         if quest.key == "vampire" {
-            // The labelled combat fixture raises Attack, the reward skill.
             sample.qp == 0 && sample.quest_colour == Some(0xF80000) && sample.combat_fixture_ready()
         } else {
             sample.fresh() && base_xp == sample.xp && sample.quest_fixture_ready(quest)
@@ -660,8 +652,6 @@ impl Witness {
                             self.fixture_seeded = true;
                             return Ok(());
                         }
-                        // Tutorial login has no inventory side tab yet. Squire's
-                        // skill minima and the food fixture are verified after relog.
                         if !s.quest_pre_relog_ready(self.quest) {
                             return Ok(());
                         }
@@ -678,8 +668,6 @@ impl Witness {
             }
         }
         if self.baseline.is_none() {
-            // The first post-relog frame can publish combat level and food
-            // before named stat rows. Do not fail that partial frame.
             if !s.quest_fixture_ready(self.quest) {
                 return Ok(());
             }
@@ -829,7 +817,6 @@ fn run_quest(q: Quest) -> Result<(), String> {
             }
             continue;
         }
-        // Initial readbacks must precede Start, not race the first quest action.
         if !started && s.baseline.is_some() && s.reads == 2 {
             s.record(json!({"phase":"native Quester start", "quest":q.key}))?;
             drop(s);

@@ -57,8 +57,6 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
     let engine_dir =
         PathBuf::from(std::env::var_os("NAV_ORIGIN_ENGINE").expect("NAV_ORIGIN_ENGINE"));
-    // The shared-engine convention: WORLD_GAME_PORT/WORLD_HTTP_PORT select
-    // another local engine; the defaults are this fixture's original ones.
     let port = env_port("WORLD_GAME_PORT", 45594);
     let http_port = env_port("WORLD_HTTP_PORT", 2080);
     let options = ProfileOptions {
@@ -106,7 +104,6 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.ingame() && s.attached() && s.scene_state() == 2
     });
-    // Mainland preparation is the fixture's tutorial-skip cheat, not a route hop.
     interact::seed_at(&mut client, 0, 3220, 3212);
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.scene_state() == 2 && s.tile() == Some((3220, 3212, 0))
@@ -192,7 +189,6 @@ fn live_walkto_from_ardougne_pocket_near_and_far() {
             "{}",
             json!({"phase":"route", "legs":format!("{:?}", route.legs), "ticks":route.ticks})
         );
-        // WalkArms is the production std-mutex ABI; do not introduce a second lock type.
         let arm = Arc::clone(&arms.lock().expect("walk arms")[&name]);
         let deadline = Instant::now() + Duration::from_secs(180);
         let mut last_tick = None;

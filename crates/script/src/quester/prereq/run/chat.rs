@@ -269,8 +269,6 @@ impl ChatDrive {
                 cause,
             }));
         }
-        // Dropping the owner revokes the finished attempt's dialogue; the next
-        // `start` approaches from the tiles observed on a later tick.
         self.handle = None;
         self.pending = None;
         self.retry_after = Some(tick);

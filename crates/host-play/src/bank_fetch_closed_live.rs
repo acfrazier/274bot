@@ -1045,15 +1045,12 @@ fn run_cell(variant: Variant) {
     let slot_arm = play.arm(&account).expect("the spawned slot's arm");
     let mut login_ready = false;
     let mut stage = Stage::Prepare;
-    // The solid-radius cell watches the slot's own script walk: the front
-    // step it last traced, and whether a session was latched last poll.
     #[cfg(feature = "luau")]
     let mut script_front: Option<Option<BankStep>> = None;
     #[cfg(feature = "luau")]
     let mut script_session = false;
     #[cfg(feature = "luau")]
     let mut script_outcome_after = 0;
-    // Where the walk must end, as selected from the real profile pack.
     let arrived = |tile: Option<[i32; 3]>| match (variant, tile) {
         (_, None) => false,
         #[cfg(feature = "luau")]
@@ -1277,7 +1274,6 @@ fn run_cell(variant: Variant) {
                         guard.arm_bank_loaded = Some(loaded);
                         guard.arm_held_coins = Some(held);
                     }
-                    // The quest seed cold login demotes the earlier bank observation to Hint.
                     let expected = if variant.stale() || hero_guild {
                         Origin::Hint
                     } else {
@@ -1337,7 +1333,6 @@ fn run_cell(variant: Variant) {
                         },
                         state: &state,
                         bank: &bank,
-                        // The panel's manual WalkTo admission (Play::map_walk).
                         admission: crate::admission::Admission::manual(
                             crate::WalkGlobals::default().manual_decision(false),
                             risk_input,

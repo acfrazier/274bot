@@ -115,7 +115,6 @@ pub(crate) fn present_actor_frame(
             }
         }
         _ => {
-            // The raw/CPU view has replaced any previously retained view.
             view.release_capture_registration();
         }
     }

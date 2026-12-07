@@ -351,8 +351,6 @@ fn write_roster_rows(
         let key = item.name.to_ascii_lowercase();
         let login = serde_json::to_vec(&item.login_key)
             .map_err(|error| SqlFailure::refused(FailureReason::Schema, error.to_string()))?;
-        // SQLITE_LIMIT_LENGTH already reserves 4096 bytes above DOCUMENT_MAX for
-        // record headers and numeric fields. Refuse oversized content before binding.
         if key
             .len()
             .saturating_add(item.name.len())

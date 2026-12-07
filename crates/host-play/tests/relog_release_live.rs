@@ -236,9 +236,6 @@ fn observation_receipt(event: &Observation, origin: Instant) -> ObservationRecei
     }
 }
 
-// Observation callbacks can wake the operator before tick_flags logs the exit.
-// Arming login in that gap also changes the cosmetic operator-latch spelling;
-// the transport reason must still be a server logout before the next attempt.
 fn clean_exit_before_attempt(
     logs: &[&CapturedLog],
     logout_request: Instant,
@@ -468,8 +465,6 @@ fn relog_release_fixed_eight_account_cohort() {
     }
 
     if !initial_ready.is_empty() {
-        // The final initial handshake must age past normal queue spacing so
-        // the first clean relog probes release admission, not FIFO pacing.
         let dwell_deadline = Instant::now() + INITIAL_DWELL;
         while Instant::now() < dwell_deadline {
             if next_observation(
@@ -533,8 +528,6 @@ fn relog_release_fixed_eight_account_cohort() {
             }
         };
 
-        // No deliberate dwell follows the off-world observation. This is the
-        // operator's fresh login request, followed by the shared real FIFO.
         let login_requested_at = Instant::now();
         login_request_times.insert(name.clone(), login_requested_at);
         receipts[index].offworld_to_login_request_s =
@@ -572,8 +565,6 @@ fn relog_release_fixed_eight_account_cohort() {
         }
     }
 
-    // Leave every successfully re-entered account through the clean operator
-    // path, then stop all slot threads before the test process exits.
     let mut cleanup_accounts = Vec::new();
     for (account, arm) in &arms {
         if latest.get(account).is_some_and(|event| event.ingame) {
@@ -612,8 +603,6 @@ fn relog_release_fixed_eight_account_cohort() {
     }
     drop(play);
 
-    // Retain the observed state timeline and check logout/login receipts
-    // against their original monotonic request instants.
     let all_logs = CAPTURE.0.lock().unwrap().clone();
     for (index, name) in names.iter().enumerate() {
         let account_logs: Vec<_> = all_logs.iter().filter(|log| log.slot == *name).collect();

@@ -193,7 +193,6 @@ impl Scripts {
         assignment: Option<vault::ScriptAssignment>,
     ) -> Result<OperationId, String> {
         let card = script::compiled_card(id).ok_or("compiled card unavailable")?;
-        // Do not overwrite an unknown saved schema with current defaults.
         self.compiled_overrides(core, profile, CompiledCardId::from_script(id))?;
         let key = script::compiled_identity_key(id);
         let schema = (card.schema)();

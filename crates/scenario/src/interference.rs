@@ -314,7 +314,6 @@ impl CombatObserver {
             hit_count: 0,
             valid: true,
         });
-        // A fight that started in transit still overlaps the newly measured interval.
         self.previous = None;
         self.sample(start);
         Ok(())

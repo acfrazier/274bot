@@ -4,7 +4,6 @@
 use super::*;
 use crate::cache::{CacheAvailability, CachePreparation};
 
-// Login protocol CRC slots, in the client's archive order.
 const JAGS: [&str; 8] = [
     "title",
     "config",

@@ -11,7 +11,6 @@ use std::sync::Arc;
 impl Script for Gatherer {
     fn tick(&mut self, tick: &mut NativeTick<'_>) -> Result<ScriptFlow, ScriptFailure> {
         if self.fence.tick == u64::MAX {
-            // Start the first no-yield window on the session clock, not tick 0.
             self.scratch.last_yield_tick = tick.cx.evidence().tick;
         }
         self.fence.observe(tick.cx.evidence().tick);
@@ -19,8 +18,6 @@ impl Script for Gatherer {
             self.run_changed(tick);
         }
         if !tick.cx.eligible {
-            // The host posts guardian holds through eligibility, including
-            // frames with no explicit Interrupt::Hold callback.
             self.hold_revalidation();
         }
         if !tick.cx.eligible || self.paused {
@@ -45,8 +42,6 @@ impl Script for Gatherer {
             .settings
             .restart_required_changed(&prepared.settings)
         {
-            // The slot replaces its pending revision with this edit. An older
-            // boundary edit is no longer eligible to activate either.
             self.pending = None;
             return Ok(SettingsApply::RestartRequired);
         }
@@ -94,7 +89,6 @@ impl Script for Gatherer {
     }
 
     fn user_input(&mut self) {
-        // The same end as a walk cancelled by user input.
         self.cancel_active();
         if self.failure.is_none() {
             self.fail("manual-movement", "cancelled by user input");
@@ -130,8 +124,6 @@ impl Gatherer {
         self.run = tick.cx.run();
         self.observed_progress = None;
         if session_changed {
-            // The restart message names the last access-walk failure the
-            // cancelled run recorded.
             if let Active::Acquire(run) = &self.active {
                 if let Some(reason) = run.last_access_reason() {
                     self.scratch.trip_reason = Some(reason);
@@ -216,7 +208,6 @@ impl Gatherer {
         }
         let bank_closed_this_tick = !bank_close_before_poll
             && self.last_event.as_ref() == "bank closed; validating equipment";
-        // Preserve the close observation unless survival starts a higher-priority operation.
         if bank_closed_this_tick {
             self.set_event("bank closed; validating equipment");
         }
@@ -240,8 +231,6 @@ impl Gatherer {
             if let Some(revision) = self.apply_pending(disposal_due) {
                 tick.output.settings_applied(revision);
             }
-            // Even at expiry, re-observe first: a freshly regrown resource
-            // takes precedence over waiting or widening.
             self.begin_idle(tick, handoff);
         }
         if self.retained.recoveries != recoveries {

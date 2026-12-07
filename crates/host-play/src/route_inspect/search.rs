@@ -34,7 +34,6 @@ impl InspectSearchBounds {
         kind: InspectSearchKind,
     ) -> Result<(), InspectJobError> {
         let reservation = preflight.reservation();
-        // peak_bytes already includes result_bytes; do not add it again.
         let search_bytes = preflight
             .input_bytes()
             .checked_add(reservation.future_layout_bytes)
@@ -68,8 +67,6 @@ impl InspectSearchBounds {
     }
 }
 
-// Search wrappers are inline during the cursor phase and disappear before
-// publication. Their sizes stay in peak_bytes, not in later retained payloads.
 pub(in crate::script_runtime::route_inspect) fn search_result_payload_bytes(
     result_bytes: usize,
 ) -> Result<usize, InspectJobError> {

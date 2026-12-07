@@ -52,8 +52,6 @@ pub(super) fn bind_kind(
     }
     let evidence: &'static str = match descriptor.default_evidence {
         Some(e) => e,
-        // Every gate descriptor except `companions_prepared` carries its
-        // canonical evidence string in the registry.
         None => {
             unreachable!("gate descriptors other than companions_prepared carry default_evidence")
         }

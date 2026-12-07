@@ -91,7 +91,6 @@ pub struct ReturnToAnchor {
 impl ReturnToAnchor {
     pub fn begin(args: ReturnToAnchorArgs) -> Start<Self, ()> {
         let anchor = args.anchor.world();
-        // Already inside the arrive disk: do not micro-walk the pin.
         if here().is_some_and(|me| distance_to(anchor, me) <= args.arrive_radius) {
             return Start::Done(());
         }
@@ -99,7 +98,6 @@ impl ReturnToAnchor {
             anchor,
             arrive_radius: args.arrive_radius,
             timeout_ms: args.timeout_ms,
-            // Frozen `.map(s => s.trim().toLowerCase()).filter(Boolean)`.
             obstacles: args
                 .obstacles
                 .iter()

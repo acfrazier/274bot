@@ -13,15 +13,12 @@ impl GathererSettings {
     pub(in crate::gatherer) fn from_bag_for_prepare(
         bag: &SettingsBag,
     ) -> Result<Self, ConfigError> {
-        // A field-local location edit must save before the newly visible Site
-        // picker can supply its value. Prepared.site_error remains the Start gate.
         Self::decode_bag(bag)?.validate_fields(true)
     }
 
     fn decode_bag(bag: &SettingsBag) -> Result<Self, ConfigError> {
         Self::deserialize(serde::de::value::MapDeserializer::new(
             bag.iter()
-                // Old saved card parameters are no longer controls.
                 .filter(|(key, _)| !matches!(key.as_str(), "useMageBank" | "useZanarisBank"))
                 .map(|(key, value)| (key.as_str(), value)),
         ))

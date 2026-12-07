@@ -349,9 +349,6 @@ fn local_family_reads_real_content() {
     .expect("spawn fresh Engine A account");
     let deadline = Instant::now() + Duration::from_secs(240);
     if seed_config.is_some() {
-        // The seed logs its bot out once to complete the tutorial. Post a real
-        // one-shot Login once after that logout; an unlatched slot with
-        // auto-login would also reconnect by itself.
         let mut login_posted = false;
         loop {
             let state = prep.lock().unwrap();

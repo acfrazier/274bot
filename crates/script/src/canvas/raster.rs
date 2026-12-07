@@ -44,8 +44,6 @@ fn fbounds_to_dirty(minx: f32, miny: f32, maxx: f32, maxy: f32) -> Option<DirtyR
     if maxx <= minx || maxy <= miny {
         return None;
     }
-    // Clamp to applet before floor/ceil/i64 so huge finite extents cannot
-    // overflow `ceil as i64 - floor as i64` (e.g. ±f32::MAX).
     let aw = APPLET_W as f32;
     let ah = APPLET_H as f32;
     let minx = minx.clamp(0.0, aw);
@@ -79,8 +77,6 @@ fn expand_bounds(
     let mut x1 = maxx + pad;
     let mut y1 = maxy + pad;
     if shadow.active() {
-        // f32::clamp(NaN) is NaN; max/min ignore NaN and yield 0 here.
-        // Wire decode can still deliver NaN blur; keep the dirty-rect pad finite.
         let r = 3.0 * f32::min(shadow.blur.max(0.0), MAX_SHADOW_BLUR);
         let ox = shadow.offset_x;
         let oy = shadow.offset_y;
@@ -485,10 +481,7 @@ fn paint_for_extras(
             x1,
             y1,
             stops,
-        } => {
-            // zero-length linear: paint nothing
-            linear_paint(*x0, *y0, *x1, *y1, stops).map(|p| (Some(p), None))
-        }
+        } => linear_paint(*x0, *y0, *x1, *y1, stops).map(|p| (Some(p), None)),
         FillPaint::Radial { .. } => Some((None, Some(&extras.fill))),
     }
 }
@@ -566,7 +559,6 @@ fn stroke_path_op(
         return;
     };
     let stroke = stroke_style(width, join);
-    // Approximate stroke coverage with a filled stroke path for the shadow.
     if extras.shadow.active() {
         if let Some(stroked) = path.stroke(&stroke, 1.0) {
             if let Some(coverage) = coverage_mask_for_path(&stroked, dirty) {

@@ -135,7 +135,6 @@ impl GameView {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            // Match the old zero-initialized, not-yet-uploaded applet texture.
             &[0, 0, 0, 0],
             wgpu::TexelCopyBufferLayout {
                 offset: 0,

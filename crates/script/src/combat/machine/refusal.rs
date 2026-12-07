@@ -156,8 +156,6 @@ impl Combat {
     /// and no hit landed on the engaged NPC in between. Refusals that arrive
     /// while a hold is running belong to the attack the hold already answers.
     pub(super) fn npc_single_way_refusal(&mut self, frame: &Frame<'_>, tick: u16) {
-        // Only a fight that sends attacks reacts: a refusal read after the
-        // fight ended or while it prepares belongs to no attack of this run.
         if !matches!(self.phase, Phase::Engage | Phase::Fight) || self.flags2 & PVP_HOLD != 0 {
             return;
         }
@@ -184,8 +182,6 @@ impl Combat {
         } else {
             None
         };
-        // The NPC that attacked last holds the lock: every other NPC is
-        // refused while it attacks. Fight that one, listed or not.
         if let (Some(listed), Some(other)) = (attacker, blocker) {
             if select::evidence_age(&self.threats, frame.tick, other)
                 < select::evidence_age(&self.threats, frame.tick, listed)
@@ -202,7 +198,6 @@ impl Combat {
             self.single_way_lines,
             self.engaged,
             self.suspended,
-            // Formatted lazily, straight from the iterators: no vectors.
             std::fmt::from_fn(|out| out
                 .debug_list()
                 .entries(
@@ -225,7 +220,6 @@ impl Combat {
                 .finish()),
         );
         if let Some(actor) = attacker {
-            // A listed NPC is the fight again: nothing stays suspended behind it.
             self.suspended = None;
             self.engage(actor, frame);
             self.restore_spell_cursor();
@@ -241,7 +235,6 @@ impl Combat {
             }
             self.begin_refused_engagement();
         } else {
-            // Hold to the end of the window, never past it.
             self.pvp_hold_until = self.single_way_until;
             self.flags2 |= PVP_HOLD;
         }

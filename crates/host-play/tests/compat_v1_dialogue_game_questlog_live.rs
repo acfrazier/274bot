@@ -27,7 +27,6 @@ const QUEST_JOURNAL_ROOT: i32 = 8_134;
 const CELL_DEADLINE: Duration = Duration::from_secs(240);
 const PREP_DEADLINE: Duration = Duration::from_secs(300);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
-// Match MakeOne's result wait when checking for late dispatches.
 const MAKE_ONE_CANCEL_WINDOW_TICKS: u32 = 10;
 
 const MAKE_SOURCE: &str = r#"
@@ -43,9 +42,6 @@ export default class CompatMakeOneProbe extends LoopingBot {
 }
 "#;
 
-// An IfButton already sent to Engine L cannot be revoked by local Stop.
-// Engine L may still complete that one Make-1; that completion is content behaviour, not a bot action.
-// The live cell checks the result and dispatch trace after stopping the pending wait.
 const MAKE_CANCEL_SOURCE: &str = r#"
 import { ChatDialog } from '../../api/ui/dialogue/ChatDialog.js';
 export default class CompatMakeOneCancelProbe extends LoopingBot {
@@ -227,8 +223,6 @@ impl Fixture {
             }
             return;
         }
-        // A logged-out client is always held (no ready session), so the
-        // preparation logout is observed before the held return.
         if self.prep == PrepPhase::WaitLogout && !client.ingame {
             self.prep = PrepPhase::WaitRelog;
             return;
@@ -1113,8 +1107,6 @@ fn run_make_one_cell() {
             .any(|line| line.starts_with("MAKE_RESULT:")),
         "stopped MakeOne published a result: {cancel_logs:?}"
     );
-    // Stop suppresses the pending JS result, but cannot revoke the sent click.
-    // Permit at most that click's one product; the trace must reject later dispatches.
     assert_eq!(cancel_stop_calls, 1, "Stop is requested exactly once");
     assert_eq!(
         play.script_state(&account),
@@ -1188,7 +1180,6 @@ fn run_make_one_cell() {
         &fixture.lock().expect("fixture mutex poisoned").snapshot,
         "Shortbow",
     );
-    // The stopped click may have produced one item. Page replacement must not add another.
     assert_eq!(
         after_replacement, after_cancel,
         "replacing the make page made no product"

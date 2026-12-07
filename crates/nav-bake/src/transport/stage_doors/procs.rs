@@ -141,7 +141,6 @@ pub(in crate::transport) const INERT_CALLS: [&str; 9] = [
 /// Anything else — `p_teleport`, `p_op*`, queues, `gosub`, `jump`, an
 /// unrecognised command — leaves the statement uncertified.
 pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
-    // Output, delays and animation.
     "mes",
     "sound_synth",
     "say",
@@ -149,12 +148,10 @@ pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
     "p_arrivedelay",
     "facesquare",
     "anim",
-    // LocOps.ts LOC_ANIM only emits an animation for the active loc.
     "loc_anim",
     "stat_advance",
     "spotanim_pl",
     "obj_add",
-    // Pure values.
     "lowercase",
     "uppercase",
     "tostring",
@@ -180,7 +177,6 @@ pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
     "stat",
     "stat_base",
     "inv_total",
-    // InvOps.ts INV_GETOBJ and ObjConfigOps.ts OC_CATEGORY only read values.
     "inv_getobj",
     "oc_category",
     "testbit",
@@ -192,9 +188,6 @@ pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
     "inzone",
     "db_getfield",
     "db_getfieldcount",
-    // Active-NPC lookups and speech. Spawning, deleting or re-moding an
-    // NPC (npc_add/npc_del/npc_setmode) queues AI scripts and is excluded,
-    // as is if_close (it runs the closed interface's close trigger).
     "npc_find",
     "npc_findexact",
     "npc_huntall",
@@ -203,9 +196,7 @@ pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
     "npc_say",
     "npc_anim",
     "npc_getmode",
-    // LOC_FIND only looks up and activates a loc; it does not move the player.
     "loc_find",
-    // Dialog text paging, pause and interface text/tabs.
     "split_init",
     "split_pagecount",
     "split_get",
@@ -224,7 +215,6 @@ pub(in crate::transport) const NON_MOVING_COMMANDS: &[&str] = &[
     "if_openchat",
     "if_openoverlay",
     "tut_flash",
-    // Hint arrows, timers, run mode and appearance animations.
     "hint_coord",
     "hint_npc",
     "hint_stop",

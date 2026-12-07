@@ -46,8 +46,6 @@ impl HeldFold {
             {
                 self.lane.push(row);
             }
-            // Gameplay normally leaves before the fold. A row that
-            // still reaches it is discarded here, and counted.
             _ => self.dropped += 1,
         }
     }
@@ -99,13 +97,6 @@ impl SlotScript {
         let Some(mut latest) = batches.pop() else {
             return batches;
         };
-        // The isolate repeats unacknowledged starts, cancels, mirror revokes,
-        // machine events and terminal watermarks; the newest batch supersedes
-        // those pages. A batch still waiting in the seat keeps its controls
-        // first, in order (`carry_waiting_controls`). Releases are never dropped
-        // (a repeat of the same target and id is carried once), replacements
-        // keep the newest value per key, and wait facts fold to one summary.
-        // Channel and inspect rows stay in one ordered lane.
         for waiting in batches.iter_mut().rev().filter(|batch| batch.held_fold) {
             carry_waiting_controls(waiting, &mut latest);
         }
@@ -160,8 +151,6 @@ impl SlotScript {
                 .rev()
                 .take_while(|row| HeldReplacement::of(&row.request).is_some())
                 .count();
-            // Every reserved row goes with this page; only the non-reserved
-            // rows wait for room. The fold puts all reserved rows first.
             let page = room.min(unreserved - replacements);
             let cut = held_fold_page_cut(rows, page);
             if cut == 0 {

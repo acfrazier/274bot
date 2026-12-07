@@ -68,7 +68,6 @@ fn cook_377_route_a() -> Result<(), String> {
             ],
             "before": sample(&client, &snapshot)
         })).map_err(|e| e.to_string())?;
-        // As in the TS mainlandAccount fixture, relog cleanly so quest tabs unlock.
         interact::mainland_hop(&mut client);
         wait_for(
             &mut client,

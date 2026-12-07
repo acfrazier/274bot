@@ -43,8 +43,6 @@ fn boarding_proved(tile: Option<(i32, i32, i32)>, banned: i32, permitted: i32, c
 }
 
 fn fixture() -> scenario::Scenario {
-    // Reuse the released Sherlock fixture's login/mainland preparation and
-    // native Start. Replace only its account-local pack, origin and observer.
     let mut scenario = scenario::get("sherlock_talk").expect("get failed");
     scenario.name = "sherlock_entrana_content";
     let seed = scenario
@@ -89,8 +87,6 @@ fn fixture() -> scenario::Scenario {
         },
         budget_ticks: 200,
     };
-    // The run_family observer below owns the actual success predicate. Keep
-    // the existing post-Start watcher waiting for this clue, not the talk seed.
     scenario.steps.last_mut().expect("last_mut failed").wait.arm =
         Proof::ClueReplaced { seeded: CLUE };
     scenario.proof = Proof::ClueReplaced { seeded: CLUE };

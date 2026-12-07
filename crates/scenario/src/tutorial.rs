@@ -55,12 +55,8 @@ pub const TUTORIAL_CONFIRM_LOG: &str =
 pub fn parse_tutorial_reply(text: &str) -> Option<i32> {
     let rest = match text.trim().strip_prefix("get ") {
         Some(rest) => rest,
-        // Case-insensitive `get ` prefix without allocating on the hot path
-        // more than once: only lowercased when the fast check misses.
         None => lowercased_get_prefix(text)?,
     };
-    // `rest` keeps the original case for the value; split name/value on the
-    // last colon so `get tutorial : 1000` still parses.
     let (name, value) = rest.rsplit_once(':')?;
     if !name.trim().eq_ignore_ascii_case("tutorial") {
         return None;

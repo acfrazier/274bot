@@ -157,7 +157,6 @@ fn hunt_callback<'s>(
     let result = match op.as_str() {
         "begin" => begin(scope, &family, args.get(2)),
         "validate" | "blocksLoot" => read(scope, &op, &family, args.get(2), args.get(3)),
-        // Frozen `feePrepaid(site)`: the script's module-level paid-for key.
         "feePrepaid" => {
             let key = args.get(2).to_rust_string_lossy(scope);
             Ok(v8::Boolean::new(scope, script::hunt::lair::fee_paid_for(&key)).into())
@@ -244,7 +243,6 @@ fn read<'s>(
     };
     let V8Host { scope, thrown, .. } = host;
     match answer {
-        // A token this isolate never began reads false, as a dead one did.
         None => Ok(v8::Boolean::new(scope, false).into()),
         Some(Ok(value)) => Ok(v8::Boolean::new(scope, value).into()),
         Some(Err(Ended)) => Err(thrown.unwrap_or(Throw::Terminated)),

@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- hop (event/webwalk/teleportExecute.ts) ----
-
 #[derive(Clone, Copy, Deserialize)]
 struct HopTile {
     x: i32,

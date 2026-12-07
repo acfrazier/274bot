@@ -435,9 +435,6 @@ fn quest_needs(ctx: QuestWindowArgs<'_>) -> Option<Needs> {
             ..Needs::default()
         });
     }
-    // Content can change a progress varp after publishing a
-    // green row. Keep its actual comparison, never a colour
-    // completion substitute, when no stage domain is proved.
     let window = api::selected::StageWindow {
         quest: ctx.quest.clone(),
         signal: api::selected::FactKey::new(ctx.quest_varp),

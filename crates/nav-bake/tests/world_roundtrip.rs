@@ -32,10 +32,7 @@ fn load_pack_path_round_trips_a_fixture_grid() {
     assert_eq!(w.graph.edge_count(), 1);
     assert!(w.collision.walkable(tile(1, 0, 0)));
     assert!(!w.collision.walkable(tile(2, 0, 0)));
-    // The decoded grid routes exactly like the authored one.
     let r = find(&w.collision, &w.graph, tile(0, 0, 0), tile(4, 0, 0)).unwrap();
-    // The 1-tick door taken from the origin (within the interact
-    // radius of at=(1,0)) + 1 walk tile (0.5).
     assert_eq!(r.ticks, 1.5);
     assert_eq!(r.legs.len(), 3);
     let _ = std::fs::remove_dir_all(&dir);
@@ -70,8 +67,6 @@ fn from_bytes_decodes_v8_and_legacy_grid_without_a_path() {
 
 #[test]
 fn load_pack_path_round_trips_a_world() {
-    // A 5-tile corridor split by a door: the packed collision and
-    // transport graph route exactly like the authored world.
     let mut plane = vec![0u32; 5];
     plane[2] = BLOCKED;
     let mut flags = vec![0u32; 4 * plane.len()];
@@ -143,8 +138,6 @@ fn load_pack_path_round_trips_a_world() {
         .collect::<Vec<_>>()
         == *rows));
     let r = find(&w.collision, &w.graph, tile(0, 0, 0), tile(4, 0, 0)).unwrap();
-    // The 1-tick door taken from the origin (within the interact
-    // radius of at=(1,0)) + 1 walk tile (0.5).
     assert_eq!(r.ticks, 1.5);
     assert_eq!(r.legs.len(), 3);
     let _ = std::fs::remove_dir_all(&dir);
@@ -152,8 +145,6 @@ fn load_pack_path_round_trips_a_world() {
 
 #[test]
 fn world_round_trips_the_teleport_layer_off_the_default_find() {
-    // A 5×5 bake walled down the middle: only the packed any-tile
-    // teleport can cross it, and only under find_allow_teleports.
     let mut plane = vec![0u32; 25];
     for z in 0..5 {
         plane[z * 5 + 1] = BLOCKED;
@@ -219,10 +210,7 @@ fn world_round_trips_the_teleport_layer_off_the_default_find() {
     );
     assert!(w.graph.edge_count() == 0);
     assert!(w.graph.indexed_row_count() == 0);
-    // Default find ignores the teleport layer entirely…
     assert!(find(&w.collision, &w.graph, tile(0, 0, 0), tile(4, 4, 0)).is_err());
-    // …and find_allow_teleports unions it in from anywhere (the state
-    // proves the Varrock cast: Magic 25 + fire/air/law runes).
     let cast = nav_planner::world_state::WorldState {
         stats: std::collections::HashMap::from([(6, 25)]),
         inv: std::collections::HashMap::from([(554, 1), (556, 3), (563, 1)]),
@@ -237,8 +225,6 @@ fn world_round_trips_the_teleport_layer_off_the_default_find() {
 
 #[test]
 fn load_pack_round_trips_bank_stands() {
-    // The v16 pack stores the bank stand table; NavWorld::banks exposes
-    // it to the Banking session.
     let mut plane = vec![0u32; 4];
     plane[0] = BLOCKED;
     let mut flags = vec![0u32; 4 * plane.len()];

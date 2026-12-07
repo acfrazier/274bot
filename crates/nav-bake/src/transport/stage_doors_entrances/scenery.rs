@@ -175,8 +175,6 @@ fn has_paired_gate_tail(block: &Block, src: &Sources) -> bool {
     })
 }
 
-// Stage windows require the paired teleport and scenery-tail structure
-// evidenced by the shipyard and Varrock gate handlers.
 pub(super) fn has_certified_paired_gate(handler: &Block, src: &Sources) -> bool {
     let calls = reachable_calls(handler, src);
     let mut blocks = vec![handler];

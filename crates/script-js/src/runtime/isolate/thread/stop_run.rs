@@ -236,8 +236,6 @@ pub(super) fn stop_on_heap_exhaustion(
     teardown: &std::sync::Arc<Mutex<Teardown>>,
     proof: &std::sync::Arc<TeardownProofInner>,
 ) {
-    // A watchdog or Pause cut that raced the limit ends with the execution:
-    // the run is over either way.
     let _ = finish_interruptible_execution(runtime, teardown);
     let _ = out.send(ThreadMsg::ScriptStopped(ScriptStopReceipt {
         tick,

@@ -299,9 +299,6 @@ impl TransportGraphBuilder {
     }
 }
 
-// Tests build graphs through the mutable baker form and pass them straight to
-// planner entry points. Deref coercion keeps those call sites focused on the
-// behavior under test; the compact graph is rebuilt on demand.
 #[cfg(test)]
 impl std::ops::Deref for TransportGraphBuilder {
     type Target = TransportGraph;

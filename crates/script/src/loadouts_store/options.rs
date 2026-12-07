@@ -118,7 +118,6 @@ fn resolve_static_source(
         _ if crate::card::is_revision_fact_option_ident(from) => {
             Some(resolve_w1c_equipment_options(from, game_data))
         }
-        // Site eligibility depends on the settings bag, owned by frontend-core.
         "gather:sites" => Some(ResolvedSettingOptions::default()),
         _ => match from.strip_prefix("gather:") {
             Some(skill) => Some(resolve_gather_options(skill, game_data)),

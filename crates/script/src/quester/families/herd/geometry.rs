@@ -8,9 +8,6 @@ pub(super) struct PushOccupants<'a> {
 }
 impl PushOccupants<'_> {
     fn occupied(&self) -> bool {
-        // The local player must leave the push tile to reach the opposite stand.
-        // Count other actors while planning; at Prod time the local player is
-        // already on that exact stand, never on this tile.
         let local_index = self
             .snapshot
             .local_player()
@@ -179,8 +176,6 @@ pub(super) fn stand(
         }
         let approach = (at.x - here.x).abs().max((at.z - here.z).abs());
         let key = if before == 0 {
-            // Arrival is already proven. Preserve a live cardinal stand for
-            // the final content operation rather than spending a timer slot.
             (approach, after)
         } else {
             (after, approach)

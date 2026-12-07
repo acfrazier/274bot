@@ -195,8 +195,6 @@ impl Combat {
             .name
             .as_deref()
             .ok_or_else(|| unavailable("player identity"))?;
-        // The verb is the label the content gave the row:
-        // "Attack" in the Wilderness, "Fight" in a duel.
         let label = select::attack_label(&row.actor.actions)
             .ok_or_else(|| unavailable("player attack label"))?;
         Ok(InteractReq::Player {

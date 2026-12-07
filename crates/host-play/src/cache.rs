@@ -106,9 +106,6 @@ pub fn prepare(
             host: asset_host,
             port: asset_port,
         }),
-        // The bind path has no client worker yet: a cache that only the update
-        // protocol can fill is reported here and completed at client boot,
-        // where the session's OnDemand worker supplies the entries.
         None,
     );
     observer.report(ProfileProgress::steps(

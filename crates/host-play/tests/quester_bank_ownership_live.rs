@@ -406,8 +406,6 @@ fn qualified_session_transfer(trace: &BankTrace, opened: u64, closed: u64) -> bo
     else {
         return false;
     };
-    // Closing is the active Quester-owned closer. It must follow the
-    // transfer while this same bank is still open, then observe the Close.
     after[transfer_index..].iter().any(|sample| sample.closing)
 }
 

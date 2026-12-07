@@ -111,7 +111,6 @@ pub(crate) struct RouteJob {
     pub(super) request: Box<ScriptRouteRequest>,
     pub(super) thread_name: String,
     pub(super) kind: Option<RouteDemandKind>,
-    // Minted under the service lock that also covers submission.
     pub(super) identity: Option<WorkIdentity>,
     pub(super) revision: InputRevision,
     pub(super) admission_capacity: Option<PublishSequence>,

@@ -23,8 +23,6 @@ pub(super) fn bank_op_immediate_outcome(
 fn bank_task_immediate(value: &Value) -> Result<Option<Outcome>, String> {
     let object = bank_object(value, "bank arguments")?;
     if bank_required_string(object, "kind", None)? == "coins" {
-        // A held target that is not a safe integer names no pack count;
-        // it settles false before any bank action.
         let need = bank_js_number(object.get("need").unwrap_or(&Value::Null));
         if !bank_safe_integer(need) {
             return Ok(Some(Outcome::Done(Value::Bool(false))));

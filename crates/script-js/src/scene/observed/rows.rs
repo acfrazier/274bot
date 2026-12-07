@@ -327,7 +327,6 @@ impl Skills {
 
     pub(super) fn read<'a>(rows: TableVector<'a, Stat<'a>>) -> Self {
         let mut skills = Self::default();
-        // Bit `i`: stat slot `i` posted a base level above 0.
         let mut loaded = 0u64;
         for row in rows.into_iter().flat_map(|rows| rows.iter()) {
             if row.base() > 0 {

@@ -1,10 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Rune Mysteries essence mine: wizard entry teleports
-// (`TransportKind::Npc`).
-// ---------------------------------------------------------------------------
-
 /// One essence-mine wizard journey: `at` the wizard NPC's placement tile
 /// (jm2 `==== NPC ====` placement, id resolved through `pack/npc.pack`),
 /// `to` the Rune Essence mine pad. The whole hop is the wizard's direct
@@ -31,8 +26,6 @@ pub(super) struct EssenceWizard {
 /// exit portal, so the entry `to` is the mine's walkable centre pad and
 /// the executor accepts any landing in the mine.
 pub(super) const ESSENCE_WIZARDS: &[EssenceWizard] = &[
-    // Aubury (aubury, npc 553) in the Varrock rune shop (m50_53 local
-    // (53,10)); `[opnpc4,aubury]`.
     EssenceWizard {
         npc: 553,
         at: WorldTile {
@@ -42,9 +35,6 @@ pub(super) const ESSENCE_WIZARDS: &[EssenceWizard] = &[
         },
         option: 4,
     },
-    // Sedridor (head_wizard, npc 300) in the Wizards' Tower cellar
-    // (m48_149 local (31,35) — the 6400-cellar band of (3103,3171));
-    // `[opnpc3,head_wizard]`.
     EssenceWizard {
         npc: 300,
         at: WorldTile {
@@ -54,8 +44,6 @@ pub(super) const ESSENCE_WIZARDS: &[EssenceWizard] = &[
         },
         option: 3,
     },
-    // Distentor (guild_wizard, npc 462) at the Magicians' Guild, Yanille
-    // (m40_48 local (34,17)); `[opnpc3,guild_wizard]`.
     EssenceWizard {
         npc: 462,
         at: WorldTile {
@@ -65,8 +53,6 @@ pub(super) const ESSENCE_WIZARDS: &[EssenceWizard] = &[
         },
         option: 3,
     },
-    // Cromperty (ardounge_wizard, npc 844) in East Ardougne (m41_51
-    // local (59,62)); `[opnpc3,ardounge_wizard]`.
     EssenceWizard {
         npc: 844,
         at: WorldTile {
@@ -76,9 +62,6 @@ pub(super) const ESSENCE_WIZARDS: &[EssenceWizard] = &[
         },
         option: 3,
     },
-    // Brimstail (gnome_brimstail, npc 171) in his cave (m37_153 local
-    // (22,18) — the 6400-cellar band of (2390,3410));
-    // `[opnpc3,gnome_brimstail]`.
     EssenceWizard {
         npc: 171,
         at: WorldTile {
@@ -138,10 +121,6 @@ pub(super) fn essence_mine_edges(graph: &mut TransportGraph, quest_name: &str) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Elkoy's Tree Gnome Village maze escorts (`TransportKind::Npc`).
-// ---------------------------------------------------------------------------
-
 /// One Elkoy escort journey: `at` the Elkoy NPC's placement tile (jm2
 /// `==== NPC ====` placement, id resolved through `pack/npc.pack`), `to`
 /// the coord the script's `p_telejump(` literal lands on. The whole hop
@@ -172,8 +151,6 @@ pub(super) struct ElkoyEscort {
 /// hop lands straight on the village/entrance coord (the script's own
 /// landing, never a snap).
 pub(super) const ELKOY_ESCORTS: &[ElkoyEscort] = &[
-    // elkoy (npc 473) by the maze entrance (m39_49 local (8,55)):
-    // `p_telejump(^elkoy_maze_coord)` lands in the village (2515,3159).
     ElkoyEscort {
         npc: 473,
         at: WorldTile {
@@ -187,9 +164,6 @@ pub(super) const ELKOY_ESCORTS: &[ElkoyEscort] = &[
             level: 0,
         },
     },
-    // elkoy_village (npc 474) in the village (m39_49 local (18,23)):
-    // `p_telejump(^elkoy_entrance_coord)` lands at the maze entrance
-    // (2504,3192).
     ElkoyEscort {
         npc: 474,
         at: WorldTile {

@@ -106,7 +106,6 @@ impl UseOnRun {
             self.anchored_stand_arrived |= self.tile.is_some() && operable;
             return Ok(());
         };
-        // Defer the anchored loc deadline until its first legal stand.
         if self.tile.is_some() && !self.anchored_stand_arrived {
             self.deadline = None;
         }

@@ -28,8 +28,6 @@ pub(super) fn capture_live(frame: &Frame<'_>, threats: &ThreatSet, input: &mut R
             }
         } else {
             if frame.tick >= u16::MAX - 3 {
-                // `Threat` uses zero for both no impact and a wrapped impact
-                // without exposing its private due bit; do not silently omit it.
                 input.set_overflow(true);
             }
             u16::MAX

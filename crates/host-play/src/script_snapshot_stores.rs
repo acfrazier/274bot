@@ -496,10 +496,6 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
     let magic = api::snapshot::ReadContext::new(s).varp(108);
     let energy = api::snapshot::ReadContext::new(s).varp(300);
     let armed = api::snapshot::ReadContext::new(s).varp(301);
-    // attackstyle_magic is packed as varp 108 on both selected caches.
-    // sa_energy/sa_attack are packed as 300/301. Always post them,
-    // including 0, so Special.energy/armed and Autocast.armed/selected
-    // observe real state instead of a missing-row default.
     let mut rows: Vec<VarpInput> = vec![
         VarpInput {
             index: 108,
@@ -514,8 +510,6 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
             value: armed,
         },
     ];
-    // Selected prayer overlays ride the same vector, including 0.
-    // Present snapshot rows only — do not invent 0 for an unobserved key.
     rows.extend(
         s.varps()
             .iter()
@@ -525,9 +519,6 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
                 value: v.value,
             }),
     );
-    // Every other nonzero varp, so `reader.varp(i)` reads the client's
-    // real value for any index (quest points 101, quest progress). A
-    // missing row reads 0, which is the client's own unset value.
     rows.extend(
         s.varps()
             .iter()
@@ -548,10 +539,6 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
 
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) fn build_booths(s: &GameSnapshot) -> Vec<TileInput> {
-    // The scene bank booths: the openable locs (`Use-quickly` is the
-    // bankbooth op the pack bakes from `scripts/interface_bank/configs/
-    // bank_booth.loc`). Only the tile is posted — the shim never reads a
-    // loc definition.
     s.locs()
         .iter()
         .filter(|l| {

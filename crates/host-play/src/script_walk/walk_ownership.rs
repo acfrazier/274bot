@@ -45,8 +45,6 @@ pub(crate) fn take_manual_walk_ownership(
         .get_mut(name)
         .expect("the slot intent counter was inserted");
     bot.user_move_intent_seq = bot.user_move_intent_seq.saturating_add(count as u64);
-    // Retained request metadata also deduplicates completed walks; it is
-    // not evidence of active work. Route-less families keep their own owner.
     let walk_work_live = bot.walk_work_live();
     let native_walk_live = bot.native_walk.as_ref().is_some_and(|owner| owner.live());
     let active_walk = walk_work_live || native_walk_live;
@@ -55,7 +53,6 @@ pub(crate) fn take_manual_walk_ownership(
     }
     let host_walk_facts = host_walk_facts(bot);
     bot.cancel_for_manual_input();
-    // End watchdog ownership before the ordinary Pause entry can defer it.
     if let Some(slot) = slot.as_mut() {
         slot.note_manual_walk_takeover(bot.user_move_intent_seq, tick);
         let _ = slot.abort_owned_recovery();
@@ -296,7 +293,6 @@ pub(super) fn arrived_in_area(
 }
 
 pub(super) fn retain_door_crossing(bot: &mut NavBot, crossing: nav_executor::DoorCrossing) {
-    // Do not attribute an old route's crossing to a pending retarget.
     if bot.tracks_door_crossing() {
         bot.door_crossing = Some((bot.route_request_id, Arc::new(crossing)));
     }
@@ -350,9 +346,6 @@ pub(crate) fn apply_nav_follow_outcome(
     }
     match outcome {
         Some(nav_executor::TravelOutcome::Arrived { .. }) => settle_route_end(bot, false),
-        // Frozen `walkResilient` treats EndBlocked as a completed route for
-        // compatibility. A native owner also receives the typed Traveller
-        // outcome so it can reject arrival without losing the hop diagnosis.
         Some(
             failure @ nav_executor::TravelOutcome::Stalled {
                 why: nav_executor::HopFailure::EndBlocked,

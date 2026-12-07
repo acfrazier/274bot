@@ -79,7 +79,6 @@ fn host_input_bytes(request: &BakeRequest, producer_input: usize) -> Result<usiz
         std::mem::size_of::<MapBakeJob>(),
         std::mem::size_of::<ActiveJob>(),
         std::mem::size_of::<Checkpoint>(),
-        // Decoded rows can retain <2*MAX capacity while verified rows grow to MAX.
         checkpoint_bytes.checked_mul(3).ok_or_else(map_bake_limit)?,
         path_bytes,
         census_input_bytes()?,
@@ -135,9 +134,6 @@ fn host_scratch_bytes(producer: &WorkCharge) -> Result<usize, MapCacheError> {
         .checked_mul(2)
         .and_then(|bytes| bytes.checked_add(1))
         .ok_or_else(map_bake_limit)?;
-    // Census reads, resumed-payload verification, producer cursor work, and
-    // JSON finalization occupy separate stages. The cursor is discarded
-    // before finalization so its scratch cannot overlap those JSON buffers.
     [
         census_scratch_bytes,
         verification_scratch_bytes,

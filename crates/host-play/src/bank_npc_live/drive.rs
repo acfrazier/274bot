@@ -59,8 +59,6 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
             g.last_cheat = now;
             g.phase = Phase::Relog;
         }
-        // A tutorial-skipped account binds its side tabs (the inv tab
-        // among them) only at the next login.
         Phase::Relog if now.duration_since(g.last_cheat) > Duration::from_secs(2) => {
             let ifaces = Arc::clone(&client.ifaces);
             if !interact::logout(client, &ifaces) {
@@ -96,9 +94,6 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
 fn drive_reseed(client: &mut Client, g: &mut Live, now: Instant) {
     match g.phase.clone() {
         Phase::TutorialReseed => {
-            // Fresh-account post-relog reseed: the kit-close queue has
-            // already run in the new session, so this `setvar` sticks. The
-            // dagger wear below needs `tutorial > 400` for the combat tab.
             let baseline = scenario::tutorial::chat_baseline(&g.snap);
             let reseed = scenario::tutorial::PostRelogTutorial::new(baseline);
             reseed.send_reseed(client);
@@ -282,10 +277,6 @@ fn plan_seeded_leg(
         g.phase = Phase::Fail(format!("leg {leg}: plan order {:?}", fetch.steps));
         return;
     }
-    // Judged against the leg's own table: a booth-only leg may plan
-    // the booth's aisle-side tile, which is a banker's spawn in the
-    // full table but no stand of this one (the Walk then falls back
-    // to a routable access tile).
     if on_packed_stand(&world, Some((wx, wz, wl))) {
         g.phase = Phase::Fail(format!("leg {leg}: Walk planned onto a stand"));
         return;
@@ -355,7 +346,6 @@ fn run_leg(client: &mut Client, g: &mut Live, leg: usize, spec: LegSpec, now: In
     let Some(here) = g.snap.tile() else {
         return;
     };
-    // Production pumps once per player tick: (gens.player, here) moved.
     if g.run.latch != Some((client.gens.player, here))
         && !pump_leg_once(client, g, spec, here, &label)
     {
@@ -391,8 +381,6 @@ fn pump_leg_once(
     let key = (client.gens.player, here);
     g.run.latch = Some(key);
     let front_before = g.session_front(spec.owner).flatten();
-    // Menu actions persist across client ticks. Clear the action slot so
-    // the witness below can only use an interaction emitted by this pump.
     client.menu_action[0] = -1;
     match spec.owner {
         Owner::Script => {
@@ -496,7 +484,6 @@ fn finish_leg(
     label: &str,
     now: Instant,
 ) {
-    // The session ended: it must have fetched and worn the dagger.
     if !wearing(&g.snap, DAGGER) {
         g.phase = Phase::Fail(format!(
             "{label}: session ended at {:?} without the dagger worn; equipment={:?} inventory={:?}",
@@ -517,8 +504,6 @@ fn finish_leg(
         g.phase = Phase::Fail(format!("{label}: the fetch changed the carried bones"));
         return;
     }
-    // The equipment observation can precede the bank-close observation by a
-    // player tick. Keep the close gate active until it lands or LEG_TIMEOUT.
     if g.snap.bank_component_id() >= 0 {
         println!(
             "live_bank_fetch: {label}: waiting for bank-close observation player_tick={}",

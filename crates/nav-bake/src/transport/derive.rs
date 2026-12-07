@@ -140,8 +140,6 @@ fn stage_and_vertical_producers(
         skipped,
         audit,
     } = out;
-    // After every other loc-backed producer: a named wall or ladder opener
-    // no producer above admitted is evaluated per crossing.
     stage_door_edges(StageDoorArgs {
         content: world.door_content(),
         gates: DoorGates {
@@ -159,8 +157,6 @@ fn stage_and_vertical_producers(
         supplemental_edges_377(world, graph, skipped);
     }
     teleport_edges(world.content_root, graph, skipped);
-    // After every producer: the members gate each edge's source handler
-    // declares, read once for every kind.
     apply_members_guards(&MembersGuards::from_content(world.content_root), graph);
 }
 
@@ -175,9 +171,6 @@ fn finish(
         mut skipped,
         audit,
     } = out;
-    // The derivers visit hash sets and directory listings whose order varies
-    // per run and per filesystem. A revision's pack must be a fixed point of
-    // its inputs, so edges are put in a canonical order before indexing.
     graph.edges.sort_by(edge_order);
     graph.teleports.sort_by(edge_order);
     graph.state = if lever_state.is_empty() {
@@ -294,7 +287,6 @@ pub(super) fn report(
     for e in &graph.edges {
         *by_kind.entry(e.kind).or_default() += 1;
     }
-    // Spells always carry the magic-level skill req; jewellery rubs never do.
     let spell_teles = graph
         .teleports
         .iter()

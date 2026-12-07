@@ -26,8 +26,6 @@ pub(super) fn stage_scalar(expr: &Expr, src: &Sources) -> Option<i32> {
     }
 }
 
-// Exact stage partitions are sound only when every read has a bounded
-// authoritative domain and every quest use is a static comparison.
 pub(super) fn stage_dimensions(
     reads: &Reads,
     src: &Sources,

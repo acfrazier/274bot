@@ -97,15 +97,11 @@ fn write_check_types(out: &mut String) {
 }
 
 fn write_header_declaration(out: &mut String) {
-    // The header is erased before compile; this declaration lets an analyzer
-    // read the leading `scenario_header { ... }` literal.
     out.push_str("\nexport type ScenarioHeader = {\n");
     for (field, ty) in FILE_HEADER_FIELDS {
         let _ = writeln!(out, "    {field}: {ty},");
     }
     out.push_str("}\n\ndeclare function scenario_header(header: ScenarioHeader): ()\n");
-    // The ordinary product API global; its members are the script-luau
-    // binding table, not part of this scenario surface.
     out.push_str("declare api: any\n");
 }
 

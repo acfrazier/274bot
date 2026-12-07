@@ -172,8 +172,6 @@ pub(super) fn if_head_and_arm(stmt: &str) -> Option<(String, String)> {
     let after_if = s[2..].trim_start();
     let inner = after_if.strip_prefix('(')?;
     let close = matching_delim(inner, 0, b'(', b')').or_else(|| {
-        // `inner` is already past the opening `(`, so match as if the
-        // opener sat just before index 0 by scanning depth from 1.
         let mut depth = 1i32;
         for (i, b) in inner.bytes().enumerate() {
             if b == b'(' {
@@ -495,8 +493,6 @@ fn collect_switch_cases(lines: &[&str], start: usize) -> Vec<(Vec<String>, Strin
         if line.is_empty() {
             continue;
         }
-        // A `case` at the switch's own brace depth starts a new case; the
-        // switch's closing `}` at that depth ends the parse.
         if depth == 0 {
             if let Some((keys, rest)) = switch_case(line) {
                 if let Some(prev) = cur.take() {

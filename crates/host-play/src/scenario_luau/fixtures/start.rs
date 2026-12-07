@@ -156,7 +156,6 @@ fn start_teleport(
     level: i32,
 ) -> Result<(PendingAction, u32), String> {
     require_fixture_idle(snapshot)?;
-    // ClientCheatHandler `tele`: plane, map square, local tile.
     let command = checked_command(format!(
         "tele {level},{},{},{},{}",
         x >> 6,

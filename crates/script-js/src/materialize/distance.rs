@@ -178,8 +178,6 @@ fn tile_text<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: &v8::FunctionCallbackArguments<'s>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // Keep V8's UTF-16 strings and ToString semantics, including
-    // conversion order and Symbol/@@toPrimitive exceptions.
     let mut text = cb::string(scope, "(");
     for (field, suffix) in [("x", ", "), ("z", ", "), ("level", ")")] {
         let value = cb::get(scope, args.get(1), field)?;
@@ -271,7 +269,6 @@ struct JsTile {
 
 fn js_tile_distance(from: JsTile, to: JsTile, ignore_level: bool) -> f64 {
     let (dx, dz) = ((from.x - to.x).abs(), (from.z - to.z).abs());
-    // `Math.max` propagates NaN; `f64::max` would drop it.
     let planar = if dx.is_nan() || dz.is_nan() {
         f64::NAN
     } else {

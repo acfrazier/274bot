@@ -25,8 +25,6 @@ const WHEEL_GOAL: Tile = Tile {
     z: 3212,
     level: 1,
 };
-// This wheel tile is blocked as a stand; the adjacent reachable stand is the
-// native map Walk target and must be operable on the wheel.
 const DESTINATION: Tile = Tile {
     x: 3209,
     z: 3213,
@@ -92,8 +90,6 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
         .expect("system clock")
         .as_millis();
     let engine_dir = PathBuf::from(std::env::var_os("WORLD_ENGINE_DIR").expect("WORLD_ENGINE_DIR"));
-    // The shared-engine convention: WORLD_GAME_PORT/WORLD_HTTP_PORT select
-    // another local engine; the defaults are this fixture's original ones.
     let port = env_port("WORLD_GAME_PORT", 45594);
     let http_port = env_port("WORLD_HTTP_PORT", 2080);
     let options = ProfileOptions {
@@ -144,7 +140,6 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
         s.ingame() && s.attached() && s.scene_state() == 2
     });
 
-    // Tutorial seeding places the player on the near-side ground tile; no route hop is used.
     interact::seed_at(&mut client, ORIGIN.2, ORIGIN.0, ORIGIN.1);
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {
         s.ingame() && s.attached() && s.scene_state() == 2 && s.tile() == Some(ORIGIN)
@@ -329,7 +324,6 @@ fn live_lumbridge_stairs_walk_arm_reaches_operable_stand() {
         Ok(())
     })();
 
-    // Collect the final chat ring as well, then persist evidence before any acceptance assertion.
     for line in snapshot
         .chat_lines()
         .iter()

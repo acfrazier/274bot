@@ -19,15 +19,9 @@ static DEPOSIT_DRAGONHIDE: LazyLock<[i32; 1]> =
     LazyLock::new(|| [catalog_item_id("dragonhide_green")]);
 static DEPOSIT_BIG_BONES: LazyLock<[i32; 1]> = LazyLock::new(|| [catalog_item_id("big_bones")]);
 
-// The per-case bank specs, grouped so each lookup stays within the complexity budget.
 /// Cases starting at AutoFighterBank.
 pub(super) fn combat_bank_spec_auto_fighter_bank(case: CoreCase) -> Option<CombatBankSpec> {
     match case {
-        // `banking=Auto`: BankRun walks to the nearest bank from the anchor and
-        // deposits everything its keep-list does not hold, then restocks food.
-        // The deposit class is the card's own injected `loot=[Bones]`: burial
-        // is off, so the pack only ever holds Bones because a Guard dropped
-        // them and the script looted them.
         CoreCase::AutoFighterBank => Some(CombatBankSpec {
             deposit: &DEPOSIT_BONES[..],
             stand: ARDOUGNE_EAST_BANK,
@@ -42,8 +36,6 @@ pub(super) fn combat_bank_spec_auto_fighter_bank(case: CoreCase) -> Option<Comba
             require_combat: true,
             forbid_death: false,
         }),
-        // Script-owned Ardougne West trip: deposits everything but
-        // food/runes/ammo/weapon and withdraws lobster back to the safespot.
         CoreCase::MossGiantBank => Some(CombatBankSpec {
             deposit: &DEPOSIT_BIG_BONES_LIMPWURT[..],
             stand: MOSS_GIANT_BANK,
@@ -58,7 +50,6 @@ pub(super) fn combat_bank_spec_auto_fighter_bank(case: CoreCase) -> Option<Comba
             require_combat: true,
             forbid_death: false,
         }),
-        // Always-on trip end: Varrock West keeps only trout and the Brass key.
         CoreCase::HillGiantBank => Some(CombatBankSpec {
             deposit: &DEPOSIT_BIG_BONES_LIMPWURT[..],
             stand: HILL_GIANT_BANK,
@@ -94,8 +85,6 @@ pub(super) fn combat_bank_spec_auto_fighter_bank(case: CoreCase) -> Option<Comba
 /// Cases starting at ChaosDruidBank.
 pub(super) fn combat_bank_spec_chaos_druid_bank(case: CoreCase) -> Option<CombatBankSpec> {
     match case {
-        // Edgeville trip end: `depositInventory` empties the pack, then the
-        // card withdraws exactly its food back and returns through the trapdoor.
         CoreCase::ChaosDruidBank => Some(CombatBankSpec {
             deposit: &DEPOSIT_LOBSTER[..],
             stand: CHAOS_DRUID_BANK,
@@ -110,10 +99,6 @@ pub(super) fn combat_bank_spec_chaos_druid_bank(case: CoreCase) -> Option<Combat
             require_combat: true,
             forbid_death: false,
         }),
-        // `bankStrategy=Loot count`: PeriodicBank deposits the card's own
-        // Guard-reachable loot list and walks back to the market anchor. No
-        // food restock (the Baker's stall is this card's food). The class
-        // only ever enters the pack as a Guard drop.
         CoreCase::ArdyFighterBank => Some(CombatBankSpec {
             deposit: &GUARD_DROP_IDS[..],
             stand: ARDY_BANK,
@@ -128,8 +113,6 @@ pub(super) fn combat_bank_spec_chaos_druid_bank(case: CoreCase) -> Option<Combat
             require_combat: true,
             forbid_death: false,
         }),
-        // GreenDragon BankRun to Edgeville: deposit except keep-list, withdraw
-        // food to `foodWithdraw` 20, walk back past the ditch.
         CoreCase::GreenDragonBank | CoreCase::GreenDragonBankPrepared => Some(CombatBankSpec {
             deposit: &DEPOSIT_DRAGON_BONES_HIDE[..],
             stand: GREEN_DRAGON_BANK,
@@ -165,8 +148,6 @@ pub(super) fn combat_bank_spec_chaos_druid_bank(case: CoreCase) -> Option<Combat
 /// Cases starting at GreenDragonTele.
 pub(super) fn combat_bank_spec_green_dragon_tele(case: CoreCase) -> Option<CombatBankSpec> {
     match case {
-        // `escape=Teleport to Varrock`: Magic XP and a Varrock land, then the
-        // Edgeville booth. A south-walk flee without the teleport fails.
         CoreCase::GreenDragonTele => Some(CombatBankSpec {
             deposit: &[],
             stand: GREEN_DRAGON_BANK,
@@ -181,7 +162,6 @@ pub(super) fn combat_bank_spec_green_dragon_tele(case: CoreCase) -> Option<Comba
             require_combat: false,
             forbid_death: true,
         }),
-        // Barrel exit to (2527,3413,0) then Ardougne West restock and re-entry.
         CoreCase::FireGiantBank => Some(CombatBankSpec {
             deposit: &DEPOSIT_BIG_BONES[..],
             stand: FIRE_GIANT_BANK,
@@ -210,8 +190,6 @@ pub(super) fn combat_bank_spec_green_dragon_tele(case: CoreCase) -> Option<Comba
             require_combat: true,
             forbid_death: false,
         }),
-        // Source-specific Camelot escape: land + Magic XP, then Seers restock.
-        // The Seers endpoint alone is not this via.
         CoreCase::FireGiantCamelotPrepared => Some(CombatBankSpec {
             deposit: &DEPOSIT_BIG_BONES[..],
             stand: SEERS_BANK,

@@ -163,7 +163,6 @@ impl ClueFleetWitness {
         if !self.started || !snap.ingame() || snap.scene_state() != 2 {
             return;
         }
-        // The counterpart by its own name, not any named player nearby.
         let saw_peer = self.slots[1 - slot_index]
             .name
             .as_deref()
@@ -266,8 +265,6 @@ fn clue_slot_latches(slot: &mut ClueSlotWitness, snap: &GameSnapshot, saw_peer: 
                 }
         });
     slot.confirm |= snap.modals().main == 6412 && exact_obstacles;
-    // 289 duelarena.dbrow:7-11 lets the server choose any obstacle pen
-    // and any square in it; a radius around the first pen misses its edge.
     let in_pen = snap
         .tile()
         .is_some_and(|(x, z, level)| clue_in_duel_pen(x, z, level));

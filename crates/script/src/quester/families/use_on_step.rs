@@ -88,7 +88,6 @@ impl UseOnRun {
         if self.walk.is_some()
             && (self.chase_needs_repick(&cx.tick.cx) || self.retarget_anchor_walk(&cx.tick.cx))
         {
-            // Dropping the handle revokes the stale walk; pick again below.
             self.walk = None;
             self.wall_fallback_tile = None;
             self.recovery.reset();
@@ -137,8 +136,6 @@ impl UseOnRun {
         self.walk = None;
         self.chase = None;
         self.anchor_walk = false;
-        // A recoverable end sends the next attempt, a fresh plan or the wall tile's probe, from
-        // the approach on a later observed tick.
         match settle_wall_approach_walk(
             &mut self.recovery,
             receipt,
@@ -171,14 +168,10 @@ impl UseOnRun {
         {
             let mut request =
                 reach::walk_request(tile, self.radius.max(1) as u16, None, cx.required_after);
-            // The gate above is the anchor radius; any standable tile inside it satisfies the
-            // anchor area.
             request.arrival = nav_planner::contract::ArrivalKind::Area;
             let begun = begin_approach_walk(&mut self.recovery, request, cx);
             return Some(self.keep_anchor_walk(begun));
         }
-        // Scene targets keep the anchor as the chooser's area; an inventory target only needed the
-        // walk.
         if self.kind.as_ref() == "item" {
             self.tile = None;
         }
@@ -286,8 +279,6 @@ impl UseOnRun {
                 .begin::<UseOnAction>(request, &mut cx.tick.cx),
         );
         self.interaction = Some(yielded(begun).map_err(UseOnLoopStep::Return)?);
-        // A pre-dispatch adoption completes only that old page, not the new action's
-        // post-accept continuation.
         self.dialogue_completed = false;
         self.dialogue_started = None;
         self.accepted_tick = None;
@@ -356,7 +347,6 @@ impl UseOnRun {
         }
         InteractReq::UseOn {
             name: self.item.to_string(),
-            // Compiled Path targets call inventory rows `item`; InteractReq uses `inv`.
             kind: match self.kind.as_ref() {
                 "item" => "inv",
                 kind => kind,

@@ -235,11 +235,6 @@ fn admit_arm(route: ArmRoute<'_>) -> AdmittedArm<'_> {
     }
     let from_w = world_tile(route.from);
     let dest_w = world_tile(route.dest);
-    // The focused slot's latched essence-mine session: a player standing
-    // inside the mine can WalkTo out through the exit portal (the router
-    // synthesizes the return hop from the latch). A slot with no latch
-    // stays fail-closed — the mine is sealed, exactly like the packed
-    // graph.
     let mut options = route.options;
     options.essence = focused_essence(route.travellers, route.focused);
     let admitted = crate::admission::route(
@@ -519,8 +514,6 @@ fn latch_refused_arm(
     arm.refusal_detail.clone_from(detail);
 }
 
-// Adapt route state only. WalkGuard and prayer debt live on the slot NavBot
-// and are observed before the frontend is allowed to enter this projection.
 fn with_walk_arm_bot<R>(arm: &mut WalkArm, run: impl FnOnce(&mut NavBot) -> R) -> R {
     let mut bot = NavBot {
         route: arm.route.take(),
@@ -640,8 +633,6 @@ fn replace_walk_arm(
         let mut arm = arm.lock().expect("arm mutex poisoned");
         let replaced =
             walk_destination(&arm).map(|destination| (destination, arm.route_generation));
-        // A fresh arm replaces any in-flight follow run and its prior
-        // BankBudget session. Traveller::clear preserves the essence latch.
         arm.traveller.clear();
         arm.bank_fetch = bank_fetch;
         arm.route = Some(Arc::clone(&route));

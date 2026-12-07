@@ -80,8 +80,6 @@ fn submit_callback(
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    // `undefined` on success, the message on failure: the ctx throws it so a
-    // bad op reads like the call-site error the per-member path raised.
     if let Err(msg) = run(scope, &args) {
         if let Some(text) = v8::String::new(scope, &msg) {
             rv.set(text.into());

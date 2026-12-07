@@ -51,8 +51,6 @@ impl CooperativeBankPickJob {
     ) {
         let work = self.assessing.take().expect("completed assessment");
         if refusal.is_some() {
-            // A separately ranked Mage bank must not replace an admitted bank
-            // with a refusal, or replace the first refusal with a different one.
             if self
                 .result
                 .as_ref()
@@ -257,8 +255,6 @@ impl CooperativeBankPickJob {
         &mut self,
         _ctx: &mut StepContext<'_, BankPickPhase>,
     ) -> Option<StepOutcome<PickResult, std::convert::Infallible>> {
-        // Search with the broader policy only against the Mage
-        // bank's own access tiles. It cannot qualify another bank.
         if self.search_preflights.mage.is_some() {
             self.search_kind = Some(BankPickSearchKind::Mage);
             self.stage = BankPickStage::StartSearch;

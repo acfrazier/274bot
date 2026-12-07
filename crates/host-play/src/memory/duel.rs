@@ -588,10 +588,6 @@ fn stage_completion(
         start + 1,
         scenario::duel_arena_completed_duel_step(DUEL_COMPLETED_DUEL_BUDGET_TICKS),
     );
-    // ArrivedNear lobby would hold on the completed-duel snapshot, so tele to
-    // the hold first, then Repeat to re-tele a slot the frozen card walks
-    // away. The correction is unacknowledged; the zone-clearance fence is the
-    // guarantee.
     scenario.steps.insert(
         start + 2,
         duel_tele_step(

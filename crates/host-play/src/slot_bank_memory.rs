@@ -387,9 +387,6 @@ impl SlotBankMemory {
         let Some(hint) = &self.hint else {
             return;
         };
-        // The settled requests are taken out under the pending lock and
-        // applied after it is released: the memory's write guard is never
-        // taken under it.
         let settled = {
             let mut pending = hint.pending.lock();
             if pending.is_empty() {
@@ -482,13 +479,7 @@ impl SlotBankMemory {
         let Some(hint) = &self.hint else {
             return Saved::Clean;
         };
-        // A settlement that already landed is applied first, so a clean
-        // memory is not queued again.
         self.apply_published();
-        // The rows are taken and submitted under one read guard (a UI read
-        // runs beside it): the submission is nonblocking, and holding the
-        // guard across it keeps submissions in generation order when two
-        // slots share the account.
         let memory = self.memory().read();
         if !memory.dirty() {
             return Saved::Clean;

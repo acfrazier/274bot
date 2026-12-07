@@ -32,8 +32,6 @@ impl Default for ProfileDraft {
     fn default() -> Self {
         Self {
             username: String::new(),
-            // Room for a normal password, so typing does not reallocate and
-            // leave an unzeroed copy behind.
             password: Secret::with_capacity(256),
             settings: SettingsDraft::default(),
         }

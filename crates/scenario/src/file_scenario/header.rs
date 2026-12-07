@@ -215,8 +215,6 @@ pub fn file_scenario(
     };
     bounded_text(&fields.name, 64, "name")?;
     validate_identity(&fields, revision, headed)?;
-    // An image without a declared visual profile stays headed-only; a
-    // functional profile lets a headless twin run and record the omission.
     let write_images = headed;
     validate_images(&fields, write_images)?;
     let (deadline_s, idle_ticks) = validate_durations(fields.deadline_s, fields.idle_ticks)?;

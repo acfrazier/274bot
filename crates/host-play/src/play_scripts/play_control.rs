@@ -83,7 +83,6 @@ impl Play {
     /// published paint and script-walk destination even while the client is
     /// offline.
     pub fn script_stop(&self, name: &str) {
-        // A stopped script's route and reconnect carry belong to that run.
         match stop_script_slot(
             &self.scripting.scripts,
             &self.nav.navs,

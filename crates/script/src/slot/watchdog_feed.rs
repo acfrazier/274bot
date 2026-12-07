@@ -304,8 +304,6 @@ impl SlotScript {
             let player = here.map(|(x, z, level)| WatchdogTile { x, z, level });
             return Some(self.watchdog.on_anchor(now, player, anchor));
         }
-        // `api.gather` has a separate recovery-anchor path; keep its
-        // Duel Arena fight-pen check consistent with lifecycle anchors.
         let anchor = self.api_recovery_anchor()?;
         Some(self.anchor_action(now, here, anchor))
     }
@@ -327,7 +325,6 @@ impl SlotScript {
 
         {
             if self.state == RunState::Stopping {
-                // A respawn is already queued behind this reap.
                 return match self.after_stop {
                     AfterStop::Restart | AfterStop::Start => Ok(()),
                     AfterStop::Idle | AfterStop::Fail(_) | AfterStop::CutLimit(_) => {
@@ -358,8 +355,6 @@ impl SlotScript {
         // (`StallGuard.ts:34–39`).
         self.recovery_hints.note_restart();
         if self.begin_surface_stop(AfterStop::Restart) {
-            // Stamp the recovery and its cooldown at the decision, as the
-            // synchronous restart did; the respawn follows the reap.
             self.watchdog.on_restart_applied(now);
             return Ok(());
         }

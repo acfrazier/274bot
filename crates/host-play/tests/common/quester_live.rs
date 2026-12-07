@@ -431,8 +431,6 @@ fn set_pair_name_prefixes(
     if names.len() != 2 || !(1..=4).contains(&partner.len()) {
         return Err("paired live names need two names and a 1–4-byte partner prefix".into());
     }
-    // Keep the same low nonce digits in both names. If the second prefix is
-    // longer, remove the same highest digits from each token before replacing it.
     let extra = partner.len().saturating_sub(primary.len());
     let end = primary.len() + extra;
     if names
@@ -787,7 +785,6 @@ fn tick_health_after_start(
     now: Instant,
 ) -> api::tick_health::TickHealth {
     let mut health = api::tick_health::TickHealth::default();
-    // Start is an observation baseline, not a batch of setup packets.
     health.observe(session, packet_generation, packet_generation, now, None);
     health
 }
@@ -1523,10 +1520,6 @@ fn run_cells(
     } else {
         cells[0].label.clone()
     };
-    // `QUESTER_LIVE_KEEP_HOME=1` keeps the process `HOME` (an isohome
-    // throwaway the caller owns across runs) as `~/.274bot`, so per-account
-    // state the host persists there outlives this process; the default is
-    // a fresh isolated home for this run alone.
     let keep_home = std::env::var("QUESTER_LIVE_KEEP_HOME").as_deref() == Ok("1");
     let isolated = (!keep_home).then(|| script::IsolatedEnv::enter(&run_label));
     let home = match &isolated {
@@ -1578,10 +1571,6 @@ fn run_cells(
     {
         return Err("this live profile requires a members world".into());
     }
-    // A persistence cell (`QUESTER_LIVE_ACCOUNT` + `QUESTER_LIVE_PASSWORD`)
-    // logs one fixed account in across processes so what the host saved
-    // for it under `HOME` — the bank hint — is found again; everything else
-    // mints a fresh account per run.
     let fixed_account = fixed_live_account()?;
     if fixed_account.is_some() && mode.is_pair() {
         return Err("QUESTER_LIVE_ACCOUNT applies to single-account cells only".into());
@@ -1718,11 +1707,6 @@ fn run_cells(
         inventory_last_counts: None,
         inventory_violation: None,
     }));
-    // Each slot's arm is owned here, not by `try_spawn_slot`'s default: the
-    // fixture's own pre-Start relogs log the bot out; the frame below posts a
-    // real one-shot Login on the arm the spawned slot runs with. An unlatched
-    // slot with auto-login would also reconnect by itself. Building the
-    // profiles first makes that arm available to the frame.
     let mut live_profiles = Vec::with_capacity(entries.len());
     let mut slot_arms = Vec::with_capacity(entries.len());
     for (index, (account, password)) in entries.iter().enumerate() {
@@ -1893,10 +1877,6 @@ fn run_cells(
             {
                 actor.runner.tick_with_hold(client, hold.hold);
                 if actor.runner.take_relog_login() {
-                    // The Relog step logged the scriptless bot out; post the
-                    // operator Login for this slot, as every fixture-owned
-                    // preparation logout does. This runs inside the slot's own
-                    // frame, so the arm post needs no extra wake.
                     frame_arms[index].arm_explicit_login();
                 }
             }
@@ -2123,9 +2103,6 @@ fn run_cells(
                     }
                 }
             }
-            // The run's terminal wait already polls `end_captured` under a
-            // deadline; completions land here, which is the bounded flush:
-            // paths are recorded only once the files are durable.
             let evidence = Arc::clone(&actor.evidence);
             let mut completed = Vec::new();
             actor
@@ -2160,7 +2137,6 @@ fn run_cells(
     )?;
 
     if global_danger {
-        // The user's global Danger routing setting, as the panel publishes it.
         play.set_walk_globals(host_play::WalkGlobals {
             allow_danger_zones: true,
             ..host_play::WalkGlobals::default()
@@ -3424,8 +3400,6 @@ fn run_cells(
         ));
     }
 
-    // A pair-oracle run ends with both accounts logged out through the normal
-    // operator Logout, observed on the slot status rather than assumed.
     let mut logged_out = vec![false; names.len()];
     if observe_pair.is_some() {
         for account in &names {
@@ -3553,8 +3527,6 @@ fn run_cells(
         })
     } else {
         let actor = &actor_receipts[0];
-        // Keep the flat receipt below json!'s token-recursion limit in every
-        // integration crate that includes this shared runner.
         Value::Object(Map::from_iter([
             ("cell".into(), actor["cell"].clone()),
             ("quest".into(), actor["quest"].clone()),

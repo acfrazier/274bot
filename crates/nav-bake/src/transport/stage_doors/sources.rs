@@ -390,8 +390,6 @@ fn merge_wearpos_line(
     valid: &mut bool,
     previous: &mut Option<i32>,
 ) {
-    // Config equip enum names and script constants use different
-    // spellings for the two hand slots; their values stay content-derived.
     let slot = match slot.trim() {
         "righthand" => "rhand",
         "lefthand" => "lhand",

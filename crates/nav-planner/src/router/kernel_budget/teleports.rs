@@ -18,10 +18,6 @@ pub(super) async fn expand_teleports<B: Budget>(
     run: &mut Expansion<'_, '_, '_, '_, '_, B>,
     allowed_teleports: &[usize],
 ) -> bool {
-    // The any-tile teleport layer: every teleport edge leaves from the
-    // current node, wherever it is. The landing is trusted like every
-    // other transport `to` (no walkability filter — the content
-    // declares it).
     if allowed_teleports.is_empty() {
         return false;
     }

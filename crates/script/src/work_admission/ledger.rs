@@ -25,7 +25,6 @@ impl CapacityLedger {
         if (byte_admission == WorkByteAdmission::Bounded && bytes > bounds.max_bytes().get())
             || charge.operation_handles() > bounds.max_handles().get()
         {
-            // An impossible single-job charge is permanent, not Full.
             return Err(SubmissionRefusal::InvalidArgument);
         }
         if self.jobs >= bounds.max_jobs().get() {

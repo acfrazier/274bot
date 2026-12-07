@@ -97,9 +97,6 @@ impl PhaseObservation {
                 .get_or_insert(("phase_missed:idle_script_started", tick));
         }
         if let PhaseRule::Thiever { initial_food } = rule {
-            // The fixture supplies 4 (sustained) or 10 Lobsters; banking at 3
-            // is configured in start_script, so refuse even the first
-            // consumed food.
             let reason = if bank_open || food.is_some_and(|n| n <= 3 || n > initial_food) {
                 Some("phase_missed:thiever_first_bank")
             } else if food.is_some_and(|n| n != initial_food) {
@@ -171,7 +168,6 @@ impl GameplayPhases {
     pub(super) fn ready(&self, ticks: u64) -> Result<bool, String> {
         let mut ready = true;
         for (name, slot) in &self.slots {
-            // Check every slot, even when an earlier slot is still warming.
             ready &= slot.check(self.rule, name, ticks)?;
         }
         Ok(ready)
@@ -235,8 +231,6 @@ fn inventory_food_count(
     slot: &mut PhaseObservation,
     food_item_id: i32,
 ) -> Option<i32> {
-    // Resolve once, then borrow the posted inventory. Do not allocate a
-    // second GameSnapshot (or materialize script JSON) on each frame.
     let component = slot.inventory_component.or_else(|| {
         let id = api::snapshot::tab_inv_component(c, 3)?;
         slot.inventory_component = Some(id);

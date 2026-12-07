@@ -80,11 +80,6 @@ pub(crate) fn flax_picker_scenario() -> Scenario {
         },
     ));
     steps.push(start_catalog_step());
-    // FlaxPicker banks on Inventory.isFull(), so the fill witness is a full
-    // posted pack holding flax, not exactly 28 flax: foreign slots (any
-    // ids, none named here) may take slots the flax would otherwise hold,
-    // are unbounded in number, and must not fail the cell. The bank arm
-    // likewise only requires flax to have been deposited.
     for (step_name, arm) in [
         (
             "watch a full posted pack holding flax 1779, foreign slots unbounded",
@@ -613,8 +608,6 @@ pub(crate) fn flax_aio_spin_scenario() -> Scenario {
         id: BOW_STRING_ID,
         count: 1,
     };
-    // The catalog's bank anchor is diagonal to an open booth. Seed on the
-    // spinner's cardinal stand: the seed opener sends an op, not a walk.
     let bank = FLAX_SPINNER_BANK;
     let mut steps = script_live_seed_steps();
     steps.push(Step {

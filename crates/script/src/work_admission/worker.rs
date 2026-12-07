@@ -36,7 +36,6 @@ pub(super) fn worker_thread(shared: Arc<WorkerShared>) {
                 .get(&active.entry)
                 .and_then(Weak::upgrade);
             if let Some(entry) = entry {
-                // Retiring a consumed terminal re-locks the registry.
                 mark_returned(&shared, &entry);
             }
         }
@@ -200,8 +199,6 @@ fn mark_step_returned(shared: &Arc<WorkerShared>, entry: &Arc<JobEntry>) {
 }
 
 fn fail_panicked_step(shared: &Arc<WorkerShared>, entry: &Arc<JobEntry>, job: Box<dyn ErasedJob>) {
-    // A returned job panic is a failed job, not a lost worker.
-    // Drop of its captured state is also inside the job boundary.
     let _ = catch_unwind(AssertUnwindSafe(|| drop(job)));
     api::host_log!(
         api::hostlog::Category::Lifecycle,
@@ -231,9 +228,6 @@ pub(super) fn process_step(
     let (published, yielded) = {
         let mut control = entry.control.lock();
         if sealed_registry_overrun(&control, &timing, &outcome, &report) {
-            // A returned registry action after the scheduler's finite
-            // qualified-unit allowance exceeds the slice allowance; progress
-            // totals cannot renew it. ChargeExceeded is reserved for bytes.
             violation = Some(CooperativeViolation::UnboundedSlice);
         }
         if shared.shutdown_requested.load(Ordering::Acquire) {
@@ -273,10 +267,6 @@ fn log_step_timing(shared: &Arc<WorkerShared>, entry: &JobEntry, timing: &StepTi
     }
     if elapsed >= timing.allowance {
         let count = shared.slice_overruns.fetch_add(1, Ordering::AcqRel) + 1;
-        // Exponential reporting bounds log work if a busy host has many
-        // delayed steps, while the exact count remains observable.
-        // The slow-step warning already reports this step's delay. Suppress
-        // the overrun warning to avoid two warnings for the same step.
         if count.is_power_of_two() && !slow_step {
             api::host_log!(
                 api::hostlog::Category::Lifecycle,
@@ -334,9 +324,6 @@ fn publish_progress(
         && report.phase() == PreparationPhase::Prepare.index()
         && report.total() == Some(report.completed())
     {
-        // The cooperative Quester adapter publishes a known total
-        // only when its final Prepare action has completed. Seal
-        // must return to the ordinary allowance.
         control.qualified_unit = None;
     }
     if let Some(sequence) = control.progress_sequence.checked_add(1) {
@@ -377,8 +364,6 @@ fn settle_returned_step(
     violation: Option<CooperativeViolation>,
 ) -> (bool, bool) {
     if !entry.terminal.is_pending() {
-        // A health observer may already have selected the unavailable
-        // terminal. The returned step cannot rewrite it.
         (false, false)
     } else if let Some(reason) = control.stranded.cancellation() {
         (

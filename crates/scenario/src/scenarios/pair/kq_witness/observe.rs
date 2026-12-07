@@ -23,19 +23,12 @@ pub(super) fn kq_observe_identity_and_gains(slot: &mut KqSlotWitness, snap: &Gam
         slot.strength_baseline = Some(pair_xp(snap, 2));
         slot.ranged_baseline = Some(pair_xp(snap, 4));
     }
-    // Survival clears only on hitpoints observed from stats the
-    // server has sent since login. An absent row, or the client's
-    // zero-filled arrays before the first stat packets, is a
-    // missing observation, never a death (`pair_observed_hp`).
-    // The first clearing observation is kept for the receipt.
     if let Some(hp) = pair_observed_hp(snap).filter(|&hp| hp <= 0) {
         if slot.survived && slot.survival_cleared.is_none() {
             slot.survival_cleared = Some(KqSurvivalClear {
                 tick: snap.tick(),
                 hp,
                 tile: snap.tile(),
-                // The chat ring is newest first
-                // (`snapshot.rs`, `chat_lines`).
                 chat: snap
                     .chat_lines()
                     .first()
@@ -191,10 +184,6 @@ pub(super) fn kq_observe_combat(slot: &mut KqSlotWitness, snap: &GameSnapshot) {
         slot.disappearances = slot.disappearances.saturating_add(1);
         if slot.flying_zero {
             slot.kills = slot.kills.saturating_add(1);
-            // The kill tick belongs to the entry in progress: a
-            // second kill during entry 1 must not set the
-            // entry-2 tick, and a kill in a later entry sets
-            // neither.
             match slot.lair_entries {
                 1 => {
                     slot.tick_first_kill_entry1.get_or_insert(snap.tick());

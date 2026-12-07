@@ -294,7 +294,6 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
             level: 0,
         },
     },
-    // runecraft.dbrow:85-100 (`0_49_148_37_29`).
     RuneRoute {
         rune: "Cosmic rune",
         talisman: "Cosmic talisman",
@@ -306,7 +305,6 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
             level: 0,
         },
     },
-    // runecraft.dbrow:102-114 (`0_47_56_52_1`).
     RuneRoute {
         rune: "Chaos rune",
         talisman: "Chaos talisman",
@@ -318,7 +316,6 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
             level: 0,
         },
     },
-    // runecraft.dbrow:124-136 (`0_44_47_49_14`).
     RuneRoute {
         rune: "Nature rune",
         talisman: "Nature talisman",
@@ -330,7 +327,6 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
             level: 0,
         },
     },
-    // runecraft.dbrow:138-149 (`0_44_52_42_50`).
     RuneRoute {
         rune: "Law rune",
         talisman: "Law talisman",
@@ -342,7 +338,6 @@ pub const RUNE_ROUTES: &[RuneRoute] = &[
             level: 0,
         },
     },
-    // runecraft.dbrow:151-162 (`0_50_50_21_18`).
     RuneRoute {
         rune: "Death rune",
         talisman: "Death talisman",
@@ -445,8 +440,6 @@ pub const PICKPOCKET_SPOTS: &[PickpocketSpot] = &[
         x: 2661,
         z: 3306,
         level: 0,
-        // 289 content: api/data/game-data/289.json:103317-103329 (maxrange 4),
-        // 206121-206125 (spawn 2653,3315; 9 tiles from this anchor): leash = 9 + 4.
         leash: 13,
     },
     PickpocketSpot {
@@ -454,9 +447,6 @@ pub const PICKPOCKET_SPOTS: &[PickpocketSpot] = &[
         x: 2661,
         z: 3306,
         level: 0,
-        // 289 content: api/data/game-data/289.json:103349-103357 (maxrange 7),
-        // 206086-206090 (spawn 2647,3306; 14 tiles from the anchor) and
-        // 206233-206237 (spawn 2667,3316; 10 tiles from the anchor).
         leash: 21,
     },
     PickpocketSpot {

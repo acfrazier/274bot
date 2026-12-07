@@ -41,7 +41,6 @@ impl<Io> OperatorSession<Io> {
         match self.plan_draft(action, surface) {
             Ok(draft) if !draft.frozen.targets.is_empty() => self.freeze_waiting_plan(draft),
             Ok(draft) => {
-                // A copy with no receiver left releases its start hold.
                 if action == FleetAction::CopySettings {
                     if let Some(scripts) = surface.models().scripts.as_deref_mut() {
                         scripts.cancel_settings_sync();
@@ -62,7 +61,6 @@ impl<Io> OperatorSession<Io> {
     ) -> Result<PlanDraft, Applied> {
         let mut models = surface.models();
         let mut scripts = models.scripts.as_deref_mut();
-        // A newer plan replaces the waiting one; its prompt says so.
         let replaced = replace_waiting_plan(self, scripts.as_deref_mut());
         let staged_target = self.commands.plan_target.take();
         let Some(fleet) = models.fleet.as_deref() else {
@@ -259,8 +257,6 @@ fn frozen_plan_inputs<Io>(
     action: FleetAction,
     scripts: &mut Option<&mut Scripts>,
 ) -> (Option<std::path::PathBuf>, Option<ScriptChoice>) {
-    // The catalog root a front end staged with the click: frozen with the
-    // plan for the Start or assignment that runs it.
     let staged_root = scripts
         .as_deref_mut()
         .and_then(Scripts::take_staged_start_catalog_root);
@@ -435,7 +431,6 @@ fn copy_settings_plan<Io>(
     let Some(scope_view) = scripts.prepared_settings_sync() else {
         return Err(reject("Copy settings: nothing prepared".into()));
     };
-    // The prepared scope decides who receives the copy.
     file_copy_receivers(scope_view, frozen);
     scripts.freeze_settings_sync_targets(frozen.targets.clone());
     Ok(CopyFrozen {

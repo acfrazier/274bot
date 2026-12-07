@@ -430,7 +430,6 @@ impl CacheCensusCursor {
         metadata: &fs::Metadata,
     ) -> Result<bool, MapCacheError> {
         let Some(key) = parse_keyed_control_name(name, PRUNE_MARKER_NAME) else {
-            // Foreign regular files are charged but never deleted.
             return Ok(true);
         };
         let Some((id, identity)) = read_prune_marker(path, revision, kind, key)? else {

@@ -156,7 +156,6 @@ impl CommandBook {
                 if matches!(member.state, MemberState::Pending(_)) {
                     member.state =
                         MemberState::Settled(Settlement::Cancelled(Cancellation::Superseded));
-                    // Results name what took the member over.
                     member.detail = command.took_over_words().map(Box::from);
                 }
             }
@@ -341,9 +340,6 @@ impl CommandBook {
         if snapshot.login_wanted() {
             return 0;
         }
-        // A row this book posted settled the members it superseded when it
-        // was posted; what is left was withdrawn by the slot's own latch or
-        // failed by an error hold.
         let detail = Self::withdrawn_detail(snapshot);
         let mut settled = 0;
         for report in self.pending.iter_mut().filter(|r| r.command.wants_login()) {
@@ -384,7 +380,6 @@ impl CommandBook {
         }
         let member = self.locate_pending(request, subject)?;
         member.state = MemberState::Settled(terminal);
-        // Store one short line whoever settled; `settle_brief` logs the long form first.
         member.detail = detail.map(|text| Box::from(&*crate::notice_line(text)));
         self.file_settled();
         Ok(())

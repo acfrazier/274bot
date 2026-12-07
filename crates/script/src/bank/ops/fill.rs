@@ -30,13 +30,6 @@ pub fn next_chunk(need: f64) -> Option<Chunk> {
     }
 }
 
-// --- host actions-slice policy ---------------------------------------------
-//
-// The host re-resolves a request against the live snapshot rows, whose
-// `actions` tables it already holds as `Vec<Option<String>>`. These are
-// the same normalized decisions over that slice, holes keeping their
-// 1-based positions.
-
 /// The 1-based op slot in `actions` whose normalized label equals
 /// `wanted`, first match wins.
 pub fn action_op_in(actions: &[Option<String>], wanted: &str) -> Option<i32> {

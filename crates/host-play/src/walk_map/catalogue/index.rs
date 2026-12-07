@@ -86,7 +86,6 @@ impl Catalogue {
     /// The entries of every placement run, client and service records alike,
     /// in placement order.
     fn record_entries(&self) -> Result<Vec<Indexed>, MapError> {
-        // At most 8192 small references, never all world LOC placements.
         let clients = self
             .client
             .as_ref()
@@ -185,8 +184,6 @@ impl Catalogue {
         }
         let anchor = if teleport { edge.to() } else { edge.at() };
         let label = transport_name(edge.kind());
-        // Cache/service names are matched by actual definition+placement,
-        // not a town-radius join. Unknown nav labels remain honest kinds/IDs.
         let matched = self.placed_entry(i64::from(edge.loc_id()), anchor);
         let name = matched
             .and_then(|i| self.entry(i))

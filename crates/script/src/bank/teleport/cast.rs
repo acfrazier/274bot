@@ -2,8 +2,6 @@
 
 use super::*;
 
-// ---- cast ----
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CastArgs {
@@ -204,7 +202,6 @@ impl Cast {
             Some(false) => return Ok(Some(Tick::Done(false))),
             Some(true) => {}
         }
-        // `here = Game.tile(); if (!here || !allowed) return false`.
         if !host
             .observe(SceneView::here)
             .is_some_and(|tile| allowed_from(wilderness, tile))

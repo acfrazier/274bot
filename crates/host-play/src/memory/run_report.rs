@@ -80,8 +80,6 @@ impl Run {
         )
     }
 
-    // Two boundary reads preserve script progress evidence when verbose
-    // diagnostic collection is disabled. Never drains logs or sends actions.
     pub(super) fn write_qualification(&mut self, play: &Play, phase: &str) -> Result<(), String> {
         let slots = self.slot_outcomes(play);
         let phases = self
@@ -205,8 +203,6 @@ impl Run {
             slots.push(serde_json::json!({"name":name,"seed":seed,"state":format!("{:?}",play.script_state(name)),"error":play.script_last_error(name),"runtime":play.memory_script_progress(name),"diagnostics":crate::memory_diagnostics::sample(name)}));
         }
         let row = serde_json::json!({"record":"diagnostics","elapsed_s":self.started.elapsed().as_secs_f64(),"failure":failure,"slots":slots});
-        // A separate record type in the diagnostic-only sidecar keeps original
-        // Sample consumers and baseline JSONL unchanged.
         write_row(
             self.diagnostic_output.as_mut().expect("diagnostic output"),
             &row,

@@ -25,7 +25,6 @@ pub struct Clock([u8; 12]);
 
 impl Clock {
     pub fn as_str(&self) -> &str {
-        // Only ASCII digits, ':' and '.' are ever written.
         std::str::from_utf8(&self.0).unwrap_or("??:??:??.???")
     }
 

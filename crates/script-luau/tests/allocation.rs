@@ -270,7 +270,6 @@ fn bank_start_allocations(member: &str, expected: BankSeatOperation) -> u64 {
 fn l4b_bank_and_interaction_ticks_stay_within_the_allocation_budget() {
     let interactions = profile(L4B_INTERACTIONS, TICKS, Some(5));
     interactions.print("L4b five interaction requests");
-    // Keep the 10-allocation cushion; these five rows own eight text strings.
     let interaction_limit = G3_ACCEPTED_RUST_ALLOCATIONS_PER_TICK + 10 + 8;
     assert!(
         interactions.maximum() <= interaction_limit,

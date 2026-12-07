@@ -127,7 +127,6 @@ impl ApproachRecovery {
         loop {
             let attempt = std::task::ready!(walk_attempt(&mut self.episode, cx))?;
             match (attempt, wall) {
-                // A new episode: its one alternative is this approach's own wall tile, if it has one.
                 (WalkAttempt::Initial, _) => {
                     self.episode = WalkRecovery::new(usize::from(wall.is_some()));
                     return Poll::Ready(Ok((attempt, None)));
@@ -140,8 +139,6 @@ impl ApproachRecovery {
                 {
                     return Poll::Ready(Ok((attempt, Some(tile))));
                 }
-                // No route failure entitles the approach to the probe, or the wall is no longer its
-                // own: no other target remains, so the episode ends with its last failure.
                 (WalkAttempt::Alternative(_), _) => self.episode.alternatives_exhausted(),
                 _ => return Poll::Ready(Ok((attempt, None))),
             }
@@ -204,8 +201,6 @@ pub(crate) fn settle_walk(
     receipt: WalkReceipt,
     cx: &crate::native::ActionContext<'_>,
 ) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
-    // The goal belonged to the old position: the runner reselects the step from the new one
-    // (`Quester::step_relocated`), which a fresh plan to the old goal would bypass.
     if matches!(receipt.end, WalkEnd::Relocated(_)) {
         recovery.reset();
         return Poll::Ready(receipt.into_arrival());
@@ -254,8 +249,6 @@ pub(crate) fn settle_wall_approach_walk(
     wall: Option<WorldTile>,
     cx: &crate::native::ActionContext<'_>,
 ) -> Poll<Result<api::quest_progress::EvidenceStamp, ActionError>> {
-    // An incomplete search entitles the approach to the same probe as no path
-    // (`reach_rules::loc_wall_route_failed`), so the episode sees one kind of route failure.
     if wall.is_some()
         && receipt.end == WalkEnd::Refused
         && reach_rules::loc_wall_route_failed(&receipt)
@@ -278,8 +271,6 @@ pub(super) fn loc_needs_approach(
     if !locally_reachable {
         return true;
     }
-    // Preserve the native client's short-approach policy: one 600 ms tile per
-    // tick plus dispatch, leaving at least half of the settlement window.
     let Some(max_steps) = u32::try_from((settle / 2).as_millis() / 600)
         .unwrap_or(u32::MAX)
         .checked_sub(1)

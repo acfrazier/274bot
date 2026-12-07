@@ -157,9 +157,6 @@ impl Gatherer {
             self.no_walk_alternative();
             return;
         }
-        // Completion can precede its inventory/XP packet. Only an available
-        // target warrants a same-frame handoff; confirm terminal unavailability
-        // on the next observation so the last yield is accounted before blocking.
         if handoff && selected.target.is_none() {
             return;
         }
@@ -315,8 +312,6 @@ impl Gatherer {
     fn absent_selection(&mut self, absent: u16, here: WorldTile, tick: &mut NativeTick<'_>) {
         self.absent = absent;
         if self.fishing() {
-            // Fishing's authored NPCs move and temporarily change
-            // type; an empty actor view is not permanent absence.
             self.scratch.fishing.progress();
             self.wait_until = None;
             self.set_event("looking for another fishing spot");
@@ -346,8 +341,6 @@ impl Gatherer {
         let fishing = self.fishing();
         let progress_deadline = self.progress_deadline();
         let next_deadline = wait_until.min(progress_deadline);
-        // An alternative can stay depleted past its expected respawn
-        // observation. Keep this episode until the normal progress cap.
         if self.scratch.walk.attempt.is_some()
             && !fishing
             && tick.cx.evidence().tick < progress_deadline
@@ -360,8 +353,6 @@ impl Gatherer {
         if tick.cx.evidence().tick < deadline {
             self.set_event("waiting for a resource");
         } else if fishing {
-            // Expiry renews the observation search, not a claim
-            // that a content-authored fishing spot cannot exist.
             self.scratch.fishing.progress();
             self.wait_until = None;
             self.set_event("looking for another fishing spot");

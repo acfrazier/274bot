@@ -1057,7 +1057,6 @@ fn run_tree_cell(receipt: &mut Receipt) -> Result<(), String> {
         "ClueSolver",
         "src/bot/scripts/ClueSolver/ClueSolver.ts",
     )?;
-    // ClueSolver declares a loadout setting, so the Load harness needs one named row.
     const CLUE_LOADOUT: &str = "compat-v1-live";
     card.settings
         .insert("loadout".into(), Value::String(CLUE_LOADOUT.into()));
@@ -1199,7 +1198,6 @@ fn wait_for_next_tick_without_restart_event(session: &mut LiveSession<'_>) -> Re
 
 fn run_events_cell(receipt: &mut Receipt) -> Result<(), String> {
     let mut session = session("compat-v1-events", receipt)?;
-    // Engine L locks tutorial side icons until the account logs in again.
     request_mainland_hop(&session.state)?;
     request_command(&session, "getvar tutorial")?;
     wait_command(&mut session, "getvar tutorial")?;
@@ -1214,7 +1212,6 @@ fn run_events_cell(receipt: &mut Receipt) -> Result<(), String> {
     wait_ready(&session.state)?;
     session.receipt.logs.push("EVENTS:RELOGIN:READY".into());
 
-    // Load the inventory component before the first pack read or change.
     wait_for_side_tab_available(&session.state, INVENTORY_SIDE_TAB)?;
     request_side_tab(&session.state, INVENTORY_SIDE_TAB)?;
     let (_, coins_before) = wait_for_inventory_count(&session.state, 995, 0)?;
@@ -1727,7 +1724,6 @@ fn run_account_leveler_dragon_cell(receipt: &mut Receipt) -> Result<(), String> 
         "The real AccountLeveler Catalog card loads and starts. A subclass REPLACES onStart, loop AND onPaint: onStart and loop become one readDragonProgress call per loop that logs the stage, and onPaint is empty. This cell therefore proves the journal-stage reads only, not normal AccountLeveler operation; the unmodified card runs in compat_v1_account_leveler_unmodified_fresh_live and compat_v1_account_leveler_unmodified_mainland_live. The account's own Dragon Slayer varps are set with cheats.".into(),
     );
     let mut session = session("compat-v1-account-leveler-dragon", receipt)?;
-    // The quest tab's rows are posted at login once the tutorial is done, as in the events cell.
     request_mainland_hop(&session.state)?;
     request_command(&session, "getvar tutorial")?;
     wait_command(&mut session, "getvar tutorial")?;

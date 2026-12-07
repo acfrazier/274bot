@@ -15,8 +15,6 @@ pub(in crate::app) fn cell_body(
     size: [f32; 2],
     draw: bool,
 ) -> bool {
-    // A head the render service refused (its cap is full) draws nothing:
-    // its own cell says so.
     let refused = draw
         .then(|| state.session.core.slot_io(name))
         .flatten()

@@ -288,8 +288,6 @@ impl KnowledgeState {
                     } else {
                         entry.retry.first.get_or_insert(now);
                         entry.retry.delay(now);
-                        // A caller that asked while this read ran still waits
-                        // for the read after the retried one.
                         entry.readback = if entry.readback == Readback::InFlightAgain {
                             Readback::QueuedAgain
                         } else {

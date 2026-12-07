@@ -197,7 +197,6 @@ fn begin_walk(dest: TileArg, radius: i32, timeout_ms: u64, host: &mut dyn Host) 
 fn drive(walk: Walk, host: &mut dyn Host) -> Leg {
     match walk {
         Walk::Settled(result) => Leg::Done(result),
-        // A leg never sees the reply the row's own step took.
         Walk::Running(mut running) => match running.poll(host, false) {
             Poll::Wait => Leg::Wait(Walk::Running(running)),
             Poll::Log(line) => Leg::Call(Walk::Running(running), HookCall::Log(line)),
@@ -353,7 +352,6 @@ impl ToolVendorWalk {
         match phase {
             Phase::Start => Ok(self.start(host)),
             Phase::HopWalk(walk) => match self.drive_leg(Phase::HopWalk, walk, host)? {
-                // `if (!(await walkResilient(hopFrom, ...))) return false;`
                 false => Err(Advance::Done(false)),
                 true => Ok(self.after_hop_walk(host)),
             },
@@ -410,7 +408,6 @@ impl ToolVendorWalk {
     /// The top of `walkToToolVendor`: underground already, the surface hop, or straight to the stand.
     fn start(&mut self, host: &mut dyn Host) -> Transition {
         let here = here();
-        // Already underground (Nurmof stand plane), skip the surface hop.
         if here.is_some_and(|here| self.stand.z > UNDERGROUND_Z && here.z > UNDERGROUND_Z) {
             return self.walk_to_stand(host);
         }
@@ -429,7 +426,6 @@ impl ToolVendorWalk {
 
     /// The hop walk arrived: the trapdoor, or the stand when the walk already went underground.
     fn after_hop_walk(&mut self, host: &mut dyn Host) -> Transition {
-        // The walk may already have pathed underground; go straight to the stand.
         if here().is_some_and(|here| here.z > UNDERGROUND_Z) {
             self.logs.push_back(
                 "acquire: already underground after hop walk — skipping trapdoor".into(),
@@ -440,7 +436,6 @@ impl ToolVendorWalk {
         if self.trap.is_some() {
             return self.begin_clicks(host);
         }
-        // Close in one more step on the hop pin, then re-query.
         let Some(from) = self.hop.as_ref().map(|hop| hop.from) else {
             return self.walk_to_stand(host);
         };
@@ -480,7 +475,6 @@ impl ToolVendorWalk {
         let name = trap.name.as_deref().unwrap_or(&hop.loc);
         self.logs
             .push_back(format!("acquire: {} {name}{retry}", self.op));
-        // `Loc.interact(op)` sends nothing when the posted loc does not offer the op.
         let offered = trap
             .present_ops()
             .any(|have| have.to_lowercase() == self.op.to_lowercase());
@@ -509,7 +503,6 @@ impl ToolVendorWalk {
             self.phase = Phase::Entering { ticks_left };
             return Transition::Wait;
         }
-        // Not entered: `trap = findHop() ?? trap`, then the next click, if any.
         self.try_hop += 1;
         if self.try_hop >= HOP_TRIES {
             return self.after_clicks(host);

@@ -73,24 +73,6 @@ fn queue_start_stage_step(name: &'static str, varp: &'static str, witness: &'sta
         },
     }
 }
-// Q2 route threshold: the Sheep and Rune legs cross bearded dark wizards
-// (vislevel 20, huntmode `ranged`) and young dark wizards (vislevel 7,
-// huntmode `ranged`). Engine `Npc.huntPlayers` skips a player whose combat
-// exceeds twice the hunter's vislevel (`Npc.ts`, `check_nottoostrong =
-// outside_wilderness` in `all.hunt [ranged]`), so the bearded wizard stays
-// passive only at combat 41+, the young at 15+, and Aubury's Mugger
-// (vislevel 6, `cowardly`) at 13+. Sheep and Rune therefore stage the
-// tested combat-41 minimum from the minme fresh base (all stats 1,
-// Hitpoints 10 — `ClientCheatHandler.ts` `minme`) and hold Start until the
-// posted stats prove it. "Minimum" is the combat threshold, not
-// individually minimal skills: Attack/Strength/Defence 40 follows the
-// existing combat-prep precedent (`combat.rs` `COMBAT_ATTACK_LEVEL`), and
-// Hitpoints 20 keeps the total at exactly 41 while adding a survivability
-// margin. This covers only the passive-threshold route hazard: Draynor
-// jail guards (vislevel 26, huntmode `aggressive_melee`,
-// `check_nottoostrong = off`) hunt at any combat level and remain a route
-// hazard until nav zones land. Romeo & Juliet stays at the fresh base —
-// no hunter reaches its stands — and is the unchanged baseline.
 const S2_ATTACK_STAT_ID: i32 = 0;
 const S2_DEFENCE_STAT_ID: i32 = 1;
 const S2_STRENGTH_STAT_ID: i32 = 2;
@@ -114,8 +96,6 @@ fn s2_reset_step() -> Step {
             }),
         },
         wait: Wait {
-            // Posted Defence back at base 1 before any seed lands. Fails
-            // closed while a reused account still carries a staged profile.
             arm: Proof::StatAtMost {
                 id: S2_DEFENCE_STAT_ID,
                 max: 1,
@@ -342,10 +322,6 @@ pub(crate) fn quester_sheep_scenario() -> Scenario {
         },
     );
     scenario.settings.script_settings_inject = Some(SHEEP_SETTINGS);
-    // Bearded-dark-wizard leg: reset, then the combat-41 profile whose
-    // observed guards hold Start until the posted stats prove combat 41.
-    // No wool or weapon seed: the Path shears, spins and hands in from
-    // zero, buying shears with the seeded coins when none are banked.
     stage_s2_safe_stats(&mut scenario, s2_combat_profile_steps());
     scenario
 }
@@ -367,10 +343,6 @@ pub(crate) fn quester_rune_mysteries_scenario() -> Scenario {
     );
     scenario.settings.script_settings_inject = Some(RUNE_MYSTERIES_SETTINGS);
     scenario.settings.deadline = RUNE_MYST_DEADLINE;
-    // Same bearded-dark-wizard leg as Sheep: reset, then the combat-41
-    // profile whose observed guards hold Start until the posted stats prove
-    // combat 41. The stand is the Path's own `start-duke` anchor
-    // (paths/289/runemysteries.json, upstairs level 1).
     stage_s2_safe_stats(&mut scenario, s2_combat_profile_steps());
     scenario
 }
@@ -389,8 +361,6 @@ pub(crate) fn quester_romeo_and_juliet_scenario() -> Scenario {
         },
     );
     scenario.settings.script_settings_inject = Some(ROMEO_AND_JULIET_SETTINGS);
-    // Unchanged baseline: no hunter reaches its stands, so the fresh base
-    // (Tier A, passive 3) is the safe profile — reset, no raise.
     stage_s2_safe_stats(&mut scenario, Vec::new());
     scenario
 }
@@ -412,8 +382,6 @@ pub(crate) fn quester_queue_scenario() -> Scenario {
         queue_start_stage_step("reset Imp Catcher stage to 0", "imp", "get imp: 0"),
     ]);
     steps.push(quester_travel_coins_step());
-    // Each bead drops on only 5/128 Imp kills (content drop tables/scripts/imp.rs2).
-    // This queue cell proves quest scheduling, not a random combat-loot outcome.
     for (alias, id) in [
         ("black_bead", 1474),
         ("red_bead", 1470),

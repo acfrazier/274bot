@@ -10,19 +10,16 @@ use super::{Attacker, RandomEventCell, Trigger, Verdict, MAX_SENDS, MAX_TRACE};
 pub struct RandomEventEpisode {
     pub(super) cell: RandomEventCell,
     pub(super) baseline: Option<Frame>,
-    // Trigger.
     pub(super) sends: u32,
     pub(super) send_tick: Option<u32>,
     pub(super) send_seq: i32,
     pub(super) acked: bool,
-    // Ticks.
     pub(super) last: Option<Frame>,
     pub(super) onset: Option<u32>,
     pub(super) hold_rise: Option<u32>,
     pub(super) hold_fall: Option<u32>,
     pub(super) hold_ticks: u32,
     pub(super) min_hp: Option<i32>,
-    // Evade.
     pub(super) attacker: Option<Attacker>,
     pub(super) first_target: Option<u32>,
     pub(super) max_distance: i32,
@@ -51,7 +48,6 @@ pub struct RandomEventEpisode {
     pub(super) npc_seen: Option<u32>,
     pub(super) absent_ticks: u32,
     pub(super) npc_gone: Option<u32>,
-    // Items and traps.
     pub(super) item_seen: Option<u32>,
     pub(super) item_cleared: Option<u32>,
     /// The first observed frame proving the seeded box stayed script-owned.
@@ -64,7 +60,6 @@ pub struct RandomEventEpisode {
     pub(super) trap_entered: Option<u32>,
     pub(super) trap_left: Option<u32>,
     pub(super) trap_hold: bool,
-    // Outcome.
     pub(super) resolved: Option<(u32, i32)>,
     pub(super) resumed: Option<u32>,
     pub(super) trace: Vec<Value>,

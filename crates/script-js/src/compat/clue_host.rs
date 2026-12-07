@@ -138,7 +138,6 @@ impl EchoPages<'_> {
                 level: row.level,
             }),
             actions: Actions::Interned(row.actions.as_ref()),
-            // The isolate scene's loc page carries no approach projection.
             can_operate_here: None,
         }
     }
@@ -286,7 +285,6 @@ impl Pages for EchoPages<'_> {
             id: booth.id,
             name: booth.name.as_deref(),
             action: booth.op.as_deref(),
-            // The isolate scene's booth page carries no approach projection.
             approach_present: false,
             approach: None,
         })
@@ -326,8 +324,6 @@ impl Pages for EchoPages<'_> {
     fn for_each_held(&self, f: &mut dyn FnMut(i32, i32) -> ControlFlow<()>) {
         if let Some(rows) = self.input.get("held").and_then(Value::as_array) {
             for row in rows {
-                // A missing, non-array, or malformed entry is skipped the same
-                // way a row that is not an `i32` pair cannot be held.
                 let Some(pair) = row.as_array() else {
                     continue;
                 };
@@ -552,8 +548,6 @@ impl Pages for EchoPages<'_> {
             .and_then(Value::as_array)
         {
             for row in rows {
-                // A row without a posted slot or id is not a piece this page
-                // carries: it is skipped, never guessed at.
                 let (Some(slot), Some(id)) = (
                     row.get("slot").and_then(i32_of),
                     row.get("id").and_then(i32_of),

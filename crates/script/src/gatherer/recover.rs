@@ -55,10 +55,6 @@ impl Gatherer {
         }
     }
 
-    // Keep recovery's prepared-food bite separate so an unmet need cannot stop its supply trip.
-    // The bite rule is the shared one (`policy::eats_food`); only its trigger
-    // is the Gatherer's own: the user's `eatBelow` is the caller floor. Post-death
-    // recovery sees no threats, so the danger is zero and the floor is the line.
     pub(super) fn begin_recovery_eat(&mut self, tick: &mut NativeTick<'_>) -> bool {
         let Some(food) = &self.prepared.supply.food else {
             return false;
@@ -150,8 +146,6 @@ impl Gatherer {
             .respawn_settle
             .is_some_and(|until| tick.cx.evidence().tick >= until)
         {
-            // observe_death has examined every eligible frame, including
-            // this one: retain its current watermark, never a fresh latch.
             self.advance_recovery(RecoveryState::Pending { step: 2 }, tick);
         } else if self.respawn_settle.is_none() && tick.cx.active_now() >= deadline {
             self.fail(
@@ -220,8 +214,6 @@ impl Gatherer {
             .bank_session()
             .is_some_and(|session| session.value.open)
         {
-            // Recreation can observe a completed withdrawal before
-            // the previous instance closed its bank modal.
             self.scratch.needs = Some(Arc::from([]));
             self.advance_trip(TripStep::Supply {
                 return_to_work: false,
@@ -243,8 +235,6 @@ impl Gatherer {
             return;
         }
         self.recovery_reprovisions += 1;
-        // A supply deficit re-observed at validation retries the
-        // same shared supply sequence, not a normal return trip.
         self.advance_recovery(RecoveryState::Pending { step: 3 }, tick);
     }
 

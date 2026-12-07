@@ -637,9 +637,6 @@ impl TickCycle {
         reason: CycleReason,
         tick: u64,
     ) {
-        // The roll can arrive before a recovery Act's receipt. Keep the
-        // existing pending-owner and emission rules, but never certify that
-        // continuing cycle as if its original terminal row had been proved.
         let (verdict, reason) = if matches!(verdict, Verdict::Verified | Verdict::Unobserved)
             && self.spec.shape == Shape::Continuing
             && matches!(self.phase, Phase::Armed { act: ActState::Owed(obligation), .. }

@@ -354,8 +354,6 @@ fn npc_hop_live_boat_routes() {
         |s| s.ingame() && s.attached() && s.scene_state() == 2 && s.tile().is_some(),
     );
 
-    // Three independent fresh-arrival proofs consume one shared 200-coin
-    // grant: Port Sarim -> Musa, Musa -> Port Sarim, Brimhaven -> Ardougne.
     tele_to(&mut client, &mut snapshot, &mut pump, PORT_SARIM_DOCK);
     give_coins(&mut client, &mut snapshot, &mut pump);
     follow_boat(

@@ -469,7 +469,5 @@ where
 {
     let left_row = &rows[usize::from(rows_by_slot[usize::from(left_slot)])];
     let right_row = &rows[usize::from(rows_by_slot[usize::from(right_slot)])];
-    compare_rows(left_row, right_row, overrides)
-        // JavaScript's array sort is stable; slot order preserves that for equal keys.
-        .then_with(|| left_slot.cmp(&right_slot))
+    compare_rows(left_row, right_row, overrides).then_with(|| left_slot.cmp(&right_slot))
 }

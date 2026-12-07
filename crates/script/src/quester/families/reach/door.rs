@@ -75,16 +75,12 @@ impl Reach {
         if api::query::door_is_open(door.actions.iter().flatten().map(String::as_str)) {
             return self.walk_to_target(cx);
         }
-        // The capability's verdict decides (`Target::operable`): a straight wall
-        // the engine models is operated only from the sides its wall rule
-        // accepts, so a tile on the refused side stays refused however near.
         if !Target::loc(door).operable(snapshot) {
             return Err(ActionError::Failed(Arc::from(
                 "door approach not reachable",
             )));
         }
         let op = door_open_op(door)?;
-        // The door is now operable from here: the walk through it is a new one.
         self.recovery = None;
         cx.emit(InteractReq::Loc {
             x: tile.x,
@@ -107,9 +103,6 @@ impl Reach {
             .map(|(_, tile)| tile)
             .or_else(|| self.fallback_target(cx));
         let target = target.ok_or_else(|| ActionError::Failed(Arc::from("no reach target")))?;
-        // A clicked loc only gets footprint intent when the shared approach
-        // model recognizes it. Doors and other non-footprint locs retain the
-        // tile-anchor fallback instead of waiting for a footprint that cannot exist.
         let loc_id = clicked.and_then(|(id, tile)| clicked_loc_walk_id(cx, id, tile));
         self.walk_to(target, loc_id, cx)
     }

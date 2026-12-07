@@ -39,8 +39,6 @@ impl Shared {
         } else {
             db.hydrate().map(Some)
         };
-        // The lease rows of a version the store does not hold are built here,
-        // with no service lock held; the swap below only moves them.
         let read = self.adopt_durable_option(read);
         let mut state = self.state.lock();
         match read {
@@ -113,9 +111,6 @@ impl Shared {
         if self.preferences_test_fault(&key, queued) {
             return None;
         }
-        // Work selected before the shutdown bound that has not begun its
-        // transaction when the bound passes is cancelled; its terminal is
-        // already out.
         if self.state.lock().abandoned {
             self.finish(
                 &key,

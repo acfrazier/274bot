@@ -111,9 +111,6 @@ fn bake_transport_phase(
     idx: &dyn Fn(WorldTile) -> Option<usize>,
     started: &Instant,
 ) -> Result<TransportPhase, PackError> {
-    // Condensed components condense movement and unconditional transport arcs
-    // together (contract "Graph payload"): a one-way step between two movement
-    // components is a directed arc of the condensed level too.
     let mut joins = joins::join_phase(
         collision,
         graph,
@@ -181,12 +178,8 @@ fn bake_atlas_inner(
     let movement = bake_movement_phase(collision, n, &at, &idx, &started)?;
     let transport = bake_transport_phase(collision, graph, &movement, &idx, &started)?;
 
-    // Templates name base components (`landing_base`, `source_base`), as the
-    // contract's tables do. Consumers map them through the base-to-condensed
-    // table.
     let teleports = joins::teleport_templates(graph, &movement.labels, &idx);
 
-    // Each essence-mine portal is a session source (see `portal_sources`).
     let sessions = joins::essence_sessions(&movement.labels, &idx)?;
 
     eprintln!(
@@ -230,8 +223,6 @@ fn bake_atlas_inner(
             stands,
         },
     )?;
-    // The reader refuses an atlas that breaks these invariants, so the baker
-    // refuses to publish one.
     atlas.validate(collision, &compact)?;
     Ok(atlas)
 }

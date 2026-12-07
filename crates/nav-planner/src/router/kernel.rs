@@ -298,8 +298,6 @@ pub(crate) fn relax_packed<'table, 'heap, 'pending, B: Budget>(
         action,
         action_index,
     } = candidate;
-    // The pinned compiler weakens an async-fn attribute to an inline hint.
-    // Put the attribute on the poll body to retain forced inlining.
     #[inline(always)]
     async move {
         let mut run = RelaxRun {
@@ -355,8 +353,6 @@ async fn relax_packed_lookup<B: Budget>(
     balance: u32,
 ) -> Result<PackedLookup, SearchStop> {
     let lookup = loop {
-        // Legacy searches do not construct and poll a lookup future per edge.
-        // Cooperative searches retain their collision-by-collision suspension.
         let result = if SYNCHRONOUS_WORK.get() {
             run.table.locate_for_insert(key.tile(), balance)
         } else {

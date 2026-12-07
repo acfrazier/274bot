@@ -86,8 +86,6 @@ pub(crate) fn analyze_with_sources(
         )
         .into());
     }
-    // A compat card with an unresolved import keeps its classification above
-    // (its card is listed as unloadable).
     if let Some(error) = graph.unresolved() {
         return Err(error.clone().into());
     }

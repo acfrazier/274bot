@@ -277,9 +277,6 @@ fn frame(
                 if !api::interact::logout(client, &ifaces) {
                     return Err("tutorial logout interface unavailable".into());
                 }
-                // The fixture's own logout consumed the login. Post a real one-shot
-                // Login before waiting for the new session; an unlatched slot with
-                // auto-login would also reconnect by itself.
                 arm.arm_explicit_login();
                 state.step = 3;
             }
@@ -291,10 +288,6 @@ fn frame(
             {
                 state.step = 4;
             }
-            // The first session's character-design close can queue
-            // `tutorial = 1` after the early proof (content tutorial.rs2), and
-            // weapon combat tabs update only past the tutorial
-            // (appearance.rs2 update_all). Seed and prove it in this session.
             4 => {
                 send(client, "setvar tutorial 1000")?;
                 state.chat_mark = snapshot
@@ -507,8 +500,6 @@ fn start_cell(
     let observed = Arc::new(Mutex::new(Observed::default()));
     let frame_observed = Arc::clone(&observed);
     let frame_account = account.clone();
-    // The fixture relogs a scriptless bot before its script starts, so it
-    // owns the arm that posts the operator Login after its own logout.
     let arm = SlotArm::new(uid, true);
     let frame_arm = Arc::clone(&arm);
     let play = run_with_template(
@@ -777,7 +768,6 @@ fn live_api_combat_pause_mid_fight_settles_interrupted_and_clears_only_the_bot_p
         |play, account, _| {
             play.script_pause(account);
             let paused = play.script_state(account);
-            // Four game ticks paused: a Pause settles only after Resume.
             thread::sleep(Duration::from_millis(2_400));
             let mut ignored_phases = Vec::new();
             let while_paused = poll_luau_outcome(play, account, &mut ignored_phases)
@@ -906,13 +896,6 @@ fn live_api_combat_manual_movement_mid_fight_settles_interrupted_user_input() {
         1,
         "the bot's raise was on at the step"
     );
-    // The accepted seat contract settles a manual combat takeover as
-    // `Aborted(UserInput)` (`ARCH-CONTRACT/synthesis/28-seat-sg.md:44`,
-    // "Manual combat takeover"), and §25 exposes that locally as
-    // `{aborted, user-input}` (`25-seat-r5.md:411,417`, where `UserInput`
-    // names only the Combat session itself). `434376ff05` integrated that
-    // bounded seat, so the seat's revocation, not the internal combat end
-    // `Interrupted(UserInput)`, is what the public promise carries.
     assert_eq!(outcome["kind"], "aborted", "{outcome}");
     assert_eq!(outcome["reason"], "user-input", "{outcome}");
     assert_eq!(
@@ -1003,10 +986,7 @@ fn live_api_combat_raises_and_clears_its_prayer_keeps_the_users_and_eats() {
             "setstat prayer 43".into(),
             "setstat hitpoints 10".into(),
             "give shrimp 5".into(),
-            // The user's own prayer, on before the session starts.
             "setvar prayer0 1".into(),
-            // Low HP so the shared policy's emergency line makes the bot eat
-            // as soon as the cow fights back.
             "~stat_drain hitpoints 8 0".into(),
         ],
         vec![protect, THICK_SKIN_VARP],
@@ -1144,8 +1124,6 @@ fn live_api_combat_ranged_unready_tutorial_aborts_with_readiness_reason() {
             "setstat hitpoints 20".into(),
             format!("give {bow} 1"),
             format!("give {ammo} 200"),
-            // Leave the final session below the content's weapon-tab update
-            // threshold, reproducing the intentionally unready fixture.
             "setvar tutorial 1".into(),
             "getvar tutorial".into(),
         ],
@@ -1440,8 +1418,6 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
                     .any(|item| item.def.id == SHRIMP_ID)
         },
     );
-    // The protection and food facts are judged over every attempt, so a
-    // discarded attempt cannot hide a violation (seen_on is cumulative).
     let start = cell.snapshot();
     let mut zero = None;
     for (i, (x, z)) in CHICKEN_STANDS.iter().enumerate() {
@@ -1490,9 +1466,6 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
         protect,
     );
 
-    // The measured stop must see the cow as a threat before its own attack.
-    // A short fight makes a real cow retaliate. Stop that fight, then start
-    // the measured one while the cow is still on us.
     cell.seed_hitpoints(40, |_| true);
     let aggro_request = format!(
         "{{ target = {{ npc = 'Cow' }}, area = {COW_AREA}, meleeMode = 'aggressive', food = true, budgetTicks = 80 }}"
@@ -1513,9 +1486,6 @@ fn live_api_combat_native_lines_skip_zero_danger_and_hold_the_cow_food_line() {
     wait_until("aggro fight stopped", stop_deadline, || {
         cell.play.script_state(&cell.account) == script::RunState::Idle
     });
-    // A new machine counts a playing attack animation as its own swing, and
-    // auto-retaliate starts another in the gap. Turn retaliate off while the
-    // cow is still on us, wait for that swing to end, then drain and arm.
     cell.observed
         .lock()
         .expect("observed lock")

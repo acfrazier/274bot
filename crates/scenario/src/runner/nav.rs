@@ -28,8 +28,6 @@ impl ScenarioRunner {
     pub(super) fn capture_quest_evidence(&self) -> Option<nav_planner::quest_gates::QuestEvidence> {
         let catalog = self.quest_catalog.as_ref()?;
         let gens = self.snapshot.gens();
-        // This provider belongs only to this runner. Its freshness floor
-        // follows the runner's observed session and PlayerInfo generation.
         let stamp = api::quest_progress::EvidenceStamp {
             run: api::selected::RunKey {
                 slot: 0,
@@ -76,12 +74,6 @@ impl ScenarioRunner {
             z: hz,
             level: hl,
         };
-        // The live snapshot's facts gate the route: an edge the player
-        // cannot pay / has not earned is not relaxed, and a `state_is` row
-        // reads the snapshot's completed loc observations under the lease
-        // of the pack this route searches (§5.4). The traveller's
-        // latched essence-mine session lets a route from inside the mine
-        // use the exit portal's return hop to the entry wizard.
         let mut state = nav_planner::WorldState::from_snapshot(&self.snapshot)
             .with_map_members(self.map_members);
         state = match nav_planner::producer::lease(world) {
@@ -147,13 +139,6 @@ impl ScenarioRunner {
                 lp.map(|p| (p.route_x[0], p.route_z[0])), client.gens.player, self.snapshot.tick(),
             );
         }
-        // Exact dest: default close_enough=2 reports Arrived a tile or two
-        // short, the proof (exact tile) fails, and the next poll re-starts
-        // the original route — walker yo-yos back to the door. The packed
-        // teleport list rides along so a jewellery rub hop can answer the
-        // destination dialog's choice for its own landing. The options
-        // (and their `self.nav_world` borrow) drop inside the block, so
-        // the terminal-outcome path below can borrow `self` again.
         let outcome = {
             let mut options = TravelOptions {
                 close_enough: 0,
@@ -178,7 +163,6 @@ impl ScenarioRunner {
             eprintln!("[nav-runner] follow outcome={outcome:?}");
         }
         if let TravelOutcome::Arrived { .. } = outcome {
-            // Don't re-arm the original outside→door→dest legs next client cycle.
             self.route = None;
             self.route_quest_evidence = None;
             return;

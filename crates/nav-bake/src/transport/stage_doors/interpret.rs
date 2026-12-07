@@ -9,10 +9,6 @@ impl Eval<'_> {
             match self.stmt(stmt, env) {
                 Flow::Next => {}
                 Flow::Crossed(leaf, true) => return Flow::Crossed(leaf, true),
-                // The rest of this block still runs after the crossing: it
-                // may print or talk, never move the player or jump. A
-                // `return` ends the script there, once the calls its value
-                // makes have run.
                 Flow::Crossed(leaf, false) => {
                     for rest in &stmts[k + 1..] {
                         if !self.src.certified(rest)
@@ -39,18 +35,11 @@ impl Eval<'_> {
         }
         match stmt {
             Stmt::Block(body) => self.run(body, env),
-            // A returned value computed by a call is not modelled.
             Stmt::Return(calls) => return_flow(calls.is_empty()),
             Stmt::ReturnValue(_) => returned_value_flow(stmt),
-            // A branch that only prints or drops items cannot change the
-            // crossing, so its condition is not a requirement — provided
-            // nothing in it (the condition, an argument, an interpolation)
-            // calls anything but certified commands and procs.
             Stmt::If(arms, other) => self.run_if(arms, other, stmt, env),
             Stmt::Jump(name, args) => self.jump(name, args, env),
             Stmt::Def(var, value) => self.bind(var, value, env),
-            // A local rebinding keeps the path deterministic; a varp or
-            // any other write changes game state and is refused.
             Stmt::Assign(lhs, value) => self.rebind(lhs, value, env),
             Stmt::Call(name, args) => self.call_stmt(name, args, env),
             Stmt::While(..) | Stmt::Switch(..) | Stmt::Other(_) => Flow::Refused,
@@ -164,8 +153,6 @@ impl Eval<'_> {
             };
             inner.insert(param.clone(), v);
         }
-        // A jump never returns to its caller: the label's end ends the
-        // script.
         match self.run(&block.body, &mut inner) {
             Flow::Next => Flow::Return,
             Flow::Crossed(leaf, _) => Flow::Crossed(leaf, true),
@@ -203,7 +190,6 @@ impl Eval<'_> {
         if vals.get(spec.entering) != Some(&Val::Bool(stand == self.at)) {
             return None;
         }
-        // A proc handed the loc explicitly must be handed this loc.
         if let Some([ty, _shape, angle, coord]) = spec.loc_args {
             if vals.get(ty) != Some(&Val::Loc(LocRef::Itself))
                 || vals.get(angle) != Some(&Val::Int(self.angle))

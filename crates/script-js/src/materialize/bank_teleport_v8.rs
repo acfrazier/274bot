@@ -85,7 +85,6 @@ fn unlocked_op<'s>(
     match verdict {
         Err(reason) => Err(unavailable(scope, reason)),
         Ok(None) => Ok(v8::Boolean::new(scope, false).into()),
-        // `Skills.effective('magic')` throws while the stats page is not posted.
         Ok(Some(Err(MagicUnposted))) => Err(cb::not_impl(scope, "Skills.effective")),
         Ok(Some(Ok(open))) => Ok(v8::Boolean::new(scope, open).into()),
     }

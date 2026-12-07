@@ -73,8 +73,6 @@ impl StepIncoming {
         let mut alternatives = targets(&step.settle, true, cx)?;
         add_step_goals(&mut alternatives, step, cx)?;
         let fx = effects::for_step(step);
-        // Explicit engine receipts include stage-only rewards and multi-item
-        // receipts. Generic predicates retain their authored Any alternatives.
         add_effect_targets(&mut alternatives, &fx, cx)?;
         let consumed = consumed_items(&fx, cx)?;
         let repeated_output = resolve_repeated_output(fx.repeated_output, cx.selected)?;
@@ -150,9 +148,6 @@ impl<'a, 'c, 'd, P: Fn(i32) -> i32> BranchPeak<'a, 'c, 'd, P> {
         cx: &'a StepContext<'c, 'd>,
         planned: P,
     ) -> Self {
-        // Reissues do not consume partial ingredient sets. Traiborn is
-        // different: every offered bone is consumed, including partial
-        // deliveries remembered across dialogues.
         let repetitions = step.repetitions(branch, &planned, cx);
         let consumes = step.partial_inputs
             || step.consumed.iter().all(|item| {
@@ -174,8 +169,6 @@ impl<'a, 'c, 'd, P: Fn(i32) -> i32> BranchPeak<'a, 'c, 'd, P> {
 
     /// Pack occupancy after this branch's deletes and adds.
     fn peak(&self, inventory: &[ItemView], occupied: i32) -> i32 {
-        // Shabim grants darts before removing the key/prototype. The
-        // earlier receipt cannot borrow the slots those later deletes free.
         let early_peak = if self.step.ordered {
             occupied
                 .saturating_sub(self.freed(true))
@@ -282,8 +275,6 @@ fn add_step_goals(
     step: &StepDocument,
     cx: &CompileContext<'_>,
 ) -> Result<(), CompileError> {
-    // Ground Take has an incoming item even when settle only observes a
-    // stage/message. Finite family goals can be more precise than settle.
     let goal = step
         .args
         .get("until")
@@ -461,7 +452,6 @@ fn targets(
                     out.extend(branch);
                 }
             }
-            // An impossible/empty predicate does not promise an incoming item.
             if out.is_empty() {
                 out.push(vec![]);
             }

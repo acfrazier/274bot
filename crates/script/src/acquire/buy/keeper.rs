@@ -96,9 +96,6 @@ impl BuyMachine {
                     _ => decision,
                 }
             }
-            // A timeout is not proof that the server cannot path the player,
-            // and neither is a local route that is still closed after a walk.
-            // Send Trade to the keeper's current index instead of walking.
             Decision::Walk(_) | Decision::Failed(_) if self.trade_attempted && trades_left => {
                 Self::keeper(&self.request, self.keeper_index, cx).map_or(decision, Decision::Trade)
             }
@@ -179,11 +176,8 @@ impl BuyMachine {
             .opening_trade
             .is_some_and(|trade| trade.rejected(&facts));
         if reach_failure {
-            // A fresh server refusal is the evidence that justifies an approach.
             self.opening_trade = None;
         }
-        // Idle's ready path is not page adoption: only this opening Trade's
-        // response may make the page usable to the stage.
         facts.usable &= self.opening_trade.is_some();
         (facts, reach_failure)
     }

@@ -91,7 +91,6 @@ struct Approach {
 
 /// Named terminal failure for the empty-anchor wait.
 const NO_TARGET_FAILURE: &str = "no thieving target appeared at the anchor";
-// Selected game data maps the content's `hero` NPC to id 21 in supported revisions.
 const HERO_NPC_ID: i32 = 21;
 
 impl NativeMachine for Thieve {

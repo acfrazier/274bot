@@ -209,9 +209,6 @@ fn tick_kit_needs(needs: &mut Vec<Need>, prepared: &Prepared, stock: Stock<'_>) 
     let Some(kit) = &prepared.supply.tick_kit else {
         return;
     };
-    // The technique kit is optional: it is withdrawn only when the held
-    // and banked counts can complete it, so a missing half never blocks
-    // the run and never leaves a lone Knife or lone Logs in the pack.
     if !tick_kit_reachable(kit, stock) {
         return;
     }

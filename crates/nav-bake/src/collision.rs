@@ -124,14 +124,12 @@ pub fn bake_from_maps(
     loc_defs: &LocDefs,
     door_ids: &HashSet<i32>,
 ) -> Result<WorldCollision, crate::GenerationError> {
-    // Every mapsquare file, with its square coordinates.
     let mut squares = collect_map_files(maps_dir)?;
     if squares.is_empty() {
         return Err(PackError::BadLength("no m<x>_<z>.jm2 mapsquares found".into()).into());
     }
     squares.sort_unstable();
 
-    // Bounding box in tiles (the existing merge_squares geometry).
     let (min_x, min_z, max_x, max_z) = bbox_bounds(&squares);
     let (width, height) = ((max_x - min_x) as usize, (max_z - min_z) as usize);
     let plane_cells = width * height;
@@ -157,11 +155,6 @@ pub fn bake_from_maps(
         )?;
     }
 
-    // Tiles no mapsquare covers (bbox gaps, non-rectangular world) are
-    // blocked ground. Level 0 is the ground plane and is always blocked at
-    // the gaps; an upper plane is only blocked at the gaps when the bake
-    // actually stamped it — an unused plane stays empty (walkable) so gap
-    // fill never fabricates it into an "existing" level.
     let covered = mark_covered(&squares, min_x, min_z, width, plane_cells);
     fill_gaps(&mut flags, &covered, plane_cells);
 
@@ -352,9 +345,6 @@ fn stamp_square(
         )));
     }
 
-    // The client's `finishBuild` reads the LINK_BELOW bit from the level-1
-    // map flags (`mapl[1]`) for every level's BLOCK tiles, so the MAP pass
-    // is two-stage: collect the rows, then stamp with the corrected level.
     let link_below = build_link_below(&map_rows);
     let ctx = LocContext {
         link_below: &link_below,
@@ -460,8 +450,6 @@ fn stamp_map_rows(
         if f & 1 == 0 {
             continue;
         }
-        // Client `finishBuild` (TS 76-90): a BLOCK tile blocks its
-        // LINK_BELOW-corrected plane; `true_level < 0` is never stamped.
         if let Some(true_level) = game_plane(level, link_below.contains(&(x, z))) {
             set_at(
                 flags,
@@ -487,38 +475,25 @@ fn stamp_loc(
     ctx: LocContext<'_>,
     place: LocPlace,
 ) {
-    // Client `loadLocations` (ClientBuild.ts): a loc whose tile has
-    // LINK_BELOW on the level-1 map flags is placed on `level - 1`;
-    // `level - 1 < 0` drops the loc entirely (no collision plane).
     let Some(true_level) = game_plane(place.level, ctx.link_below.contains(&(place.x, place.z)))
     else {
         return;
     };
-    // Local (origin-relative) tile coords; wall stamps may reach into
-    // neighbouring squares of the same bbox.
     let pos = Place {
         x: square.x * SQUARE as i32 + place.x as i32 - bbox.min_x,
         z: square.z * SQUARE as i32 + place.z as i32 - bbox.min_z,
         level: true_level,
     };
     let def = ctx.loc_defs.loc(place.loc_id);
-    // Unknown loc ids default to blocking, as the walk-byte bake did.
     let blocking = LocBlocking {
         def,
         blockwalk: def.is_none_or(|d| d.block_walk),
         blockrange: def.is_none_or(|d| d.block_range),
     };
-    // Openable wall doors are stamped blocked-when-closed, even though
-    // the door-edge extraction is the transport task's. Everything
-    // stamps its own (LINK_BELOW-corrected) level plane, never a
-    // level-0 squash.
     if ctx.door_ids.contains(&place.loc_id) && place.shape == LocShape::WALL_STRAIGHT {
         add_wall(grid, pos, place.shape, place.angle, blocking.blockrange);
         return;
     }
-    // The client `addLoc` collision table (build.rs): ground decor
-    // uses `block_ground`, centrepieces/roofs/wall-diagonal use
-    // `add_loc`, walls use `add_wall`, wall decor carries nothing.
     stamp_loc_shape(grid, pos, place, blocking);
 }
 
@@ -532,8 +507,6 @@ fn stamp_loc_shape(grid: Grid<'_>, pos: Place, place: LocPlace, blocking: LocBlo
     } = grid;
     match place.shape {
         LocShape::GROUND_DECOR => {
-            // The client's `block_ground` (WR_GRND) is what blocks
-            // walk on a blockwalk, active ground decor.
             if blocking.blockwalk && blocking.def.is_some_and(|d| d.active) {
                 set_at(flags, width, height, pos, CollisionFlag::WR_GRND as u32);
             }
@@ -576,7 +549,6 @@ fn stamp_loc_shape(grid: Grid<'_>, pos: Place, place: LocPlace, blocking: LocBlo
                 blocking.blockrange,
             );
         }
-        // Wall decor (4..=8) and unknown shapes carry no collision.
         _ => {}
     }
 }

@@ -145,8 +145,6 @@ impl WalkContract {
         if radius > 1 {
             return Err("walk radius above 1 has no arrival contract");
         }
-        // A stun or freeze walktrigger comes only with combat or a thieving
-        // failure; an actor already in combat has no closed walk family.
         if snapshot
             .local_player()
             .is_none_or(|player| player.player.actor.in_combat)

@@ -286,8 +286,6 @@ fn flood_route(view: &ReachQueryView, mut tile: WorldTile, mut rank: u16) -> Opt
                 (from_rank < rank && view.can_step(from, tile)).then_some((from_rank, from))
             })
             .min_by_key(|(from_rank, _)| *from_rank)?;
-        // The chain runs from the end back to the start: a step that does not
-        // go the way of the one after it is a corner.
         let step = (tile.x - parent.x, tile.z - parent.z);
         if heading.is_some_and(|heading| heading != step) {
             waypoints += 1;

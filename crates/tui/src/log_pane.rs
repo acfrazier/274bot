@@ -89,7 +89,6 @@ impl LogPaneState {
         let paused = !self.view.follow();
         let added = self.scope.refresh(&mut self.view, focused, paused);
         if paused {
-            // Keep a paused view on the rows it shows.
             self.scroll = (self.scroll + added).min(self.view.len().saturating_sub(1));
         }
         if let Some(result) = self.save.finished() {
@@ -426,9 +425,7 @@ impl Widget for LogPane<'_> {
         let dim = Style::default().fg(Color::DarkGray);
         let accent = Style::default().fg(Color::Yellow);
         let right = inner.x + inner.width;
-        // Header: scope, level, source, follow and stderr-drop count.
         self.header_line(buf, right, inner, accent, dim);
-        // Search line.
         let x = search_line(buf, right, inner, state, accent, dim);
         if let Some(status) = &state.status {
             let mut sx = x.saturating_add(2).max(inner.x + inner.width / 2);

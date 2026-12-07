@@ -85,8 +85,6 @@ impl MapCommand {
 
     pub(crate) fn resolve_manual_danger(&mut self, globals: WalkGlobals) -> DangerDecision {
         let decision = globals.manual_decision(self.danger_override);
-        // Only an explicit named subset is independent of the globals. The
-        // frontends' all/none projection must agree with the admitted decision.
         if self.options.zones.is_all() || self.options.zones == nav_planner::zones::ZoneExempt::NONE
         {
             self.options.zones = decision.zones();
@@ -185,8 +183,6 @@ impl MapCommand {
             result => result,
         };
         if result.is_err() {
-            // Diagnose a legal item-gated route before an all-exempt zone
-            // detour: a cheaper unsafe walk must not hide an unpaid fare.
             if let Some(err) = self.unpaid_fare_error(world, state) {
                 return Err(err);
             }

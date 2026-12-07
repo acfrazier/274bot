@@ -275,8 +275,6 @@ impl CompatWalkBot for NavBot {
         };
         options.allow_teleports = script::native::WalkBit::from(Some(key.2));
         options.allow_wilderness = script::native::WalkBit::from(Some(key.3));
-        // Only a permission is carried: any all-zone grant (the override or a
-        // request) is `Allow`, and the decision re-derives which one it was.
         options.allow_danger_zones = if admission.grants != ZoneExempt::NONE {
             script::native::WalkBit::Allow
         } else {

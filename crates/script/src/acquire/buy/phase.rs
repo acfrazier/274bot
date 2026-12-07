@@ -39,8 +39,6 @@ fn close_step(wait: &mut CloseWait, cx: &mut ActionContext<'_>) -> Poll<Result<u
     }
     let closed = wait.observe(closes, cx.evidence().tick)?;
     if closed && open {
-        // A close-plus-open frame did not leave the old page
-        // absent. A raw count cannot bypass that condition.
         wait.observe(wait.closes_at, cx.evidence().tick)?;
     }
     if !closed || open {
@@ -116,9 +114,6 @@ impl BuyMachine {
                 .into_iter()
                 .all(|root| root == -1);
                 if local_absent {
-                    // Trade itself calls clearPendingAction -> closeModal
-                    // on the server. A foreign replacement modal must first
-                    // take our CloseModal path, just like the shop page.
                     self.open = OpenCore::default();
                     self.trade_attempted = false;
                     self.refusal_walked = false;

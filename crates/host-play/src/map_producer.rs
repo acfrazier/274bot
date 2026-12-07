@@ -41,12 +41,7 @@ pub fn map_artifact_policies() -> Result<(Digest, Digest), MapCacheError> {
 
 impl MapBakeProducer for NativeMapProducer {
     fn charge(&self, request: &BakeRequest) -> Result<api::work::WorkCharge, MapCacheError> {
-        // CatalogueCursor::work_charge always includes the cold game_data
-        // initializer peak; the immutable process-static owner is measured
-        // separately by the release harness.
         let input = request.client_input()?;
-        // Each `work_charge` counts its own cursor. The boxed wrapper adds
-        // only the fields it holds beside that cursor.
         let (charge, wrapper_bytes) = match request.artifact() {
             ArtifactKind::Catalogue => (
                 CatalogueCursor::work_charge(input).map_err(MapCacheError::Map)?,
@@ -93,8 +88,6 @@ impl MapBakeProducer for NativeMapProducer {
     }
 }
 
-// The trait-object Box is the only allocation of each cursor, and it holds
-// only the cursor type of its artifact.
 struct NativeCatalogueCursor {
     cursor: CatalogueCursor,
     output: Option<ClientPois>,
@@ -104,8 +97,6 @@ struct NativeImageCursor(ImageBakeCursor);
 
 impl MapBakeCursor for NativeCatalogueCursor {
     fn plan(&self) -> Option<BakePlan> {
-        // Input work does not touch cache output. Hand the writer to the
-        // host only after the owned result is ready for persistence.
         self.output.as_ref().map(|_| BakePlan {
             planned_units: 1,
             stage: BakeStage::Catalogue,

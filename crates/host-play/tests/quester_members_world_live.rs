@@ -135,10 +135,6 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
                 .iter()
                 .any(|line| line.contains("step start skipped: "));
             let selected_start = text(status, "step_id") == Some("start");
-            // A skipped step stays the reported step id, so the skip line,
-            // not the step id, decides the positive cell. The negative cell
-            // must see the step running and then keep seeing no skip line
-            // for a dwell of observations.
             let done = if skip_expected {
                 skipped
             } else if selected_start && !skipped {
@@ -173,8 +169,6 @@ fn cell(label: &str, guard: Value, expect_skip: bool) {
     );
     registry::set_source(before);
     let receipt = result.expect("members_world cell must observe the expected outcome");
-    // A members world only admits a members account; a free-to-play world
-    // may still send either flag, so only the members direction is asserted.
     if engine_says_members {
         assert_eq!(
             receipt["family_receipt"]["server_account_members_flag_update_pid"],

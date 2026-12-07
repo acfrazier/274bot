@@ -34,10 +34,6 @@ pub(super) fn drive_in_pass(
     snapshot: bool,
 ) -> Option<Outcome> {
     if row.rebaseline_on_resume {
-        // Pause and reconnect holds produce no runnable observations. Refresh
-        // on the first eligible resumed step, after its Running snapshot.
-        // An actual post-hold takeover (including its early atomic notice)
-        // must never be absorbed into the carried operation's baseline.
         if !SESSION_HELD.with(Cell::get)
             && HOST.with(|host| host.borrow().takeover_seq()) <= row.intent_baseline
         {
@@ -66,8 +62,6 @@ pub(super) fn drive_inner(
         if row.calls == CALLS_PER_TICK {
             return None;
         }
-        // A pass that steps a row has read what a seat page left for it. A
-        // row that the callback budget halts was not stepped and keeps it.
         row.seat_changed = false;
         #[cfg(feature = "test-hooks")]
         TEST_STEPS.with(|steps| *steps.borrow_mut().entry(row.handle).or_insert(0) += 1);
@@ -100,8 +94,6 @@ fn take_turn(row: &mut Row, js: &mut impl Js, at: &mut usize, snapshot: bool) ->
         ending: None,
         callback_path: None,
     };
-    // Callback continuations belong to the same pass: a snapshot-only
-    // pass must not fall back to the normal tick step after a JS call.
     let step = if snapshot {
         row.machine.snapshot_step(&mut cx)
     } else {
@@ -109,13 +101,9 @@ fn take_turn(row: &mut Row, js: &mut impl Js, at: &mut usize, snapshot: bool) ->
     };
     let callback_path = cx.callback_path.take();
     let asked = cx.asks > 0;
-    // An ask that failed ends the row whatever the step returned; the
-    // ops of that step are dropped with it.
     if let Some(ending) = cx.ending.take() {
         return Turn::Finish(Some(ended_by_ask(row, ending, *at)));
     }
-    // An ask started a newer row of this exclusive family: that row
-    // owns the tick, so this step's decision and ops are dropped.
     if asked && HOST.with(|host| host.borrow().superseded(row)) {
         place_release(row, *at);
         row.machine.abort(AbortReason::Superseded);
@@ -184,7 +172,6 @@ fn call_turn(
             row.pending = Some(pending);
             set_native_phase(row, native::NativePhase::Waiting);
         }
-        // A frozen synchronous call sees the promise object.
         Called::Pending(_) => {
             row.reply = Some(Reply::Value(Value::Object(Default::default())));
             set_native_phase(row, native::NativePhase::Working);
@@ -195,8 +182,6 @@ fn call_turn(
             return Turn::Finish(Some(Outcome::Aborted(AbortReason::Terminated)));
         }
     }
-    // Local exclusivity still supersedes in the callback turn;
-    // native replacement waits for the seat's projected admission.
     if row.native_kind.is_none() && HOST.with(|host| host.borrow().superseded(row)) {
         row.machine.abort(AbortReason::Superseded);
         return Turn::Finish(Some(Outcome::Aborted(AbortReason::Superseded)));

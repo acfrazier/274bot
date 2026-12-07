@@ -296,7 +296,6 @@ fn check_envelope_words(envelope: &ThreatEnvelope) -> Result<(), PackError> {
 }
 
 pub(super) fn write_table(out: &mut Vec<u8>, table: Option<&ZoneTable>) -> Result<(), PackError> {
-    // `encode` preflights the complete table with `wire_size` before writing.
     let Some(table) = table else {
         for _ in 0..5 {
             out.extend_from_slice(&0u32.to_le_bytes());
@@ -352,8 +351,6 @@ fn write_zone_row(out: &mut Vec<u8>, table: &ZoneTable, zone: &Zone) -> Result<(
         out.push(0);
         out.extend_from_slice(&zone.spawn_x.to_le_bytes());
         out.extend_from_slice(&zone.spawn_z.to_le_bytes());
-        // Shaped rows reinterpret r as the east extent; the shape row
-        // carries its independent north extent.
         out.push(east_extent);
         out.push(zone.level);
         out.push(zone.class as u8);

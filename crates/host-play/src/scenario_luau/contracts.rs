@@ -18,7 +18,6 @@ pub(super) const R377_SC01_CONTENT: &str = "0ed5f39138f3064e5a76af5c9f42db555441
 pub(super) const R289_ENGINE: &str = "574f10f493cf39ffcc70a9b2f9a7b12b11d914e8";
 pub(super) const R289_CONTENT: &str = "a60809082bc9f8fbdaa00c7b1a1d3fd6134c18fe";
 
-// R289 content `pack/obj.pack:527` (bones), `pack/loc.pack:2214` (bankbooth).
 const R289_BONES: i32 = 526;
 const R289_BANK_BOOTH: i32 = 2213;
 
@@ -125,7 +124,6 @@ struct Ids {
     goblin_cave_entrance: i32,
 }
 
-// canon content `pack/obj.pack:591,4523,4525,4538,4540,5014,5015`, `pack/loc.pack:5948`.
 const CANON_IDS: Ids = Ids {
     tinderbox: 590,
     oil_lamp_unlit: 4522,
@@ -175,7 +173,6 @@ const SILENT_GUARD_CITATIONS: &[&str] = &[
     "engine 15301127e60f Player.ts:2297-2302,2328-2344: protected/delayed access can refuse silently before execution",
 ];
 
-// Revision-289 citations are `file:line` at R289_ENGINE / R289_CONTENT.
 const R289_BURY_CITATIONS: &[&str] = &[
     "engine OpHeldHandler.ts:16-19,40-43,65-68: a delayed player or a missing slot item is refused silently; else [opheld1,_bones] executes at once",
     "content scripts/skill_prayer/configs/bones.obj:1-12: bones (pack/obj.pack:527 id 526) have iop1 Bury and category bones",

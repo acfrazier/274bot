@@ -91,9 +91,6 @@ impl FilePreparation {
             .len()
             .checked_add(128)
             .ok_or_else(|| LuauLoadFailure::read(&self.path, "preparation input is too large"))?;
-        // The source is capped before parsing. Reserve for the parser's
-        // nested table vectors (including spare capacity), projected settings
-        // and erased source, without statting the file on the frame thread.
         let limit = script_luau::manifest::SOURCE_LIMIT_BYTES;
         let input = PreparationInput::new(1, input_bytes, 256 * limit, 64 * limit)
             .map_err(|error| LuauLoadFailure::read(&self.path, error))?;

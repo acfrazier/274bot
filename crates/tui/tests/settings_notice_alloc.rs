@@ -159,8 +159,6 @@ fn a_pending_or_failed_setting_adds_no_allocation_to_a_drawn_frame() {
     ];
     for (w, h) in [(80, 24), (120, 40)] {
         let area = Rect::new(0, 0, w, h);
-        // The first draw of each variant warms nothing the next one needs
-        // (the popup keeps no buffer), so every draw is measured.
         let (baseline, plain) = draw_feedback(&none, area);
         assert!(!screen(&plain).contains("saving…"), "{w}x{h}");
         for (label, feedback) in [("pending", &pending), ("failed", &failed)] {

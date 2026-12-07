@@ -33,9 +33,6 @@ pub(super) fn inventory_item_init<'s>(
     identity_key: v8::Local<'s, v8::Value>,
     row_key: v8::Local<'s, v8::Value>,
 ) -> cb::JsResult<'s, v8::Local<'s, v8::Value>> {
-    // Read both isInteger callees before their corresponding argument getters.
-    // Identity eligibility precedes ordinary field writes; its retained values
-    // are read again only after those writes, as in the original constructor.
     let has_identity = integer_field(scope, row, "id")? && integer_field(scope, row, "slot")? && {
         let slot = cb::get(scope, row, "slot")?;
         let zero = cb::num(scope, 0.0);

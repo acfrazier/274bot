@@ -91,7 +91,6 @@ pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), MapCacheErro
     atomic_write_file(path, bytes, true)
 }
 
-// Callers prepare and account for parent directories before writing the file.
 pub(super) fn atomic_write_file(
     path: &Path,
     bytes: &[u8],
@@ -159,7 +158,5 @@ pub(super) fn sync_directory(path: &Path) -> Result<(), MapCacheError> {
 
 #[cfg(windows)]
 pub(super) fn sync_directory(_path: &Path) -> Result<(), MapCacheError> {
-    // Rust's std directory open lacks FILE_FLAG_BACKUP_SEMANTICS; the file
-    // writes are synced individually, so there is no portable directory sync.
     Ok(())
 }

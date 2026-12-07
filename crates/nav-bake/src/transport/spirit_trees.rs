@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Spirit trees: the `area_gnome` network (three script blocks, content-read).
-// ---------------------------------------------------------------------------
-
 /// Spirit-tree edges from `scripts/areas/area_gnome/scripts/spirit_tree.rs2`
 /// plus the same folder's `spirit_tree.constant`: each `[oploc1,<loc>]`
 /// block lists its destinations as `^…_tree` constants (a `$end_pos = ^…`
@@ -38,8 +34,6 @@ pub(super) fn spirit_tree_edges(
     else {
         return;
     };
-    // Every destination uses this helper. Without its early members abort
-    // there is no source proof that a live F2P player may take these edges.
     let members_req = spirit_tree_members_guard(&script);
     if !members_req {
         return;

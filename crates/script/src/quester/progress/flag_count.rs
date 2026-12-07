@@ -8,9 +8,6 @@ pub(super) fn capture_number(
     let width = smallest_match_width(rule, journal)?;
     let mut seen_lines = vec![false; journal.lines.len()];
     let mut count = None;
-    // A flag's capture belongs to the smallest matching span of journal
-    // lines, so a number on another line cannot become its count. If more
-    // than one matching span contributes a number, ambiguity stays unknown.
     for start in 0..journal.lines.len() {
         for end in start..journal.lines.len() {
             if end - start != width {

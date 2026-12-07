@@ -86,19 +86,12 @@ where
     #[cfg(not(any(feature = "js", feature = "luau")))]
     let _ = inputs.guardian_active_event;
     prepare_slot_input(&inputs, driver, &snapshot);
-    // One relaxed load of the slot's Cure poison mirror per frame: a
-    // durable settings write is visible on the next frame the slot
-    // observes. The NavBot copy serves host consumers with no script
-    // context (the walk guard); the same value posts to native
-    // machines in the compiled tick below.
     let cure_poison = inputs
         .service_arm
         .map(SlotArm::cure_poison)
         .unwrap_or_default();
     publish_cure_poison(inputs.navs, inputs.name, cure_poison);
     route_inspect::poll_inspection(inputs.navs, inputs.name);
-    // Advance the host service even though only the native seat publishes the
-    // public selection. Asynchronous picks otherwise never deliver a receipt.
     let _ = super::super::bank::poll_bank_pick(inputs.navs, inputs.name, Instant::now());
     let frame = ObserveFrame {
         name: inputs.name,
@@ -353,7 +346,6 @@ fn settle_observed_slot(
     let bank_selection = prepare_slot_lifecycle(frame, snapshot, slot);
     let prayer_cleanup_hold = apply_prayer_cleanup(frame, driver, snapshot.read(), slot);
     drain_starting_host_interacts(slot, nav.as_ref(), pass);
-    // Reap a script-requested Stop before advancing host continuations.
     emit_script_debug_logs(slot, frame.name);
     if matches!(
         slot.state(),
@@ -362,10 +354,6 @@ fn settle_observed_slot(
         retire_terminal_slot(frame, slot);
     }
     slot.on_is_up(frame.up);
-    // Compiled clue machine: apply the owed abort and this frame's
-    // pause/hold freeze here, on the slot's own thread, whether or not
-    // this frame dispatches a tick. A Load slot's isolate thread runs the
-    // same hooks for its own instance.
     slot.sync_compiled_clue(compiled_clue_frozen(frame, snapshot));
     let host_results_dirty = deliver_slot_nav_outcomes(frame, slot, bank_selection);
     pass.slot_work_epoch = Some(slot.work_epoch());
@@ -373,10 +361,6 @@ fn settle_observed_slot(
     record_channel_state(slot, pass);
     let host_results_dirty =
         settle_pending_ops(frame, driver, snapshot, slot, pass, host_results_dirty);
-    // Evidence wakes use the latest observed PLAYER_INFO tick. They poll
-    // compiled/API/compat machines, never dispatch another JS game tick.
-    // Held runs remain frozen, and frames before the first tick cannot
-    // obtain an interaction budget.
     let recovery_hold = slot.watchdog().holds_script_actions();
     let wake = observe_wake(WakeFacts {
         tick_edge: frame.tick_edge,
@@ -423,9 +407,6 @@ fn refresh_walk_permissions(
     pass: &mut ObservePassState,
     wake: ObserveWake,
 ) {
-    // Load Gather owns its own committed permissions; other native
-    // ticks use the compiled card's current permissions. Pass the
-    // same callback value to selection and route admission.
     pass.walk_permissions = slot
         .api_gather_walk_permissions()
         .or_else(|| slot.native_walk_permissions());
@@ -451,15 +432,6 @@ fn prepare_slot_lifecycle(
         bot.work_scope = work_scope;
         bot.quest_context = super::super::script_nav::route_quest_context(slot, frame.tick);
     }
-    // Only the random-event guardian holds the seat (`SessionHeld`,
-    // `28-seat-sg.md:65`; `27-decision-r5.md` §6). Every other frame
-    // hold is a held tick (`28-seat-sg.md:64`): the seat is not frozen,
-    // it drops the held frames' gameplay, and it keeps the abort releases
-    // for the first frame after the hold (operator decision
-    // 2026-10-16, `SlotScript::seat_host_hold`). A session boundary
-    // reconnects or resets the seat (`SlotScript::reconnect_session_work`,
-    // `reset_session_work`); a native run's seat also holds through
-    // `align_seat_session`.
     slot.seat_guardian_hold(frame.guardian_hold);
     slot.observe_player_fix(frame.tick, snapshot.read());
     slot.seat_host_hold(frame.hold && !frame.guardian_hold);
@@ -480,8 +452,6 @@ fn drain_starting_host_interacts(
         if let Some(update) = update {
             pass.run_policy_update = Some(update);
         }
-        // Ownership already removed game rows; retained non-game rows
-        // follow the same pause rule as an unowned batch in every frame.
         slot.restore_host_interacts(queued);
     }
 }
@@ -498,9 +468,6 @@ fn compiled_clue_frozen(frame: &ObserveFrame<'_>, snapshot: &SnapshotArgument<'_
 #[cfg(feature = "js")]
 fn record_channel_state(slot: &SlotScript, pass: &mut ObservePassState) {
     pass.channel_generation = slot.runtime_generation();
-    // Region loads briefly clear `up`; the isolate and its browser-style
-    // channel survive them. Session boundaries suspend the broker in the
-    // slot loop before this observation runs.
     pass.channel_active = slot.surface_active()
         && matches!(
             slot.state(),
@@ -543,10 +510,6 @@ fn run_observed_tick(
     }
     let tick_input = SlotTickInput {
         wake: phase.wake,
-        // Guardian `hold` freezes clocks/nav and cancels owned recovery.
-        // Recovery hold is host-owned and must still reach the isolate so
-        // loop/pump freeze, without being treated as that external freeze.
-        // `recovery_hold` is read above: the watchdog hold is part of the wake gate.
         isolate_hold: frame.hold || phase.recovery_hold || phase.prayer_cleanup_hold,
         walk_permissions: pass.walk_permissions,
         #[cfg(any(feature = "js", feature = "luau"))]
@@ -615,10 +578,6 @@ fn record_post_observe(
     journal_wall_now: Option<Instant>,
     pass: &mut ObservePassState,
 ) {
-    // Lifecycle/log/watchdog work above can stop or replace the runtime.
-    // Sync to the state that leaves this observation; each drained policy
-    // row retains its producer generation so a pre-restart row fails the
-    // host fence instead of being relabelled as the replacement runtime.
     pass.policy_runtime_generation = matches!(
         slot.state(),
         script::RunState::Starting | script::RunState::Running | script::RunState::Paused
@@ -648,9 +607,6 @@ fn apply_prayer_cleanup(
     };
     let mut bots = frame.navs.lock().expect("navs mutex poisoned");
     if !stop_prayers.is_empty() {
-        // The bot exists on every steady frame; `entry` would build
-        // an owned key per call. Borrow it first, and pay for the
-        // key only on the one path that inserts.
         let bot = match bots.get_mut(frame.name) {
             Some(bot) => bot,
             None => bots.entry(frame.name.to_owned()).or_default(),
@@ -696,7 +652,6 @@ fn retire_terminal_slot(frame: &ObserveFrame<'_>, slot: &mut SlotScript) {
         .get(frame.name)
         .is_some_and(|bot| bot.script_walk_armed() || bot.compat_walk_request_id().is_some())
     {
-        // Legacy self-stops without a terminal receipt can only own a walk.
         super::super::script_interact::retire_logical_walk(
             Some(slot),
             frame.navs,
@@ -713,8 +668,6 @@ fn deliver_slot_nav_outcomes(
     slot: &mut SlotScript,
     bank_selection: script::native::snapshot_source::BankSelectionInput,
 ) -> bool {
-    // Deliver only the terminal belonging to this still-live native owner.
-    // The slot repeats the run/action fence before accepting the receipt.
     let mut host_results_dirty = false;
     if let Some(bot) = frame
         .navs
@@ -740,10 +693,6 @@ fn deliver_slot_nav_outcomes(
             frame.name,
         );
         host_results_dirty |= deliver_native_advice(slot, bot, frame.tick);
-        // A newly armed walk may already have replaced the completed
-        // route. Its predecessor still owns a release slot. Only when
-        // the same request id remains armed must the route generation
-        // match, so a stale outcome cannot free the new arm.
         let terminal_request = if compat_handover {
             None
         } else {

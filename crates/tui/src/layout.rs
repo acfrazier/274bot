@@ -122,8 +122,6 @@ pub fn shell_rects(area: Rect, class: SizeClass, fleet_main: bool, screen: Scree
         SizeClass::Large => 10,
     };
     let free = area.height.saturating_sub(header_h + footer_h);
-    // The panes keep at least half of what is left; the drawer never
-    // pushes them off screen on a short terminal.
     let drawer_h = drawer_want.min(free / 2);
     let body_h = free - drawer_h;
     let header = Rect::new(area.x, area.y, area.width, header_h);

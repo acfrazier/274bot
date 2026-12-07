@@ -29,7 +29,6 @@ pub(crate) fn kick(handle: Handle, js: &mut impl Js) {
     HOST.with(|host| {
         let mut host = host.borrow_mut();
         match outcome {
-            // Termination unwinds runMachine before it can park this result.
             Some(Outcome::Aborted(AbortReason::Terminated)) => {}
             Some(outcome) => host.finish_row(&row, outcome, at),
             None => host.rows.push(row),

@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// The Zanaris shed door (`quest_zanaris.rs2`): a worn-item teleport door.
-// ---------------------------------------------------------------------------
-
 /// The Zanaris shed door ticks: OP_BASE 1, the door block's `p_delay(1)`,
 /// and the `player_teleport_normal` cast `p_delay(2)` (the whole Open
 /// channel; the shimmer `mes` and the open anim add no delay).
@@ -40,9 +36,7 @@ pub(super) fn zanaris_door_edges(
     let Some(&loc_id) = ids.get(&name) else {
         return;
     };
-    // The open leaf: `~open_and_close_door2(loc_1532, $entering, …)`.
     let open_loc_id = open_leaf_loc_id(&body);
-    // The teleport landing: `~player_teleport_normal(0_50_149_20_56)`.
     let Some(to) = call_args(&body, "player_teleport_normal")
         .and_then(|args| args.first().cloned())
         .and_then(|dest| coord_literal(&dest))
@@ -51,8 +45,6 @@ pub(super) fn zanaris_door_edges(
         bump(skipped, SKIP_ZANARIS_ROUTE, ZANARIS_DECLARED_ROUTES);
         return;
     };
-    // The Dramen staff id (`pack/obj.pack`); a missing pack skips the
-    // door instead of faking an id.
     let Some(&staff_id) = obj_ids_by_name(content_root).get("dramen_staff") else {
         bump(skipped, SKIP_ZANARIS_ROUTE, ZANARIS_DECLARED_ROUTES);
         return;
@@ -61,7 +53,6 @@ pub(super) fn zanaris_door_edges(
         bump(skipped, SKIP_ZANARIS_ROUTE, ZANARIS_DECLARED_ROUTES);
         return;
     };
-    // The staff branch runs only on a members world (`map_members = ^true`).
     let members_req = normalized_body(&body).contains("map_members=^true");
     let edge_start = graph.edges.len();
     for loc in placements {
@@ -83,7 +74,7 @@ pub(super) fn zanaris_door_edges(
             },
             to,
             loc_id,
-            option: 1, // Open (oploc1)
+            option: 1,
             ticks: ZANARIS_DOOR_TICKS,
             dir: None,
             open_loc_id,

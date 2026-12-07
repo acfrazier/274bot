@@ -89,7 +89,6 @@ impl JsLibrary {
             .map_err(|e| format!("$RS2B0T registry {}: {e}", index.display()))
     }
 
-    // Returns the registered card, or None when the card is skipped or recorded as a failure.
     fn registered_card(
         &mut self,
         root: &Path,
@@ -120,7 +119,6 @@ impl JsLibrary {
         };
         let checked_origin = match check_origin(&path, &origin) {
             Ok(checked) => checked,
-            // A shape that is not a bot is skipped without a record.
             Err(crate::library::prepare::OriginRefusal::NotBotShape) => return None,
             Err(refusal) => {
                 self.note_err(
@@ -133,8 +131,6 @@ impl JsLibrary {
                 return None;
             }
         };
-        // Origin/classify only — no transpile or V8. Frontends warm
-        // selected cards on WorkAdmission before Start or Transpile all.
         let sha256 = JsCache::origin_sha(origin.as_bytes());
         let unloadable =
             first_unloadable_for_card(&origin, &path).map(UnloadReason::UnsupportedImport);

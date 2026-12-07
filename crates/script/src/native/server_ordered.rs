@@ -45,8 +45,6 @@ impl ActionContext<'_> {
     ) -> Result<u64, ActionError> {
         let owner = self.owner()?;
         let ledger = self.ledger.as_ref().expect("owner checked");
-        // Only this native runtime's emissions charge this observed tick.
-        // Foreign packet observations never enter TickBudget.
         if !self.server_ordered_available() {
             return Err(ActionError::BudgetExhausted);
         }

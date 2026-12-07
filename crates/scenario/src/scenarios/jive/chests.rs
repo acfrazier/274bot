@@ -118,8 +118,6 @@ pub(crate) fn jive_chests_scenario() -> Scenario {
     ] {
         steps.push(jive_watch(name, arm, ticks));
     }
-    // One withdraw + Falador->Taverley walk + 7 opens + teleport home +
-    // bank + rewithdraw, at human walk speed with route margin.
     jive_scenario(JiveScenarioPlan {
         name: "jive_chests",
         card: "JiveChests",

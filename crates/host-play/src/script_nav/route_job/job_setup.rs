@@ -161,8 +161,6 @@ impl RouteJob {
         search_mode: RouteSearchMode,
     ) -> Result<std::collections::HashSet<WorldTile>, RouteJobError> {
         let mut excluded_targets = std::collections::HashSet::new();
-        // Only a failed first-goal bank plan can exclude a destination.
-        // Other requests never enter that transition and need no table.
         if request.opts.allow_bank_fetch && search_mode == RouteSearchMode::First {
             excluded_targets
                 .try_reserve(RouteTargetCursor::capacity(request)?)
@@ -202,8 +200,6 @@ impl RouteJob {
             return Err(RouteJobError::ResultShape);
         }
         if self.missing.len() == self.missing.capacity() {
-            // Successful searches need no supply-result allocation. Grow
-            // only for real diagnosed rows, within the admitted result bound.
             let capacity = self.missing.capacity().saturating_mul(2).max(4).min(limit);
             self.missing
                 .try_reserve_exact(capacity - self.missing.len())
@@ -352,8 +348,6 @@ impl RouteJob {
             .checked_add(cursor_bytes)
             .ok_or(RouteJobError::Budget)?
             .min(candidate_bytes);
-        // Actual target storage consumes the candidate input reservation.
-        // Any storage beyond that reservation remains additional input.
         let extra = self
             .extra_retained_bytes()
             .and_then(|bytes| bytes.checked_sub(reserved_candidates))
@@ -502,8 +496,6 @@ impl RouteJob {
         kind: RouteGoalCopy,
     ) -> (&'a [WorldTile], &'a [WorldTile]) {
         match kind {
-            // A safe wider goal must not suppress the preferred tier's
-            // own-zone completion. Run candidate tiers separately.
             RouteGoalCopy::First => (goals.preferred(), &[]),
             RouteGoalCopy::Missing | RouteGoalCopy::Fetchable => (
                 goals.preferred(),

@@ -117,8 +117,6 @@ fn door_loc<'a>(
         free_arm,
         quest_reverse: free_arm.and_then(|_| completed_quest_reverse(*id, ids)),
         varp_req: door_reqs.get(id).cloned().unwrap_or_default(),
-        // Only the generic `~open_door` moves the leaf off a diagonal
-        // door's tile; a quest door's own open script is not read for it.
         swings_off_tile: generic
             .get(id)
             .is_some_and(|member| member.category == DOOR_CLOSED)
@@ -146,8 +144,6 @@ fn push_placement_crossings(
         z: p.z,
         level: p.level,
     };
-    // Opening the wall joins its two sides, not the two tiles
-    // flanking the loc. Neither landing may erase scenery.
     let crossings = match p.shape {
         LocShape::WALL_STRAIGHT => [angle_dir, opposite(angle_dir)]
             .map(|dir| straight_crossing(at, angle_dir, dir, gates.collision)),
@@ -164,10 +160,6 @@ fn push_placement_crossings(
             .free_arm
             .is_some_and(|arm| dir == arm.free_dir(angle_dir));
         let is_gated_reverse = door.free_arm.is_some() && !is_free;
-        // A directional door keeps the crossing its open script
-        // proves free. The gated reverse is emitted only with the
-        // conservative completed-quest mapping; otherwise it stays
-        // omitted rather than ungated.
         if is_gated_reverse && door.quest_reverse.is_none() {
             continue;
         }
@@ -199,9 +191,6 @@ fn push_placement_crossings(
                 } else {
                     vec![]
                 },
-                // The proven free crossing has no requirement; a door
-                // with a readable gate carries it on both crossings.
-                // The quest-gated reverse is not a varp gate.
                 varp_req: if door.free_arm.is_some() {
                     vec![]
                 } else {
@@ -387,8 +376,6 @@ fn enters_door_tile(at: WorldTile, from: DoorDir, collision: &WorldCollision) ->
     let Some(mask) = cardinal_entry_mask((-dx, -dz)) else {
         return false;
     };
-    // The door's own footprint is the `SQ_BLOCKED` base the open
-    // removes; face walls and blocked ground stay.
     let faces = collision.walkable_word(at.x, at.z, at.level) & !nav_planner::collision::SQ_BLOCKED;
     let ground = collision.flag(at.x, at.z, at.level) & CollisionFlag::WR_GRND as u32;
     collision.standable(stand) && faces & mask == 0 && ground == 0

@@ -321,7 +321,6 @@ fn by_name<'s>(
     data: &SelectedGameData,
     given: Value<'s>,
 ) -> cb::JsResult<'s, Value<'s>> {
-    // `name.trim().toLowerCase()`; `s.name.toLowerCase() === want || s.id === want`.
     if given.is_null_or_undefined() {
         let which = if given.is_null() { "null" } else { "undefined" };
         return Err(cb::type_error(

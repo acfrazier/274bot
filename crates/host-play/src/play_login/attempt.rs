@@ -156,9 +156,6 @@ impl SlotArm {
             },
         });
         if !lifecycle.mailbox.session_online() {
-            // An offline client cannot mint another session boundary, but a
-            // later dirty transport observation invalidates clean-release
-            // evidence retained from its last boundary.
             if !cause.is_clean() {
                 lifecycle.clean_exit = None;
             }

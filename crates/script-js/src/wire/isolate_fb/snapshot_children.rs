@@ -261,11 +261,6 @@ fn fill_children_tables<'b>(
     } else {
         None
     };
-    // The main modal's paired text walk. ONE table: when it is written both
-    // inner slots are written, and an empty `texts` stays `[]` (a supplied
-    // walk of a closed or text-less modal). The table is absent only when
-    // the native fact was not supplied — that omits the slot, which is not
-    // an observed close.
     children.main_modal_texts_off = if mask.main_modal_texts {
         native
             .main_modal_texts
@@ -289,11 +284,6 @@ fn fill_children_modals_a<'b>(
     } else {
         None
     };
-    // The open puzzle board. ONE table carrying the identity, the slot count
-    // and the rows; all three inner slots are always written, so a present
-    // board can never be half-posted. The table is absent only when the
-    // native fact was not supplied — that omits both Snapshot slots (a delta
-    // keep), which is not an observed close.
     children.puzzle_board_slot = if mask.puzzle_board {
         native
             .puzzle_board
@@ -301,11 +291,6 @@ fn fill_children_modals_a<'b>(
     } else {
         None
     };
-    // Slot 68 co-posts with the pair (a text-only change still carries the
-    // id those lines belong to). A present table's root wins over
-    // `input.main_modal_id` — the co-posted integer must be the root the
-    // lines were walked from, so the page can never read one root's lines
-    // beside another root's id. Never `-1` merely because `texts` is empty.
     children.main_modal_id_slot = if mask.main_modal_texts {
         Some(
             native
@@ -344,9 +329,6 @@ fn fill_children_modals_b<'b>(
         native.bank_approaches,
         |bb, row| bank_approach_off(bb, row),
     );
-    // The walk outcome's own family: the carry vector is built and pushed with
-    // it, never on its own. The rows are always supplied, so an empty vector
-    // posts as a present clear and the family never omits one.
     children.walk_missing_carry_off = if mask.walk_outcome {
         let offs = native
             .walk_missing_carry
@@ -426,9 +408,6 @@ fn fill_children_native_facts<'b>(
     mask: &DeltaMask,
     children: &mut SnapshotChildren<'b>,
 ) {
-    // The live page posts an explicit request-id-zero table on keyframes and
-    // A progress page is present only when supplied and changed. Unlike the
-    // live Gatherer page, there is no request-id-zero clear table.
     children.api_progress_slot = if mask.api_progress {
         native.api_progress.map(|page| api_progress_off(b, page))
     } else {

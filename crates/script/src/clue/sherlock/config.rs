@@ -8,8 +8,6 @@ use std::sync::LazyLock;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SherlockSettings {
-    // A profile-global value, not a card control. The existing clue adapter
-    // does not implement the duel family; its action extraction owns that.
     #[serde(default, rename = "clueDuelPartner")]
     _clue_duel_partner: String,
     #[serde(default, rename = "allow_teleports")]

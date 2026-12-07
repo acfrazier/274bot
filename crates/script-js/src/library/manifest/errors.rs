@@ -387,7 +387,6 @@ impl From<UnresolvedModuleError> for ExtractionError {
         Self::UnresolvedModule(value)
     }
 }
-// Keep declaration errors below Clippy's large-error threshold on every target.
 const _: () = assert!(std::mem::size_of::<ScriptDeclarationError>() <= 112);
 const _: () = assert!(std::mem::size_of::<ExtractionError>() <= 112);
 

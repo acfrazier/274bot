@@ -55,7 +55,6 @@ impl JobKey {
     }
 }
 
-// WorkTicket's frozen marker contains a function pointer, which the seam checker refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct MapBakeTicket {
     pub(in crate::map_cache) identity: WorkIdentity,
@@ -135,8 +134,6 @@ impl Drop for ManagerInner {
         else {
             return;
         };
-        // No manager remains to consume this job's eventual terminal. Abandon
-        // custody now; WorkAdmission keeps its charge until the worker returns.
         if let Ok(shared) = WorkService::shared() {
             shared
                 .lock()

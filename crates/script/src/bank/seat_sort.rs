@@ -243,9 +243,6 @@ impl NativeMachine for Sort {
             }
         }
         loop {
-            // A dropped bank session (closed bank, kept reconnect) ends every
-            // in-session phase with the progress already made; restoring the
-            // arrange mode needs the open bank and is skipped.
             if !matches!(self.phase, Phase::Start | Phase::Restore | Phase::Done)
                 && !self.same_session(cx)
             {
@@ -284,9 +281,6 @@ impl Sort {
         };
         self.generation = session.value.generation;
         self.restore_to = varp(snapshot, BANK_INSERT_VARP).unwrap_or(0);
-        // Every accepted drag fixes at least one row of the plan,
-        // and an arrange fallback costs one round: two rounds per
-        // posted row bound the loop by the bank's own size.
         let rows = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         self.max_rounds = rows.saturating_mul(2).saturating_add(2);
         self.phase = Phase::Plan;
@@ -365,7 +359,6 @@ impl Sort {
             return None;
         }
         if settled {
-            // The varp is current; re-plan against the same rows.
             self.phase = Phase::Plan;
             return None;
         }
@@ -440,8 +433,6 @@ impl Sort {
             return Some(Poll::Pending);
         };
         let accepted = receipt.accepted;
-        // The drag's inventory update arrives with the next
-        // observed tick after the one that carried the packet.
         if accepted && cx.evidence().tick <= wait.sent_tick {
             return Some(Poll::Pending);
         }

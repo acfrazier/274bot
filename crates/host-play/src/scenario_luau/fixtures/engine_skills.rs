@@ -158,7 +158,6 @@ pub(in crate::scenario_luau) fn validate_client_skills(
         return Err("selected engine skill table exceeds the client skill capacity".into());
     }
     for index in 0..client_count {
-        // The engine omits unused trailing client slots.
         if snapshot::stat_used(index) && !enabled.get(index).copied().unwrap_or(false) {
             return Err("selected engine and client enabled skill slots do not match".into());
         }

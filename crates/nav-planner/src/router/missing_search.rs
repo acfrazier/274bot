@@ -51,8 +51,6 @@ pub(crate) async fn missing_item_reqs_edges(
                 (crossing, crossing.row())
             });
         let variant = if packed_edge & DIAGNOSTIC_TELEPORT_BIT == 0 {
-            // The diagnostic trace retains one row per search transition.
-            // A sequence's own operate precedes its real crossing.
             let actions = route_edges[position..]
                 .iter()
                 .map(|&row| sequence_action(graph, row));

@@ -108,8 +108,6 @@ impl<Io> OperatorSession<Io> {
             Some(vault) => {
                 let durable = &self.durable;
                 let pending = |uid: i32| profile_write_pending(durable, uid);
-                // The durable copy follows the vault too, so a failed
-                // write's revert shows current names.
                 self.durable_order
                     .reconcile(vault_profile_rows(vault), pending, &created);
                 self.profile_order
@@ -168,7 +166,6 @@ impl<Io> OperatorSession<Io> {
             crate::profile_order::PROFILE_ORDER_KEY,
             self.profile_order.to_value(),
         ) {
-            // Nothing to wait for; the durable copy follows the snapshot.
             Ok(host_play::local_state::Update::Durable) => {
                 let setting = crate::Setting::ProfileOrder;
                 let had_failure = self.settings.failure(setting).is_some();

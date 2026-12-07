@@ -122,10 +122,6 @@ fn crossing_export_json(
             )
         })?;
         let standable = collision.standable(crossing.takeoff);
-        // Any-tile teleports are not stored in `graph.edges` and have no
-        // loc-approach predicate. Their exact candidate tile is admissible
-        // whenever it is standable; normal crossings use the shared graph
-        // predicate below.
         let admissible = if index < edge_count {
             graph.admissible_from(collision, index, crossing.takeoff)
         } else {
@@ -187,8 +183,6 @@ fn merge_crossing_row<'a>(
     state_is: Vec<StateIsRow>,
 ) {
     let row = &mut crossings[*entry.get()];
-    // A physical crossing is admissible when any represented
-    // source edge admits its exact takeoff.
     row.admissible |= admissible;
     if !row.quest_gate_alternatives.contains(&gates) {
         row.quest_gate_alternatives.push(gates);

@@ -1,6 +1,5 @@
 use super::*;
 
-// Service, teleport, shop, and combat Start baseline readiness predicates, grouped so each lookup stays within the complexity budget.
 fn combat_group_baseline_ready(case: CoreCase, baseline: &Observation) -> bool {
     combat_spec(case).is_some_and(|spec| {
         combat_baseline_ready(baseline, spec) && combat_case_extra_ready(case, baseline)
@@ -11,12 +10,6 @@ fn combat_case_extra_ready(case: CoreCase, baseline: &Observation) -> bool {
     match case {
         CoreCase::ChaosDruidTower => baseline.level("thieving") >= 46,
         CoreCase::ChaosDruidYanille => baseline.level("agility") >= 40,
-        // Bank cells start from a wielded melee weapon: every one of
-        // these cards deposits (or is told to deposit) the pack, so a
-        // carried weapon would be stashed instead of used. Each
-        // card's loot class is refused by `combat_baseline_ready` itself
-        // (`combat_loot_count == 0`): the cell's deposit class must
-        // not be seeded before Start.
         CoreCase::AutoFighterBank => {
             baseline.equipment_id(catalog_item_id("adamant_scimitar")) == 1
         }
@@ -33,16 +26,10 @@ fn combat_case_extra_ready(case: CoreCase, baseline: &Observation) -> bool {
                 && baseline.inventory_count("lobster") == CHAOS_DRUID_BANK_FOOD
         }
         CoreCase::ArdyFighterBank => {
-            // Guard-drop emptiness is `combat_baseline_ready`'s
-            // `CombatLoot::GuardDrop` count == 0.
             baseline.equipment_id(catalog_item_id("adamant_scimitar")) == 1
                 && baseline.inventory_count("cake") == 0
                 && baseline.inventory_count("chocolate_cake") == 0
         }
-        // The melee RockCrab core fights with the scoped weapon:
-        // the frozen card's own GearEquip refuses the carried
-        // fixture, so the cell has to arrive already wearing 1331
-        // (the fixture's own pre-Start wear is the native proof).
         CoreCase::RockCrab => baseline.equipment_id(catalog_item_id("adamant_scimitar")) == 1,
         _ => combat_remaining_extra_ready(case, baseline),
     }

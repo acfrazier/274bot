@@ -105,8 +105,6 @@ impl Reach {
         );
         let serve = Serve::of(ap, !matches!(pick, Pick::Unreachable(_)));
         if let (Some(npc), Serve::Range(_)) = (pick.any(), serve) {
-            // Served from range: click inside it with sight of the NPC, else
-            // walk to a tile with sight (or, with none known, toward the NPC).
             let target = Target::npc(npc);
             return match target.walk(snapshot, serve, cx.evidence()) {
                 None => npc_click(npc, name, op, target.ready(snapshot, serve)),

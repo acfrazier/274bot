@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Scripted wall crossings: skill-guild doors and the West Ardougne fence.
-// ---------------------------------------------------------------------------
-
 /// One straight wall loc whose own `[oploc1,<name>]` block walks the player
 /// across it either way. A guild door is a `~check_axis` side test whose
 /// gated arm refuses below `skill` `(id, level)` (and without `worn`

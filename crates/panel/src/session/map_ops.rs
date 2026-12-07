@@ -36,8 +36,6 @@ impl Session {
                 self.bind_ready_catalogue(world.clone(), catalogue);
             }
         } else if self.map_catalogue.is_none() || !self.map_catalogue_named {
-            // The catalogue publishes before the bake ends; probe it at a coarse cadence, not
-            // every frame.
             let now = Instant::now();
             if let Some(Some(ready)) =
                 probe_published_catalogue(&mut self.map_catalogue_probe, now, || {
@@ -413,7 +411,6 @@ impl Session {
             self.route_gen = self.route_gen.wrapping_add(1);
             self.clear_message();
         } else {
-            // The member's own reason (`not logged in`), else the generic text.
             self.error = Some(
                 self.core
                     .not_applied_reason(submitted.request(), "WalkTo")

@@ -131,8 +131,6 @@ pub(super) fn settle_seat_result(
         host.stamp_settled(handle, terminal_seq);
         return;
     }
-    // An embedded child's terminal is consumed by the step of the row that
-    // owns it, so that row steps once more.
     if let Some(owner) = owner.filter(|owner| *owner != handle) {
         host.mark_seat_changed(owner);
     }
@@ -145,8 +143,6 @@ pub(super) fn settle_seat_result(
         return;
     };
     let native_kind = host.rows[position].native_kind;
-    // The seat's Done/Failed is an authority receipt, not the product family's result; keep the row
-    // pending until QuestProgress receives its detailed family page.
     let product_result = if matches!(&outcome, Outcome::Done(_) | Outcome::Failed(_)) {
         native_product_result(native_kind, id)
     } else {

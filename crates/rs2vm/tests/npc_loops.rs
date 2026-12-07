@@ -149,7 +149,6 @@ fn stable_population_summary_keeps_the_full_pass_allowance() {
     );
     assert!(landing(&r.paths[0]));
     assert!(r.covered(0, landing));
-    // push 0, compare, push mode, setmode, backward branch, next step: six instructions.
     assert_eq!(
         r.paths[0].ops.max - r.paths[0].ops.min,
         6 * EngineProfile::R289.npc_capacity

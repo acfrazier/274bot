@@ -105,8 +105,6 @@ impl Run {
         duel: Option<DuelSlot>,
         gatherer_fleet: bool,
     ) -> Result<(), String> {
-        // A duel slot Starts only on a permit granted once every other slot
-        // has reported clear since this request.
         let permitted = match duel.as_ref().map(|duel| duel.gate.poll_start(duel.slot)) {
             None | Some(StartPermit::Granted) => true,
             Some(StartPermit::Wait) => false,

@@ -333,12 +333,7 @@ impl Proof {
             Proof::VarbitEquals { .. } => false,
             Proof::Stat { id, min } => stat_value(snap, *id).is_some_and(|v| v >= *min),
             Proof::StatAtMost { id, max } => stat_value(snap, *id).is_some_and(|v| v <= *max),
-            // Newest line only (`snap.chat()` is the ring head). A line a
-            // later message has covered does not satisfy this arm; the
-            // fresh arms below scan the ring against a runner baseline.
             Proof::Chat { needle } => snap.chat().is_some_and(|c| c.contains(needle)),
-            // Freshness needs the runner's post-relog baseline (see
-            // `ScenarioRunner::holds`); a bare snapshot check fails closed.
             Proof::FreshTutorial => false,
             _ => false,
         }
@@ -580,7 +575,6 @@ fn fresh_bank(snap: &GameSnapshot) -> bool {
 /// The single native continuation predicate used by both positive and
 /// settled proofs, so they cannot drift into inconsistent inverses.
 fn active_continue(snap: &GameSnapshot) -> bool {
-    // BUTTON_CONTINUE == 6 (client::config::if_type::ButtonType).
     const BUTTON_CONTINUE: i32 = 6;
     snap.chat_continue_component_id() != -1
         || snap.modals().chat != -1

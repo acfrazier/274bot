@@ -109,8 +109,6 @@ pub(super) fn ready_lease(
     marker_path: &Path,
     root_id: ArtifactRootId,
 ) -> Result<Option<PublishLock>, MapCacheError> {
-    // An absent ready root needs no lease and must not create a key file
-    // or its parent directories during a read-only terrain probe.
     if !real_directory(ready)? {
         return Ok(None);
     }

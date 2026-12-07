@@ -268,10 +268,6 @@ impl SlotScript {
                 receipt.prereq_allow = Some(allow);
             }
             ledger.walk = Some(receipt);
-            // The native ledger uses a separate seat id from a Load walk
-            // with the same request number. Its accepted terminal is the
-            // authority for freeing that reservation, even when the host has
-            // already armed a newer route.
             if let Some(id) = native_walk_id(request_id).filter(|_| !child) {
                 if self.guardian_held {
                     if !self.held_walk_terminals.contains(&id)

@@ -21,12 +21,9 @@ pub(super) fn poll_pace_job(
         return PollStep::Pending;
     };
     if now.run.slot != accepted.run.slot || now.run.run != accepted.run.run {
-        // Another run never inherits this pause.
         return PollStep::Ready(Err(ActionError::Cancelled));
     }
     if now.run.session != accepted.run.session {
-        // A kept reconnect holds the request: the pause restarts on the new
-        // session's own observed ticks.
         *job_slot = Job::Pace {
             accepted: Some(now),
         };
@@ -93,7 +90,6 @@ fn poll_before_match(
         if wait.expected.is_none() {
             return PollStep::Ready(Ok(json!(true)));
         }
-        // The expectation gets its own observed-tick budget.
         wait.matching = true;
         wait.started_tick = Some(tick);
         *job_slot = Job::Backpack(wait);

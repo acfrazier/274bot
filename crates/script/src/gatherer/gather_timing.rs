@@ -260,8 +260,6 @@ fn note_animation_edge(
     instruction: AnimInstruction,
 ) {
     if depletes && instruction.class == AnimClass::Null {
-        // A depletion's loc update can follow its null animation in a wake.
-        // Only a replacement machine may use Idle to arm another target.
         *waiting_target_change = true;
     } else if matches!(
         instruction.class,

@@ -135,8 +135,6 @@ fn has_draft(session: &Session) -> bool {
 
 fn assign_slot(session: &mut Session, slot: WornSlot, item: Option<String>) {
     let two_handed = slot == WornSlot::RightHand && is_two_handed_item(session, item.as_deref());
-    // The slot buttons that open the item search are disabled without a draft
-    // (`has_draft`), so a click always has one: this only obtains it.
     let Some(draft) = session.loadouts.draft_mut() else {
         return;
     };
@@ -495,7 +493,6 @@ fn supply_row(ui: &Ui, session: &mut Session, i: usize, edited: &mut bool) -> (b
         .expect("qty bufs resynced");
     ui.set_next_item_width(scale_px(ui, 72.0));
     if ui.input_text(format!("##supply-qty-{i}"), qty_buf).build() {
-        // Keep the typed buffer; only positive parses commit.
         if let Some(entry) = session
             .loadouts
             .draft_mut()
@@ -535,7 +532,6 @@ fn add_supply_block(ui: &Ui, session: &mut Session, editable: bool) -> bool {
     {
         let _off = (!editable).then(|| ui.begin_disabled());
         if ui.button("Add supply") {
-            // Disabled without a draft, so a click always has one.
             if let Some(draft) = session.loadouts.draft_mut() {
                 draft.carry.push(CarryEntry::new("Lobster", 1));
                 session.loadouts_qty_bufs.push("1".into());

@@ -33,15 +33,13 @@ pub(super) fn climb_helper_ticks(text: &str) -> Option<i32> {
 /// control flow and unknown side effects rather than silently losing gates.
 pub(super) fn direct_climb(body: &str, climb_ticks: Option<i32>) -> Option<(Landing, i32)> {
     let mut landing = None;
-    // Source scripts share the named ladder rule's arrival-delay extra; the
-    // edge's operation base is applied once after all extras are collected.
     let mut extra_ticks = ARRIVAL_DELAY_TICKS;
     for statement in parse_body(body)? {
         let Stmt::Call(name, args) = statement else {
             return None;
         };
         match (name.as_str(), args.as_slice()) {
-            ("p_arrivedelay", []) => {} // Included once in the shared baseline above.
+            ("p_arrivedelay", []) => {}
             ("p_delay", [Expr::Num(delay)]) if *delay >= 0 => {
                 extra_ticks = extra_ticks.checked_add(delay_ticks(*delay)?)?;
             }

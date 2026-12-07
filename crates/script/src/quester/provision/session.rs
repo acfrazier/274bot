@@ -136,8 +136,6 @@ impl BankCloser {
                 self.attempts = 0;
                 Closed::Done
             }
-            // The bank did not shut in time, its session was replaced, or the
-            // action owner refused: the next drive judges the frame again.
             Err(
                 ActionError::Busy
                 | ActionError::Held
@@ -266,8 +264,6 @@ impl Provisioner {
         let Some(run) = self.bank_run.as_mut() else {
             return;
         };
-        // `progress` names the phase: "Select" picks the bank and "Access"
-        // walks to it; every later phase has begun to open it.
         if cx.tick.cx.snapshot().stock().banked_origin() == Origin::Unknown
             || bank_open(&cx.tick.cx)
             || !matches!(run.progress().2, "Select" | "Access")

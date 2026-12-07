@@ -52,8 +52,6 @@ fn mem_popup_body(ui: &Ui, session: &mut Session) {
     if inverted_button(ui, "lowmem", low, [0.0, 0.0]) {
         session.request_focused_lowmem(true);
     }
-    // Self-sized popups need an explicit wrap edge; do not let their
-    // short mode buttons determine the width of a multi-line notice.
     popup_text(ui, frontend_core::MemoryNotice::NEXT_LOGIN_NOTE);
     if let Some(notice) = session.focused_memory_notice().filter(|n| n.differs()) {
         if notice.relog_pending {
@@ -359,9 +357,6 @@ pub(super) fn preferences_state_line(ui: &Ui, session: &Session) {
 
 pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
     preferences_state_line(ui, session);
-    // The heading says what became of the save: it failed, or (the COMMIT
-    // ended in a disk error the database could not settle) its outcome is
-    // unknown. The text under it agrees.
     if let Some(failure) = session.panel_preference_write_error() {
         ui.text_colored(session.ui.chrome.error_rgba(), failure.heading());
         ui.text_wrapped(failure.text);
@@ -373,8 +368,6 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
         ui.text_wrapped(session.server_label());
     }
     if session.profile_bound() {
-        // `server_label` already carries the active revision (for example
-        // "local-289 · revision 289"); don't repeat a second bare 289.
         ui.text_disabled("revision fixed for this session");
     } else {
         server_revision_combo(ui, session);
@@ -615,7 +608,6 @@ pub(super) fn slot_capture_section(ui: &Ui, session: &mut Session) {
 /// the profile target when one is set, then saves the settings draft.
 fn auto_login_row(ui: &Ui, session: &mut Session) {
     let mut auto_cur = session.profile_editor.draft().settings().auto_login();
-    // Label only: the saved setting stays `ProfileSettings.auto_login`.
     let toggled = ui.checkbox("Log in automatically", &mut auto_cur);
     ui.set_item_tooltip(AUTO_LOGIN_TOOLTIP);
     if !toggled {

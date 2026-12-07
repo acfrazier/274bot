@@ -60,8 +60,6 @@ impl Sample {
     }
 
     fn product_complete(&self) -> bool {
-        // Six clay (5 XP each) and four copper ore (17.5 XP each) are
-        // mined by this Path before Doric grants the 1,300 XP reward.
         self.mining_xp == 1400
             && self.mining_level == 11
             && self.quest_points == 1
@@ -71,8 +69,6 @@ impl Sample {
     }
 }
 
-// Native Complete status is destroyed with the compiled instance in the same
-// poll. The lifecycle receipt survives that teardown and fences this Start.
 fn native_run_completed(receipt: Option<&ScriptLifecycleReceipt>, generation: Option<u64>) -> bool {
     receipt.is_some_and(|receipt| {
         Some(receipt.runtime_generation) == generation

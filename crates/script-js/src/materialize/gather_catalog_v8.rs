@@ -34,7 +34,6 @@ use self::host::*;
 use self::tables::*;
 use self::values::*;
 
-// Constant tables, evaluated once per module (the arguments after the op are the `Tile` class).
 const WOODCUTTING_TABLE: i32 = 0;
 
 const MINING_TABLE: i32 = 1;
@@ -65,7 +64,6 @@ const COOK_SURFACES: i32 = 13;
 
 const THREE_TICK_FLY_GEAR: i32 = 14;
 
-// Members.
 const MINING_LABEL: i32 = 20;
 
 const RESOLVE_METHOD: i32 = 21;

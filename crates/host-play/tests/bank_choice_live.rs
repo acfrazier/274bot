@@ -390,9 +390,6 @@ impl BankChoiceState {
             match error {
                 None => self.capture_paths.push((label, path)),
                 Some(error) => {
-                    // A failed background capture must fail the cell like a
-                    // synchronous save failure, not sit in `capture_error`
-                    // while the driver still PASSes on the terminal file.
                     if self.error.is_none() {
                         self.error = Some(format!("{label} evidence capture failed: {error}"));
                     }
@@ -681,8 +678,6 @@ fn make_cook_scenario(
         .iter()
         .position(|step| step.name == "reset quest stage")
         .ok_or("quester_cook scenario has no reset quest stage")?;
-    // Ingredients become active only at cook:1. At cook:0 the authored path
-    // correctly talks to the Cook before it has any reason to visit a bank.
     scenario.steps[reset_index] = Step {
         name: "reset quest stage",
         kind: StepKind::Perform {
@@ -731,8 +726,6 @@ fn make_cook_scenario(
         z: origin.start.z,
         level: origin.start.level,
     };
-    // Relog triggers the host's mainland hop. Establish the tested origin
-    // only after that relog, so Start cannot be followed by a Lumbridge reset.
     let start_index = scenario
         .steps
         .iter()
@@ -861,8 +854,6 @@ fn bank_choice_terminal_gate(
     if arrival_observed && after_bank_kind.is_some() && capture_finished {
         return Ok(true);
     }
-    // A permitted Blocked result publishes Failed before its CPU capture
-    // finishes. Retain the existing deadline while that evidence is pending.
     if deadline_reached && failed {
         return Err("Cook failed without a finished accepted after-bank capture");
     }
@@ -990,9 +981,6 @@ fn run_origin(
                 slot.runner.observe_script_running();
             }
             slot.observe_status(status.clone());
-            // Poll completions on the driver too so a failed capture fails
-            // fast even between slot frames; `poll_captures` promotes the
-            // worker error to `slot.error` like the other sites.
             slot.poll_captures();
             (
                 slot.arrival_at,
@@ -1022,8 +1010,6 @@ fn run_origin(
         if let Some(error) = state_error {
             break Err(error);
         }
-        // A failed capture must fail the cell even when the terminal file
-        // still lands; never PASS with `capture_error` set.
         if let Some(error) = capture_error {
             break Err(format!("bank-choice evidence capture failed: {error}"));
         }
@@ -1041,8 +1027,6 @@ fn run_origin(
         if let RunnerStatus::Failed(error) = scenario_status {
             break Err(format!("Cook scenario setup failed: {error}"));
         }
-        // The gate accepts only the existing outcomes after their capture
-        // lands and the evidence queue drains.
         match terminal_gate {
             Ok(true) => break Ok(()),
             Ok(false) => {}
@@ -1478,8 +1462,6 @@ fn run_quester_recovery_live() -> Result<(), String> {
                     Err(error) => witness.error = Some(error),
                 }
             }
-            // Completions land here; the driver loop already waits for all
-            // four captures under its deadline, which is the bounded flush.
             let mut completed = Vec::new();
             witness
                 .pending_jobs

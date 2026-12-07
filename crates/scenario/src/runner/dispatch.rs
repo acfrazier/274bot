@@ -182,7 +182,6 @@ impl ScenarioRunner {
         actor: api::snapshot::ActorSelector,
     ) -> Result<(), String> {
         let observer = self.actor_observer.get_or_insert_with(Box::default);
-        // Every dispatched step owns a new baseline, including consecutive selectors.
         crate::actor::ActorObserver::observe(Some(observer), client, None)
             .map_err(str::to_owned)?;
         crate::actor::ActorObserver::observe(Some(observer), client, Some(actor))
@@ -199,9 +198,6 @@ impl ScenarioRunner {
                 return Err("logout iface missing (side icons still tutorial-locked?)".into());
             }
             self.relog_logout_sent = true;
-            // The driver posts the operator Login, a real one-shot
-            // command that covers this relog; an unlatched slot with
-            // auto-login would also reconnect by itself.
             self.relog_login_wanted = true;
         }
         Ok(())

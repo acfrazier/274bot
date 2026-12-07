@@ -1,6 +1,5 @@
 use super::*;
 
-// The per-case dispatch that feeds each cycle its observation, in order.
 impl CoreWitness {
     /// Bone burying, bank fletching, and the first alchemy trade.
     pub(super) fn observe_bank_and_fletcher_cycles(&mut self, observation: &Observation) {
@@ -318,7 +317,6 @@ impl CoreWitness {
             );
         }
         if matches!(self.case, CoreCase::SuperheaterSilverLowNatures) {
-            // Single-ore: primary == secondary so the pair-ratio check is a no-op.
             self.cycles.superheater_cycle.observe(
                 SuperheaterSpec {
                     bar: catalog_item_id("silver_bar"),

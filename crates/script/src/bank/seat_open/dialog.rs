@@ -42,7 +42,6 @@ impl DialogPress {
         } else {
             InteractReq::ContinueDialog { component_id: None }
         };
-        // `choice` is not currently sent through this object-access branch.
         if choice {
             return Err(unavailable("bank object choice unavailable"));
         }

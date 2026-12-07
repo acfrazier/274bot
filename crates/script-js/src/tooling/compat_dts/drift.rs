@@ -378,12 +378,9 @@ fn compare_members(
 ) {
     for m in members.shim {
         let Some(d) = members.dts.iter().find(|x| x.name == m.name) else {
-            // A JS class has an implicit zero-argument constructor when its
-            // declaration omits one; only explicit constructor parameters drift.
             if m.kind == MemberKind::Constructor && m.params.is_empty() {
                 continue;
             }
-            // Error subclasses inherit `name` without redeclaring it.
             if members.dts_extends_error && m.kind == MemberKind::Field && m.name == "name" {
                 continue;
             }

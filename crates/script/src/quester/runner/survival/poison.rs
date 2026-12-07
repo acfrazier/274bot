@@ -19,8 +19,6 @@ impl Quester {
         let zones = tick.frame().compiled().nav.and_then(|nav| nav.zones());
         let here = tick.cx.snapshot().here().map(|here| here.value);
         let here_inside = here.and_then(|here| area.contains(zones, here));
-        // A cancelled step keeps its zones in the episode's area, but its
-        // target is no walk out any more.
         let target_inside = walk
             .filter(|_| self.running_step_plan().is_some())
             .and_then(|(target, _)| area.contains(zones, target));
@@ -201,7 +199,6 @@ impl Quester {
             }
             return;
         }
-        // No tile: not in game. The click waits for the scene.
         let Some(here) = here else {
             return;
         };
@@ -222,7 +219,6 @@ impl Quester {
                     ),
                 );
             }
-            // Another action is still live, or this tick's budget is spent.
             Err(
                 ActionError::Busy
                 | ActionError::Held
@@ -312,8 +308,6 @@ impl Quester {
                 Stopped::new(Some(tile), Some(why), standing.failure.as_deref())
             }
             (Some(true), None) => {
-                // The walk out or the stand click ended inside the area:
-                // the survival poll plans again from this tile.
                 tick.output.log(
                     api::hostlog::Level::Warn,
                     &format!(
@@ -473,7 +467,6 @@ impl Quester {
             return;
         };
         match failure {
-            // Arrival: the stand-still judges the tile the player stands on.
             None => self.begin_stand(retreat.need, None, retreat.failure, tick),
             Some(detail) => self.begin_stand(
                 retreat.need,
@@ -501,8 +494,6 @@ impl Quester {
                 None
             }
             Err(ActionError::UserInput | ActionError::Cancelled) => {
-                // The operator took the walk over: the next survival poll
-                // plans again.
                 self.replan_retreat();
                 None
             }

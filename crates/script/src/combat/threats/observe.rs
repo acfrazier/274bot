@@ -239,8 +239,6 @@ impl ThreatSet {
         tables: &CombatTables,
         tick: u16,
     ) {
-        // t1 is the future visual-flight start, not packet publication.
-        // All main families start 32..=51 client cycles after emission.
         if !cycle_recent(frame.loop_cycle, projectile.t1.saturating_sub(32)) {
             return;
         }
@@ -249,9 +247,6 @@ impl ThreatSet {
             return;
         }
         let style = projectile_style(tables, projectile);
-        // Projectile source coordinates can decode one tile away from the
-        // NPC path head. Prefer an exact network-tile hit; if none, the unique
-        // adjacent facing actor.
         let Some(actor) = self.launcher(frame, projectile.src) else {
             self.mark_projectile_unknown(projectile, tick, frame.loop_cycle);
             return;
@@ -350,8 +345,6 @@ impl ThreatSet {
         if style == StyleObs::Unknown {
             return;
         }
-        // An old spell's landing belongs to its retained queue, not to the
-        // newest facing actor or the newest attack's style chronology.
         match self.due_source(tick) {
             DueAttribution::Unique(actor) => {
                 if let Some(index) = self.ensure_actor(actor, frame, tables, tick) {

@@ -346,8 +346,6 @@ fn check_padding<R: Read + Seek>(
     table_end: u64,
     file_len: u64,
 ) -> Result<(), PackError> {
-    // Check padding in file order. If it falls past EOF, the length check
-    // is the first applicable error, not a nonzero-padding error.
     let mut end = table_end;
     for entry in entries {
         if entry.offset > end && entry.offset <= file_len {
@@ -359,7 +357,6 @@ fn check_padding<R: Read + Seek>(
                 return Err(table_fault(TableFault::Padding));
             }
         }
-        // Every sum was checked above before reading padding.
         end = entry.offset + entry.length;
     }
     if end != file_len {

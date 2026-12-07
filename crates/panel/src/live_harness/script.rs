@@ -113,8 +113,6 @@ fn script_running_step(live: &mut LiveScript, step: usize, total: usize) {
 #[cfg(feature = "js")]
 fn pump_external_loader(session: &Session, shots: Option<&Mutex<ShotState>>) -> Option<()> {
     let runner = session.core.live_runner();
-    // A failed proof still owns its execution. Stop must reach its bounded
-    // outcome before a terminal capture or scenario failure can exit the host.
     if runner.external_loader_cleanup_pending() {
         return None;
     }

@@ -377,10 +377,6 @@ pub(crate) fn leather_crafter_thread_shop_scenario() -> Scenario {
             },
         ),
         (
-            // fundThread withdraws at most threadPerTrip*THREAD_MAX_PRICE (300).
-            // After Shop.buy the pack holds strictly less than that withdrawal
-            // while leftover coins remain, matching climbing_boots / shop_buyout
-            // ItemIdAtMost spend arms. Not a ShopClosed proof.
             "watch coin expenditure after thread purchase",
             Proof::ItemIdAtMost {
                 id: COINS_ID,

@@ -30,7 +30,6 @@ impl Host {
             };
         }
         if handle < self.next {
-            // Ordinary completion is not a continuation authority.
             StartContext::default()
         } else {
             StartContext {

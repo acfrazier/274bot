@@ -327,8 +327,6 @@ fn selection_candidate<F: Fn(api::WorldTile) -> Option<i32>>(
     if !scan.world.collision.standable(tile) {
         return None;
     }
-    // Explicit loc routes without a modeled in-scene footprint use the
-    // router's standable-radius estimate, not plain-tile Reach filtering.
     (scan.loc_id.is_some()
         || scan.arrival == nav_planner::contract::ArrivalKind::Area
         || is_arrived(tile, scan.target, i32::from(scan.radius), || probe))

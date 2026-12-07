@@ -115,8 +115,6 @@ impl LoadoutsBacking for ServiceLoadouts {
             {
                 Settled::Durable(receipt) => expected = receipt.version(),
                 Settled::Refused(code) => {
-                    // A rename onto a name another row has: the editors
-                    // refuse that first, so that row is another writer's.
                     return Err(LoadoutsSaveError::Failed(
                         self.refused_op_text(code, renamed_to),
                     ));

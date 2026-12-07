@@ -45,8 +45,6 @@ impl Combat {
             return;
         }
         if row.kind != RowKind::Attack {
-            // A newly accepted clearing input cancels any previous
-            // installed/pending interaction, but not this plan's terminal.
             self.clear_stale_attacks();
         }
         if fight
@@ -392,8 +390,6 @@ impl Combat {
         let count = (((self.prep_failures >> shift) & 3) + 1).min(3);
         self.prep_failures = (self.prep_failures & !(3 << shift)) | (count << shift);
         if self.switch.pending().is_some() {
-            // A refused wear of a pending kit is the switch's to
-            // judge (`Failed`), never the engagement's.
         } else if count >= 2 && row.aux == 3 {
             self.flags |= FAILED_WEAPON;
         } else if count >= 2 && row.aux == 5 && self.flags & SHIELD_OVERRIDE != 0 {

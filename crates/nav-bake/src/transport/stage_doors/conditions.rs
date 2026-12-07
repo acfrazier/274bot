@@ -10,7 +10,6 @@ impl Eval<'_> {
     pub(in crate::transport) fn value(&self, e: &Expr, env: &Env) -> Option<Val> {
         match e {
             Expr::Num(n) => Some(Val::Int(*n)),
-            // Text whose interpolations only format values.
             Expr::Str(calls) if calls.iter().all(|c| PURE_OPAQUE.contains(&c.as_str())) => {
                 Some(Val::Name(String::new()))
             }
@@ -78,12 +77,10 @@ impl Eval<'_> {
     /// A condition under the "past every threshold" assumption.
     pub(in crate::transport) fn cond(&self, e: &Expr, env: &Env) -> Cond {
         match e {
-            // Either true disjunct decides; the cheaper proof is kept.
             Expr::Or(a, b) => {
                 let (a, b) = (self.cond(a, env), self.cond(b, env));
                 or_decision(a, b)
             }
-            // Either false conjunct decides; the cheaper proof is kept.
             Expr::And(a, b) => {
                 let (a, b) = (self.cond(a, env), self.cond(b, env));
                 and_decision(a, b)
@@ -298,7 +295,6 @@ impl Eval<'_> {
                 items: vec![(obj, min)],
                 ..Needs::default()
             },
-            // One worn obj of a kind is all a slot holds.
             "worn" if min <= 1 => Needs {
                 worn: vec![(obj, min)],
                 ..Needs::default()

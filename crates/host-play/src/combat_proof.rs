@@ -451,9 +451,6 @@ pub(crate) fn record_maze_injection(
         capture.maze_owner_live_before = owner_live_before;
         capture.maze_owner_live_after = owner_live_after;
         let action_sequence_at_injection = capture.actions.len() as u64;
-        // record_frame runs after this observe's injection check, so
-        // frames.last() is the previous tick (often still all-off). Use the
-        // same snapshot that gated protect_from_melee_active.
         let facts = snapshot_facts(snapshot, host_tick);
         let prayer_varps_at_injection = facts["prayer_varps"].clone();
         let active_combat_owner = capture.m5_attack_owner.as_ref().map(|authority| {
@@ -690,8 +687,6 @@ pub(crate) fn snapshot_facts(snapshot: &GameSnapshot, host_tick: Option<u64>) ->
                 "tile": npc.tile,
                 "network": npc.network,
                 "size": npc.size,
-                // Match the launch oracle's packet-time nearest-footprint distance.
-                // Retain the rendered tile above only as visual evidence.
                 "distance": npc_network_distance(snapshot, npc),
                 "health": npc.health,
                 "total_health": npc.total_health,
@@ -824,8 +819,6 @@ pub(crate) fn snapshot_facts(snapshot: &GameSnapshot, host_tick: Option<u64>) ->
                 json!({"kind": format!("{:?}", target.kind), "index": target.index})
             }),
         })).collect::<Vec<_>>(),
-        // New receipts distinguish an observed bead drop from inventory-only
-        // absence; old receipts cannot establish that a colour never dropped.
         "ground_items": snapshot.ground_items().iter().map(|item| json!({
             "id": item.def.id, "count": item.count, "tile": item.tile,
             "actions": item.actions,
@@ -861,8 +854,6 @@ impl DriverPacketTrace {
             .filter(|action| action["kind"].as_str() == Some("interaction"))
         {
             trace.complete &= action["wire_decoded"].as_bool() == Some(true);
-            // Sink counters use the PLAYER_INFO snapshot clock, not host
-            // action ticks, which can have a different origin after login.
             let (Some(tick), Some(opcodes)) = (
                 action["snapshot_tick"].as_u64(),
                 action["wire_opcodes"].as_array(),

@@ -158,9 +158,6 @@ fn climbing_boots_variant(
         radius: 8,
     };
     let mut steps: Vec<Step> = Vec::new();
-    // Authentic completed Death Plateau: primary 80 + retained map progress 8
-    // (bits 0..3). Separate setvar/getvar + Chat receipts so each value is
-    // proven by the server reply before relog/Start — not a client snapshot.
     steps.extend(climbing_plateau_steps());
     steps.extend(script_live_seed_steps());
     steps.push(bank_fletcher_watch(
@@ -172,9 +169,6 @@ fn climbing_boots_variant(
     let booth = FALADOR_WEST_BOOTH;
     let bank_coins = CLIMBING_BOOTS_BANK_TRIPS * pack_coins;
     steps.push(climbing_bank_seed_step(bank_coins, use_teleport, booth));
-    // The bank seed is a real session, not a bank-side cheat: the ordinary
-    // booth window, the inventory's bulk deposit op, and a real close. The
-    // deposited rows are the same stackables the script later withdraws.
     steps.push(open_seed_booth(
         "open the real Falador West bank for the seed deposit",
         booth,
@@ -239,11 +233,6 @@ fn climbing_boots_variant(
 fn climbing_bank_confirm_steps(use_teleport: bool) -> Vec<Step> {
     let mut steps = Vec::new();
     if use_teleport {
-        // `runeStock=1` spends the whole carried stack on the first cast, so
-        // the seed bank itself must be acknowledged to hold the exact restock
-        // the full cycle withdraws (`CLIMBING_BOOTS_RUNES`) before the session
-        // closes and Start inherits it. Coins alone would let a rune-less bank
-        // seed pass.
         steps.push(bank_fletcher_watch(
             "acknowledge the banked teleport restock: Law rune",
             Proof::BankItemId {
@@ -277,11 +266,6 @@ fn climbing_bank_confirm_steps(use_teleport: bool) -> Vec<Step> {
     steps
 }
 
-// Serial arms in cycle order: purchase, spend, return (the teleport cell
-// lands the real Falador cast first, then walks to the bank stand),
-// deposit, restock close, further pair. The cast lands only after a full
-// trip, so its arm follows the purchase arms in cycle order and carries
-// the rest-of-trip budget; a 150-dirty cast arm could never see it.
 fn climbing_watch_steps(pack_coins: i32, returned: Proof, use_teleport: bool) -> Vec<Step> {
     let trip_watch = if use_teleport {
         CLIMBING_BOOTS_TELE_CAST_WATCH_TICKS
@@ -337,9 +321,6 @@ fn climbing_watch_steps(pack_coins: i32, returned: Proof, use_teleport: bool) ->
         ),
     ];
     if use_teleport {
-        // Observe the real cast as well as its landing. This arm and the
-        // terminal proof use the Magic XP baseline captured before Start.
-        // The server grants XP one tick before completing the teleport.
         watches.insert(
             2,
             (
@@ -456,9 +437,6 @@ fn climbing_deposit_step(bank_coins: i32) -> Step {
         name: "deposit the seeded coins and runes through the bank window",
         kind: StepKind::Repeat {
             send: Box::new(move |c, snapshot| {
-                // Repeat sends before checking its arm. Once the deposit has
-                // landed the bank-side pack is empty; acknowledge the actual
-                // fresh-bank readback instead of refusing an unnecessary send.
                 if (Proof::BankItemId {
                     id: COINS_ID,
                     count: bank_coins,

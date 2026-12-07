@@ -312,19 +312,16 @@ fn walk_example_walks_near_the_tile_then_stops_on_arrival() {
         input
     };
 
-    // The player is far away: the tick starts a walk and waits for its outcome.
     assert_eq!(tick(&mut *run, &at(1, 3200, 3200)), LentOutcome::Accepted);
     assert!(run.live_walking_operation(), "the walk is awaited");
     let (id, x, z, level, radius) = queued_walk(&*run);
     assert_eq!((x, z, level, radius), (3222, 3218, 0, 2));
     assert_ne!(id, 0, "the seat client stamps the walk id");
 
-    // No outcome yet: nothing is logged and the tick stays suspended.
     assert_eq!(tick(&mut *run, &at(2, 3205, 3205)), LentOutcome::Accepted);
     assert!(run.drain_logs().is_empty());
     assert!(run.script_stop_receipt().is_none());
 
-    // The outcome arrives: the tick resumes and logs the tile of the request.
     let outcome = NativeFactsInput {
         walk_outcome_seq: 1,
         walk_outcome_request_id: id,
@@ -342,7 +339,6 @@ fn walk_example_walks_near_the_tile_then_stops_on_arrival() {
     assert_eq!(run.drain_logs(), ["Walk finished at\t3222\t3218"]);
     assert!(run.script_stop_receipt().is_none());
 
-    // The next tick starts again from the top and sees that the player arrived.
     assert_eq!(tick(&mut *run, &at(4, 3221, 3218)), LentOutcome::Accepted);
     assert_eq!(run.script_stop_receipt().expect("stops").reason, "Arrived");
     assert!(walk_rows(&*run).is_empty(), "no second walk");
@@ -351,7 +347,6 @@ fn walk_example_walks_near_the_tile_then_stops_on_arrival() {
 #[test]
 fn walk_example_logs_a_failed_walk_and_waits_without_a_tile() {
     let mut run = spawn_with(&example("walk-status-luau"), None).expect("spawn");
-    // A tick with no player tile does nothing.
     assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
     assert_eq!(queued_rows(&*run), 0, "no request without a tile");
     assert!(run.drain_logs().is_empty());
@@ -428,7 +423,6 @@ fn paint_example_records_the_overlay_from_the_tick_state_and_its_settings() {
         frame.canvas[0]
     );
 
-    // A saved `showEnergy = false` leaves out the second line.
     let mut run =
         spawn_with(&source, Some(settings(&[("showEnergy", false.into())]))).expect("spawn");
     assert_eq!(tick(&mut *run, &input), LentOutcome::Accepted);
@@ -639,7 +633,6 @@ fn gather_example_reads_the_quest_runs_the_session_and_reports_its_counts() {
 fn gather_example_reports_an_unknown_quest_row_and_a_busy_refusal() {
     let mut run = spawn_with(&example("gather-quest-luau"), None).expect("spawn");
     assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
-    // The snapshot has no quest tab, so the read reports why.
     assert_eq!(run.drain_logs(), ["Quest unknown:\tquest-tab-unbound"]);
     let batches = run.drain_seat_batches();
     let start = &batches[0].batch.starts[0];

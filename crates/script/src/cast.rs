@@ -187,16 +187,11 @@ impl CastSource {
         match spell_requirements::check(&self.need(), &self.staves, &Observation(snapshot)) {
             SpellCheck::Met => {}
             SpellCheck::Unmet(unmet) => return self.blocked(&unmet.to_string()),
-            // A world whose type is unknown never becomes known during a
-            // step: refuse rather than wait out the deadline.
             SpellCheck::Unobserved(Unobserved::Membership) => {
                 return self.blocked("the world type is not known, so a members check cannot pass")
             }
             SpellCheck::Unobserved(_) => return Readiness::Unobserved,
         }
-        // The spell's own component must be on an available side tab (the
-        // magic tab's widgets are posted with the tab, not with the open
-        // roots); the host refuses a press on any other component.
         let shown = snapshot.side_tabs().is_some_and(|tabs| {
             for tab in tabs.value {
                 if !tab.available {

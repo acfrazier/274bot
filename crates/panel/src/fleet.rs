@@ -299,7 +299,6 @@ fn table(ui: &Ui, session: &mut Session) {
         needs_progress: columns.iter().any(|column| column.needs_progress()),
         needs_last_line: columns.contains(&FleetColumn::LastLog),
         can_switch: session.can_switch_world(),
-        // Dragging reorders the saved Load order, so only that view offers it.
         reorder: session.fleet_model.order() == FleetOrder::LoadOrder,
         columns,
     };
@@ -413,10 +412,6 @@ fn reorder_name_cell(
     clicks: &mut RowClicks,
 ) {
     let marked_id = model.identities()[index];
-    // The name is the drag handle and the whole row the drop
-    // target (a selectable spanning every column; the Mark
-    // checkbox, submitted first, keeps its own clicks). A click
-    // focuses the bot only inside the Profile column.
     {
         let _dim = (!row.loaded()).then(|| {
             ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
@@ -628,16 +623,10 @@ pub fn window(ui: &Ui, session: &mut Session) {
             [f32::MAX, f32::MAX],
         )
         .build(|| {
-            // The rows, their order and the shown set are the shared fleet
-            // model's, refreshed at the session sync (`pump_status`): this
-            // frame computes nothing.
             fleet_toolbar::body(ui, session, fleet_toolbar::Site::Window, true);
             column_toggles(ui, session);
             ui.separator();
             table(ui, session);
-            // A Load-order write that is pending or failed (a reorder, or
-            // the quiet write after a rename or delete) says so below the
-            // table, so the rows never move while it saves.
             crate::app::setting_feedback_line(ui, session, frontend_core::Setting::ProfileOrder);
         });
     session.fleet_open = open;

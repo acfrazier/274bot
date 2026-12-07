@@ -299,8 +299,6 @@ impl CoreWatch {
                 | CoreWatchState::Running { account: expected, .. }
                 if expected == account
         ) {
-            // Convert while the lifecycle lock is held so a reconfiguration
-            // cannot attach this snapshot to a later run of the same account.
             let mut observation = Observation::from_snapshot(snapshot, names);
             observation.script_lifecycle = lifecycle;
             observation.guardian = guardian;

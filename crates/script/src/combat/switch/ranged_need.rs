@@ -44,9 +44,6 @@ impl Combat {
                 self.held_or_worn(frame, *id) && ranged::accepts(&self.tables, weapon, *id)
             })
             .or_else(|| self.accepted_quiver_row(frame, weapon))
-            // Ammunition the machine itself is wearing whose pack and worn
-            // updates have not both arrived: the fallback pick of an earlier
-            // frame, still awaiting its echo (see `in_flight`).
             .or_else(|| self.in_flight_ammo(weapon))?;
         Some(RangedNeed::Quiver {
             weapon: weapon_id,

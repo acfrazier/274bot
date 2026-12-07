@@ -172,7 +172,6 @@ impl FixtureIdentity {
             }
             fs::copy(&a.sav_path, &dest)
                 .map_err(|e| format!("copy {} -> {}: {e}", a.sav_path, dest.display()))?;
-            // Re-check digest after copy.
             let bytes = fs::read(&dest).map_err(|e| format!("read {}: {e}", dest.display()))?;
             let digest = sha256_hex(&bytes);
             if digest != a.sav_sha256 {
@@ -254,7 +253,6 @@ pub fn harness_writer_script() -> Result<PathBuf, String> {
         }
         return Err(format!("BOT_FIXTURE_WRITER not a file: {}", path.display()));
     }
-    // crates/scenario -> repo root
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let candidate = manifest
         .join("../..")
@@ -541,7 +539,6 @@ pub fn as_run_prepared(mut scenario: Scenario) -> Result<Scenario, String> {
     scenario.settings.require_mainland_base = false;
     scenario.settings.nav.engine_speed_ms = None;
     scenario.settings.sustains.clear();
-    // Script progress proof stays as the scenario's original terminal proof.
     Ok(scenario)
 }
 
@@ -558,7 +555,6 @@ pub fn run_prepared_has_setup_cheats(scenario: &Scenario) -> bool {
     }
     let start = start_script_index(scenario).unwrap_or(scenario.steps.len());
     scenario.steps[..start].iter().any(|step| match &step.kind {
-        // After as_run_prepared, pre-Start steps are no-op ack observes only.
         StepKind::Perform { .. } => !step.name.starts_with("acknowledge prepared"),
         StepKind::Repeat { .. }
         | StepKind::NativeSeedDeposit { .. }

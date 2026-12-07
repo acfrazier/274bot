@@ -32,10 +32,6 @@ impl Run {
         play: &Play,
         observations: &HashMap<String, FrameDeliveryObservation>,
     ) -> Result<(), String> {
-        // The removal delay counts from each bot's script start, so an
-        // early bot can remove its listener before observation. The
-        // proof uses lifetime counts: frames delivered before removal,
-        // none after, still attempted, still Running.
         if frame_delivery_removal_stable(&self.names) != Some(true)
             || observations
                 .values()

@@ -335,7 +335,6 @@ impl ChatDrive {
         let handle = self.handle.as_ref().expect("dialogue owner");
         if chat_open(cx) {
             if handle.inspect(Dialogue::last_send).flatten().is_none() {
-                // An existing page is never an opener owned by this Talk-to.
                 return Poll::Ready(Ok(ChatDone::Close {
                     missing: None,
                     witnessed: false,
@@ -343,10 +342,6 @@ impl ChatDrive {
             }
             return Poll::Pending;
         }
-        // After a cancel, a failed re-approach is a reach failure
-        // of the same budget, not the end of the conversation.
-        // The walk receipt is read before the poll: a failed
-        // machine is dropped with its walk request.
         let approach = if self.reach_failures > 0 {
             handle
                 .inspect_in(cx, |dialogue, cx| dialogue.approach_walk(cx))
@@ -355,9 +350,6 @@ impl ChatDrive {
             None
         };
         if approach_spent(handle, cx, &approach) {
-            // The completed approach spent this attempt. Inspect
-            // before polling, which can otherwise retarget and
-            // hide that failure from the conversation's budget.
             let walk = approach.flatten();
             talk_log(
                 cx,

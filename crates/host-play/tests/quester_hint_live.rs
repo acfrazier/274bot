@@ -234,8 +234,6 @@ fn perform_command(name: &'static str, command: String, proof: Proof) -> Step {
     }
 }
 
-// ---- the stored hint -----------------------------------------------------
-
 /// The hint as the host stores it (design-bank-snapshot §1.4).
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 struct HintDocument {
@@ -372,8 +370,6 @@ fn prepare_hint(
         }
     }
 }
-
-// ---- the cell ------------------------------------------------------------
 
 fn build_cell(variant: Variant) -> Result<(Cell, StartFamily, [i32; 3]), String> {
     let selected = api::game_data::for_revision(ClientRevision::R289)
@@ -774,7 +770,6 @@ fn live_quester_hint() {
     );
     assert_eq!(parks, 0, "{}: no park", variant.name());
     if variant != Variant::Cold || scan_lines == 1 {
-        // The scan precedes the withdraw: the trip observed, then planned.
         let first_scan = lines.iter().position(|line| line.message == SCAN_BEGIN);
         let first_withdraw = lines.iter().position(|line| line.message == WITHDRAW_BEGIN);
         if let (Some(scan), Some(withdraw)) = (first_scan, first_withdraw) {

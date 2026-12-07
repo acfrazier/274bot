@@ -124,9 +124,6 @@ fn retire_slot_worker(
     username: &str,
     worker_outcome: std::thread::Result<()>,
 ) {
-    // No later session observes this slot, however the worker ended (a Stop
-    // while parked at the title never reaches the boundary below): its
-    // channel member leaves the party now.
     #[cfg(feature = "js")]
     if args.slot_channels.tracks() {
         crate::script_runtime::deliver_channel_events(
@@ -171,15 +168,11 @@ fn run_slot_worker(
     };
     #[cfg(feature = "memory-profile")]
     let _duel_retirement = memory::DuelReportRetirement { name: username };
-    // Pending bank observations are saved however the worker leaves
-    // (design-bank-snapshot §1.4: slot exit is a save point).
     let _bank_exit_save = crate::slot_bank_memory::ExitSave(&args.slot_bank);
     #[cfg(test)]
     if let Some(published) = startup_entries_published {
         published.send(()).unwrap();
     }
-    // Preparation has no determinate client percentage, but publish a phase
-    // immediately so a slow cache fetch is visibly active.
     publish_startup_phase(&args.slot_statuses, username, "Preparing client");
     let park = args.park.clone();
     let Some(mut client) = prepare_slot_client(args, username) else {
@@ -192,14 +185,8 @@ fn run_slot_worker(
         refresh_key: false,
         key_refreshed: false,
         last_relog_park: None,
-        // Frames that keep the logged-out title live while a login waits
-        // outside the pump; built by the first wait of a login series and
-        // dropped before the pump takes over.
         title_wait: None,
     };
-    // Lifetime script clock: every applied PLAYER_INFO packet, including
-    // batches. It survives relogs. TickHealth's session totals reset.
-    // Dirty snapshots, polls, and watchdog stamps never advance it.
     let mut script_tick: u64 = 0;
     let mut run_policy = host::ScriptRunPolicy::default();
     loop {
@@ -316,8 +303,6 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
             crate::ProfileClass::Remote => client::CheatAdmission::Remote(options.transport),
         });
     }
-    // The host owns every reconnect attempt so each fresh socket returns
-    // through the shared FIFO and reservation accounting.
     client.set_external_reconnect_owner(true);
     host_log!(Category::Lifecycle, Level::Info, "thread up");
     run_startup_prefetch(args, username, &mut client);
@@ -355,10 +340,6 @@ pub(super) fn sync_offline_title_state(args: &SlotThreadArgs, username: &str) {
 }
 
 fn reset_title_after_login_attempt(args: &SlotThreadArgs, client: &mut Client) {
-    // Back on the title after a login attempt: input made while no
-    // title frame ran (the handshake, or the moment a wait was
-    // cancelled) answers no screen the operator saw, so a stale Log In
-    // must not undo a Logout.
     args.slot_input.discard_user(&mut client.shell);
     if args.arm.login_refusal().is_none() {
         super::title::show_title_message(client, "", "");
@@ -378,10 +359,6 @@ fn start_random_claims(args: &SlotThreadArgs, username: &str) -> ScriptRandomCla
 }
 
 fn run_startup_prefetch(args: &SlotThreadArgs, username: &str, client: &mut Client) {
-    // Jag/anim/model/map prefetch (mirrors client-play; the scene cannot
-    // reach scene_state 2 until the loc models are in). `maininit` is
-    // renderer-free now: progress recording lives on the Client, and no
-    // `Renderer` is constructed for a headless slot.
     #[cfg(any(test, feature = "test-support"))]
     let bypass_asset_startup = args.arm.bypass_asset_startup.load(Ordering::Relaxed);
     #[cfg(not(any(test, feature = "test-support")))]

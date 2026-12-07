@@ -310,8 +310,6 @@ fn load_bank(
         Some(row) if known.digest.is_some() && known.version == row.version => None,
         Some(row) => Some(row),
         None if known.digest.is_none() => None,
-        // A hint that was stored and is gone: the service's own version
-        // stands, and the save re-creates the hint.
         None => Some(absent_durable(known.version)),
     };
     Ok(Loaded { head, observed })

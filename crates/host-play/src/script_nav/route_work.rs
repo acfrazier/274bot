@@ -18,12 +18,7 @@ use script::work_admission::cancellation::WorkCancellation;
 #[path = "route_work/route_budget.rs"]
 mod route_budget;
 
-// The real v17 Dusty-key diagnosis needs 679,226 settlements before it finds
-// the actionable item. Two first-goal allowances retain that result while
-// bounding all post-failure searches together (about 180 MB of tables).
 pub(super) const DIAGNOSTIC_BUDGET: usize = 2 * FIRST_TARGET_BUDGET;
-// Entrance-rule floods leave half of the remaining allowance for the following
-// danger-zone check, which can otherwise be cut off by reachable ground.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct DiagnosisChecks(u8);
 
@@ -389,8 +384,6 @@ pub(super) fn route_excluded_target_bytes(capacity: usize) -> Option<usize> {
     if capacity == 0 {
         return Some(0);
     }
-    // The same RawTable layout used by WorldState::growth_bound: one
-    // control byte per bucket and one trailing 16-byte SIMD group.
     let buckets = if capacity < 4 {
         4
     } else if capacity < 8 {

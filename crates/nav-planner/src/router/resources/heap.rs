@@ -36,8 +36,6 @@ impl PackedHeapEntry {
 
 pub(in crate::router) struct PackedMinMaxHeap {
     entries: Vec<PackedHeapEntry>,
-    // Ordinary searches need only the minimum. Build the min-max ordering
-    // in place only when bounded-frontier admission first needs eviction.
     min_max: bool,
 }
 
@@ -78,8 +76,6 @@ impl PackedMinMaxHeap {
         self.entries.capacity()
     }
 
-    // Each sift has at most 22 levels. Ordinary heap work belongs to the
-    // caller's bounded expansion or transport unit.
     pub(in crate::router) fn push(
         &mut self,
         table: &mut PackedSearchTable,
@@ -87,8 +83,6 @@ impl PackedMinMaxHeap {
         parent: u32,
     ) {
         let position = self.entries.len();
-        // The caller grows the heap with the record table before a push
-        // (`try_grow_to`), so a push never reallocates the buffer in place.
         debug_assert!(position < self.entries.capacity());
         self.entries.push(PackedHeapEntry::new(node, parent));
         table.slot_mut(node).set_open(position);
@@ -201,11 +195,6 @@ impl PackedMinMaxHeap {
         let start = position;
         let entry = self.entries[position];
         let slot = *table.slot(entry.node());
-        // A replacement from the last leaf usually belongs near the bottom.
-        // Promote the smaller child without comparing the replacement at each
-        // level, then find its final position on the return path. The result
-        // matches the classic sift-down only because every (tile, balance)
-        // key occurs at most once in the heap, so the comparator never ties.
         while position * 2 + 1 < self.entries.len() {
             let left = position * 2 + 1;
             let right = left + 1;
@@ -446,7 +435,6 @@ impl PackedMinMaxHeap {
         best
     }
 
-    // Keep borrowed record loads in the sift loop instead of spilling around a call.
     #[inline(always)]
     fn compare_positions(&self, left: usize, right: usize, table: &PackedSearchTable) -> Ordering {
         let left = table.slot(self.entries[left].node());

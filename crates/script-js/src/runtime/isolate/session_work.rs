@@ -222,11 +222,7 @@ impl LoadIsolate {
             lease.revoke();
             lease.set_host_generation(u64::MAX);
         }
-        // No game ticks arrive while disconnected, so preserve the active
-        // execution's existing runaway horizon before clearing `in_flight`.
         self.arm_active_execution_deadline(teardown::ExecutionInterrupt::SessionReset);
-        // Fold output sent under the ended generation: a kept reconnect
-        // retains AbortWalk releases only; gameplay rows are discarded.
         self.pump_logs();
         let had_active_error = self
             .tick_outcome_error_generation

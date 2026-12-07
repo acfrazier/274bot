@@ -76,8 +76,6 @@ impl<Io> OperatorSession<Io> {
         if counts == result.counts {
             return;
         }
-        // Rebuild the text: failures, then cancellations, then skips, then
-        // done.
         let action = result.action;
         let groups = self.result_groups(result, members);
         let mut text = result_text(action, &groups, counts.pending);

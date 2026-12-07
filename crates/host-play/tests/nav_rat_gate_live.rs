@@ -396,8 +396,6 @@ fn leg_json(route: &Route) -> Vec<Value> {
         .collect()
 }
 
-// ---- The oracle: one record per poll, with the typed sends it made ----
-
 /// The route leg a poll left active, as the oracle needs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LegKind {
@@ -813,8 +811,6 @@ fn polls_json(polls: &[PollRecord]) -> Vec<Value> {
     polls.iter().map(poll_json).collect()
 }
 
-// ---- Oracle unit tests: each rule fails on the defect it exists for ----
-
 const ON_PATH: WorldTile = WorldTile {
     x: 2593,
     z: 9659,
@@ -940,16 +936,12 @@ fn oracle_rejects_a_crossing_step_without_an_open_observation() {
 
 #[test]
 fn oracle_rejects_a_detour_during_a_pull() {
-    // The engine walks the player off the stand toward the lever after the
-    // pull (the R1 receipt's shape): caught on the operate leg ...
     let mut trace = lever_trace();
     trace[1].tile = Some(BESIDE_LEVER);
     assert!(pulls_stationary(&trace, LEVER).is_err());
-    // ... and on the poll that ends it.
     let mut trace = lever_trace();
     trace[2].tile = Some(BESIDE_LEVER);
     assert!(pulls_stationary(&trace, LEVER).is_err());
-    // A pull sent from beside the stand is a detour too.
     let mut trace = lever_trace();
     trace[0].tile = Some(BESIDE_LEVER);
     assert!(pulls_stationary(&trace, LEVER).is_err());
@@ -1007,11 +999,9 @@ fn return_trace() -> Vec<PollRecord> {
 fn oracle_rejects_a_stale_open_observation_on_return() {
     let trace = return_trace();
     assert_eq!(closed_first_on_return(&trace), Ok(32));
-    // The last visit's Open still applied when the zone comes back in range.
     let mut stale = return_trace();
     stale[1].obs = obs(Some(1), true);
     assert!(closed_first_on_return(&stale).is_err());
-    // A crossing step before the first completed observation.
     let mut early = return_trace();
     early[1].leg = CROSSING_LEG;
     early[1].sends.push(crossing_step(31));
@@ -1071,8 +1061,6 @@ fn live_clock_tower_rat_gate() {
     let mut walker = bots.pop().expect("walker");
     let mut helper = bots.pop().expect("helper");
 
-    // ---- 1. Closed: completed closed observation, lever step, one pull
-    // from the baked stand, and the crossing only on an open observation.
     helper.seed_tile(HELPER_STAND);
     walker.seed_tile(OUTSIDE);
     helper.ensure_closed();
@@ -1109,8 +1097,6 @@ fn live_clock_tower_rat_gate() {
         "polls": polls_json(&trace.polls),
     });
 
-    // ---- 2. Open: helper pulls first; the walker plans the direct row,
-    // sends no interaction and steps through only on an open observation.
     helper.pull_to(0, "close after closed case");
     walker.seed_tile(OUTSIDE);
     helper.seed_tile(HELPER_STAND);
@@ -1139,8 +1125,6 @@ fn live_clock_tower_rat_gate() {
         "polls": polls_json(&trace.polls),
     });
 
-    // ---- 3. Unknown, far: the gate is outside the active zones at plan
-    // time; the plan goes to the stand and each pull has its observations.
     helper.pull_to(0, "close after open case");
     walker.seed_tile(FAR);
     helper.seed_tile(HELPER_STAND);
@@ -1184,8 +1168,6 @@ fn live_clock_tower_rat_gate() {
         "polls": polls_json(&trace.polls),
     });
 
-    // ---- 4. Closed early (not an expiry): the helper pulls the other lever
-    // state while the walker walks from the lever to the gate.
     walker.seed_tile(OUTSIDE);
     helper.seed_tile(HELPER_STAND);
     helper.wait_gate(1, "helper sees open gate after unknown case");
@@ -1257,9 +1239,6 @@ fn live_clock_tower_rat_gate() {
         "replan_legs": leg_json(&replan),
     });
 
-    // ---- 5. Return: open observation, leave the gate's active zones without
-    // a scene rebuild, the helper closes, and on the way back no observation
-    // is Open and no crossing step goes out before a completed Closed one.
     helper.pull_to(0, "close before return case");
     walker.seed_tile(INSIDE);
     helper.seed_tile(HELPER_STAND);

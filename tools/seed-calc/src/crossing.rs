@@ -52,7 +52,6 @@ pub struct RouteState {
     pub worn: Vec<i32>,
 }
 
-// Internally tagged Query deserialization buffers JSON keys as strings.
 fn numeric_map<'de, D, V>(deserializer: D) -> Result<BTreeMap<i32, V>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -738,7 +737,6 @@ mod tests {
             CrossVerdict::Survivable
         );
 
-        // Under 289 tables, NPC id 1622 is absent, so pack revision validation fails closed.
         let combat_289 = crate::combat_tables(Revision::R289).unwrap();
         let risks_289 = RiskTables::build(&combat_289);
         let err = calculate_in_world(&query, &world, &combat_289, &risks_289, true)
@@ -757,7 +755,6 @@ mod tests {
         }
         let combat_289 = crate::combat_tables(Revision::R289).unwrap();
         let risks_289 = RiskTables::build(&combat_289);
-        // NPC id 90 is skeleton_unarmed (vislevel 25) in 289, but skeleton_unagressive (vislevel 22) in 377.
         let skeleton = combat_289
             .selected()
             .npc_by_config("skeleton_unarmed")

@@ -86,8 +86,6 @@ pub(crate) fn nav_mage_arena_bank_scenario() -> Scenario {
             mainland: true,
         },
         steps: vec![
-            // Upstream never verifies levels; magic is the arm because its
-            // index is pinned (MAGIC_STAT), and the cheats run in upstream order.
             Step {
                 name: "set the upstream skills to level 70",
                 kind: StepKind::Perform {
@@ -106,8 +104,6 @@ pub(crate) fn nav_mage_arena_bank_scenario() -> Scenario {
                     budget_ticks: 60,
                 },
             },
-            // Drain the setstat level-up dialogs before the walk, as the combat
-            // cells do; the helper's name comes from its first use there.
             drain_setstat_levelups_before_hostile_tele(),
             Step {
                 name: "give the rune scimitar",
@@ -125,9 +121,6 @@ pub(crate) fn nav_mage_arena_bank_scenario() -> Scenario {
                     budget_ticks: 60,
                 },
             },
-            // mainlandAccount's tele and setvar do not relog, so the side icons
-            // stay tutorial-locked; `Interactions::wear` reads snapshot.inventory(),
-            // which needs side tab 3 (as the jewellery hop at L855-866 does).
             Step {
                 name: "relog so the inventory tab binds before the wield",
                 kind: StepKind::Relog,
@@ -157,7 +150,6 @@ pub(crate) fn nav_mage_arena_bank_scenario() -> Scenario {
                     budget_ticks: 120,
                 },
             },
-            // The Wilderness lever box (3154,3924) with Chebyshev 8, as upstream.
             Step {
                 name: "walk to the Mage Arena cellar through the levers, webs and ladder",
                 kind: StepKind::Walk { dest: MAGE_CELLAR },

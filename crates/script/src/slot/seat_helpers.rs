@@ -23,8 +23,6 @@ pub(super) fn seat_walk_id(
         | crate::interact::InteractReq::WalkNear { request_id, .. } => {
             RequestId::from_raw(*request_id).or(owner)
         }
-        // WalkTo is one immediate click, and WalkNearestBank has no
-        // correlated AbortWalk handle to reserve.
         _ => None,
     }
 }

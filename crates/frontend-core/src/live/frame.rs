@@ -193,8 +193,6 @@ fn continue_slot<C, T>(
                     .is_some_and(|handle| handle.idle(slot.name));
                 slot.runner.observe_script_idle(idle);
             }
-            // A script that already failed must not end the run in PASS:
-            // read every started script's receipt before the runner decides.
             forward_script_failures(
                 slot.runner,
                 slot.start_handle.as_ref(),
@@ -202,9 +200,6 @@ fn continue_slot<C, T>(
                 slot.started_runs,
                 None,
             );
-            // The runner asks this gate again just before it publishes a
-            // PASS: a script that fails after the read above still cannot
-            // end the run in PASS.
             if !slot.runner.has_pass_gate() {
                 if let Some(handle) = slot.start_handle.as_ref() {
                     let gate = script_failure_gate(handle, slot.started_runs);
@@ -218,8 +213,6 @@ fn continue_slot<C, T>(
             );
             tick_with_hold(slot.runner, slot.client, slot.input.hold);
             if slot.runner.take_relog_login() {
-                // The Relog step logged a scriptless bot out: post the
-                // operator Login for it on the next front-end poll.
                 slot.login_requests.push(slot.name.to_owned());
             }
             if slot.runner.on_start_script() {
@@ -269,7 +262,6 @@ fn drive_start_script<C>(slot: &mut DrivenSlot<'_, '_, C>) {
         }
         _ => {}
     }
-    // Note the generation of the Start this pump accepted.
     forward_script_failures(
         slot.runner,
         slot.start_handle.as_ref(),
@@ -285,7 +277,6 @@ where
     U: Fn(&mut scenario::ScenarioRunner, usize, &mut C) -> bool,
 {
     if companion_tick(slot.runner, index, slot.client) {
-        // The companion's prep relog wants the operator Login.
         slot.login_requests.push(slot.name.to_owned());
     }
     forward_script_failures(
@@ -356,7 +347,6 @@ fn forward_script_failures(
             }
         };
         if let Some(reason) = handle.failure_since(&card.slot, generation) {
-            // The pass gate locks the list too: let go of it first.
             drop(started_runs);
             runner.fail_script(&card.slot, &reason);
             return;

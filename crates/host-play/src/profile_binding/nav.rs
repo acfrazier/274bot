@@ -118,8 +118,6 @@ fn read_bits<R: Read>(
 ) -> Result<Arc<[u64]>, String> {
     let length =
         usize::try_from(body.limit()).map_err(|e| format!("navigation {}: {e}", path.display()))?;
-    // The section bounds the buffer, not the other way around: a refill must
-    // never prefetch the adjacent paint or catalogue payload.
     let side = decode(&mut BufReader::with_capacity(64 * 1024, body), length)
         .map_err(|e| format!("navigation {}: {e}", path.display()))?;
     if side.origin != geometry.origin

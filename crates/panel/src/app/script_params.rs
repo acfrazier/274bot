@@ -373,9 +373,6 @@ pub(super) fn script_parameter_editors(ui: &Ui, session: &mut Session) {
     {
         ui.text_disabled("Restart required to apply saved settings.");
     }
-    // The editors below need `session` mutably while they walk the schema,
-    // so the schema is copied into a retained buffer (unchanged schemas copy
-    // nothing) and put back afterwards.
     let mut schema = std::mem::take(&mut session.script_param_schema);
     if let Some(bag) =
         script_parameter_schema(ui, session, &selection, profile.as_deref(), &mut schema)
@@ -383,7 +380,6 @@ pub(super) fn script_parameter_editors(ui: &Ui, session: &mut Session) {
         script_parameter_rows(ui, session, &selection, profile, schema.as_ref(), bag);
     }
     session.script_param_schema = schema;
-    // A new draft must not move the active field out of the visible rows.
     script_parameter_draft_recovery(ui, session);
 }
 

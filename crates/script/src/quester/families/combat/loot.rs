@@ -59,7 +59,6 @@ impl CombatRun {
             .radius
             .max(reach::PROBE_RADIUS);
         let area = reach::Area::new(self.request.stand, radius);
-        // The rows are shared, so a row can be taken while the loot index advances.
         let loot = Arc::clone(&self.loot);
         while let Some(item) = loot.get(self.loot_index) {
             let held = inventory
@@ -222,8 +221,6 @@ impl CombatRun {
         self.action = None;
         self.skip_loot_row();
         if !taken {
-            // A stale or absent drop is not evidence for another click.
-            // The next combat run can produce a fresh ground row.
             self.loot_missing_this_kill = true;
         }
         self.next_loot_or_reengage(cx)
@@ -257,8 +254,6 @@ impl CombatRun {
         // the new Take binds the new scene; a second cancel for that
         // item is missed loot like an unreachable drop.
         self.action = None;
-        // The current row remains owned until its Take settles.
-        // Its first failure tick also marks its one retake as spent.
         if self.loot_retake_tick.is_some() {
             self.loot_retake_tick = None;
             self.loot_index += 1;

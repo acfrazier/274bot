@@ -129,9 +129,6 @@ impl<'a> SlotFrameRunner<'a> {
                 slot_canlight,
                 map_members,
                 script_tick,
-                // Last `(player gen, here)` the nav bot stepped: skip until
-                // either changes so the hop budget counts server ticks, not 20 ms
-                // frames (panel `tick_latch`).
                 last_nav_step: None,
                 last_nav_step_pending_only: None,
                 nav_world_state_cache: crate::script_runtime::NavWorldStateCache::default(),
@@ -143,9 +140,6 @@ impl<'a> SlotFrameRunner<'a> {
             public_world_profile,
             mainland_sent: false,
             pump: Pump::new(),
-            // The slot's per-tick nav snapshot: rebuilt each observe when a
-            // family's gen moved (the walk arm gates on its facts; the follow
-            // surface reads the canonical base + route-head tile from it).
             nav_snapshot: GameSnapshot::new(),
             welcome: login_readiness::LoginReadiness::default(),
             title_park_reason,
@@ -373,8 +367,6 @@ impl<'a> SlotFrameRunner<'a> {
         if session_boundary && c.ingame {
             self.start_session_condition(c, self.ctx.username);
         }
-        // The open bank's rows reach the account memory here
-        // (design-bank-snapshot §1.3); a close saves.
         self.ctx.args.slot_bank.observe_frame(&self.nav_snapshot);
         (drain, session_boundary)
     }
@@ -592,9 +584,6 @@ impl<'a> SlotFrameRunner<'a> {
     }
 
     fn step_logged_out_title_frame(&mut self, c: &mut Client) {
-        // The live title pump owns offline script/latch synchronization. A
-        // hosted title click is only operator intent: arm the ordinary
-        // vault/FIFO path and never use the client's title fields.
         if c.take_title_login_request() {
             self.ctx.args.arm.arm_explicit_login();
             self.ctx.args.slot_wake.wake();

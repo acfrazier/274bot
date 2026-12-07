@@ -89,7 +89,6 @@ impl LoopState {
         self.drop_connection_rows();
         self.reset_paint();
         self.resend_parked_waits(reset_generation);
-        // Every tick of the dropped connection has finished.
         let _ = self.out.send(ThreadMsg::SessionReset {
             generation: reset_generation,
         });
@@ -97,8 +96,6 @@ impl LoopState {
 
     /// Resets the scene caches and the script's machines; a kept session leaves the machines alone.
     fn reset_caches(&mut self, keep_work: bool) {
-        // The scene caches belong to the ended connection: the host
-        // posts a keyframe for the next one.
         crate::compat::quest_journal::on_reset();
         crate::scene::observed::on_reset();
         crate::materialize::entity_pages::reset(&mut self.runtime);
@@ -130,8 +127,6 @@ impl LoopState {
         crate::scene::event_signal::clear();
         self.event_producer.reset();
         if self.events_consumed {
-            // The compat runner's queue is the only holder of unflushed events; a reconnect
-            // must neither replay them nor leave the trim window full.
             let _ = crate::materialize::lineage_v8::eval::<()>(
                 &mut self.runtime,
                 "globalThis.__rs2b0t_pending_native_event_batch = null",
@@ -157,8 +152,6 @@ impl LoopState {
             "globalThis.__rs2b0t_host.interact = []",
         );
         crate::machine::drop_ops();
-        // RunManager.override lasts for the script run; re-publish its latest replacement in
-        // the new generation, covering a callback whose old batch lost the reset race.
         crate::materialize::run_policy_v8::requeue_current();
     }
 

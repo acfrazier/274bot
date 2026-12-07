@@ -98,8 +98,6 @@ pub(super) fn held_name(obs: &BankObservation, name: &str) -> bool {
 }
 
 pub(super) fn food_count(obs: &BankObservation, forms: &[String]) -> i32 {
-    // Frozen `foodCount` counts edible food only (`isEdibleFood` rejects
-    // noted rows): a noted stack must not satisfy the food stage.
     slotted(obs)
         .filter(|row| !row.noted && is_food_name(&row.name, forms))
         .map(|row| row.count.max(1))

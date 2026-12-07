@@ -245,7 +245,6 @@ impl FleetStart {
                     return Err("JiveKq fleet requires exactly four profiles".into());
                 }
                 let roster = names.iter().map(shown).collect::<Vec<_>>().join(",");
-                // The driven leader starts last.
                 Ok([1, 2, 3, 0]
                     .into_iter()
                     .map(|slot| FleetMember {

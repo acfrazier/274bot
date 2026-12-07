@@ -120,8 +120,6 @@ impl FileRun {
             );
         }
         if run.retirement_started.get().is_some() {
-            // The fleet fence or a failure started owned retirement; the
-            // verdict waits for every role's Stop, logout and the receipt.
             return RunnerStatus::Retiring;
         }
         if run.roles.iter().all(Role::not_started) {
@@ -363,9 +361,6 @@ impl Run {
     /// One try-only fleet fence attempt; its outcome lands in the diagnostic counters.
     fn attempt_fence(&self) {
         self.fence_attempt.get_or_init(Instant::now);
-        // Try-only; no slot work, source drain, output, or Stop in this hold.
-        // The 1 ms own-work target is diagnostic (LD2 §2.5): an overrun
-        // before the first publication defers, never fixes F.
         let started = Instant::now();
         self.fence.attempts.fetch_add(1, Ordering::Relaxed);
         let outcome = with_boundaries(&self.roles, || {

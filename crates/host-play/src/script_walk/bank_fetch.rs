@@ -39,8 +39,6 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
         bot.bank_fetch = None;
         return false;
     };
-    // Each landed step consumes one queued step; Withdraw -> Withdraw-X is
-    // the only no-send expansion and needs one extra admission opportunity.
     let drain_limit = pending.steps.len().saturating_add(1);
     for _ in 0..drain_limit {
         let Some(step) = bot
@@ -103,10 +101,6 @@ fn clear_finished_session(
     log_walk_arm_bot(|| {
         format!("bank_fetch session cleared complete session_dest={session_dest:?}")
     });
-    // S2b: the follow resumes the armed post-session route; S5 then finds
-    // it again from where the trip left the player when it no longer
-    // starts here. Whatever route results is assessed under the live
-    // post-session facts and published, as the armed route was.
     bot.install_route_path(pending.final_route.clone());
     resume_final_route(snapshot, bot, world, here, map_members, &pending);
     if let (Some(world), Some(route), Some(mut admission)) = (
@@ -161,7 +155,6 @@ pub(super) fn resume_final_route(
         WorldState::from_snapshot(snapshot).with_map_members(map_members),
         snapshot,
     );
-    // Replan with the exact quest evidence pinned by the admitted route.
     state.quest_evidence = bot
         .route_basis
         .as_ref()
@@ -246,9 +239,6 @@ pub(super) fn step_walk(
 /// The Walk step's arrival: the access tile is reached, so the stand's stale
 /// run is dropped and the session's post-session route is restored.
 fn land_on_access(bot: &mut NavBot) -> (bool, StepEnd) {
-    // A stand follow may have left a stale Traveller run armed against the
-    // private route. The next poll belongs to the restored post-session
-    // route, so drop that run first.
     bot.traveller.clear();
     let final_route = bot
         .bank_fetch
@@ -445,8 +435,6 @@ pub(super) fn step_bank_action<D: Driver>(
     if let Some(how) = bank_step_landed(snapshot, pending, step, bank_open) {
         return (false, StepEnd::Landed(how));
     }
-    // A Withdraw / Wear moves its source before the server's next update
-    // shows it arrive, so these refusals hold only until the first send.
     let sent = pending.progress.flight.is_some();
     if let Some(why) = bank_step_refusal(snapshot, step, sent) {
         return (false, StepEnd::Abort(why));
@@ -454,10 +442,6 @@ pub(super) fn step_bank_action<D: Driver>(
     if rewrite_withdraw_for_dialog(snapshot, pending, step, sent) {
         return (false, StepEnd::Rewritten);
     }
-    // Open waits while a bank component is up but not yet loaded.
-    // A withdrawal stays latched until its bank debit and pack credit arrive.
-    // Wear's own bank close is not progress: keep it latched until its obj
-    // state changes or the bounded step wait expires.
     let in_flight = bank_step_in_flight(snapshot, pending, step, sent);
     let wrote = !in_flight && send_bank_step(driver, snapshot, here, world, step, pending);
     pending.progress.attempts = pending.progress.attempts.saturating_add(1);

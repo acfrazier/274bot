@@ -49,8 +49,6 @@ pub(super) fn decide(
 ) -> Result<Staged, WriteSettlement> {
     let domain = key.domain();
     if matches!(&queued.intent, WriteIntent::Port(_)) && external != queued.external {
-        // Port edits are versioned against the observed file; preference
-        // patches are member intents and rebase on the worker's latest read.
         return Err(Settlement::Failed(ErrorCode::Conflict {
             expected: queued.intent.expected().unwrap_or(queued.accepted_at),
             found: cached.version,

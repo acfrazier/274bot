@@ -164,7 +164,6 @@ fn should_eat_to_use_food<'s>(
             return Ok(true);
         }
         let heal = callback_v8::get(scope, opts, "heal")?;
-        // `Math.max(0, heal)`: NaN stays NaN, which is not `<= 0`.
         let heal = js_max(0.0, callback_v8::number(scope, heal)?);
         if heal <= 0.0 {
             return Ok(false);

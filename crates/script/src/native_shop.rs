@@ -153,8 +153,6 @@ impl BuyMachine {
         {
             return None;
         }
-        // Only the first exact-id row counts: later duplicate
-        // stock does not replace a depleted first row.
         let row = shop
             .value
             .stock

@@ -38,7 +38,6 @@ pub fn try_close_client_welcome(snapshot: &GameSnapshot, client: &mut Client) ->
     if !welcome_is_open(welcome, visible) {
         return CloseAttempt::Refused(SendReason::NoModalOpen);
     }
-    // Snapshot modal fields cannot represent fullscreen. Use its native Close row.
     client.set_menu(0, MiniMenuAction::CLOSE_BUTTON, 0, 0, 0);
     if Driver::do_action(client, 0) {
         client.note_input_activity();
@@ -222,8 +221,6 @@ impl LoginReadiness {
         obs: &WelcomeObservation,
         attempt: &mut impl FnMut() -> CloseAttempt,
     ) -> WelcomeStep {
-        // Welcome is the live main modal. Hold script work; never close an
-        // unrelated dialog that happens to share a numeric layer.
         if self.phase == Phase::Failed {
             return self.emit(true, WelcomeAction::None, None);
         }
@@ -233,9 +230,6 @@ impl LoginReadiness {
         }
 
         if !obs.allow_close {
-            // Scene/session rebuilding is outside the elapsed close window.
-            // Keep the attempt count so eligibility flapping cannot bypass
-            // the independent MAX_CLOSE_ATTEMPTS bound.
             self.episode_started = None;
             return self.emit(
                 true,
@@ -294,7 +288,6 @@ impl LoginReadiness {
                 self.close_epoch = Some(obs.session_epoch);
                 self.phase = Phase::Dismissing;
                 if self.close_attempts >= MAX_CLOSE_ATTEMPTS {
-                    // Last send: wait one more observe for ack before failing.
                     return self.emit(
                         true,
                         WelcomeAction::Close,

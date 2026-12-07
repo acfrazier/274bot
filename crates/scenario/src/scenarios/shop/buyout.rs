@@ -217,11 +217,6 @@ fn shop_buyout_npc_talk_to_banker(
     let Some(npc) = shop_buyout_find_banker(snapshot, banker, approach, action) else {
         return true;
     };
-    // Talk-to from where the player stands: the engine's op
-    // interaction walks to the NPC and follows it while it
-    // wanders. Walking onto the banker's last seen tile first
-    // chased Gundai around the Mage Arena cellar until the
-    // step budget ran out.
     let mut ix = Interactions::new(snapshot, c);
     match ix.interact(OpTarget::Npc(npc), ActionSpec::Label(action.to_string())) {
         SendResult::Sent { .. } => {
@@ -351,8 +346,6 @@ fn shop_buyout_seed_bank_open_steps(
                     present: true,
                 },
             ));
-            // Same exact-booth open pattern as Herblore readiness (do not retarget
-            // closed booths via open_nearest). Reuses the generic helper only.
             steps.push(herblore_open_seed_bank_at(
                 "open the exact named shop bank booth for the coin seed deposit",
                 Proof::BankItemIdAtMost {
@@ -484,11 +477,6 @@ fn shop_buyout_with_bank(plan: ShopBuyoutPlan) -> Scenario {
         },
     ));
     steps.push(start_catalog_step());
-    // Contract: unseeded product → fresh bank product → empty pack →
-    // BankClosed → return named shop → new product. Coins secondary only.
-    // Travel-leg game-tick budgets come from `timing` (Betty long West route);
-    // empty/close/further stay ordinary gold game-tick watches. See
-    // SHOP_BUYOUT_BETTY_* constant docs for the old dirty-counter estimates.
     for (step_name, arm) in [
         (
             "watch unseeded purchased product in pack after Start",

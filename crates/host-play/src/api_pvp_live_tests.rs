@@ -557,7 +557,6 @@ fn duel_cell(label: &str, uids: [i32; 2], global: bool, source: &str) {
     let mut attack_op_seen = false;
     let mut fight_op_seen = false;
     let mut in_combat_seen = false;
-    // 1 000 ticks of 600 ms, and a minute for the pen handshake's slack.
     let limit = Duration::from_millis(PEN_BUDGET_TICKS * 600) + Duration::from_secs(60);
     let outcome = pair.outcome_within(0, label, limit, |ours, _| {
         for row in ours.players.iter().filter(|row| row.name == victim) {
@@ -860,7 +859,6 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
     );
     let them = pair.display_name(1);
     let us = pair.display_name(0);
-    // 1. No request field and the setting off: the start is refused, typed.
     pair.arm(
         0,
         &format!(
@@ -870,7 +868,6 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
     );
     let refused = pair.outcome(0, "refusal", |_, _| {});
     let (ours_after, theirs_after) = (pair.snapshot(0), pair.snapshot(1));
-    // The refusal starts nothing: neither account is fighting a moment later.
     let settle = Instant::now() + Duration::from_secs(4);
     let mut fought = false;
     wait_until("refusal settle", settle + Duration::from_secs(5), || {
@@ -879,8 +876,6 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
         Instant::now() >= settle
     });
 
-    // 2. Defence needs no opt-in: we run a defender (no pvp, setting off), the
-    //    other account starts a fight with us (its own request field).
     pair.arm(
         0,
         "{ target = { attackers = 'players' }, meleeMode = 'aggressive', budgetTicks = 80 }",
@@ -931,10 +926,6 @@ fn live_pvp_without_the_opt_in_refuses_not_opted_in_and_still_fights_back() {
         defender["value"]["report"]["pvpSource"].is_null(),
         "self-defence reads neither opt-in source: {defender}"
     );
-    // The machine reached its Fight phase on the attacker: it engaged a
-    // player it had no opt-in for. Retaliation itself is also the game's own
-    // auto-retaliate, so the oracle gates on the machine's engagement (phase,
-    // `pvpSource == null`), never on a swing count.
     assert!(
         pair.phases(0)
             .as_array()
@@ -957,7 +948,6 @@ fn live_pvp_outside_a_pvp_zone_refuses_with_the_zone_reason() {
         false,
     );
     let them = pair.display_name(1);
-    // Even with the script's own opt-in the game does not allow it here.
     pair.arm(
         0,
         &format!(

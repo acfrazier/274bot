@@ -218,8 +218,6 @@ where
         }
         risk::checkpoint(checkpoint).await;
     }
-    // Initial envelope exposure is still physical damage, but escaping it is
-    // never an entering-crossing admission obligation.
     for row in &ctx.plan.intervals[..escape_end(ctx.plan)] {
         damage = add(damage, row_hit(ctx.path, row, tick)?)?;
         risk::checkpoint(checkpoint).await;
@@ -229,7 +227,6 @@ where
         if tick < duration && tick % i32::from(live.rate) == 0 {
             damage = add(damage, i32::from(live.max_hit))?;
         }
-        // Pending launch damage is raw, independent of admission prayer credit.
         if live
             .due()
             .is_some_and(|due| tick == i32::from(due.wrapping_sub(ctx.input.tick)))

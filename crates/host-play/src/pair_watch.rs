@@ -533,8 +533,6 @@ fn duel_settings_match(account: &str, bag: &Map<String, Value>) -> Result<(), St
         }
     }
     match bag.get("partner") {
-        // The Train schema includes the helper mode's hidden empty
-        // default. It does not select the native witness counterpart.
         None => Ok(()),
         Some(Value::String(name)) if name.is_empty() => Ok(()),
         Some(value) => Err(format!(

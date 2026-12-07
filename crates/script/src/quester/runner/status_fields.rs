@@ -7,8 +7,6 @@ use api::selected::Truth;
 pub(super) fn skill_status_fields(
     gates: &[super::super::eligibility::SkillGate],
 ) -> Arc<[StatusField]> {
-    // Fixed keys keep the producer compact and allow S5 to consume integers
-    // without parsing display text. A missing live field means unobserved.
     const KEYS: [(&str, &str); 25] = [
         ("required_attack", "live_attack"),
         ("required_defence", "live_defence"),

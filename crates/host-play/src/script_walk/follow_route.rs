@@ -20,7 +20,6 @@ pub(super) fn step_follow_and_publish<D: Driver>(
         abort_walk_on_bot(bot);
     }
     if bot.has_route() {
-        // `requested_route == armed`: the arrival above is for this walk.
         if arrival.arrived && bot.bank_fetch.is_none() && bot.requested_route == armed.armed {
             let guard_locked = guard_owns_input(bot, cx.snapshot.tick() as u16);
             owe_walk_guard_off(bot);
@@ -42,9 +41,6 @@ pub(super) fn step_follow_and_publish<D: Driver>(
             }
         }
     }
-    // Publish while the navigation lock is still held: a Stop's reset
-    // and retirement then run wholly before or wholly after this
-    // read-and-publish, so a retired run's destination cannot return.
     record_walk_no_progress(
         cx.name,
         bot,
@@ -152,7 +148,6 @@ fn follow_route_outcome<D: Driver>(
         staves: spell_data
             .as_deref()
             .map(|data| data as &dyn api::spell_requirements::StaffSupply),
-        // Exact arrival matches the armed walk's destination.
         close_enough: 0,
         door_crossings: bot
             .tracks_door_crossing()

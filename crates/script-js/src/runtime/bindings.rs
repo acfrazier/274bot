@@ -443,9 +443,6 @@ fn load_bot_modules(
         .map_err(|e| format!("content: {e}"))?;
     let main = main_module(checked.shape());
     let (side, main) = gated_modules(siblings, source, main, card_name)?;
-    // Loading evaluates the modules, so a missing `tick`/default
-    // export, an unresolvable import, or a syntax error surfaces
-    // here, before any tick runs.
     crate::materialize::lineage_v8::load_modules(runtime, &side, &main)
         .map_err(|e| format!("load: {e}"))?;
     Ok(())
@@ -465,9 +462,6 @@ fn gated_modules(
         ModuleSource::new(url.clone(), crate::shim::remap_catalog_imports(source))
     }));
     side.push(ModuleSource::new(crate::shim::BOT_MODULE, source));
-    // Keep gated modules if the bot, its siblings, or the shape main module
-    // imports them. The main module is analyzed as a root but is not a side
-    // module: it loads last, on its own.
     side.push(main);
     crate::shim::filter_gated_modules_for_card(
         &mut side,

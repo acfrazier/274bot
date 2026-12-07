@@ -340,7 +340,6 @@ fn append_split_cubics(
     sweep: f32,
     max_len: usize,
 ) -> bool {
-    // Split into <=90° cubic segments. Zero sweep must not clamp to 1.
     let n = ((sweep.abs() / std::f32::consts::FRAC_PI_2 - 1e-4).ceil() as i32).clamp(1, 8);
     let step = sweep / n as f32;
     let mut a = start;
@@ -359,7 +358,6 @@ fn append_split_cubics(
 fn directed_sweep(start: f32, end: f32, ccw: bool) -> f32 {
     let start = f64::from(start);
     let end = f64::from(end);
-    // Match f32 τ so `±f32::TAU` compares and wraps exactly; remainder stays bounded.
     let tau = f64::from(std::f32::consts::TAU);
     let delta = end - start;
     if !delta.is_finite() {
@@ -400,7 +398,6 @@ fn append_arc_cubic(
 fn arc_cubic_segment(circle: ArcCircle, a0: f32, a1: f32) -> PathSeg {
     let ArcCircle { cx, cy, r } = circle;
     let da = a1 - a0;
-    // 4/3 * tan(da/4)
     let k = (4.0 / 3.0) * (da / 4.0).tan();
     let (s0, c0) = (a0.sin(), a0.cos());
     let (s1, c1) = (a1.sin(), a1.cos());

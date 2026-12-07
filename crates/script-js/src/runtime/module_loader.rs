@@ -254,8 +254,6 @@ fn module_at<'s>(
         );
     };
     let code = match &source {
-        // V8 reads a one-byte external string as Latin-1, which equals UTF-8
-        // only for ASCII.
         Cow::Borrowed(text) if text.is_ascii() => {
             v8::String::new_external_onebyte_static(scope, text.as_bytes())
         }
@@ -327,8 +325,6 @@ pub(super) fn dynamic_import<'s>(
     let run = v8::Function::builder(run_dynamic_import)
         .data(job.into())
         .build(scope)?;
-    // The import's promise is the reaction to an already fulfilled one: the
-    // load runs as that reaction, and what it throws is the rejection.
     let undefined = v8::undefined(scope).into();
     resolver.resolve(scope, undefined)?;
     started.then(scope, run)
@@ -348,7 +344,6 @@ fn run_dynamic_import<'s>(
     else {
         return;
     };
-    // A failure leaves its exception pending: the import's rejection.
     let Some((module, evaluation)) = evaluate_import(scope, specifier, referrer) else {
         return;
     };
@@ -469,7 +464,6 @@ impl Runtime {
                 match promise.state() {
                     v8::PromiseState::Fulfilled => {}
                     v8::PromiseState::Rejected => {
-                        // The load reports this rejection itself.
                         promise.mark_as_handled();
                         let reason = promise.result(tc);
                         let _ = v8_runtime::take_uncaught(&uncaught, tc);

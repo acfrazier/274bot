@@ -58,13 +58,6 @@ pub fn trapped_area(x: i32, z: i32, level: i32) -> Option<RandomKind> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Guardian Fight (V11b). The neutral contract between the host Guardian, the
-// host-play adapter and the script child: it names no Combat, script, host or
-// nav type (design V11D 4.1). The Guardian offers one hostile event, the child
-// fights it with the shared Combat core, and every result comes back as a
-// typed value, never as text.
-
 /// The six hostile macro events a saved Fight applies to. Each spawn attacks
 /// at once and can be damaged (operator approval CP5; content
 /// `macro_event_*.rs2` spawn scripts).

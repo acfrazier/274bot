@@ -254,9 +254,6 @@ impl SeatClient {
     }
 
     fn clear_session_work(&mut self, execution: Option<ExecutionId>) {
-        // Design 4.4 item 1: a reset mints a fresh work generation as JS
-        // does, independent of the ExecutionId's stable initial generation.
-        // The slot uses this value to refuse drained batches from the old work.
         self.work_generation = self.work_generation.wrapping_add(1).max(1);
         self.starts.clear();
         self.cancels.clear();
@@ -267,8 +264,6 @@ impl SeatClient {
         self.consumed_terminal_seq = 0;
         self.acknowledged_terminal_seq = 0;
         self.sent_terminal_seq = 0;
-        // A copied completion stays with the script, but its old session's
-        // terminal sequence must never acknowledge a result in the new seat.
         if let Some(stored) = &mut self.stored {
             stored.terminal_seq = 0;
         }

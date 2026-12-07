@@ -111,8 +111,6 @@ pub(super) fn gap_line(ui: &Ui) {
 pub(super) fn mock_button(ui: &Ui, label: &str, hint: &str, size: [f32; 2]) {
     let _disabled = ui.begin_disabled();
     ui.button_with_size(label, size);
-    // SetItemTooltip: only this widget, including while disabled. `tooltip_text`
-    // is SetTooltip and every mock dumps into one always-on blob.
     ui.set_item_tooltip(hint);
 }
 

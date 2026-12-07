@@ -402,9 +402,6 @@ pub const SCATTER_MAX_RADIUS: i32 = 2;
 /// A scattered landing may be twice the script radius from the baked center:
 /// both the bake and `map_findsquare` can choose any point within radius 2.
 pub const SCATTER_ARRIVE_RADIUS: i32 = 2 * SCATTER_MAX_RADIUS;
-// ---------------------------------------------------------------------------
-// Al Kharid border toll and the Shantay northbound hop (item-gated gates).
-// ---------------------------------------------------------------------------
 
 /// The Shantay henge doorway loc id (`shantay_pass_henge_doorway` in
 /// `pack/loc.pack`): the two loc-4031 Door edges both interact it, and

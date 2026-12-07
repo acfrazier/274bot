@@ -1532,9 +1532,6 @@ fn run_cell(kind: CellKind) {
     let mut terminal_at = None;
     let mut terminal_error = None;
     loop {
-        // The fixture's own relog logs the bot out. The Login below is a real
-        // one-shot command, needed only where that relog consumed the login; an
-        // unlatched slot with auto-login reconnects by itself.
         if let Some(arm) = play.arm(&account) {
             if state.lock().runner.take_relog_login() {
                 arm.arm_explicit_login();

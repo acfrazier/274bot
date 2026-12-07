@@ -181,13 +181,8 @@ pub(crate) fn search_worst_case_reservation(
             diagnosis: BlockerDiagnosis::SingleTarget,
             ..
         } => 0usize,
-        // A successful preferred candidate discards the fallback immediately.
-        // Each partition therefore retains only one previous action trace.
         _ => 1,
     };
-    // These buffers may live across zone partitions and across the final
-    // materialization. Unlike the heap and resource model, they are not
-    // released when search_kernel returns.
     let common_bytes = common_bound_bytes(shape, &b, &scratch)?;
     let resource_bytes = resource_bound_bytes(b.carry_rows, b.return_rows)?;
     let reverse_bytes = reverse_proof_reservation_bytes(b.teleport_edges)?;
@@ -197,16 +192,10 @@ pub(crate) fn search_worst_case_reservation(
         .checked_add(reverse_bytes)?
         .checked_add(vector_storage_bound::<usize>(b.teleport_edges)?)?
         .checked_add(trace_bytes.checked_mul(retained_candidates)?)?;
-    // The heap, resource model and reverse proof are gone here. Existing
-    // partition candidates coexist only with the predecessor table and one
-    // newly reconstructed action trace.
     let backtrace_phase = common_bytes
         .checked_add(resources::packed_predecessor_storage_bound(b.settles)?)?
         .checked_add(trace_bytes.checked_mul(retained_candidates.checked_add(1)?)?)?;
     let result_bytes = result_reservation_bytes(shape, &b, b.route_transitions)?;
-    // Single-target search and SingleTarget blocker diagnosis materialize
-    // their compact route directly from the one live predecessor table.
-    // First-goal searches drop partition tables before route materialization.
     let mut materialization_phase = common_bytes
         .checked_add(result_bytes)?
         .checked_add(trace_bytes.checked_mul(retained_candidates)?)?;
@@ -322,10 +311,6 @@ fn zone_partition_reservation(
     {
         return Some(0);
     }
-    // First-family partitions use per-target indices and key offsets
-    // into one flat arena. Use u32 words only when the target-index and
-    // maximum aggregate key-offset bounds fit; otherwise use usize.
-    // Both sorts are in place, with no duplicate key/index buffers.
     let zone_ids = graph.zones.as_ref()?.max_zones_per_tile();
     let index_width = first_zone_index_width(target_count, zone_ids);
     let word_bytes = match index_width {
@@ -442,8 +427,6 @@ fn scratch_reservation_bytes(
     } else {
         0
     };
-    // A first-goal diagnosis keeps the witness route's zones in a second set
-    // while the frontier flood fills the first.
     let witness_blocker_set = if matches!(
         shape,
         SearchRequestShape::BlockingZones {

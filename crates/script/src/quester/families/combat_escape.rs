@@ -219,7 +219,6 @@ pub(super) struct AbortEscape {
 }
 
 const _: [(); 256] = [(); std::mem::size_of::<AbortEscape>()];
-// 256 bytes: fixed retry regions avoid allocations during an abort.
 
 impl AbortEscape {
     pub(super) fn new() -> Self {
@@ -433,7 +432,6 @@ fn push_threat_tiers(
     let stand_goals = &stand_tier[STAND];
     let outside_stand = |tile| usable(tile) && !stand_goals.contains(&tile);
 
-    // Beyond the envelope, and farther than the player already is.
     let first = envelope.max(here_gap).saturating_add(1);
     let beyond = &mut other_tiers[0];
     for radius in first..=MAX_RING {
@@ -441,8 +439,6 @@ fn push_threat_tiers(
             break;
         }
     }
-    // Inside the envelope, outermost ring first. The stand's neighbours
-    // are reserved for its tier so a later retry never repeats them.
     let away = &mut other_tiers[AWAY - BEYOND];
     for radius in (here_gap.saturating_add(1)..=envelope).rev() {
         if !push_ring(away, threat, level, radius, &outside_stand) {

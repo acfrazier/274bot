@@ -97,7 +97,6 @@ pub(crate) struct SlotCondition {
     poison_worn: bool,
 }
 
-// Keep the slot-owned condition state within its established 200 B budget.
 const _: () = assert!(std::mem::size_of::<SlotCondition>() <= 200);
 
 impl Default for SlotCondition {
@@ -133,8 +132,6 @@ impl SlotCondition {
     ) {
         *self = Self::default();
         self.last_tick = tick;
-        // Ignore every pre-boundary line, including lines the old snapshot
-        // had not rebuilt or consumed.
         self.chat_seen = chat_sequence;
         self.chat_visible = chat_sequence;
         self.fact.poison = self.memory.state;
@@ -298,8 +295,6 @@ impl SlotCondition {
         // (Player.ts:821-831,951-959). Keep poison from expiring while blocked.
         let modal_open = snapshot.modals().main != -1 || snapshot.modals().chat != -1;
         if modal_open {
-            // Preserve same-drain ordinary hits before TimerPaused advances last_mark.
-            // The normal scan below still owns hit_seen and latch ordering.
             self.observe_paused_hits(snapshot, drain);
             self.transition(PoisonEvent::TimerPaused {
                 tick: snapshot.tick() as u16,
@@ -335,8 +330,6 @@ impl SlotCondition {
         }
         self.observe_super_drink(derived, drink_origin, clock);
         if drain.packet_delta != 0 {
-            // Kind 2 reveals the fire's value. A same-edge ordinary hit may
-            // follow it server-side, so process it afterward and fail closed.
             self.resolve_edge_hits(&hits, clock.now);
             self.transition(PoisonEvent::Tick { tick: clock.now });
         }
@@ -447,13 +440,10 @@ impl SlotCondition {
         hit_at_edge: &mut bool,
         clock: FrameClock,
     ) {
-        // Close only a latch opened by an earlier edge, before new evidence.
         if self.latch.take().is_some() {
             self.transition(PoisonEvent::LatchComplete { q: self.q_unknown });
         }
         self.observe_edge_hitmarks(snapshot, hits, hit_at_edge);
-        // The ring is newest first. Every new line has the same conservative
-        // origin, but its oldest poison/drink ordering still matters.
         self.observe_chat_ring(
             snapshot,
             drain,
@@ -551,8 +541,6 @@ impl SlotCondition {
         snapshot: &'a GameSnapshot,
     ) -> Option<&'a api::snapshot::StatView> {
         if self.tables.is_none() {
-            // Without selected content, zero food/cures would falsely mean
-            // "none held". An unpublished fact keeps both summaries unknown.
             self.complete = false;
             return None;
         }
@@ -717,24 +705,8 @@ impl SlotCondition {
         prev_complete: bool,
         k: u32,
     ) {
-        // A damaging hit always raises combat XP, so an unchanged total over
-        // a window proves that none of this account's hits started in it. Two
-        // clocks follow: the last XP change (queued hits), and the last one
-        // at which a poison-capable weapon or ammunition was worn, or the
-        // session's first frame when one is worn or carried (poison that an
-        // earlier session started). A frame that cannot read the total
-        // restarts both clocks, and the first complete frame of a session is
-        // their floor. An XP change first seen with no equipment observed in
-        // between arms the poison clock like an unreadable worn set, because
-        // the hit may have used a poison-capable item. That holds after an
-        // incomplete frame (`prev_complete` false) and across a gap of more
-        // than one observed game tick (`k > 1`: coalesced updates, the
-        // snapshot counts the player-info ticks and reads only the last
-        // equipment). Between two consecutive ticks both frames bound the
-        // equipment. `OwnActivity::clear` reads them.
         let combat_xp = script::combat::risk::combat_xp_total(snapshot.stats());
         let tables = self.tables.as_deref().expect("validated selected tables");
-        // A worn set or poison facts that cannot be read count as worn.
         let worn = !snapshot.equipment_posted()
             || script::combat::risk::holds_poison_item(tables, snapshot.equipment())
                 .unwrap_or(true);

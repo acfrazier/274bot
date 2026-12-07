@@ -108,7 +108,6 @@ fn parse_content_coord(line: usize, token: &str) -> Result<WorldTile, MultiwayEr
             token: token.to_owned(),
         });
     }
-    // `i32::MAX * 64` would wrap in release and panic in the dev profile.
     Ok(WorldTile {
         x: expand_coord(map_x, local_x, line, token)?,
         z: expand_coord(map_z, local_z, line, token)?,

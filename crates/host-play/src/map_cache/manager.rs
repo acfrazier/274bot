@@ -259,7 +259,6 @@ impl MapDemandManager {
         key: JobKey,
         demand: MapDemand,
     ) -> Result<MapDemandHandle, MapCacheError> {
-        // Cache hits still enter the admitted job's bounded preflight.
         let artifact = ArtifactKind::Catalogue;
         let handle_descriptor = descriptor.clone().without_input();
         let superseded = Self::supersede_active(&mut jobs);

@@ -556,8 +556,6 @@ pub fn legends_crossing_cases(corpus: &Corpus, accounts: &QuestAccounts) -> Vec<
 pub fn zone_grant_cases(corpus: &Corpus, accounts: &QuestAccounts) -> Result<Vec<Value>, String> {
     let legends_exit = tile(2729, 3348, 0);
     let sindarpos = tile(2850, 3497, 0);
-    // Keep grant discovery independent of newly provable quest-window detours.
-    // The actual route cases below retain all observed account evidence.
     let mut zone_witness_state = accounts.legends_started.clone();
     zone_witness_state.quest_evidence = None;
     let blockers = find_blocking_zones(

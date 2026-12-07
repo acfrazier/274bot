@@ -366,11 +366,6 @@ fn build_misc_group<'a>(
     let snapshot = input.snapshot;
     let quest_statuses = snapshot.map(quest_status_inputs).unwrap_or_default();
     let modals = snapshot.map(|s| s.modals());
-    // The main modal's paired TYPE_TEXT walk, copied from the same rebuild
-    // that set `modals.main`: this root is the integer `main_modal_id`
-    // already posts, and the lines are that root's walk. `None` (no
-    // snapshot) is "not supplied" — not a closed modal. A closed modal is
-    // `Some` with root -1 and no lines.
     let main_modal_texts = modals.map(|m| MainModalTextsInput {
         root: m.main,
         texts: main_modal_texts_for(snapshot),
@@ -405,8 +400,6 @@ fn quest_status_inputs(s: &GameSnapshot) -> Vec<QuestStatusInput<'_>> {
         .map(|quest| QuestStatusInput {
             name: quest.name.as_str(),
             status: quest.status().as_str(),
-            // The walked TYPE_TEXT id: the row's click target. The
-            // host walk always has one on a posted row.
             component_id: Some(quest.component_id),
         })
         .collect()
