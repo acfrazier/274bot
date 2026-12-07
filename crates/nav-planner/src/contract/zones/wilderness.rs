@@ -1,6 +1,6 @@
 //! Wilderness membership and multi-combat views.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::transport::WildernessRules;
 

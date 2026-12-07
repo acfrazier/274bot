@@ -5,9 +5,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use api::identity::WorkIdentity;
-use api::snapshot::WorldTile;
-use api::work::InputRevision;
+use api_read::identity::WorkIdentity;
+use api_read::snapshot::WorldTile;
+use api_read::work::InputRevision;
 
 use crate::producer::OwnerResultReservation;
 use crate::router::{CompactRoute, CompactRouteCursor, CompactRouteLeg, Leg, Route};

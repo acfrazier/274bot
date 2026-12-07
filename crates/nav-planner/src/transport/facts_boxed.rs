@@ -1,9 +1,9 @@
 //! Edge facts through a boxed owned transport edge.
 
-use api::prereq_steps::CrossingId;
-use api::query::loc_approach::LocApproach;
-use api::selected::QuestGate;
-use api::snapshot::WorldTile;
+use api_read::prereq_steps::CrossingId;
+use api_read::query::loc_approach::LocApproach;
+use api_read::selected::QuestGate;
+use api_read::snapshot::WorldTile;
 
 use crate::quest_gates::QuestGates;
 

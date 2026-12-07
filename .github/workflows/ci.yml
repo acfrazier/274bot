@@ -116,8 +116,6 @@ jobs:
           workspaces: |
             . -> target
             vendor/fr-client-rust -> target
-      - name: Navigation action deny-list coverage
-        run: cargo run --locked -p xtask -- ci nav-clippy
       - name: Clippy
         run: cargo run --locked -p xtask -- ci clippy-1
       - name: Clippy

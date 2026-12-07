@@ -31,7 +31,7 @@ use crate::router::target_costs::FIRST_TARGET_BUDGET;
 use crate::transport::{EdgeFacts, TransportGraph};
 use crate::world_state::{EntranceRequirement, WorldState};
 use crate::zones::ZoneFilterOwned;
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 /// Owned request for one cooperative route search or route diagnosis. Input
 /// arrays and compact routes move into the cursor without cloning.

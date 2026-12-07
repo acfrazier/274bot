@@ -1,7 +1,7 @@
 //! The loc a wall opener leaves open and its leaf coordinate.
 
 use crate::transport::{dir_delta, door_dir};
-use client::dash3d::LocShape;
+use client_data::dash3d::LocShape;
 use rs2vm::machine::{Effect, LocKind};
 use rs2vm::world::LocObj;
 use rs2vm::Coord;

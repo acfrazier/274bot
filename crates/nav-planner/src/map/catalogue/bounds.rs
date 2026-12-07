@@ -64,7 +64,7 @@ const GZIP_INFLATE_STATE_BOUND_BYTES: usize = 64 * 1024;
 /// the separately charged root. Update this list when the source schema adds
 /// an allocated row type. Fourfold capacity headroom is applied below.
 const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
-    use api::game_data as data;
+    use api_read::game_data as data;
     use std::mem::{align_of, size_of};
 
     let rows = [
@@ -106,9 +106,9 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::NpcNameRow>(),
         size_of::<data::LocNameRow>(),
         size_of::<data::ApTriggers>(),
-        size_of::<api::shop_facts::ShopStockFacts>(),
-        size_of::<api::shop_facts::ShopStockRow>(),
-        size_of::<api::shop_facts::ShopStockItem>(),
+        size_of::<api_read::shop_facts::ShopStockFacts>(),
+        size_of::<api_read::shop_facts::ShopStockRow>(),
+        size_of::<api_read::shop_facts::ShopStockItem>(),
         size_of::<data::NpcPlacementRow>(),
         size_of::<data::ObjSpawn>(),
         size_of::<data::KaramjaSpawn>(),
@@ -122,31 +122,31 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<data::TrioGiverCoverageRecord>(),
         size_of::<data::SeekDirection>(),
         size_of::<data::DirectionSeekFacts>(),
-        size_of::<api::combination_lock::CombinationLockFacts>(),
-        size_of::<api::combination_lock::CombinationLock>(),
-        size_of::<api::combination_lock::CombinationAnswer>(),
-        size_of::<api::combination_lock::RiddleReading>(),
+        size_of::<api_read::combination_lock::CombinationLockFacts>(),
+        size_of::<api_read::combination_lock::CombinationLock>(),
+        size_of::<api_read::combination_lock::CombinationAnswer>(),
+        size_of::<api_read::combination_lock::RiddleReading>(),
         size_of::<data::GatherResourceOption>(),
         size_of::<data::GatherSiteOption>(),
         size_of::<data::GatherSiteRequirement>(),
         size_of::<data::GatherSiteKey>(),
-        size_of::<api::crossing_dialogue::CrossingDialogue>(),
-        size_of::<api::crossing_dialogue::Answer>(),
-        size_of::<api::crossing_dialogue::Condition>(),
-        size_of::<api::crossing_dialogue::Step>(),
-        size_of::<api::crossing_dialogue::Write>(),
-        size_of::<api::prereq_steps::PrereqStep>(),
-        size_of::<api::prereq_steps::PrereqCrossing>(),
-        size_of::<api::prereq_steps::RefusalPage>(),
-        size_of::<api::prereq_steps::PrereqPrecondition>(),
-        size_of::<api::prereq_steps::TalkBranch>(),
-        size_of::<api::prereq_steps::AfterRule>(),
-        size_of::<api::prereq_steps::ReviewedWrite>(),
-        size_of::<api::prereq_steps::PrereqJournal>(),
-        size_of::<api::prereq_steps::JournalRule>(),
-        size_of::<api::named_banks::BankPlacement>(),
-        size_of::<api::cook_locations::CookSurface>(),
-        size_of::<api::gather_methods::MiningHazard>(),
+        size_of::<api_read::crossing_dialogue::CrossingDialogue>(),
+        size_of::<api_read::crossing_dialogue::Answer>(),
+        size_of::<api_read::crossing_dialogue::Condition>(),
+        size_of::<api_read::crossing_dialogue::Step>(),
+        size_of::<api_read::crossing_dialogue::Write>(),
+        size_of::<api_read::prereq_steps::PrereqStep>(),
+        size_of::<api_read::prereq_steps::PrereqCrossing>(),
+        size_of::<api_read::prereq_steps::RefusalPage>(),
+        size_of::<api_read::prereq_steps::PrereqPrecondition>(),
+        size_of::<api_read::prereq_steps::TalkBranch>(),
+        size_of::<api_read::prereq_steps::AfterRule>(),
+        size_of::<api_read::prereq_steps::ReviewedWrite>(),
+        size_of::<api_read::prereq_steps::PrereqJournal>(),
+        size_of::<api_read::prereq_steps::JournalRule>(),
+        size_of::<api_read::named_banks::BankPlacement>(),
+        size_of::<api_read::cook_locations::CookSurface>(),
+        size_of::<api_read::gather_methods::MiningHazard>(),
     ];
     let mut maximum = 0;
     let mut index = 0;
@@ -175,7 +175,7 @@ pub(super) fn game_data_retained_owner_bound(
     let typed_row_capacity =
         charge_product(VECTOR_CAPACITY_HEADROOM, GAME_DATA_TYPED_OBJECT_ROW_BYTES)?;
     let object_rows = charge_product(source.json_objects, typed_row_capacity)?;
-    let root_object = std::mem::size_of::<api::game_data::SelectedGameData>();
+    let root_object = std::mem::size_of::<api_read::game_data::SelectedGameData>();
     let array_slots = charge_product(
         charge_product(VECTOR_CAPACITY_HEADROOM, source.array_items)?,
         std::mem::size_of::<String>(),

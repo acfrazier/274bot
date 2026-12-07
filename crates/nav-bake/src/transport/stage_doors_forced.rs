@@ -2,7 +2,7 @@
 //! walk crosses a barrier the router cannot. The statement parser and gate
 //! interpreter are shared with stage doors; no loc-name geometry table exists.
 use super::*;
-use api::query::loc_approach::LocApproach;
+use api_read::query::loc_approach::LocApproach;
 
 #[path = "stage_doors_entrances.rs"]
 mod entrances;

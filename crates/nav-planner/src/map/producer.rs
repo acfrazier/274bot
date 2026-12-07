@@ -7,8 +7,8 @@ pub use super::catalogue::{
 use super::formats::ClientPois;
 use super::identity::{CatalogueIdentity, CataloguePolicy};
 use super::{MapError, Text};
-use api::identity::Deadline;
-use api::work::{
+use api_read::identity::Deadline;
+use api_read::work::{
     MonotonicClock, SharedCancellation, SliceBudget, StepContext, SystemClock, WorkCharge,
     WorkPhase,
 };

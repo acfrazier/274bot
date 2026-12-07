@@ -3,8 +3,8 @@
 //! Content producers live in `nav-bake`; the planner keeps the graph schema,
 //! runtime edge admission, supply accounting, and shared transport rules.
 
-use api::prereq_steps::{CrossingId, CrossingKind};
-use api::snapshot::WorldTile;
+use api_read::prereq_steps::{CrossingId, CrossingKind};
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::quest_gates::QuestGates;
@@ -173,11 +173,11 @@ pub struct TransportEdge {
     pub extra: Option<Box<EdgeExtra>>,
 }
 
-struct QuestGatesFieldDebug<'a>(&'a [api::selected::QuestGate]);
+struct QuestGatesFieldDebug<'a>(&'a [api_read::selected::QuestGate]);
 
 impl std::fmt::Debug for QuestGatesFieldDebug<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        struct GateSetDebug<'a>(&'a [api::selected::QuestGate]);
+        struct GateSetDebug<'a>(&'a [api_read::selected::QuestGate]);
         impl std::fmt::Debug for GateSetDebug<'_> {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.debug_struct("GateSet").field("gates", &self.0).finish()

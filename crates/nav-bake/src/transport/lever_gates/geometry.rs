@@ -3,8 +3,8 @@
 
 use std::collections::VecDeque;
 
-use api::obj_names::{LocDefView, LocDefs};
-use api::snapshot::LocLayer;
+use api_read::obj_names::{LocDefView, LocDefs};
+use api_read::snapshot::LocLayer;
 use nav_planner::movement::step_ok;
 
 use super::*;

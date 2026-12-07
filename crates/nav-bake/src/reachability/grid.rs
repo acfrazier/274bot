@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::movement::step_ok;
 

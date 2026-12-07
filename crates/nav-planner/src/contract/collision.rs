@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 
@@ -48,7 +48,7 @@ impl<'a> CollisionView<'a> {
             && (lz as usize) < self.collision.height
     }
 
-    /// The bake's collision surface for [`api::query::CollisionArrivalProbe`]:
+    /// The bake's collision surface for [`api_read::query::CollisionArrivalProbe`]:
     /// the walkable word of an in-bake tile, `None` outside the bake or
     /// off-plane. Byte-for-byte the closure the host hands to
     /// `retain_arrival_candidates` (`host-play/src/script_nav.rs:1913-1916`).
@@ -90,7 +90,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// Packed-bake Reach or Area arrival. Reach is production
-    /// [`api::query::is_arrived`] over the bake's walkable word (solid
+    /// [`api_read::query::is_arrived`] over the bake's walkable word (solid
     /// destinations are approached through an open edge); Area uses bake
     /// standable. A Reach that names a loc is refused: only the scene can
     /// answer it. See [`ArrivalSpec`].

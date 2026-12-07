@@ -19,8 +19,8 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use api::bank_memory::{BankMemory, Origin};
-use api::snapshot::WorldTile;
+use api_read::bank_memory::{BankMemory, Origin};
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::named_banks::{AccessReach, Footprint};
@@ -114,12 +114,12 @@ pub const SAME_BANK: i32 = 12;
 
 fn bank_enabled_by_preferences(
     stand: &BankStand,
-    preferences: api::named_banks::BankPreferences,
+    preferences: api_read::named_banks::BankPreferences,
 ) -> bool {
     let crate::pack::BankAccess::Npc { name, .. } = &stand.access else {
         return true;
     };
-    let Ok(catalog) = api::named_banks::bank_catalog() else {
+    let Ok(catalog) = api_read::named_banks::bank_catalog() else {
         return true;
     };
     catalog
@@ -139,7 +139,7 @@ fn bank_enabled_by_preferences(
 }
 
 /// Whether a catalog definition's NPC shares the stand's NPC name.
-fn matches_stand_npc(definition: &api::named_banks::BankDefinition, name: &str) -> bool {
+fn matches_stand_npc(definition: &api_read::named_banks::BankDefinition, name: &str) -> bool {
     definition
         .npc
         .is_some_and(|npc| npc.name.eq_ignore_ascii_case(name))

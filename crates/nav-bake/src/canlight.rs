@@ -10,9 +10,9 @@ use std::path::Path;
 
 use crate::pack::{parse_loc_fields, parse_map_line, section, LocOnSquare};
 use crate::GenerationError;
-use api::obj_names::LocDefs;
-use api::snapshot::WorldTile;
-use client::dash3d::{CollisionFlag, LocAngle};
+use api_read::obj_names::LocDefs;
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::{CollisionFlag, LocAngle};
 use nav_planner::collision::{game_plane, WorldCollision};
 use nav_planner::pack::{PackError, KEY_COORD_MAX};
 

@@ -9,7 +9,7 @@ use crate::map::raster::types::{ImageBakeError, ImageBakeReport, ImagePlan, Imag
 use crate::map::raster::{LodReceipt, RasterProgress, RasterStage};
 use crate::map::spatial::TileKey;
 use crate::map::MapError;
-use api::work::{Checkpoint as WorkCheckpoint, StepContext, WorkPhase};
+use api_read::work::{Checkpoint as WorkCheckpoint, StepContext, WorkPhase};
 use std::collections::BTreeMap;
 
 impl ImageBakeCursor {

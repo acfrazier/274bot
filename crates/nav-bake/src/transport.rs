@@ -2,10 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use api::obj_names::LocDefs;
-use api::snapshot::WorldTile;
-use client::config::LocType;
-use client::dash3d::{CollisionFlag, LocShape};
+use api_read::obj_names::LocDefs;
+use api_read::snapshot::WorldTile;
+use client_data::config::LocType;
+use client_data::dash3d::{CollisionFlag, LocShape};
 use nav_planner::collision::WorldCollision;
 use nav_planner::transport::{
     dir_delta, DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
@@ -119,7 +119,7 @@ pub(crate) fn load_nav_shadow(
 }
 
 pub(crate) struct QuestSource<'a> {
-    pub(crate) facts: &'a api::game_data::QuestIdentityFacts,
+    pub(crate) facts: &'a api_read::game_data::QuestIdentityFacts,
 }
 
 /// Every input one transport derivation reads, bundled once per bake.
@@ -130,7 +130,7 @@ pub(crate) struct BakeInputs<'a> {
     pub(crate) collision: &'a WorldCollision,
     pub(crate) preloaded_doors: Option<(&'a HashSet<i32>, &'a [PathBuf])>,
     pub(crate) quests: Option<&'a QuestSource<'a>>,
-    pub(crate) game_data: Option<&'a api::game_data::SelectedGameData>,
+    pub(crate) game_data: Option<&'a api_read::game_data::SelectedGameData>,
 }
 
 /// The loc-backed content and collision every placement producer reads.

@@ -16,8 +16,8 @@ use super::identity::CatalogueIdentity;
 use super::poi::PoiRecord;
 use super::producer::{ClientMapInput, OwnedClientMapInput, ProducerStep};
 use super::MapError;
-use api::work::{Checkpoint, StepContext, WorkPhase};
-use client::map_cache::LocPlacement;
+use api_read::work::{Checkpoint, StepContext, WorkPhase};
+use client_data::map_cache::LocPlacement;
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -124,7 +124,7 @@ pub struct CatalogueCursor {
     input: OwnedClientMapInput,
     phase: CataloguePhase,
     identity: Option<CatalogueIdentity>,
-    config: Option<client::io::JagFile>,
+    config: Option<client_data::io::JagFile>,
     locs: Vec<LocDefinition>,
     quest_starts: Option<quest::QuestStartCatalog>,
     reader_cursor: Option<CacheReaderCursor>,

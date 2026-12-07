@@ -24,7 +24,7 @@ mod quest_groups;
 mod sweep;
 use sweep::sweep;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::contract::PackId;
 use nav_planner::router::{find_first_with, find_many_with, FindOptions};
 use nav_planner::transport::StateVarId;
@@ -118,7 +118,7 @@ fn observed_item_state() -> WorldState {
 
 struct Corpus {
     world: NavWorld,
-    data: Arc<api::game_data::SelectedGameData>,
+    data: Arc<api_read::game_data::SelectedGameData>,
     banks: Vec<WorldTile>,
     radius: Vec<WorldTile>,
     empty: WorldState,
@@ -205,7 +205,7 @@ fn radius_tiles(world: &NavWorld) -> Vec<WorldTile> {
     radius
 }
 
-fn rich_account(data: &api::game_data::SelectedGameData) -> Result<WorldState, String> {
+fn rich_account(data: &api_read::game_data::SelectedGameData) -> Result<WorldState, String> {
     let mut rich = rich_state();
     let rich_colours: Vec<_> = data
         .quest_identity()
@@ -225,13 +225,13 @@ fn rich_account(data: &api::game_data::SelectedGameData) -> Result<WorldState, S
     Ok(rich)
 }
 
-fn load_game_data(args: &[String]) -> Result<Arc<api::game_data::SelectedGameData>, String> {
-    let revision = client::io::ClientRevision::R289;
+fn load_game_data(args: &[String]) -> Result<Arc<api_read::game_data::SelectedGameData>, String> {
+    let revision = client_data::io::ClientRevision::R289;
     if let Some(path) = args.get(2) {
         let bytes = std::fs::read(path).map_err(|error| format!("read game data: {error}"))?;
-        api::game_data::decode_game_data(&bytes, revision, Path::new(path))
+        api_read::game_data::decode_game_data(&bytes, revision, Path::new(path))
     } else {
-        api::game_data::for_revision(revision)
+        api_read::game_data::for_revision(revision)
     }
     .map_err(|error| format!("game data: {error}"))
 }
@@ -252,7 +252,7 @@ fn bank_tiles(world: &NavWorld) -> Result<Vec<WorldTile>, String> {
 }
 
 fn axe_states(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
 ) -> Result<(WorldState, WorldState, WorldState), String> {
     let bronze_axe_id = data
         .item_by_alias("bronze_axe")

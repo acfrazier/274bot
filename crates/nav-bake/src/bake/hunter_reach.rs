@@ -2,8 +2,8 @@
 //! reachable NPC positions, the acquisition/threat envelope they produce, and
 //! the carves subtracting the unreachable cells.
 
-use api::query::loc_approach::LocApproach;
-use api::snapshot::WorldTile;
+use api_read::query::loc_approach::LocApproach;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::zones::{ThreatEnvelope, Zone};
 
@@ -146,14 +146,14 @@ impl<'a> ReachScan<'a> {
 
     /// Whether a player tile sees an NPC footprint through clear flags.
     fn visible(&self, x: i32, z: i32, npc_x: i32, npc_z: i32, size: i32) -> bool {
-        api::line_of_sight::has_line_of_sight_local(
+        api_read::line_of_sight::has_line_of_sight_local(
             &|x, z| Some((self.flag)(x, z) as i32),
-            api::line_of_sight::Footprint {
+            api_read::line_of_sight::Footprint {
                 lx: x,
                 lz: z,
                 size: 1,
             },
-            api::line_of_sight::Footprint {
+            api_read::line_of_sight::Footprint {
                 lx: npc_x,
                 lz: npc_z,
                 size,

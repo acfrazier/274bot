@@ -25,10 +25,10 @@ use super::identity::ImageIdentity;
 use super::producer::{ClientMapInput, OwnedClientMapInput, ProducerStep};
 use super::spatial::{TileKey, WorldBounds};
 use super::MapError;
-use api::work::{Checkpoint as WorkCheckpoint, StepContext, WorkPhase};
-use client::graphics::Pix8;
-use client::io::JagFile;
-use client::map_cache::{LocPlacement, MapIndexEntry};
+use api_read::work::{Checkpoint as WorkCheckpoint, StepContext, WorkPhase};
+use client_data::graphics::Pix8;
+use client_data::io::JagFile;
+use client_data::map_cache::{LocPlacement, MapIndexEntry};
 use std::collections::BTreeSet;
 
 const MAX_JAG_OPEN_PEAK_BYTES: u64 =

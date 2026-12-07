@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use client::config::NpcType;
+use client_data::config::NpcType;
 use nav_planner::collision::game_plane;
 
 use super::bank::{bind_params, substitute};

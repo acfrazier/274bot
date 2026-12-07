@@ -1,8 +1,8 @@
 //! Door-specific corpus from real packed geometry. The small collision crop
 //! prevents the neighbouring kitchen panel from replacing the tested door.
-use api::prereq_knowledge::Observation;
-use api::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
+use api_read::prereq_knowledge::Observation;
+use api_read::quest_progress::{EvidenceProvider, EvidenceStamp};
+use api_read::selected::{InclusiveRange, QuestGate, RunKey, Truth};
 use nav_planner::collision::WorldCollision;
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_with, FindOptions, Leg};
@@ -77,7 +77,7 @@ fn matrix(world: &NavWorld, qualified: bool) -> Vec<serde_json::Value> {
         .map(|edge| edge.to_owned())
         .collect();
     assert_eq!(edges.len(), 2, "both kitchen door directions exist");
-    let origin = api::WorldTile {
+    let origin = api_read::WorldTile {
         x: 2788,
         z: 3189,
         level: 0,

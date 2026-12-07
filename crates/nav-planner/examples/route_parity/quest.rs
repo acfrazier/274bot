@@ -1,10 +1,10 @@
 //! Quest-evidence state builders shared by the case groups.
 use super::rich_state;
-use api::prereq_knowledge::Observation;
-use api::quest_facts::QuestCatalog;
-use api::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
-use api::selected::{InclusiveRange, QuestGate, RunKey, Truth};
-use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView};
+use api_read::prereq_knowledge::Observation;
+use api_read::quest_facts::QuestCatalog;
+use api_read::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
+use api_read::selected::{InclusiveRange, QuestGate, RunKey, Truth};
+use api_read::snapshot::{GameSnapshot, QuestStatusView, SnapshotView};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::world_state::WorldState;
 use std::sync::Arc;
@@ -40,14 +40,14 @@ impl EvidenceProvider for CorpusEvidence {
 }
 
 pub fn quest_state(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
     signals: &[(&'static str, &'static str, i32)],
 ) -> Result<WorldState, String> {
     quest_state_with_colours(data, signals, &[], true)
 }
 
 pub fn quest_state_with_colours(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
     signals: &[(&'static str, &'static str, i32)],
     colours: &[(&str, i32)],
     complete_others: bool,
@@ -69,8 +69,8 @@ pub fn quest_state_with_colours(
 }
 
 fn stage_witnessed(
-    facts: &api::game_data::QuestIdentityFacts,
-    quest: &api::quest_facts::QuestFacts,
+    facts: &api_read::game_data::QuestIdentityFacts,
+    quest: &api_read::quest_facts::QuestFacts,
     signals: &[(&'static str, &'static str, InclusiveRange)],
 ) -> bool {
     let Some((_, _, value)) = signals.iter().find(|(id, _, _)| quest.id.0.as_ref() == *id) else {
@@ -84,8 +84,8 @@ fn stage_witnessed(
 }
 
 fn seed_quest_selected(
-    facts: &api::game_data::QuestIdentityFacts,
-    quest: &api::quest_facts::QuestFacts,
+    facts: &api_read::game_data::QuestIdentityFacts,
+    quest: &api_read::quest_facts::QuestFacts,
     colours: &[(&str, i32)],
     signals: &[(&'static str, &'static str, InclusiveRange)],
     complete_others: bool,
@@ -104,7 +104,7 @@ fn quest_colour(colours: &[(&str, i32)], quest_id: &str) -> i32 {
 }
 
 pub fn quest_state_with_ranges(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
     signals: &[(&'static str, &'static str, InclusiveRange)],
     colours: &[(&str, i32)],
     complete_others: bool,
@@ -151,7 +151,7 @@ pub fn quest_state_with_ranges(
 
 fn quest_statuses(
     catalog: &QuestCatalog,
-    facts: &api::game_data::QuestIdentityFacts,
+    facts: &api_read::game_data::QuestIdentityFacts,
     colours: &[(&str, i32)],
     signals: &[(&'static str, &'static str, InclusiveRange)],
     complete_others: bool,
@@ -185,7 +185,7 @@ fn quest_provider(
 }
 
 pub fn completed_quest_state(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
 ) -> Result<WorldState, String> {
     let green = ["zombiequeen", "grandtree", "ikov", "priestperil", "death"];
     let colours: Vec<_> = green

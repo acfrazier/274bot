@@ -1,7 +1,7 @@
 //! Shared movement and spatial-membership rules for routing and release generation.
 
-use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::CollisionFlag;
 
 use crate::collision::WorldCollision;
 use crate::router::AvoidRect;

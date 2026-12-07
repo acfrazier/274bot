@@ -3,7 +3,7 @@
 use super::*;
 
 /// `DoorDir` for a placement angle (0=west, 1=north, 2=east, 3=south —
-/// the [`client::dash3d::LocAngle`] order), `None` for any other angle.
+/// the [`client_data::dash3d::LocAngle`] order), `None` for any other angle.
 pub(super) fn door_dir(angle: i32) -> Option<DoorDir> {
     match angle {
         0 => Some(DoorDir::W),

@@ -6,9 +6,9 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::identity::Deadline;
-use api::snapshot::WorldTile;
-use api::work::{
+use api_read::identity::Deadline;
+use api_read::snapshot::WorldTile;
+use api_read::work::{
     InspectionPhase, MonotonicClock, SharedCancellation, SliceBudget, StepContext, SystemClock,
 };
 use nav_planner::grid::StepGrid;

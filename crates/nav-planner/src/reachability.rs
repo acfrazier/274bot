@@ -9,7 +9,7 @@ pub(crate) use validate::{
     check_csr_shape, check_geometry_constants, check_geometry_shape, check_placement_rows,
 };
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::pack::{pack_tile_key, unpack_tile_key, PackError, KEY_LEVELS};

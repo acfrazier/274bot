@@ -1,4 +1,4 @@
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::{EdgeFacts, TransportGraph};
 

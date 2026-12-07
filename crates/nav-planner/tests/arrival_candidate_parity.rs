@@ -12,9 +12,9 @@ use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
-use api::query::{retain_arrival_candidates_cooperative, ArrivalCollisionBounds};
-use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api_read::query::{retain_arrival_candidates_cooperative, ArrivalCollisionBounds};
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::CollisionFlag;
 use nav_planner::collision::WorldCollision;
 use nav_planner::world::NavWorld;
 use serde::Deserialize;

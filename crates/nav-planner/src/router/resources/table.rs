@@ -2,7 +2,7 @@
 //! tagged-link allocation, with cached lookups and cooperative growth.
 use std::cmp::Ordering;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::heap::PackedHeapEntry;
 use super::slots::packed_fingerprint;

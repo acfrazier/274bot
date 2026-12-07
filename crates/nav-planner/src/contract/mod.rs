@@ -10,7 +10,7 @@
 //! [`ZoneKey`], [`ZoneClass`], [`TransportKind`], [`DoorDir`], [`AvoidRect`],
 //! [`MAX_ZONE_KEYS`], [`AVOID_CATALOG_IDS`]. Zone exemptions are pack-bound
 //! [`BoundZoneExempt`] values; raw [`crate::zones::ZoneExempt`] is not part
-//! of this surface. Coordinates are [`api::snapshot::WorldTile`].
+//! of this surface. Coordinates are [`api_read::snapshot::WorldTile`].
 
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};

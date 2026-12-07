@@ -1,6 +1,6 @@
 use std::process::Command;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_bake::pack::{encode_with_atlas, SidecarSections};
 use nav_planner::collision::{pack_walk, WorldCollision};
 use nav_planner::reachability::ReachabilityAtlas;

@@ -12,7 +12,7 @@
 //!   landing; a human enters by being knocked out (`mm_archer.rs2:66-80`,
 //!   `aa_monkey_guard.rs2:48-76`).
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::router::{find_with, FindOptions, Leg, RouteError};
 use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;

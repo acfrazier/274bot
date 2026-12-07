@@ -357,7 +357,7 @@ const ENTRANA_RESTRICTED_CATEGORIES: &[&str] = &[
     "cannon_parts",
 ];
 
-fn entrana_restrictions(data: &api::game_data::SelectedGameData) -> (Vec<i32>, Vec<i32>) {
+fn entrana_restrictions(data: &api_read::game_data::SelectedGameData) -> (Vec<i32>, Vec<i32>) {
     let mut forbidden_held = Vec::new();
     let mut forbidden_worn = Vec::new();
     for item in data.items() {
@@ -423,7 +423,7 @@ pub(super) fn boat_edges(
     graph: &mut TransportGraph,
     gates: &ObservableGates,
     audit: &mut VarpGateAudit,
-    game_data: Option<&api::game_data::SelectedGameData>,
+    game_data: Option<&api_read::game_data::SelectedGameData>,
     skipped: &mut HashMap<&'static str, usize>,
 ) {
     let positions = game_data

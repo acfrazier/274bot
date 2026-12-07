@@ -16,7 +16,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use api::snapshot::{GameSnapshot, WorldTile};
+use api_read::snapshot::{GameSnapshot, WorldTile};
 
 use crate::collision::{WorldCollision, SQ_BLOCKED, WALK_BLOCK_FLAGS};
 use crate::contract::{NavIdentity, SearchGraphEnvelope};
@@ -43,8 +43,8 @@ pub struct NavWorld {
     banks: Vec<BankStand>,
     /// The validated directory locates optional payloads without reading them.
     pack_table: Option<PackTable>,
-    named_banks: OnceLock<Arc<api::named_banks::NamedBankFacts>>,
-    shop_keepers: OnceLock<Arc<api::service_pick::ShopKeeperFacts>>,
+    named_banks: OnceLock<Arc<api_read::named_banks::NamedBankFacts>>,
+    shop_keepers: OnceLock<Arc<api_read::service_pick::ShopKeeperFacts>>,
     ground_stands: OnceLock<Arc<crate::service_pick::RowStands>>,
     transport_item_names: OnceLock<TransportItemNames>,
     risk_facts: OnceLock<Box<dyn Any + Send + Sync>>,
@@ -133,13 +133,13 @@ impl NavWorld {
 
     /// The explicitly bound selected-content roster. Reading an unbound world
     /// never initializes it: a later profile bind must still resolve geometry.
-    pub fn named_bank_facts(&self) -> Option<&Arc<api::named_banks::NamedBankFacts>> {
+    pub fn named_bank_facts(&self) -> Option<&Arc<api_read::named_banks::NamedBankFacts>> {
         self.named_banks.get()
     }
 
     /// Pinned `keepers.npc` and selected NPC placements, resolved once against
     /// this world's collision. Every bot shares these rows and access rings.
-    pub fn shop_keeper_facts(&self) -> Option<&Arc<api::service_pick::ShopKeeperFacts>> {
+    pub fn shop_keeper_facts(&self) -> Option<&Arc<api_read::service_pick::ShopKeeperFacts>> {
         self.shop_keepers.get()
     }
 
@@ -149,7 +149,7 @@ impl NavWorld {
     /// the revision this world was baked for: the first caller fixes the rows.
     pub fn ground_stands(
         &self,
-        data: &api::game_data::SelectedGameData,
+        data: &api_read::game_data::SelectedGameData,
     ) -> &Arc<crate::service_pick::RowStands> {
         self.ground_stands.get_or_init(|| {
             Arc::new(crate::service_pick::resolve_ground_stands(
@@ -183,13 +183,13 @@ impl NavWorld {
     /// A repeated bind is rejected; different data is never silently ignored.
     pub fn bind_named_bank_facts(
         &self,
-        data: &api::game_data::SelectedGameData,
+        data: &api_read::game_data::SelectedGameData,
     ) -> Result<(), &'static str> {
         if self.named_banks.get().is_some() {
             return Err("bank facts already bound");
         }
         let catalog =
-            api::named_banks::bank_catalog().map_err(|_| "local bank catalog unavailable")?;
+            api_read::named_banks::bank_catalog().map_err(|_| "local bank catalog unavailable")?;
         let facts = Arc::new(crate::named_banks::resolve(
             catalog,
             data.bank_placements()
@@ -223,7 +223,10 @@ impl NavWorld {
     /// Selected-cache display names for the world's transport item ids, bound
     /// with the bank facts. An unbound/unknown item stays unnamed, never
     /// guessed. `max_name_bytes` caches the widest returned name length.
-    fn selected_item_names(&self, data: &api::game_data::SelectedGameData) -> TransportItemNames {
+    fn selected_item_names(
+        &self,
+        data: &api_read::game_data::SelectedGameData,
+    ) -> TransportItemNames {
         let mut max_name_bytes = 0;
         let by_id = self
             .transport_item_ids()
@@ -244,7 +247,7 @@ impl NavWorld {
     /// Bank-only worlds do not need the process-wide shop catalog or these rows.
     pub fn bind_shop_keeper_facts(
         &self,
-        data: &api::game_data::SelectedGameData,
+        data: &api_read::game_data::SelectedGameData,
     ) -> Result<(), ShopKeeperBindError> {
         if self.shop_keepers.get().is_some() {
             return Err(ShopKeeperBindError::AlreadyBound);

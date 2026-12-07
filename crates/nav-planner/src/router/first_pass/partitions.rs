@@ -1,7 +1,7 @@
 //! Zone partition sweep for the first-goal cursor search: the sorted
 //! zone-key partition table, the per-partition core pass, and the
 //! granted-exemption sweeps that fold partition results together.
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::choose_first_route;
 use super::first_search_core_compact;

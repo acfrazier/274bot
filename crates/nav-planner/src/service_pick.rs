@@ -1,6 +1,6 @@
 //! Shared access geometry and air/routed selection for service footprints.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::collision::{WorldCollision, WALL_EAST, WALL_NORTH, WALL_SOUTH, WALL_WEST};
 use crate::named_banks::{AccessReach, Footprint};
@@ -88,10 +88,10 @@ fn wall_between(collision: &WorldCollision, a: WorldTile, b: WorldTile) -> bool 
 }
 
 pub(crate) fn resolve_shop_keepers(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
     collision: &WorldCollision,
-) -> api::service_pick::ShopKeeperFacts {
-    api::service_pick::ShopKeeperFacts::resolve(data, |tile| {
+) -> api_read::service_pick::ShopKeeperFacts {
+    api_read::service_pick::ShopKeeperFacts::resolve(data, |tile| {
         service_access_tiles(
             collision,
             Footprint {
@@ -228,7 +228,7 @@ impl RowStandsBuilder {
 /// The row is `Unknown` when the spawn tile, or a neighbour that the second
 /// test read, lies outside the bake.
 pub(crate) fn resolve_ground_stands(
-    spawns: &[api::game_data::ObjSpawn],
+    spawns: &[api_read::game_data::ObjSpawn],
     collision: &WorldCollision,
 ) -> RowStands {
     let mut builder = RowStandsBuilder::new(spawns.len(), GROUND_ROW_STANDS);

@@ -1,7 +1,7 @@
 //! The navpois document producer: request types, the document build order
 //! (pack ids → script tree → bank analysis → map scan → record emission →
 //! coverage), and the entity classification the emitters share.
-use client::config::{LocType, NpcType};
+use client_data::config::{LocType, NpcType};
 use nav_planner::map::formats::{
     Coverage, CoverageLevel, CoverageReason, ServicePois, NAVPOIS_VERSION,
 };

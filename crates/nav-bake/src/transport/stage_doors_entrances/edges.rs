@@ -13,7 +13,7 @@ use super::trajectory::weaker_than;
 use super::trajectory::Trajectory;
 use super::trajectory::TrajectoryInputs;
 use super::*;
-use api::obj_names::LocDefView;
+use api_read::obj_names::LocDefView;
 
 pub(in super::super) fn edges(input: EntranceInputs<'_>) {
     let mut producer = EntranceProducer {

@@ -1,6 +1,6 @@
 //! Packed search slots: the 28-byte record layout, its bit packing helpers
 //! and the lookup result the table hands back.
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 pub(in crate::router) const PACKED_ROOT_ID: u32 = PACKED_ID_MASK;
 pub(in crate::router::resources) const PACKED_ID_BITS: u32 = 22;

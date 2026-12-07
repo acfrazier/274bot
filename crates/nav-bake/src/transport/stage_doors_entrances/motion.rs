@@ -435,13 +435,13 @@ fn quest_needs(ctx: QuestWindowArgs<'_>) -> Option<Needs> {
             ..Needs::default()
         });
     }
-    let window = api::selected::StageWindow {
+    let window = api_read::selected::StageWindow {
         quest: ctx.quest.clone(),
-        signal: api::selected::FactKey::new(ctx.quest_varp),
+        signal: api_read::selected::FactKey::new(ctx.quest_varp),
         values,
     };
     Some(Needs {
-        quests: vec![api::selected::QuestGate::Window(window)],
+        quests: vec![api_read::selected::QuestGate::Window(window)],
         ..Needs::default()
     })
 }
@@ -488,7 +488,7 @@ struct QuestWindowArgs<'a> {
     op: CmpOp,
     value: Option<bool>,
     threshold: i32,
-    quest: &'a api::selected::FactKey,
+    quest: &'a api_read::selected::FactKey,
     quest_varp: &'a str,
     stage_domain: Option<(i32, i32)>,
     selected_stage: Option<&'a StagePartition>,

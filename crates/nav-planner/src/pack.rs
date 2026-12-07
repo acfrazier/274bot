@@ -18,9 +18,9 @@ use std::fmt;
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
-use api::query::loc_approach::LocApproach;
-use api::selected::{FactKey, FactStrings};
-use api::snapshot::WorldTile;
+use api_read::query::loc_approach::LocApproach;
+use api_read::selected::{FactKey, FactStrings};
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 use crate::grid::{DoorEdge, StepGrid};

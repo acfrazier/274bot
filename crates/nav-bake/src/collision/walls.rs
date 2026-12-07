@@ -2,7 +2,7 @@
 //! flags for straight, diagonal/square-corner and L walls, stamped onto the
 //! wall tile and the tiles it borders.
 
-use client::dash3d::{CollisionFlag, LocAngle, LocShape};
+use client_data::dash3d::{CollisionFlag, LocAngle, LocShape};
 
 use super::{set_at, Grid, Place};
 

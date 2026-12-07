@@ -4,8 +4,8 @@ mod requirements;
 
 use std::collections::HashMap;
 
-use api::query::loc_approach::LocApproach;
-use api::snapshot::WorldTile;
+use api_read::query::loc_approach::LocApproach;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::pack::{
     validate_approach, validate_resource_requirements, validate_takeoff_admission, EdgeAttribute,

@@ -6,7 +6,7 @@ use super::motion::Motion;
 use super::movement::{movement_proofs, proc_block};
 use super::tools::tool_selector;
 use super::*;
-use api::obj_names::LocDefView;
+use api_read::obj_names::LocDefView;
 
 const SKIP_FORCED_CONFLICT: &str =
     "forced-move loc handler or configuration is ambiguous or unparsed";

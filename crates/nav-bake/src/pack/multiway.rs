@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::pack::{pack_tile_key, PackError};
 
 use crate::GenerationError;

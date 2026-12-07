@@ -7,7 +7,7 @@ use super::quest::{
 };
 use super::{CatalogueAction, CatalogueCursor, CataloguePhase, MapMarkerMatch, RetainedCandidate};
 use crate::map::{MapError, Text};
-use client::map_cache::MapIndexEntry;
+use client_data::map_cache::MapIndexEntry;
 use std::collections::BTreeSet;
 
 pub(super) fn advance_matching_group(

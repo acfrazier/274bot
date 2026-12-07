@@ -15,7 +15,7 @@ mod rich_state;
 
 use nav_planner::transport::EdgeFacts;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::router::{
     find_blocking_zones, find_first_with, find_many_with, find_with, FindOptions, Leg, Route,
     RouteError, RoutesToTargets, TargetError,
@@ -438,7 +438,7 @@ fn run(receipt: &mut Value) -> Result<(), String> {
         return Err("router timing requires --release for a comparable band".into());
     }
     let world = NavWorld::load_pack(&path).map_err(|error| format!("load pack: {error}"))?;
-    let data = api::game_data::for_revision(client::io::ClientRevision::R289)
+    let data = api_read::game_data::for_revision(client_data::io::ClientRevision::R289)
         .map_err(|error| error.to_string())?;
     world.bind_named_bank_facts(&data).map_err(str::to_owned)?;
     let empty = WorldState::empty();

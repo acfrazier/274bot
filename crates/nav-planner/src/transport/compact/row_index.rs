@@ -1,6 +1,6 @@
 //! Flat tile index of row runs and the packed run codec.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 /// One row: the shared body and requirement set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

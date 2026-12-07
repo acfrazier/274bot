@@ -3,9 +3,11 @@
 use super::client_cache::{self, FloorDefinition, RasterLocDefinition};
 use super::poi::Footprint;
 use super::MapError;
-use client::config::config_377::{DecodeError377, FloType377, LocType377, NpcType377, Reader377};
-use client::config::{LocType, NpcType};
-use client::io::JagFile;
+use client_data::config::config_377::{
+    DecodeError377, FloType377, LocType377, NpcType377, Reader377,
+};
+use client_data::config::{LocType, NpcType};
+use client_data::io::JagFile;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub(super) fn validate(revision: u16) -> Result<(), MapError> {

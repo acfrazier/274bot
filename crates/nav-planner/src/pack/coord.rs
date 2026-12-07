@@ -3,7 +3,7 @@
 //! Every v18 coordinate key uses this order, including S3 multiway keys
 //! and packed game tiles. Bits 30 and 31 stay zero.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::PackError;
 

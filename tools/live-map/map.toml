@@ -610,6 +610,11 @@ globs = [
   # #[cfg(any(test, feature = "test-hooks"))]. Only dev-dependencies and the
   # host-play `test-support` test-harness feature enable `test-hooks`.
   "crates/script/src/surface/test_support.rs",
+  # Compile-time read-only re-export facades over `client` and `api`; no runtime logic of their own.
+  "crates/client-data/Cargo.toml",
+  "crates/client-data/src/lib.rs",
+  "crates/api-read/Cargo.toml",
+  "crates/api-read/src/lib.rs",
   # Developer bake command line. It writes the packs the nav cells consume; its
   # derivation is `nav_bake::bake`, covered by the transport globs above.
   "crates/nav-bake/src/bin/nav-pack.rs",
@@ -645,14 +650,19 @@ globs = [
   # reference, and the nav cells above on the v18 289 pack. Each file is listed
   # by name, so a later baker change is classified again.
   "crates/nav-bake/src/bake.rs",
+  "crates/nav-bake/src/bake/*.rs",
   "crates/nav-bake/src/canlight.rs",
+  "crates/nav-bake/src/collision/*.rs",
   "crates/nav-bake/src/lib.rs",
   "crates/nav-bake/src/pack.rs",
   "crates/nav-bake/src/pack/edges.rs",
+  "crates/nav-bake/src/pack/edges/*.rs",
   "crates/nav-bake/src/pack/encode.rs",
   "crates/nav-bake/src/pack/mapsquare.rs",
   "crates/nav-bake/src/pack/multiway.rs",
   "crates/nav-bake/src/reachability.rs",
+  "crates/nav-bake/src/reachability/*.rs",
+  "crates/nav-bake/src/services/*.rs",
   "crates/nav-bake/src/transport/static_routes.rs",
   # Release input inventories: the baker reads every row. The quester path
   # compiler reads only the `map` rows (`script/src/quester/nav_coverage.rs`),

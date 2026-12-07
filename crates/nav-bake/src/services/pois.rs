@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use client::config::{LocType, NpcType};
+use client_data::config::{LocType, NpcType};
 use nav_planner::map::formats::{CoverageIssue, CoverageLevel, CoverageReason};
 use nav_planner::map::poi::{
     Capability, CapabilityEvidence, DisplayAnchor, EntityKind, Footprint, PoiKey, PoiKind,

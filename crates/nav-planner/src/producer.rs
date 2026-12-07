@@ -20,9 +20,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 
-use api::identity::WorkIdentity;
-use api::snapshot::WorldTile;
-use api::work::InputRevision;
+use api_read::identity::WorkIdentity;
+use api_read::snapshot::WorldTile;
+use api_read::work::InputRevision;
 
 use crate::contract::{
     BoundZoneExempt, BoundZoneKey, CollisionView, ContractError, MultiwayView, NavIdentity,

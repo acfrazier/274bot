@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::pack::{BankAccess, BankStand, PackError};
 
 pub(super) const BANK_BOOTH_CONFIG: &str = "scripts/interface_bank/configs/bank_booth.loc";

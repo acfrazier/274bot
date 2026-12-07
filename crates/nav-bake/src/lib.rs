@@ -1,7 +1,3 @@
-#![deny(clippy::disallowed_types)]
-#![deny(clippy::disallowed_methods)]
-#![deny(clippy::disallowed_macros)]
-
 //! Release navigation generation. Runtime planning stays in `nav-planner`.
 
 pub mod bake;
@@ -36,7 +32,7 @@ pub enum GenerationError {
     ConfigDecode377 {
         path: std::path::PathBuf,
         #[source]
-        source: client::config::config_377::DecodeError377,
+        source: client_data::config::config_377::DecodeError377,
     },
     /// A selected revision's local game data could not be decoded.
     #[error("game data revision {revision}: {detail}")]
@@ -264,5 +260,5 @@ impl From<GenerationError> for String {
 
 /// Verbose generator diagnostics use the shared host logging setting.
 pub fn debug_enabled() -> bool {
-    api::hostlog::debug_enabled()
+    api_read::hostlog::debug_enabled()
 }

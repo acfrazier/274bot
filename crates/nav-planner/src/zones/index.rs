@@ -1,6 +1,6 @@
 //! The 8×8 bucket index built over the validated zone rows.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::table::ZoneTableError;
 use super::zone::Zone;

@@ -12,9 +12,9 @@ use crate::router::sync::work_unit;
 use crate::router::target_costs::FIRST_TARGET_BUDGET;
 use crate::transport::{EdgeFacts, TransportGraph};
 use crate::world_state::WorldState;
-use api::prereq_steps::ActionableGate;
-use api::selected::{QuestGate, Truth};
-use api::snapshot::WorldTile;
+use api_read::prereq_steps::ActionableGate;
+use api_read::selected::{QuestGate, Truth};
+use api_read::snapshot::WorldTile;
 
 pub(crate) async fn unresolved_quest_cursor_search(
     env: SearchEnv<'_, '_>,

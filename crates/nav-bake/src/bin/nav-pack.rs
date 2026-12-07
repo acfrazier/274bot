@@ -1,7 +1,3 @@
-#![deny(clippy::disallowed_types)]
-#![deny(clippy::disallowed_methods)]
-#![deny(clippy::disallowed_macros)]
-
 //! `nav-pack` CLI: bake local Server content and client config into the V21
 //! nav pack plus its separate `.navflags` file. Revision selection chooses the
 //! game-data schema; it does not authenticate local content or cache files.
@@ -37,8 +33,8 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use api::prereq_steps::CrossingId;
-use api::selected::QuestGate;
+use api_read::prereq_steps::CrossingId;
+use api_read::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
 use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
 use nav_planner::transport::{Condition, EdgeFacts, EdgeRef, TransportGraph};

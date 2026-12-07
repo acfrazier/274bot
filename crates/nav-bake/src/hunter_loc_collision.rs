@@ -2,7 +2,7 @@
 //! opening scenery changes collision.
 
 use super::*;
-use client::dash3d::LocShape;
+use client_data::dash3d::LocShape;
 
 pub(super) struct LocCollision {
     pub width: Option<String>,

@@ -1,5 +1,5 @@
-use api::selected::FactStrings;
-use api::snapshot::WorldTile;
+use api_read::selected::FactStrings;
+use api_read::snapshot::WorldTile;
 
 use crate::router::AvoidRect;
 use crate::transport::WildernessRules;

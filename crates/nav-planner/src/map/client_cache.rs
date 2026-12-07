@@ -5,10 +5,10 @@ use super::poi::Footprint;
 use super::producer::ClientMapInput;
 use super::records::{MapRecordIndex, MapRecordIndexBuilder};
 use super::MapError;
-use client::config::{FloType, LocType};
-use client::graphics::Pix8;
-use client::io::JagFile;
-use client::map_cache::{
+use client_data::config::{FloType, LocType};
+use client_data::graphics::Pix8;
+use client_data::io::JagFile;
+use client_data::map_cache::{
     decode_map_index, terrain_height, texture_average, visit_land, visit_locations, LocPlacement,
     MapCacheError as ClientMapError, MapIndexEntry, MAP_PLANES, MAP_SQUARE_SIZE,
 };

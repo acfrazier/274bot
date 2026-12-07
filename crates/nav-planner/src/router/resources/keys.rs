@@ -2,7 +2,7 @@
 //! search indexes records by.
 use std::hash::{Hash, Hasher};
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 pub(in crate::router) trait SearchKey: Copy + Eq + Hash {
     fn tile(self) -> WorldTile;

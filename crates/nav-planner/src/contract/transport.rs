@@ -4,9 +4,9 @@
 
 use std::fmt;
 
-use api::prereq_steps::CrossingId;
-use api::selected::QuestGate;
-use api::snapshot::WorldTile;
+use api_read::prereq_steps::CrossingId;
+use api_read::selected::QuestGate;
+use api_read::snapshot::WorldTile;
 
 use crate::transport::{EdgeFacts, EdgeFactsRef, TransportEdge};
 

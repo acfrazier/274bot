@@ -9,7 +9,7 @@ use super::*;
 /// any dynamic or multi-target assignment removes the equality proof.
 pub(in crate::transport) fn retain_quest_upper_bounds(
     text: &str,
-    quests: &HashMap<String, (api::selected::FactKey, i32)>,
+    quests: &HashMap<String, (api_read::selected::FactKey, i32)>,
     constants: &HashMap<String, i32>,
     exact: &mut HashSet<String>,
 ) {
@@ -60,15 +60,15 @@ pub(in crate::transport) fn retain_quest_upper_bounds(
 #[derive(Debug, Clone, Copy)]
 pub(in crate::transport) struct QuestStageFacts {
     pub(in crate::transport) colour_authoritative: bool,
-    pub(in crate::transport) stage_domain: Option<api::selected::InclusiveRange>,
-    pub(in crate::transport) transmission: api::game_data::Transmission,
+    pub(in crate::transport) stage_domain: Option<api_read::selected::InclusiveRange>,
+    pub(in crate::transport) transmission: api_read::game_data::Transmission,
 }
 
 pub(in crate::transport) fn authoritative_stage_domain(
     facts: QuestStageFacts,
     complete: i32,
 ) -> Option<(i32, i32)> {
-    if facts.transmission != api::game_data::Transmission::NotTransmitted || complete <= 0 {
+    if facts.transmission != api_read::game_data::Transmission::NotTransmitted || complete <= 0 {
         return None;
     }
     let domain = facts.stage_domain?;
@@ -86,7 +86,7 @@ pub(in crate::transport) fn comparison_window(
     threshold: i32,
     domain_min: i32,
     domain_max: i32,
-) -> Option<api::selected::InclusiveRange> {
+) -> Option<api_read::selected::InclusiveRange> {
     let interval = match (op, branch_value) {
         (CmpOp::Eq, true) | (CmpOp::Ne, false) => Some((threshold, threshold)),
         (CmpOp::Eq, false) | (CmpOp::Ne, true) => {
@@ -98,7 +98,7 @@ pub(in crate::transport) fn comparison_window(
         (CmpOp::Le, false) | (CmpOp::Gt, true) => Some((threshold.checked_add(1)?, domain_max)),
     }?;
     let (min, max) = (interval.0.max(domain_min), interval.1.min(domain_max));
-    (min <= max).then_some(api::selected::InclusiveRange {
+    (min <= max).then_some(api_read::selected::InclusiveRange {
         min: Some(min),
         max: Some(max),
     })

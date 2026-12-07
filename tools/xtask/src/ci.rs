@@ -311,10 +311,6 @@ fn steps() -> Vec<Step> {
         ),
         shell("ratchet", "python3 -B tools/lint-ratchet/lint_ratchet.py"),
         shell(
-            "nav-clippy",
-            "python3 -B tools/architecture/nav_clippy.py --check",
-        ),
-        shell(
             "docs-check-selftest",
             "python3 -B tools/docs-check/test_docs_check.py",
         ),

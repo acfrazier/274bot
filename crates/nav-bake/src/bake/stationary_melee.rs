@@ -3,8 +3,8 @@
 
 use std::collections::HashSet;
 
-use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::CollisionFlag;
 use nav_planner::collision::WorldCollision;
 
 /// The melee collision mask of a stationary hunter: its full footprint plus

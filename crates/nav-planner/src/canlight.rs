@@ -10,7 +10,7 @@
 //! footprints stay residual. Static map locs are a conservative baseline:
 //! a later removal can leave a tile excluded.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::collision::WorldCollision;
 

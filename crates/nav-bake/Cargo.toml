@@ -8,16 +8,16 @@ publish = false
 workspace = true
 
 [dependencies]
-api = { path = "../api", default-features = false }
+api-read = { path = "../api-read", default-features = false }
 nav-planner = { path = "../nav-planner" }
 rs2vm = { path = "../rs2vm" }
-client = { workspace = true }
+client-data = { path = "../client-data" }
 thiserror = "2.0.20"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 
 [dev-dependencies]
-api = { path = "../api", default-features = false, features = ["embedded-game-data", "test-support"] }
+api-read = { path = "../api-read", default-features = false, features = ["embedded-game-data"] }
 allocation-counter = "0.8.1"
 
 [[bin]]

@@ -4,11 +4,11 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use api::obj_names::{LocDefView, LocDefs};
-use api::query::loc_approach::{
+use api_read::obj_names::{LocDefView, LocDefs};
+use api_read::query::loc_approach::{
     loc_can_operate, loc_candidate_stands, loc_reach_strategy, LocOperateQuery, LocReachStrategy,
 };
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::{game_plane, WorldCollision};
 use nav_planner::pack::{pack_tile_key, unpack_tile_key, PackError};
 use nav_planner::reachability::{

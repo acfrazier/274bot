@@ -2,8 +2,8 @@
 //! bound walk surface. Unsupported geometry stays visible for air fallback, but
 //! never becomes a route target merely because the old catalog had a tile.
 
-use api::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
-use api::snapshot::WorldTile;
+use api_read::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
+use api_read::snapshot::WorldTile;
 
 /// The map footprint of one bank access: a placed booth or chest loc, or a
 /// teller NPC (one tile).
@@ -180,7 +180,10 @@ fn matched_footprints(definition: &BankDefinition, placements: &[BankPlacement])
                 && placement.width > 0
                 && placement.length > 0
                 && (definition.npc.is_some()
-                    == matches!(placement.kind, api::named_banks::BankPlacementKind::Npc))
+                    == matches!(
+                        placement.kind,
+                        api_read::named_banks::BankPlacementKind::Npc
+                    ))
         })
         .map(Footprint::from)
         .collect()

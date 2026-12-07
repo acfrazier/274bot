@@ -18,9 +18,9 @@ use crate::map::records::{
     RecordOffset, MAX_MAP_LOC_PLACEMENTS_PER_RECORD, MAX_MAP_RECORDS, MAX_MAP_RECORD_BYTES,
 };
 use crate::map::spatial::{TileKey, MAX_LOD, TILE_RGBA_BYTES};
-use api::work::WorkCharge;
-use client::graphics::Pix8;
-use client::map_cache::{LocPlacement, MapIndexEntry, MAP_PLANES};
+use api_read::work::WorkCharge;
+use client_data::graphics::Pix8;
+use client_data::map_cache::{LocPlacement, MapIndexEntry, MAP_PLANES};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -126,7 +126,7 @@ fn charge_cache_bytes() -> Result<usize, MapError> {
         charge_product(MAX_MAP_INDEX_ROWS, std::mem::size_of::<MapIndexEntry>())?,
         charge_product(MAX_MAP_RECORDS, std::mem::size_of::<RecordOffset>())?,
         MAX_MAP_RECORD_BYTES,
-        MAX_MAP_INDEX_ROWS * client::map_cache::MAP_INDEX_ROW_BYTES,
+        MAX_MAP_INDEX_ROWS * client_data::map_cache::MAP_INDEX_ROW_BYTES,
     ])
 }
 

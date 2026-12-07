@@ -68,7 +68,7 @@ pub fn validate_multiway_keys(keys: &[u32]) -> Result<(), PackError> {
 
 /// Pack already-checked game tiles into sorted unique v18 keys.
 pub fn keys_from_tiles(
-    tiles: impl IntoIterator<Item = api::snapshot::WorldTile>,
+    tiles: impl IntoIterator<Item = api_read::snapshot::WorldTile>,
 ) -> Result<Box<[u32]>, PackError> {
     let mut keys = Vec::new();
     for tile in tiles {

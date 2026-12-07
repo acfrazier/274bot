@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Instant;
 
-use api::obj_names::LocDefs;
-use api::WorldTile;
+use api_read::obj_names::LocDefs;
+use api_read::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::pack::PackError;
 use nav_planner::reachability::{

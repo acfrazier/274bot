@@ -1,10 +1,10 @@
-//! Coordinates and arrival: [`api::snapshot::WorldTile`] plus Reach default
+//! Coordinates and arrival: [`api_read::snapshot::WorldTile`] plus Reach default
 //! (with radius) and Area's plane/radius packed-bake standability rule.
 //!
 //! Packed-bake predicates on [`super::CollisionView`] answer over the bake,
 //! exactly as the host answers packed route goals: Reach is
-//! [`api::query::is_arrived`] over the bake's walkable word through
-//! [`api::query::CollisionArrivalProbe`] (`host-play/src/script_nav.rs:1912-1917`
+//! [`api_read::query::is_arrived`] over the bake's walkable word through
+//! [`api_read::query::CollisionArrivalProbe`] (`host-play/src/script_nav.rs:1912-1917`
 //! via `retain_arrival_candidates`, `api/src/query/reach.rs:1581-1587`), and
 //! Area is [`crate::arrival::area_has_standable_goal`] /
 //! [`crate::arrival::arrived_in_area`] over `WorldCollision::standable`
@@ -14,8 +14,8 @@
 //! and a Reach that names a loc needs the scene (`walk_loc_arrived`), so the
 //! bake refuses it.
 
-use api::query::{is_arrived, CollisionArrivalProbe};
-use api::snapshot::WorldTile;
+use api_read::query::{is_arrived, CollisionArrivalProbe};
+use api_read::snapshot::WorldTile;
 
 use super::{ArrivalKind, CollisionView, ContractError};
 
@@ -35,7 +35,7 @@ impl ArrivalSpec {
 
     /// Reach with Chebyshev radius, the rule production walks carry on
     /// `WalkRequest.radius` and packed goals filter by
-    /// (`api::query::is_arrived`): same level and within the radius, then
+    /// (`api_read::query::is_arrived`): same level and within the radius, then
     /// standing on the destination, exact reach of a walkable destination,
     /// or adjacent reach of a solid destination through an open edge. The
     /// radius bounds the distance and the probe budget; it does not widen

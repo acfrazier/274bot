@@ -1,14 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["crates/host", "crates/vault", "crates/api", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/nav-bake", "crates/rs2vm", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc", "tools/xtask"]
-default-members = ["crates/host", "crates/vault", "crates/api", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc"]
+members = ["crates/host", "crates/vault", "crates/client-data", "crates/api", "crates/api-read", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/nav-bake", "crates/rs2vm", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc", "tools/xtask"]
+default-members = ["crates/host", "crates/vault", "crates/client-data", "crates/api", "crates/api-read", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc"]
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 unwrap_used = "warn"
 # Suppression hygiene: `allow_attributes` forces `#[expect]` (an expectation
 # that stops firing is an error), and `allow_attributes_without_reason`
-# requires every suppression to justify itself. All 16 workspace crates under
+# requires every suppression to justify itself. All workspace crates under
 # `crates/*` opt in to the lints below (`[lints] workspace = true` in every
 # manifest).
 # These denies apply to test code too: clippy 1.98 offers no per-lint

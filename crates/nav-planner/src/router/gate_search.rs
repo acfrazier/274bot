@@ -171,8 +171,8 @@ pub fn route_establishable_quest_gates(
 }
 
 /// Whether one of the state's establishment windows proves this gate.
-fn gate_established(windows: &[api::selected::StageWindow], gate: &QuestGate) -> bool {
+fn gate_established(windows: &[api_read::selected::StageWindow], gate: &QuestGate) -> bool {
     windows
         .iter()
-        .any(|window| api::prereq_steps::proves(window, gate))
+        .any(|window| api_read::prereq_steps::proves(window, gate))
 }

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use client::dash3d::{CollisionFlag, LocAngle, LocShape};
+use client_data::dash3d::{CollisionFlag, LocAngle, LocShape};
 
 /// Whether an openable (closed) door stands within the inclusive box grown by
 /// one tile on `level`.

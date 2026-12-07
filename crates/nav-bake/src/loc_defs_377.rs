@@ -5,9 +5,9 @@
 //! different `breakroutefinding` postpass, so its final `blockwalk` and
 //! `blockrange` values are not collision authority.
 
-use api::obj_names::LocDefs;
-use client::config::config_377::{DecodeError377, DecodeErrorKind377, Reader377};
-use client::config::LocType;
+use api_read::obj_names::LocDefs;
+use client_data::config::config_377::{DecodeError377, DecodeErrorKind377, Reader377};
+use client_data::config::LocType;
 
 /// Build collision definitions with the exact engine field defaults, opcode
 /// order, field values, and active postpass; leave client `loc_types` intact

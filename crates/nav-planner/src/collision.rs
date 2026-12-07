@@ -3,8 +3,8 @@
 //! queries, plane conversion, and compact walk-word helpers shared by the
 //! router, paints, map views, and baker.
 
-use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::CollisionFlag;
 
 /// Number of collision planes represented by [`WorldCollision`] (levels 0..=3),
 /// matching the client's `collision[4]`. Shared with `nav-bake` so its

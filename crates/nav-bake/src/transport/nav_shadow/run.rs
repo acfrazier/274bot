@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use crate::transport::stage_doors::worn_slot_facts;
 use crate::transport::{dir_delta, door_dir, opposite};
-use client::dash3d::LocShape;
+use client_data::dash3d::LocShape;
 use nav_planner::collision::WorldCollision;
 use rs2vm::machine::{Entry, Machine, Run, View};
 

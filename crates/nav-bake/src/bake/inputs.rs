@@ -232,16 +232,16 @@ pub(super) fn selected_game_data(
     game_data_dir: &Path,
 ) -> Result<
     (
-        std::sync::Arc<api::game_data::SelectedGameData>,
-        api::game_data::QuestIdentityFacts,
+        std::sync::Arc<api_read::game_data::SelectedGameData>,
+        api_read::game_data::QuestIdentityFacts,
     ),
     crate::GenerationError,
 > {
     let selected_revision = revision.unwrap_or(274);
     let game_revision = match selected_revision {
-        274 => api::selected::ClientRevision::R274,
-        289 => api::selected::ClientRevision::R289,
-        377 => api::selected::ClientRevision::R377,
+        274 => api_read::selected::ClientRevision::R274,
+        289 => api_read::selected::ClientRevision::R289,
+        377 => api_read::selected::ClientRevision::R377,
         revision => return Err(crate::GenerationError::UnsupportedRevision { revision }),
     };
 
@@ -253,13 +253,13 @@ pub(super) fn selected_game_data(
             source,
         })
     })?;
-    let game_data = api::game_data::decode_game_data(&core_bytes, game_revision, &core_path)
+    let game_data = api_read::game_data::decode_game_data(&core_bytes, game_revision, &core_path)
         .map_err(
-            |error| crate::GenerationError::SelectedGameDataUnavailable {
-                revision: selected_revision,
-                detail: error.to_string(),
-            },
-        )?;
+        |error| crate::GenerationError::SelectedGameDataUnavailable {
+            revision: selected_revision,
+            detail: error.to_string(),
+        },
+    )?;
 
     let quests_path = game_data_dir
         .join(selected_revision.to_string())
@@ -271,12 +271,10 @@ pub(super) fn selected_game_data(
             source,
         })
     })?;
-    let (quest_facts, _schema) =
-        api::game_data::decode_quest_identity(&quests_bytes).map_err(|error| {
-            crate::GenerationError::QuestFactsUnavailable {
-                revision: selected_revision,
-                detail: format!("{error:?}"),
-            }
+    let (quest_facts, _schema) = api_read::game_data::decode_quest_identity(&quests_bytes)
+        .map_err(|error| crate::GenerationError::QuestFactsUnavailable {
+            revision: selected_revision,
+            detail: format!("{error:?}"),
         })?;
     Ok((game_data, quest_facts))
 }

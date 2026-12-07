@@ -9,8 +9,8 @@ use crate::transport::{
     pack_approach, Condition, DoorDir, EdgeBody as CompactEdgeBody, EdgeRow as CompactEdgeRow,
     StateVarId, TransportGraph, TransportKind, NO_OPEN_LOC, PLAYER_RELATIVE, TAKEOFF_PRESENT,
 };
-use api::query::loc_approach::LocApproach;
-use api::snapshot::WorldTile;
+use api_read::query::loc_approach::LocApproach;
+use api_read::snapshot::WorldTile;
 
 use super::edge_attributes::{EdgeAttribute, MAX_EDGE_ATTRIBUTE_WORDS};
 use super::edge_terms::read_name;

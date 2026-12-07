@@ -28,7 +28,7 @@ impl GameTile {
         Ok(())
     }
 }
-impl From<GameTile> for api::snapshot::WorldTile {
+impl From<GameTile> for api_read::snapshot::WorldTile {
     fn from(t: GameTile) -> Self {
         Self {
             x: t.x,

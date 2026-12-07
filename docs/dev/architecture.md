@@ -83,7 +83,9 @@ Registry (crates.io) dependencies are ignored here. The surface-isolation of
 third-party runtime crates (`script-js`, `script-luau`, `v8`, `mlua`) per
 feature composition is checked by `tools/architecture/native_dependencies.py`.
 The `nav-planner` and `nav-bake` limits on `api` and `client` calls are
-enforced by Clippy rules that `tools/architecture/nav_clippy.py` generates.
+enforced at compile time by the crate graph: both crates depend only on the
+read-only `api-read` and `client-data` facade crates rather than `api` or
+`client`, enforced by `crate-edges.toml`.
 The pinned client submodule commit in this repository pins the client's own
 manifests.
 
@@ -103,7 +105,9 @@ review requirements, not this checker.
 | Crate | Owns | Must not become |
 | --- | --- | --- |
 | `vault` | Encrypted profile store, secret strings, owner-only file helpers | A dependant of api/host/ui |
+| `client-data` | Read-only cache, collision, and map-data re-exports from `client` | A live client loop, stream, or outbound protocol codec |
 | `api` | Host-facing read/act/settle types mapped onto `client`; selected game facts | A dependant of host, nav, script, or UI |
+| `api-read` | Read-only snapshot, catalog, query, and work re-exports from `api` | A re-exporter of `api::interact`, `api::settle`, `api::prot`, or any action capability |
 | `host` | Native slot/tick APIs, login FIFO, guardian | A dependant of nav, script, host-play, or UI |
 | `nav-planner` | Packed world, router, map data | Script isolate or operator UI |
 | `nav-executor` | Pollable `Traveller` follow run, walk and transport hops | Planner search, script isolate, or operator UI |
@@ -120,19 +124,21 @@ review requirements, not this checker.
 Authoritative edges and reasons live in the policy file. The current
 graph, derived from the manifests:
 
+- `client-data` → `client`
 - `api` → `client`
+- `api-read` → `api` (no default features)
 - `host` → `api`, `client`, `vault`
-- `nav` → `api`, `client`
-- `nav-bake` → `api`, `client`, `nav`
-- `nav-executor` → `api`, `nav`, `client`; `nav` also **dev** for planner test-support fixtures
- - `script` → `api`, `nav`, `vault` (runtime); `client` **dev-only**
+- `nav-planner` → `api-read`, `client-data`
+- `nav-bake` → `api-read`, `client-data`, `nav-planner`, `rs2vm`
+- `nav-executor` → `api`, `nav-planner`, `client`; `nav-planner` also **dev** for planner test-support fixtures
+ - `script` → `api`, `nav-planner`, `vault` (runtime); `client` **dev-only**
  - `script-js` → `script`, `api`, `vault` (runtime); `client` **dev-only**; `nav-planner` **dev-only** (test fixtures only; production JS code uses the Core `script` nav facade)
  - `script-luau` → `script`, `api`, `vault` (runtime); no `client`, `nav-planner`, `script-js` or front-end edge
- - `host-play` → `api`, `client`, `host`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `nav` runtime; `nav-bake` **dev-only** for fixtures; `nav-executor` runtime; `scenario` **optional** (and **dev**); `script` and `vault` also **dev**
- - `scenario` → `api`, `client`, `nav`, `nav-executor`, `script`; `host`, `host-play`, `vault` **dev-only** (integration tests)
- - `frontend-core` → `api`, `host`, `host-play`, `nav`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `client`, `host-play`, `nav-bake`, `scenario` **dev-only**
- - `panel` → `api`, `client`, `frontend-core`, `host`, `host-play`, `nav`, `scenario`, `script`, `vault`; `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
- - `tui` → `api`, `client`, `frontend-core`, `host-play`, `nav`, `scenario`, `script`, `vault`; `host`, `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
+ - `host-play` → `api`, `client`, `host`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `nav-planner` runtime; `nav-bake` **dev-only** for fixtures; `nav-executor` runtime; `scenario` **optional** (and **dev**); `script` and `vault` also **dev**
+ - `scenario` → `api`, `client`, `nav-planner`, `nav-executor`, `script`; `host`, `host-play`, `vault` **dev-only** (integration tests)
+ - `frontend-core` → `api`, `host`, `host-play`, `nav-planner`, `script`, `vault`; `script-js` **optional** under `js` and also **dev**; `script-luau` **optional** under `luau`; `client`, `host-play`, `nav-bake`, `scenario` **dev-only**
+ - `panel` → `api`, `client`, `frontend-core`, `host`, `host-play`, `nav-planner`, `scenario`, `script`, `vault`; `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
+ - `tui` → `api`, `client`, `frontend-core`, `host-play`, `nav-planner`, `scenario`, `script`, `vault`; `host`, `nav-bake` **dev-only**; `frontend-core` and `host-play` also **dev**
  
  The `scenario` integration tests do **not** Cargo-depend on `script-js`, `panel`, or `tui`. The suite
  launches product binaries as child processes. That is orchestration, not a
@@ -649,40 +655,15 @@ sections. The `host-play` fixture edge remains dev-only, and `scenario` carries 
 `nav-bake` edge.
 
 
-The planner's and baker's `clippy.toml` files deny action types, functions,
-methods and macros by compiler identity. `tools/architecture/nav_clippy.py
---write` derives those lists from Rustdoc JSON.
-`python3 -B tools/architecture/nav_clippy.py --check` derives the current deny
-surface, compares the actual Clippy files and runs the external-crate probes.
-The CI step stays in place. There is no stored public-item or source-hash
-baseline, so a source-only edit does not need a baseline refresh.
-
-The compiler profiles read `api` with default features and `client` with
-default plus `test-support` features. This includes gated methods such as
-`client::io::client_stream::connect_ws_plain`. The probes retain their actual
-denial assertions and documented value-read limits.
-
-The exact compiler-lint limit is a value-only read of an external constant
-or static: `let _ = &api::S`, `let _ = api::C`, or
-`let _ = api::S::C`. These expressions cannot act. Calls through the
-resulting values remain subject to the method deny list.
-
-The read-only cache loader has one narrow type-lint exception on its
-`ClientRevision` import in `nav/src/map/catalogue.rs`. The revision enum
-is public through a seed module, but this import only selects cache
-data. The import-level `#[expect]` does not exempt any action method.
-The real-pack integration tests use the same import-level exception to
-select 289 fixture data. These test imports do not exempt action methods.
-World-state unit tests use import- and function-level expects to construct
-a cache-less client and populate snapshot families. These method expects
-are test-only. The production planner has no method-lint exception.
-
-The protected source checker enforces the retained script and frontend-core
-navigation/client boundaries and owning/borrowed/scalar seams. These syntax
-checks complement, but do not replace, the compiler-resolved Clippy action
-denials. Neither a source hash nor a per-file inventory claims coverage of
-inactive cfg items; the compiler profiles and explicit probes define that
-coverage.
+The read-only boundary for `nav-planner` and `nav-bake` is enforced structurally
+by Cargo and `tools/architecture/crate-edges.toml`: neither crate depends on
+`api` or `client` directly. Instead, both depend on `api-read` (which does not
+re-export `api::interact`, `api::settle`, `api::prot`, or `api::test_support`,
+keeping all live action and packet-sending capabilities unreachable; read-only
+catalog getters such as `SelectedGameData::server_ordered_catalog()` carry data
+facts only) and `client-data` (which omits `client::client`,
+`client::io::client_prot*`, `client::io::client_stream`, and live scene
+entities).
 
 ### nav-executor
 

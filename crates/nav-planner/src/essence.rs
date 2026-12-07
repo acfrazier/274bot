@@ -8,7 +8,7 @@
 //! `find` without a session treats the enclosed mine as a sealed dead
 //! end, never a corridor between arbitrary overworld tiles.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use crate::transport::{TransportEdge, TransportKind};
 

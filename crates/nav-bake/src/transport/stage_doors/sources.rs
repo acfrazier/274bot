@@ -10,11 +10,11 @@ use super::*;
 pub(in crate::transport) struct Sources {
     pub(in crate::transport) oplocs: [HashMap<String, Vec<Option<Block>>>; 5],
     pub(in crate::transport) oplocu: HashMap<String, Vec<Option<Block>>>,
-    pub(in crate::transport) quest_complete: HashMap<String, (api::selected::FactKey, i32)>,
+    pub(in crate::transport) quest_complete: HashMap<String, (api_read::selected::FactKey, i32)>,
     pub(in crate::transport) quest_stage: HashMap<String, QuestStageFacts>,
     /// Selected quest identity for each unambiguous named progress signal,
     /// including quests whose completion value is not positive.
-    pub(in crate::transport) quest_signals: HashMap<String, api::selected::FactKey>,
+    pub(in crate::transport) quest_signals: HashMap<String, api_read::selected::FactKey>,
     /// Varp names whose every possible source write is bounded by completion.
     pub(in crate::transport) quest_exact: HashSet<String>,
     pub(in crate::transport) labels: HashMap<String, Vec<Option<Block>>>,
@@ -205,7 +205,7 @@ impl Sources {
 /// Completed quest varps: name → (fact key, completion value).
 fn quest_complete_map(
     quests: Option<&QuestSource<'_>>,
-) -> HashMap<String, (api::selected::FactKey, i32)> {
+) -> HashMap<String, (api_read::selected::FactKey, i32)> {
     quests
         .into_iter()
         .flat_map(|quests| &quests.facts.rows)
@@ -213,7 +213,7 @@ fn quest_complete_map(
         .map(|row| {
             (
                 row.varp.clone(),
-                (api::selected::FactKey::new(&row.id), row.complete),
+                (api_read::selected::FactKey::new(&row.id), row.complete),
             )
         })
         .collect()
@@ -242,7 +242,7 @@ fn quest_stage_map(quests: Option<&QuestSource<'_>>) -> HashMap<String, QuestSta
 /// Selected quest identity for each unambiguous named progress signal.
 fn quest_signal_identities(
     quests: Option<&QuestSource<'_>>,
-) -> HashMap<String, api::selected::FactKey> {
+) -> HashMap<String, api_read::selected::FactKey> {
     let mut quest_signals = HashMap::new();
     for row in quests
         .into_iter()
@@ -252,7 +252,7 @@ fn quest_signal_identities(
         quest_signals
             .entry(row.varp.clone())
             .and_modify(|identity| *identity = None)
-            .or_insert_with(|| Some(api::selected::FactKey::new(&row.id)));
+            .or_insert_with(|| Some(api_read::selected::FactKey::new(&row.id)));
     }
     quest_signals
         .into_iter()

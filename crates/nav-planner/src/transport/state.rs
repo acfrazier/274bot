@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use api::snapshot::{GameSnapshot, LocLayer, WorldTile};
+use api_read::snapshot::{GameSnapshot, LocLayer, WorldTile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StateVarId(pub u16);

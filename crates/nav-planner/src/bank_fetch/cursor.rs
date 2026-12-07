@@ -2,7 +2,7 @@
 
 use std::mem::size_of;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use super::plan::BankFetchPlan;
 use super::{bank_access_tiles, BankStep, MissingRequirementsView};
@@ -85,7 +85,7 @@ pub(super) fn reserve_growth<T>(
 #[derive(Debug, Default)]
 pub struct BankFetchCursor {
     phase: Phase,
-    preferences: api::named_banks::BankPreferences,
+    preferences: api_read::named_banks::BankPreferences,
     index: usize,
     request: usize,
     alternative: usize,
@@ -115,7 +115,7 @@ impl BankFetchCursor {
     }
 
     /// Apply the same opt-ins as native named-bank selection.
-    pub fn with_preferences(mut self, preferences: api::named_banks::BankPreferences) -> Self {
+    pub fn with_preferences(mut self, preferences: api_read::named_banks::BankPreferences) -> Self {
         self.preferences = preferences;
         self
     }

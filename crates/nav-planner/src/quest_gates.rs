@@ -1,5 +1,5 @@
 //! Quest-stage gates on transport edges: typed [`QuestGate`]s (a completed
-//! quest or a closed [`StageWindow`](api::selected::StageWindow) over a
+//! quest or a closed [`StageWindow`](api_read::selected::StageWindow) over a
 //! selected progress signal) and the resolved progress evidence a search tests them with.
 //!
 //! Nav never decides a gate from snapshot varps, a hidden stage number or a
@@ -13,8 +13,8 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::sync::Arc;
 
-use api::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api::selected::{QuestGate, Truth};
+use api_read::quest_progress::{EvidenceProvider, EvidenceStamp};
+use api_read::selected::{QuestGate, Truth};
 
 /// Why a gate list cannot gate an edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

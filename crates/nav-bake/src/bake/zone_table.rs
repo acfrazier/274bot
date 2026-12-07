@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::zones::{
     ThreatEnvelope, Zone, ZoneClass, ZoneFootprint, ZoneGrid, ZoneGroup, ZoneKind, ZoneKindFlags,
@@ -634,7 +634,7 @@ pub(super) fn derive_zone_table(
     content_root: &Path,
     collision: &WorldCollision,
     graph: &nav_planner::transport::TransportGraphBuilder,
-    npc_types: &[client::config::NpcType],
+    npc_types: &[client_data::config::NpcType],
     door_ids: &HashSet<i32>,
     opened_door_ids: &HashSet<i32>,
 ) -> Result<DerivedZones, crate::GenerationError> {

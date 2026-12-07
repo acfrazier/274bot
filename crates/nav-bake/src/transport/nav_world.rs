@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use client::config::LocType;
+use client_data::config::LocType;
 use rs2vm::world::{Alloc, LocInfo, PlacedId, PlacedLoc, Tri, World, ZoneKey};
 use rs2vm::{Coord, LocTypeId};
 

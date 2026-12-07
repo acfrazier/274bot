@@ -14,8 +14,8 @@ use crate::map::records::{
     RecordOffset, MAX_MAP_LOC_PLACEMENTS_PER_RECORD, MAX_MAP_RECORDS, MAX_MAP_RECORD_BYTES,
 };
 use crate::map::{MapError, Text};
-use api::work::WorkCharge;
-use client::map_cache::{LocPlacement, MapIndexEntry, MAP_PLANES, MAP_SQUARE_SIZE};
+use api_read::work::WorkCharge;
+use client_data::map_cache::{LocPlacement, MapIndexEntry, MAP_PLANES, MAP_SQUARE_SIZE};
 
 impl CatalogueCursor {
     /// Pure upper bound for the cursor charge. It does not inspect the

@@ -50,14 +50,6 @@
       }
     },
     "nav-planner": {
-      "clippy::disallowed_methods": {
-        "non_test": 0,
-        "test": 4
-      },
-      "clippy::disallowed_types": {
-        "non_test": 1,
-        "test": 4
-      },
       "clippy::large_enum_variant": {
         "non_test": 2,
         "test": 0

@@ -179,7 +179,9 @@ pub(super) fn condition_needs(
         rs2vm::machine::AtomKind::Varp(id) => {
             if let Some(window) = observable.signal_window(i32::from(id.0)) {
                 let window = stage_window_requirement(window, effective, constant)?;
-                needs.quests.push(api::selected::QuestGate::Window(window));
+                needs
+                    .quests
+                    .push(api_read::selected::QuestGate::Window(window));
                 return Some(needs);
             }
             program.packs.varps.get(&id)?;
@@ -326,10 +328,10 @@ pub(super) fn members_sources(run: &Run, conditions: &[Cond], program: &Program)
 }
 
 pub(super) fn stage_window_requirement(
-    window: &api::selected::StageWindow,
+    window: &api_read::selected::StageWindow,
     operator: rs2vm::machine::CmpOp,
     value: i32,
-) -> Option<api::selected::StageWindow> {
+) -> Option<api_read::selected::StageWindow> {
     let mut selected = window.clone();
     let minimum = selected.values.min?;
     let maximum = selected.values.max?;

@@ -6,7 +6,7 @@ use super::run::SearchRequest;
 
 use crate::contract::PackId;
 use crate::router::search_options::{AvoidRect, BlockerDiagnosis, FindOptions, GateRelaxation};
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 /// Allocation shape used by router producers before materializing target
 /// arrays. This is an implementation helper, not part of `nav::contract`.

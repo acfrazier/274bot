@@ -1,7 +1,7 @@
 //! Paint sidecar tables: the legacy run list of reachable cells and the
 //! scatter run list of cells a player can step off.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::paint::{bake_reach, can_step_off};
 use nav_planner::reachability::CellRun;

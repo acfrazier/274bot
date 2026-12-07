@@ -1,8 +1,8 @@
 //! The `EdgeFacts` surface of a borrowed compact row.
 
-use api::query::loc_approach::LocApproach;
-use api::selected::QuestGate;
-use api::snapshot::WorldTile;
+use api_read::query::loc_approach::LocApproach;
+use api_read::selected::QuestGate;
+use api_read::snapshot::WorldTile;
 
 use crate::transport::{Condition, DoorDir, EdgeFacts, NameList, TransportKind};
 
@@ -107,7 +107,7 @@ impl<'a> EdgeFacts<'a> for EdgeRef<'a> {
             None => Some(self.to()),
         }
     }
-    fn crossing_id(self) -> Option<api::prereq_steps::CrossingId> {
+    fn crossing_id(self) -> Option<api_read::prereq_steps::CrossingId> {
         edge_crossing_id(self)
     }
     fn is_slashable_web(self) -> bool {
@@ -132,8 +132,8 @@ impl<'a> EdgeFacts<'a> for EdgeRef<'a> {
     }
 }
 
-fn edge_crossing_id<'a>(edge: impl EdgeFacts<'a>) -> Option<api::prereq_steps::CrossingId> {
-    use api::prereq_steps::{CrossingId, CrossingKind};
+fn edge_crossing_id<'a>(edge: impl EdgeFacts<'a>) -> Option<api_read::prereq_steps::CrossingId> {
+    use api_read::prereq_steps::{CrossingId, CrossingKind};
     Some(CrossingId {
         loc_id: edge.loc_id(),
         option: u8::try_from(edge.option()).ok()?,

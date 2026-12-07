@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 use nav_planner::collision::WorldCollision;
 use nav_planner::grid::{DoorEdge, StepGrid};

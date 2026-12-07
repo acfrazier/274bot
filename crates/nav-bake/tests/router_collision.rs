@@ -1,6 +1,6 @@
-use api::obj_names::LocDefs;
-use api::snapshot::WorldTile;
-use client::config::LocType;
+use api_read::obj_names::LocDefs;
+use api_read::snapshot::WorldTile;
+use client_data::config::LocType;
 use nav_bake::collision::bake_from_maps;
 use nav_planner::movement::step_ok;
 use nav_planner::router::{find, Leg};

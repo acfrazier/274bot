@@ -1,8 +1,8 @@
 //! The lever pass: each recognised lever gate becomes a state variable, an
 //! operate action, its two crossing edges and the walk sequence to the lever.
 
-use api::snapshot::LocLayer;
-use client::dash3d::LocShape;
+use api_read::snapshot::LocLayer;
+use client_data::dash3d::LocShape;
 use nav_planner::transport::{
     Condition, EdgeExtra, Probe, SlotContent, StateTerm, StateValue, StateVarId,
 };

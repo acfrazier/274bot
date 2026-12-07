@@ -16,7 +16,7 @@ use crate::map::client_cache::{
 use crate::map::formats::{PlaneBounds, MAX_IMAGE_TILES};
 use crate::map::producer::{drive_sync, ClientMapInput};
 use crate::map::spatial::{TileKey, WorldBounds, MAX_LOD};
-use client::map_cache::{LocPlacement, MAP_SQUARE_SIZE};
+use client_data::map_cache::{LocPlacement, MAP_SQUARE_SIZE};
 
 /// Incremental preparation and sparse-plan construction shared by all raster
 /// entry points. A step never retains a live file handle.

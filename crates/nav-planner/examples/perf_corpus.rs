@@ -10,7 +10,7 @@
 //! `NAV_PERF_COUNTERS_ONLY=1` disables every clock read and reports only
 //! deterministic outcomes, settled nodes and scratch capacities.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::router::{
     find_blocking_zones, find_first_with, find_many_with, FindOptions, SearchCapacities,
     TargetCost, TargetError,
@@ -464,7 +464,7 @@ fn load_world(pack: &Path) -> Result<NavWorld, String> {
 }
 
 fn bind_bank_facts(world: &mut NavWorld) -> Result<(), String> {
-    let game_data = api::game_data::for_revision(client::io::ClientRevision::R289)
+    let game_data = api_read::game_data::for_revision(client_data::io::ClientRevision::R289)
         .map_err(|error| format!("game data: {error}"))?;
     world
         .bind_named_bank_facts(&game_data)

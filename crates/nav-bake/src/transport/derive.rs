@@ -205,7 +205,7 @@ fn edge_approach(
     edge: &TransportEdge,
     positions: &HashMap<i32, Vec<Placement>>,
     loc_defs: &LocDefs,
-) -> Option<api::query::loc_approach::LocApproach> {
+) -> Option<api_read::query::loc_approach::LocApproach> {
     if !matches!(
         edge.kind,
         TransportKind::Ladder
@@ -223,7 +223,7 @@ fn edge_approach(
     })?;
     let def = loc_defs.loc(edge.loc_id)?;
     Some(
-        api::query::loc_approach::LocApproach::from_loc_def(
+        api_read::query::loc_approach::LocApproach::from_loc_def(
             def.width,
             def.length,
             placement.angle,

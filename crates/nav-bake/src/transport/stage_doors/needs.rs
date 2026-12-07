@@ -10,7 +10,7 @@ pub(in crate::transport) struct Needs {
     pub(in crate::transport) skills: Vec<(i32, i32)>,
     pub(in crate::transport) items: Vec<(i32, i32)>,
     pub(in crate::transport) worn: Vec<(i32, i32)>,
-    pub(in crate::transport) quests: Vec<api::selected::QuestGate>,
+    pub(in crate::transport) quests: Vec<api_read::selected::QuestGate>,
     pub(in crate::transport) forbidden_held: Vec<i32>,
     pub(in crate::transport) forbidden_worn: Vec<i32>,
     pub(in crate::transport) members: bool,

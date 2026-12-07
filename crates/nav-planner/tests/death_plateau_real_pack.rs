@@ -1,8 +1,8 @@
 //! The Death Plateau scouting ridge must not require a thrower-troll grant.
 use std::path::PathBuf;
 
-use api::line_of_sight::{has_line_of_sight_local, Footprint};
-use api::WorldTile;
+use api_read::line_of_sight::{has_line_of_sight_local, Footprint};
+use api_read::WorldTile;
 use nav_planner::router::{find_with, FindOptions, Leg};
 use nav_planner::transport::EdgeFacts;
 use nav_planner::world::NavWorld;
@@ -32,7 +32,8 @@ fn secret_way_reaches_scouting_zone_without_thrower_grant() {
     world.collision.attach_flags(flags);
     let from = tile(2817, 3564);
     let to = tile(2865, 3609);
-    let selected = api::game_data::for_revision(api::selected::ClientRevision::R289).unwrap();
+    let selected =
+        api_read::game_data::for_revision(api_read::selected::ClientRevision::R289).unwrap();
     let boots = selected.item_by_alias("death_climbingboots").unwrap().id;
     let table = world.graph.zones.as_ref().expect("baked zones");
     let throwers: Vec<_> = table

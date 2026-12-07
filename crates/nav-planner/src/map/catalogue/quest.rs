@@ -4,13 +4,9 @@ use crate::map::cache_revision::CatalogueLocDefinition as LocDefinition;
 use crate::map::poi::{PoiKind, PoiRecord, SourceSpace};
 use crate::map::producer::ClientMapInput;
 use crate::map::MapError;
-use api::game_data::{QuestIdentityRow, QuestStartRow};
-#[expect(
-    clippy::disallowed_types,
-    reason = "read-only revision value for cache loading does not perform an action"
-)]
-use client::io::ClientRevision;
-use client::map_cache::{LocPlacement, MapIndexEntry, MAP_SQUARE_SIZE};
+use api_read::game_data::{QuestIdentityRow, QuestStartRow};
+use client_data::io::ClientRevision;
+use client_data::map_cache::{LocPlacement, MapIndexEntry, MAP_SQUARE_SIZE};
 use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +63,7 @@ pub(super) fn quest_start_catalog(input: ClientMapInput<'_>) -> Option<QuestStar
         377 => ClientRevision::R377,
         _ => return None,
     };
-    let data = api::game_data::for_revision(revision).ok()?;
+    let data = api_read::game_data::for_revision(revision).ok()?;
     let starts = data.quest_starts()?;
     let identities = data.quest_identity()?;
     let entries = starts
@@ -114,7 +110,7 @@ fn quest_display_name(identities: &[QuestIdentityRow], quest: &str) -> Option<St
 }
 
 fn quest_start_placements(
-    data: &api::game_data::SelectedGameData,
+    data: &api_read::game_data::SelectedGameData,
     npc_ids: &HashSet<i32>,
 ) -> Vec<QuestStartPlacement> {
     data.npc_placements()

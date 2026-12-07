@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use api::selected::QuestGate;
+use api_read::selected::QuestGate;
 
 use crate::quest_gates::QuestGates;
 use crate::transport::TransportEdge;

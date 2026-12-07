@@ -1,8 +1,8 @@
 //! Source-grounded batch-2 connectivity and unchanged production-route evidence.
 use std::path::PathBuf;
 
-use api::query::{is_arrived, CollisionArrivalProbe};
-use api::snapshot::WorldTile;
+use api_read::query::{is_arrived, CollisionArrivalProbe};
+use api_read::snapshot::WorldTile;
 use nav_planner::router::{find_first_with, find_with, FindOptions, Leg};
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;
@@ -23,11 +23,13 @@ fn tile(x: i32, z: i32, level: i32) -> WorldTile {
 fn server_only_wall_3550_blocks_the_real_map_boundary() {
     let world = NavWorld::load_pack(&path("NAV_377_PACK")).unwrap();
     assert_ne!(
-        world.collision.walkable_word(2201, 3169, 0) & client::dash3d::CollisionFlag::W_W as u32,
+        world.collision.walkable_word(2201, 3169, 0)
+            & client_data::dash3d::CollisionFlag::W_W as u32,
         0
     );
     assert_ne!(
-        world.collision.walkable_word(2200, 3169, 0) & client::dash3d::CollisionFlag::W_E as u32,
+        world.collision.walkable_word(2200, 3169, 0)
+            & client_data::dash3d::CollisionFlag::W_E as u32,
         0
     );
 }

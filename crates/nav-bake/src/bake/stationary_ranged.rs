@@ -2,7 +2,7 @@
 //! packable square around the spawn, and the visibility carves subtracting
 //! cells hidden from the NPC's spawn tile.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::zones::{Zone, ZoneClass};
 
@@ -103,7 +103,7 @@ pub(super) fn append_ranged_visibility_carves(
     let index = u16::try_from(index)
         .map_err(|_| crate::GenerationError::ZoneCarveIndexOverflow { index })?;
     let level = i32::from(zone.level);
-    let npc = api::line_of_sight::Footprint {
+    let npc = api_read::line_of_sight::Footprint {
         lx: zone.spawn_x,
         lz: zone.spawn_z,
         size: npc_size,
@@ -141,7 +141,7 @@ pub(super) fn append_ranged_visibility_carves(
 fn cell_is_visible(
     collision: &WorldCollision,
     zone: &Zone,
-    npc: &api::line_of_sight::Footprint,
+    npc: &api_read::line_of_sight::Footprint,
     melee: bool,
     x: i32,
     z: i32,
@@ -156,9 +156,9 @@ fn cell_is_visible(
         }
     }
     let level = i32::from(zone.level);
-    api::line_of_sight::has_line_of_sight_local(
+    api_read::line_of_sight::has_line_of_sight_local(
         &|x, z| Some(collision.flag(x, z, level) as i32),
-        api::line_of_sight::Footprint {
+        api_read::line_of_sight::Footprint {
             lx: x,
             lz: z,
             size: 1,

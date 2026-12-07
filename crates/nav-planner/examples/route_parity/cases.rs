@@ -6,9 +6,9 @@ use super::quest_groups::{
     legends_crossing_cases, phoenix_cases, quest_evidence_cases, zone_grant_cases,
 };
 use super::{first, many, quest, tile, Case, Corpus};
-use api::quest_progress::EvidenceStamp;
-use api::selected::RunKey;
-use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView};
+use api_read::quest_progress::EvidenceStamp;
+use api_read::selected::RunKey;
+use api_read::snapshot::{GameSnapshot, QuestStatusView, SnapshotView};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_blocking_zones, FindOptions};
 use nav_planner::world_state::{WorldState, QUEST_COMPLETE_COLOUR};
@@ -28,7 +28,9 @@ pub struct QuestAccounts {
     pub legends_ready: WorldState,
 }
 
-pub fn quest_accounts(data: &api::game_data::SelectedGameData) -> Result<QuestAccounts, String> {
+pub fn quest_accounts(
+    data: &api_read::game_data::SelectedGameData,
+) -> Result<QuestAccounts, String> {
     let complete = quest::quest_state(data, &[])?;
     let direct = quest::quest_state(
         data,
@@ -632,7 +634,7 @@ fn heroes_guild_cases(corpus: &Corpus) -> Result<Vec<Value>, String> {
         tick: 1,
         sequence: 1,
     };
-    let quests = api::quest_facts::QuestCatalog::from_identity(corpus.data.quest_identity())
+    let quests = api_read::quest_facts::QuestCatalog::from_identity(corpus.data.quest_identity())
         .map_err(|error| format!("catalog: {error:?}"))?;
     let mut cases = Vec::new();
     for (account, colour) in [
@@ -652,7 +654,7 @@ fn heroes_guild_cases(corpus: &Corpus) -> Result<Vec<Value>, String> {
             true,
         );
         snapshot.begin_fresh_login_quest_colours();
-        let provider = api::quest_progress::QuestListEvidenceProvider::from_snapshot(
+        let provider = api_read::quest_progress::QuestListEvidenceProvider::from_snapshot(
             &quests,
             SnapshotView::new(Some(&snapshot), stamp),
         );

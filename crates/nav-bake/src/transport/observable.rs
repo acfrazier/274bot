@@ -212,14 +212,14 @@ pub(super) struct ObservableGates {
     transmitted: HashSet<i32>,
     names_by_id: HashMap<i32, String>,
     journal: JournalLinks,
-    stage_windows: HashMap<i32, api::selected::StageWindow>,
-    signal_windows: HashMap<i32, api::selected::StageWindow>,
-    completion_domains: HashMap<String, (String, Vec<api::selected::InclusiveRange>)>,
+    stage_windows: HashMap<i32, api_read::selected::StageWindow>,
+    signal_windows: HashMap<i32, api_read::selected::StageWindow>,
+    completion_domains: HashMap<String, (String, Vec<api_read::selected::InclusiveRange>)>,
 }
 
 fn inclusive_range_contains(
-    outer: api::selected::InclusiveRange,
-    inner: api::selected::InclusiveRange,
+    outer: api_read::selected::InclusiveRange,
+    inner: api_read::selected::InclusiveRange,
 ) -> bool {
     outer.min.unwrap_or(i32::MIN) <= inner.min.unwrap_or(i32::MIN)
         && outer.max.unwrap_or(i32::MAX) >= inner.max.unwrap_or(i32::MAX)
@@ -245,7 +245,7 @@ impl ObservableGates {
     fn quest_windows(
         quests: Option<&QuestSource<'_>>,
         colour_authoritative: bool,
-    ) -> HashMap<i32, api::selected::StageWindow> {
+    ) -> HashMap<i32, api_read::selected::StageWindow> {
         quests
             .into_iter()
             .flat_map(|quests| &quests.facts.rows)
@@ -255,7 +255,7 @@ impl ObservableGates {
                     return None;
                 };
                 if row.colour_authoritative == colour_authoritative
-                    && row.transmission == api::game_data::Transmission::NotTransmitted
+                    && row.transmission == api_read::game_data::Transmission::NotTransmitted
                     && !row.varp.is_empty()
                     && row.varp_id >= 0
                     && row.complete > 0
@@ -264,9 +264,9 @@ impl ObservableGates {
                 {
                     Some((
                         row.varp_id,
-                        api::selected::StageWindow {
-                            quest: api::selected::FactKey::new(&row.id),
-                            signal: api::selected::FactKey::new(&row.varp),
+                        api_read::selected::StageWindow {
+                            quest: api_read::selected::FactKey::new(&row.id),
+                            signal: api_read::selected::FactKey::new(&row.varp),
                             values: domain,
                         },
                     ))
@@ -281,13 +281,13 @@ impl ObservableGates {
     /// keyed by quest id.
     fn completion_domains(
         quests: Option<&QuestSource<'_>>,
-    ) -> HashMap<String, (String, Vec<api::selected::InclusiveRange>)> {
+    ) -> HashMap<String, (String, Vec<api_read::selected::InclusiveRange>)> {
         quests
             .into_iter()
             .flat_map(|quests| &quests.facts.rows)
             .filter_map(|row| {
                 let completion = row.completion_domain.as_ref()?;
-                if row.transmission == api::game_data::Transmission::NotTransmitted
+                if row.transmission == api_read::game_data::Transmission::NotTransmitted
                     && !row.varp.is_empty()
                     && !completion.is_empty()
                     && row.varp_id >= 0
@@ -309,19 +309,22 @@ impl ObservableGates {
         self.journal.completed_name(varp, completion)
     }
 
-    pub(super) fn stage_window(&self, varp_id: i32) -> Option<&api::selected::StageWindow> {
+    pub(super) fn stage_window(&self, varp_id: i32) -> Option<&api_read::selected::StageWindow> {
         self.stage_windows.get(&varp_id)
     }
 
     /// Return a content-bounded signal even when its journal colour is shared.
-    pub(super) fn signal_window(&self, varp_id: i32) -> Option<&api::selected::StageWindow> {
+    pub(super) fn signal_window(&self, varp_id: i32) -> Option<&api_read::selected::StageWindow> {
         self.stage_window(varp_id)
             .or_else(|| self.signal_windows.get(&varp_id))
     }
 
-    fn window_gate(&self, window: api::selected::StageWindow) -> api::selected::QuestGate {
+    fn window_gate(
+        &self,
+        window: api_read::selected::StageWindow,
+    ) -> api_read::selected::QuestGate {
         let Some((signal, domains)) = self.completion_domains.get(window.quest.0.as_ref()) else {
-            return api::selected::QuestGate::Window(window);
+            return api_read::selected::QuestGate::Window(window);
         };
         if signal != window.signal.0.as_ref()
             || domains.is_empty()
@@ -329,9 +332,9 @@ impl ObservableGates {
                 .iter()
                 .all(|domain| inclusive_range_contains(window.values, *domain))
         {
-            return api::selected::QuestGate::Window(window);
+            return api_read::selected::QuestGate::Window(window);
         }
-        api::selected::QuestGate::WindowOrComplete(window)
+        api_read::selected::QuestGate::WindowOrComplete(window)
     }
 
     pub(super) fn admit_edge(
@@ -377,9 +380,9 @@ impl ObservableGates {
     /// requirement lies above the window's bounded domain.
     fn clipped_window_gate(
         &self,
-        window: &api::selected::StageWindow,
+        window: &api_read::selected::StageWindow,
         min: i32,
-    ) -> Option<api::selected::QuestGate> {
+    ) -> Option<api_read::selected::QuestGate> {
         let mut window = window.clone();
         let max = window.values.max.expect("prepared bounded domain");
         if min > max {
@@ -397,7 +400,7 @@ impl ObservableGates {
     }
 
     /// Attach the admitted quest-window gates to the edge's existing gates.
-    fn attach_window_gates(edge: &mut TransportEdge, windows: Vec<api::selected::QuestGate>) {
+    fn attach_window_gates(edge: &mut TransportEdge, windows: Vec<api_read::selected::QuestGate>) {
         if windows.is_empty() {
             return;
         }

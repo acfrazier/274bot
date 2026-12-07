@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use api::obj_names::LocDefView;
-use api::query::loc_approach::LocApproach;
-use api::selected::{FactKey, QuestGate};
+use api_read::obj_names::LocDefView;
+use api_read::query::loc_approach::LocApproach;
+use api_read::selected::{FactKey, QuestGate};
 use nav_planner::quest_gates::QuestGates;
 use nav_planner::transport::{
     DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
@@ -205,10 +205,10 @@ fn gate_edges(
         bump(skipped, SKIP_GATE_CONFIG, 1);
         return;
     };
-    let Ok(quest_gates) = QuestGates::new([QuestGate::Window(api::selected::StageWindow {
+    let Ok(quest_gates) = QuestGates::new([QuestGate::Window(api_read::selected::StageWindow {
         quest: quest.quest.clone(),
         signal: quest.signal.clone(),
-        values: api::selected::InclusiveRange {
+        values: api_read::selected::InclusiveRange {
             min: Some(quest.started_min),
             max: None,
         },

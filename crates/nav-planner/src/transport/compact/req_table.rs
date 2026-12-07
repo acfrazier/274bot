@@ -1,6 +1,6 @@
 //! Interned requirement arrays shared by all compact rows.
 
-use api::selected::QuestGate;
+use api_read::selected::QuestGate;
 
 use crate::transport::StateTerm;
 

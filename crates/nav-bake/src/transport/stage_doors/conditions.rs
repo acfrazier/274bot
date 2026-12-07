@@ -203,11 +203,11 @@ impl Eval<'_> {
             && values.min == Some(complete)
             && values.max == Some(complete)
         {
-            api::selected::QuestGate::Complete(quest.clone())
+            api_read::selected::QuestGate::Complete(quest.clone())
         } else {
-            api::selected::QuestGate::Window(api::selected::StageWindow {
+            api_read::selected::QuestGate::Window(api_read::selected::StageWindow {
                 quest: quest.clone(),
-                signal: api::selected::FactKey::new(&w[1..]),
+                signal: api_read::selected::FactKey::new(&w[1..]),
                 values,
             })
         };

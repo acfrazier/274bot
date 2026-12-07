@@ -1,0 +1,17 @@
+[package]
+name = "api-read"
+version.workspace = true
+edition = "2021"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+embedded-game-data = ["api/embedded-game-data"]
+# Enables GameSnapshot offline fixture seeds for downstream tests; never re-exports api::test_support.
+test-support = ["api/test-support"]
+
+[dependencies]
+api = { path = "../api", default-features = false }

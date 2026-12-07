@@ -19,7 +19,9 @@ schema_version = 1
 # `client` appears via root [workspace.dependencies] path resolution.
 members = [
     "api",
+    "api-read",
     "client",
+    "client-data",
     "frontend-core",
     "host",
     "host-play",
@@ -47,10 +49,25 @@ members = [
 # --- Leaves (api, host) ---
 
 [[allow]]
+from = "client-data"
+to = "client"
+kinds = ["normal"]
+reason = "client-data is the read-only cache/collision/map facade over the vendored client library."
+
+[[allow]]
 from = "api"
 to = "client"
 kinds = ["normal"]
 reason = "api is the host-facing facade over the vendored client library."
+
+[[allow]]
+from = "api-read"
+to = "api"
+kinds = ["normal"]
+no_default_features_for = ["normal"]
+allowed_features = { normal = [] }
+allowed_forwarded_features = { normal = ["embedded-game-data", "test-support"] }
+reason = "api-read forwards embedded-game-data and test-support on demand without enabling any api features inline."
 
 [[allow]]
 from = "host"
@@ -74,17 +91,18 @@ reason = "host reads vaulted credentials and assignments."
 
 [[allow]]
 from = "nav-planner"
-to = "api"
+to = "api-read"
 kinds = ["normal", "dev"]
 no_default_features_for = ["normal", "dev"]
-allowed_features = { normal = [], dev = ["embedded-game-data"] }
-reason = "nav-planner reads host-facing types with default-features = false; dev allows embedded-game-data."
+allowed_features = { normal = [], dev = ["embedded-game-data", "test-support"] }
+allowed_forwarded_features = { normal = ["test-support"] }
+reason = "nav-planner reads read-only api-read types with default-features = false; dev and test-support forward fixture seeds."
 
 [[allow]]
 from = "nav-planner"
-to = "client"
+to = "client-data"
 kinds = ["normal"]
-reason = "nav-planner reads client cache/collision types."
+reason = "nav-planner reads read-only client cache/collision/map types via client-data."
 
 [[allow]]
 from = "nav-executor"
@@ -106,17 +124,17 @@ reason = "nav-executor follows nav-planner routes."
 
 [[allow]]
 from = "nav-bake"
-to = "api"
+to = "api-read"
 kinds = ["normal", "dev"]
 no_default_features_for = ["normal", "dev"]
-allowed_features = { normal = [], dev = ["embedded-game-data", "test-support"] }
-reason = "nav-bake uses api stage-1 types without default features; dev allows embedded-game-data and test-support."
+allowed_features = { normal = [], dev = ["embedded-game-data"] }
+reason = "nav-bake uses read-only api-read types without default features; dev allows embedded-game-data."
 
 [[allow]]
 from = "nav-bake"
-to = "client"
+to = "client-data"
 kinds = ["normal"]
-reason = "nav-bake decodes client cache data for baking."
+reason = "nav-bake decodes read-only client cache/collision data via client-data."
 
 [[allow]]
 from = "nav-bake"

@@ -7,9 +7,9 @@ mod walls;
 use std::collections::HashSet;
 use std::path::Path;
 
-use api::obj_names::{LocDefView, LocDefs};
-use api::snapshot::WorldTile;
-use client::dash3d::{CollisionFlag, LocAngle, LocShape};
+use api_read::obj_names::{LocDefView, LocDefs};
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::{CollisionFlag, LocAngle, LocShape};
 use nav_planner::collision::{game_plane, pack_walk, WorldCollision, LEVELS};
 use nav_planner::pack::PackError;
 

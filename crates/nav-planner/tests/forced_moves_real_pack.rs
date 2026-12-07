@@ -1,13 +1,9 @@
 //! Original Hero Ice Queen city routes plus the real, gated loc 2634 Mine crossing.
 use std::path::PathBuf;
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "read-only revision value selects real-pack fixture data and does not perform an action"
-)]
-use api::selected::ClientRevision;
-use api::snapshot::{stat_name, stat_used, GameSnapshot, StatView};
-use api::WorldTile;
+use api_read::selected::ClientRevision;
+use api_read::snapshot::{stat_name, stat_used, GameSnapshot, StatView};
+use api_read::WorldTile;
 use nav_planner::router::{find_first_with, FindOptions};
 use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
@@ -51,8 +47,8 @@ fn planned_state(floor: i32, pickaxe: i32) -> WorldState {
     );
     let mut state = WorldState::from_snapshot(&snapshot).with_map_members(true);
     state.inv.insert(pickaxe, 1);
-    let selected =
-        api::game_data::for_revision(ClientRevision::R289).expect("selected 289 planned inventory");
+    let selected = api_read::game_data::for_revision(ClientRevision::R289)
+        .expect("selected 289 planned inventory");
     state.inv.insert(
         selected.item_by_alias("coins").expect("selected coins").id,
         408,
@@ -82,7 +78,7 @@ fn hero_ice_queen_routes_and_rockslide_require_real_mine_gates() {
     let pack = PathBuf::from(std::env::var_os("NAV_QUEST_DOORS_PACK").expect("explicit pack"));
     let mut world = NavWorld::load_pack(&pack).expect("real 289 pack");
     let selected =
-        api::game_data::for_revision(ClientRevision::R289).expect("selected 289 game data");
+        api_read::game_data::for_revision(ClientRevision::R289).expect("selected 289 game data");
     let pickaxe = selected
         .item_by_alias("bronze_pickaxe")
         .expect("selected Bronze pickaxe")

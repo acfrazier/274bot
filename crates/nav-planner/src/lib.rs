@@ -1,7 +1,3 @@
-#![deny(clippy::disallowed_types)]
-#![deny(clippy::disallowed_methods)]
-#![deny(clippy::disallowed_macros)]
-
 //! Navigation collision, transport graph, Dijkstra routing, arrival detection,
 //! and immutable map views. `nav-bake` owns release generation, and
 //! `nav-executor` drives routes.
@@ -38,5 +34,5 @@ pub use world_state::{EdgeAdmission, MissingRequirement, WorldState, WorldStateG
 
 /// Verbose navigation dumps (`BOT_DEBUG=1` or host `--debug`).
 pub fn debug_enabled() -> bool {
-    api::hostlog::debug_enabled()
+    api_read::hostlog::debug_enabled()
 }

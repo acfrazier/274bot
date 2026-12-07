@@ -14,7 +14,7 @@ use crate::map::poi::{
     classify_definition, CapabilityEvidence, EntityKind, PoiKey, PoiKind, PoiRecord, SourceSpace,
 };
 use crate::map::{MapError, Rows, Text};
-use client::map_cache::{LocPlacement, MapIndexEntry, MAP_SQUARE_SIZE};
+use client_data::map_cache::{LocPlacement, MapIndexEntry, MAP_SQUARE_SIZE};
 
 impl CatalogueCursor {
     pub(super) fn advance(&mut self) -> Result<CatalogueAction, MapError> {

@@ -1,7 +1,7 @@
 //! Path-facing orbit yaw (rs2b0t `cameraFollow.ts`). Pure: the host writes
 //! `orbit_camera_yaw` each headed observe. No client opcode.
 
-use api::snapshot::WorldTile;
+use api_read::snapshot::WorldTile;
 
 /// Scene-unit / tile delta → orbit camera yaw (0–2047).
 pub fn yaw_toward_delta(dx: i32, dz: i32) -> i32 {

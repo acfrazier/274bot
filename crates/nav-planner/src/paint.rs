@@ -6,8 +6,8 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api_read::snapshot::WorldTile;
+use client_data::dash3d::CollisionFlag;
 
 use crate::collision::{WorldCollision, SQ_BLOCKED};
 use crate::contract::{LegView, RouteView};

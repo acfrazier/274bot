@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use api::snapshot::{GameSnapshot, LocView, SceneView, WorldTile};
-use client::dash3d::CollisionFlag;
+use api_read::snapshot::{GameSnapshot, LocView, SceneView, WorldTile};
+use client_data::dash3d::CollisionFlag;
 
 use crate::collision::{pack_walk, WorldCollision, LEVELS};
 use crate::contract::RoutePlanLease;
@@ -20,8 +20,8 @@ use publish::publish;
 /// A ready snapshot of a player at `player` that completes the observation
 /// of value `value` of `spec` (design §5.3): every probe zone is
 /// replay-complete, every slot is settled, and exactly the locs of that value
-/// stand on their probe slots. The snapshot seeds need api's `test-support`,
-/// which each consumer selects with its own test features.
+/// stand on their probe slots. The snapshot seeds need `api-read/test-support`,
+/// forwarded by this crate's `test-support` feature and dev-dependencies.
 pub fn observed_snapshot(spec: &StateVar, value: u8, player: WorldTile) -> GameSnapshot {
     let mut snapshot = GameSnapshot::new();
     snapshot.seed_ingame(2);

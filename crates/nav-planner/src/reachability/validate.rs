@@ -9,7 +9,7 @@
 //! writer cannot accept a table the reader refuses. A new reader refusal goes
 //! here, never into the reader alone.
 
-use api::query::loc_approach::{loc_reach_strategy, LocReachStrategy};
+use api_read::query::loc_approach::{loc_reach_strategy, LocReachStrategy};
 
 use super::{
     chunk_cells, palette_bit_width, AtlasGeometry, CellRun, Chunk, ClosureRun, CoverageRow,

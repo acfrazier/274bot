@@ -7,12 +7,12 @@ use super::*;
 #[derive(Clone)]
 pub(super) struct StagePartition {
     pub(super) varp: String,
-    pub(super) values: api::selected::InclusiveRange,
+    pub(super) values: api_read::selected::InclusiveRange,
 }
 
 pub(super) struct StageDimension {
     varp: String,
-    pub(super) ranges: Vec<api::selected::InclusiveRange>,
+    pub(super) ranges: Vec<api_read::selected::InclusiveRange>,
 }
 
 pub(super) fn stage_scalar(expr: &Expr, src: &Sources) -> Option<i32> {
@@ -74,7 +74,7 @@ fn stage_ranges(
     min: i32,
     max: i32,
     complete: i32,
-) -> Result<Vec<api::selected::InclusiveRange>, ()> {
+) -> Result<Vec<api_read::selected::InclusiveRange>, ()> {
     let mut boundaries = vec![min];
     let thresholds = reads
         .stage_thresholds
@@ -94,7 +94,7 @@ fn stage_ranges(
     let mut ranges = Vec::with_capacity(boundaries.len());
     for (index, &range_min) in boundaries.iter().enumerate() {
         let range_max = boundaries.get(index + 1).map_or(max, |next| next - 1);
-        ranges.push(api::selected::InclusiveRange {
+        ranges.push(api_read::selected::InclusiveRange {
             min: Some(range_min),
             max: Some(range_max),
         });
@@ -132,23 +132,23 @@ pub(super) fn stage_partition<'a>(
 }
 
 pub(super) fn quest_gate(
-    quest: &api::selected::FactKey,
+    quest: &api_read::selected::FactKey,
     signal: &str,
-    values: api::selected::InclusiveRange,
+    values: api_read::selected::InclusiveRange,
     complete: i32,
     domain_max: i32,
     colour_authoritative: bool,
-) -> api::selected::QuestGate {
+) -> api_read::selected::QuestGate {
     if colour_authoritative
         && domain_max == complete
         && values.min == Some(complete)
         && values.max == Some(complete)
     {
-        api::selected::QuestGate::Complete(quest.clone())
+        api_read::selected::QuestGate::Complete(quest.clone())
     } else {
-        api::selected::QuestGate::Window(api::selected::StageWindow {
+        api_read::selected::QuestGate::Window(api_read::selected::StageWindow {
             quest: quest.clone(),
-            signal: api::selected::FactKey::new(signal),
+            signal: api_read::selected::FactKey::new(signal),
             values,
         })
     }
@@ -157,7 +157,7 @@ pub(super) fn quest_gate(
 fn stage_proves_gate(
     src: &Sources,
     stages: &[StagePartition],
-    gate: &api::selected::QuestGate,
+    gate: &api_read::selected::QuestGate,
 ) -> bool {
     stages
         .iter()
@@ -167,7 +167,7 @@ fn stage_proves_gate(
 fn stage_proves_stage_gate(
     src: &Sources,
     stage: &StagePartition,
-    gate: &api::selected::QuestGate,
+    gate: &api_read::selected::QuestGate,
 ) -> bool {
     let Some(signal) = stage.varp.strip_prefix('%') else {
         return false;
@@ -176,13 +176,13 @@ fn stage_proves_stage_gate(
         return false;
     };
     match gate {
-        api::selected::QuestGate::Window(window)
-        | api::selected::QuestGate::WindowOrComplete(window) => {
+        api_read::selected::QuestGate::Window(window)
+        | api_read::selected::QuestGate::WindowOrComplete(window) => {
             window.quest == *quest
                 && window.signal.0.as_ref() == signal
-                && window.values.test(&stage.values) == api::selected::Truth::True
+                && window.values.test(&stage.values) == api_read::selected::Truth::True
         }
-        api::selected::QuestGate::Complete(required) => {
+        api_read::selected::QuestGate::Complete(required) => {
             required == quest
                 && stage.values.min == Some(*complete)
                 && stage.values.max == Some(*complete)
@@ -203,7 +203,7 @@ fn stage_proves_axis_gate(
     src: &Sources,
     stages: &[StagePartition],
     axis: usize,
-    gate: &api::selected::QuestGate,
+    gate: &api_read::selected::QuestGate,
 ) -> bool {
     stages
         .get(axis)
@@ -295,10 +295,10 @@ fn adjacent_needs(
     }
     let mut values = stage.values;
     values.max = right_stages[axis].values.max;
-    quests.push(api::selected::QuestGate::Window(
-        api::selected::StageWindow {
+    quests.push(api_read::selected::QuestGate::Window(
+        api_read::selected::StageWindow {
             quest: quest.clone(),
-            signal: api::selected::FactKey::new(signal),
+            signal: api_read::selected::FactKey::new(signal),
             values,
         },
     ));
