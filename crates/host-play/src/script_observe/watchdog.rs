@@ -173,29 +173,28 @@ fn tend_recovery_walk(
             }
             abort_script_walk(frame.navs, frame.name);
         }
-    } else if slot.watchdog().recovering_anchor().is_some() {
-        if far_from_recovery_anchor(frame.here, slot)
-            && !slot.watchdog().rearm_pending()
-            && recovery_walk_idle(frame.navs, frame.name)
-        {
-            match slot.notify_walk_failed(tick.now) {
-                script::WatchdogAction::Restart { .. } => {
-                    interact.clear();
-                    watchdog_restart(slot, frame.name, tick.now);
-                }
-                other => apply_watchdog_nav_action(
-                    other,
-                    snapshot,
-                    WatchdogNav {
-                        here: frame.here,
-                        navs: frame.navs,
-                        world: frame.world,
-                        state: frame.state.as_ref(),
-                        bank: frame.bank_memory,
-                        name: frame.name,
-                    },
-                ),
+    } else if slot.watchdog().recovering_anchor().is_some()
+        && far_from_recovery_anchor(frame.here, slot)
+        && !slot.watchdog().rearm_pending()
+        && recovery_walk_idle(frame.navs, frame.name)
+    {
+        match slot.notify_walk_failed(tick.now) {
+            script::WatchdogAction::Restart { .. } => {
+                interact.clear();
+                watchdog_restart(slot, frame.name, tick.now);
             }
+            other => apply_watchdog_nav_action(
+                other,
+                snapshot,
+                WatchdogNav {
+                    here: frame.here,
+                    navs: frame.navs,
+                    world: frame.world,
+                    state: frame.state.as_ref(),
+                    bank: frame.bank_memory,
+                    name: frame.name,
+                },
+            ),
         }
     }
 }

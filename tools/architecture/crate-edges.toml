@@ -467,8 +467,8 @@ reason = "dev-only test-support/live-probe fixtures."
 [[allow]]
 from = "seed-calc"
 to = "api"
-kinds = ["normal"]
-reason = "seed-calc offline tool reads api facts."
+kinds = ["normal", "dev"]
+reason = "seed-calc offline tool reads api facts; dev enables api/test-support for the fixture guards."
 
 [[allow]]
 from = "seed-calc"

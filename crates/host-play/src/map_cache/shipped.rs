@@ -31,12 +31,12 @@
 //! consented bake to adopt). Shipped files are only ever read.
 
 use super::{
-    atomic_write, cache_root_key, read_bounded, ArtifactKind, BakePlan, BakeWriter, MapBakeCursor,
-    MapBakeCursorOutput, MapBakeCursorStep, MapCacheError, MapCacheRoot, MapProgressSnapshot,
-    MapStage,
+    atomic_write, cache_root_key, catalogue_plan, read_bounded, ArtifactKind, BakePlan, BakeWriter,
+    MapBakeCursor, MapBakeCursorOutput, MapBakeCursorStep, MapCacheError, MapCacheRoot,
+    MapProgressSnapshot, MapStage,
 };
 use api::work::{Checkpoint, MapBakePhase, StepContext};
-use nav_planner::map::cache::{BakeStage, CompletedUnit, UnitKey};
+use nav_planner::map::cache::{CompletedUnit, UnitKey};
 use nav_planner::map::formats::{
     CatalogueManifest, ClientPois, ImageManifest, ShippedCatalogue, ShippedImages, TileReceipt,
     MAX_JSON_BYTES, MAX_PNG_BYTES, MAX_SHIPPED_CATALOGUE_BYTES, MAX_SHIPPED_IMAGES_BYTES,
@@ -437,10 +437,7 @@ impl ShippedCatalogueInstallCursor {
 
 impl MapBakeCursor for ShippedCatalogueInstallCursor {
     fn plan(&self) -> Option<BakePlan> {
-        self.output.as_ref().map(|_| BakePlan {
-            planned_units: 1,
-            stage: BakeStage::Catalogue,
-        })
+        catalogue_plan(self.output.as_ref())
     }
 
     fn step(

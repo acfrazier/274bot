@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::env::{clear_cargo_run_package_environment, io_error, run_logged};
+use super::test_files::layout_violations;
 use super::{KISS_VERSION, Options, Step};
 
 const KISS_IGNORE_PREFIXES: &[&str] = &[
@@ -12,6 +13,28 @@ const KISS_IGNORE_PREFIXES: &[&str] = &[
     "crates/script-js/schema/generated",
     "crates/script-js/tests/upstream",
 ];
+
+/// Tool packages, each checked as its own graph alongside every crate.
+pub(super) const KISS_TOOL_PACKAGES: &[&str] = &[
+    "tools/xtask",
+    "tools/seed-calc",
+    "tools/perf/npr-proof",
+    "tools/live-map",
+    "tools/docs-check",
+    "tools/lint-ratchet",
+    "tools/local-data",
+    "tools/nightly",
+    "tools/perf-budget",
+    "tools/release",
+    "tools/ci",
+];
+
+/// One kiss graph: the name it is reported under and the paths it checks.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct KissTarget {
+    pub(super) name: String,
+    pub(super) paths: Vec<String>,
+}
 
 pub(super) fn kiss_step(
     step: &Step,
@@ -21,29 +44,106 @@ pub(super) fn kiss_step(
 ) -> Result<i32, String> {
     let config = require_kiss_config(root)?;
     let binary = ensure_kiss(&options.cache_dir, log)?;
-    let targets = resolve_kiss_targets(env::var("KISS_PATHS").ok().as_deref());
-    writeln!(
-        log,
-        "== {}: {} --config {} check ({})",
-        step.name,
-        binary.display(),
-        config.display(),
-        targets.join(" ")
-    )
-    .map_err(io_error)?;
-    let mut process = Command::new(&binary);
+    let mut failed = Vec::new();
+    let layout = layout_violations(root)?;
+    for violation in &layout {
+        writeln!(log, "test layout: {violation}").map_err(io_error)?;
+    }
+    if !layout.is_empty() {
+        failed.push("test-file layout".to_owned());
+    }
+    let targets = kiss_targets(root, env::var("KISS_PATHS").ok().as_deref())?;
+    for target in &targets {
+        writeln!(
+            log,
+            "== {}: {} --config {} check [{}] ({})",
+            step.name,
+            binary.display(),
+            config.display(),
+            target.name,
+            target.paths.join(" ")
+        )
+        .map_err(io_error)?;
+        let code = run_kiss_check(&binary, &config, root, &target.paths, log)?;
+        if code != 0 {
+            writeln!(log, "kiss failed for {} (exit {code})", target.name).map_err(io_error)?;
+            failed.push(target.name.clone());
+        }
+    }
+    if failed.is_empty() {
+        return Ok(0);
+    }
+    writeln!(log, "{} failed: {}", step.name, failed.join(", ")).map_err(io_error)?;
+    Ok(1)
+}
+
+fn run_kiss_check(
+    binary: &Path,
+    config: &Path,
+    root: &Path,
+    paths: &[String],
+    log: &mut File,
+) -> Result<i32, String> {
+    let mut process = Command::new(binary);
     process
         .arg("--config")
-        .arg(&config)
+        .arg(config)
         .arg("check")
         .current_dir(root);
     for prefix in KISS_IGNORE_PREFIXES {
         process.args(["--ignore", prefix]);
     }
-    for target in &targets {
-        process.arg(target);
-    }
+    process.args(paths);
     run_logged(process, log)
+}
+
+/// Splits the check into one graph per package. A non-empty `KISS_PATHS` replaces that split with one graph.
+pub(super) fn kiss_targets(root: &Path, raw: Option<&str>) -> Result<Vec<KissTarget>, String> {
+    let parsed: Vec<String> = raw
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    if !parsed.is_empty() {
+        return Ok(vec![KissTarget {
+            name: "KISS_PATHS".to_owned(),
+            paths: parsed,
+        }]);
+    }
+    let mut targets = crate_targets(root)?;
+    targets.extend(KISS_TOOL_PACKAGES.iter().map(|package| KissTarget {
+        name: (*package).to_owned(),
+        paths: vec![(*package).to_owned()],
+    }));
+    Ok(targets)
+}
+
+fn crate_targets(root: &Path) -> Result<Vec<KissTarget>, String> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(root.join("crates")).map_err(io_error)? {
+        let entry = entry.map_err(io_error)?;
+        if entry.file_type().map_err(io_error)?.is_dir() {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    names.sort();
+    Ok(names.iter().map(|name| crate_target(name)).collect())
+}
+
+/// `script-js` keeps its flatc output and upstream fixtures out of the graph by listing only its source and examples.
+fn crate_target(name: &str) -> KissTarget {
+    let paths = if name == "script-js" {
+        vec![
+            "crates/script-js/src".to_owned(),
+            "crates/script-js/examples".to_owned(),
+        ]
+    } else {
+        vec![format!("crates/{name}")]
+    };
+    KissTarget {
+        name: format!("crates/{name}"),
+        paths,
+    }
 }
 
 pub(super) fn require_kiss_config(root: &Path) -> Result<PathBuf, String> {
@@ -55,19 +155,6 @@ pub(super) fn require_kiss_config(root: &Path) -> Result<PathBuf, String> {
         ));
     }
     Ok(config)
-}
-
-pub(super) fn resolve_kiss_targets(raw: Option<&str>) -> Vec<String> {
-    let parsed: Vec<String> = raw
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    if parsed.is_empty() {
-        vec![".".to_owned()]
-    } else {
-        parsed
-    }
 }
 
 pub(super) fn verify_kiss_version(output: &str) -> Result<(), String> {

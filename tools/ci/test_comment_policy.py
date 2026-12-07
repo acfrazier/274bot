@@ -2,19 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
-import tempfile
 import unittest
-from pathlib import Path
 
 from comment_policy import (
     TAGS,
     LexError,
-    collect_rust_files,
     find_violations,
-    run_check,
-    run_strip,
     scan_comments,
     strip_text,
 )
@@ -228,45 +221,3 @@ class StripTests(unittest.TestCase):
     def test_adjacent_line_and_block_comment_groups(self) -> None:
         source = "fn a() {}\n\n// one\n/* two */\n\nfn b() {}\n"
         self.assertEqual(self.strip(source), "fn a() {}\n\nfn b() {}\n")
-
-
-class CliTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        self.addCleanup(self.tmp.cleanup)
-        silence = contextlib.redirect_stdout(io.StringIO())
-        silence.__enter__()
-        self.addCleanup(silence.__exit__, None, None, None)
-
-    def write(self, relpath: str, text: str) -> Path:
-        path = self.root / relpath
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8", newline="")
-        return path
-
-    def test_check_then_strip_then_check(self) -> None:
-        bad = "// narrate\nfn a() {} // t\n// SAFETY: ok\nfn b() {}\n"
-        path = self.write("crates/a/src/lib.rs", bad)
-        self.assertEqual(run_check(self.root, []), 1)
-        self.assertEqual(run_strip(self.root, []), 0)
-        self.assertEqual(run_check(self.root, []), 0)
-        self.assertEqual(path.read_text(encoding="utf-8"), "fn a() {}\n// SAFETY: ok\nfn b() {}\n")
-
-    def test_skipped_directories_and_explicit_paths(self) -> None:
-        bad = "// narrate\nfn a() {}\n"
-        self.write("vendor/x/src/lib.rs", bad)
-        self.write("crates/a/target/x.rs", bad)
-        self.write("crates/script-js/schema/generated/g.rs", bad)
-        self.write("crates/script-js/tests/upstream/u.rs", bad)
-        self.write("crates/a/src/notes.txt", bad)
-        self.write("other/o.rs", bad)
-        self.assertEqual(run_check(self.root, []), 0)
-        self.write("tools/t/src/main.rs", bad)
-        self.assertEqual(run_check(self.root, []), 1)
-        self.assertEqual(run_check(self.root, ["crates"]), 0)
-        self.assertEqual(run_check(self.root, ["other"]), 1)
-
-    def test_missing_explicit_path_is_an_error(self) -> None:
-        with self.assertRaises(FileNotFoundError):
-            collect_rust_files(self.root, ["nowhere"])

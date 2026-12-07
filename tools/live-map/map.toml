@@ -277,6 +277,8 @@ globs = [
   "docs/**",
   ".github/**",
   "tools/**",
+  # Structural complexity gate configuration; no gameplay implementation.
+  ".kissconfig",
   # Offline T-core timing and allocation harnesses; no gameplay implementation.
   "crates/script/src/slot/t_track_bench.rs",
   "crates/script/src/work_admission_bench.rs",

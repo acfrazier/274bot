@@ -92,3 +92,11 @@ impl BakePlan {
         Ok(self)
     }
 }
+
+/// The plan of a catalogue cursor: one unit once its output is ready.
+pub fn catalogue_plan<T>(output: Option<&T>) -> Option<BakePlan> {
+    output.map(|_| BakePlan {
+        planned_units: 1,
+        stage: BakeStage::Catalogue,
+    })
+}

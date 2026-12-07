@@ -1,10 +1,13 @@
 use std::ffi::OsString;
 use std::io;
+use std::path::Path;
 use std::process::Command;
 
 use super::cli::copy_log_tail;
 use super::env::{clear_cargo_run_package_environment, first_python_311_or_later};
 use super::flatc::flatc_version_from_manifest;
+use super::kiss::{KISS_TOOL_PACKAGES, kiss_targets};
+use super::test_files::{inline_test_violations, layout_violations};
 use super::workflow::{inspect_workflow, is_setup_only, parse_run_steps};
 use super::{CLIPPY_COMMANDS, TEST_LANES, steps};
 
@@ -150,4 +153,99 @@ fn workflow_parser_reads_multiline_run_blocks() {
         runs[0].commands,
         ["set -euo pipefail", "sudo apt-get update"]
     );
+}
+
+fn repository_root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn kiss_targets_check_each_crate_and_tool_package_on_its_own() {
+    let root = repository_root();
+    let targets = kiss_targets(&root, None).expect("kiss targets");
+    let names: Vec<&str> = targets.iter().map(|target| target.name.as_str()).collect();
+    for package in KISS_TOOL_PACKAGES {
+        assert!(names.contains(package), "missing tool package {package}");
+    }
+    for entry in std::fs::read_dir(root.join("crates")).expect("crates dir") {
+        let target = format!(
+            "crates/{}",
+            entry.expect("crate entry").file_name().to_string_lossy()
+        );
+        assert!(names.contains(&target.as_str()), "missing crate {target}");
+    }
+    for target in &targets {
+        for path in &target.paths {
+            assert!(
+                root.join(path).is_dir(),
+                "{} targets a missing path {path}",
+                target.name
+            );
+        }
+    }
+}
+
+#[test]
+fn script_js_check_skips_generated_and_upstream_sources() {
+    let targets = kiss_targets(&repository_root(), None).expect("kiss targets");
+    let script_js = targets
+        .iter()
+        .find(|target| target.name == "crates/script-js")
+        .expect("script-js target");
+    assert_eq!(
+        script_js.paths,
+        ["crates/script-js/src", "crates/script-js/examples"]
+    );
+}
+
+#[test]
+fn kiss_paths_override_replaces_package_discovery() {
+    let targets =
+        kiss_targets(&repository_root(), Some(" crates/api  tools/ci ")).expect("kiss targets");
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].paths, ["crates/api", "tools/ci"]);
+}
+
+#[test]
+fn blank_kiss_paths_still_discover_each_package() {
+    let targets = kiss_targets(&repository_root(), Some("   ")).expect("kiss targets");
+    assert!(targets.len() > KISS_TOOL_PACKAGES.len());
+}
+
+#[test]
+fn inline_test_function_in_production_file_is_rejected() {
+    let text = "pub fn value() -> u8 {\n    1\n}\n\n#[test]\nfn value_is_one() {}\n";
+    let violations = inline_test_violations("crates/api/src/lib.rs", text);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(violations[0].starts_with("crates/api/src/lib.rs:5: inline #[test]"));
+}
+
+#[test]
+fn inline_test_module_in_production_file_is_rejected() {
+    let text = "pub fn value() -> u8 {\n    1\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn value_is_one() {}\n}\n";
+    let violations = inline_test_violations("tools/seed-calc/src/fight.rs", text);
+    assert_eq!(violations.len(), 2, "{violations:?}");
+    assert!(
+        violations[0].starts_with("tools/seed-calc/src/fight.rs:5: inline #[cfg(test)] mod block")
+    );
+    assert!(violations[1].starts_with("tools/seed-calc/src/fight.rs:6: inline #[test]"));
+}
+
+#[test]
+fn test_module_declared_in_sibling_file_is_accepted() {
+    let text = "pub fn value() -> u8 {\n    1\n}\n#[cfg(test)]\n#[path = \"fight_tests.rs\"]\nmod tests;\n#[cfg(test)]\nmod fight_tests;\n";
+    assert!(inline_test_violations("tools/seed-calc/src/fight.rs", text).is_empty());
+}
+
+#[test]
+fn tests_inside_sibling_test_files_are_accepted() {
+    let text = "use super::*;\n\n#[test]\nfn value_is_one() {\n    assert_eq!(value(), 1);\n}\n";
+    assert!(inline_test_violations("tools/seed-calc/src/fight_tests.rs", text).is_empty());
+    assert!(inline_test_violations("crates/api/tests/support.rs", text).is_empty());
+}
+
+#[test]
+fn repository_keeps_tests_out_of_production_sources() {
+    let violations = layout_violations(&repository_root()).expect("scan sources");
+    assert!(violations.is_empty(), "{violations:#?}");
 }

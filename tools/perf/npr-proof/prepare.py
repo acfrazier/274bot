@@ -7,7 +7,13 @@ from pathlib import Path
 
 QUERIES_SHA256 = "554de14c680ccb2a53cc4cdf5469ccc4115943ee7e25db77756d4050b8f9bb42"
 INPUT_TRACE_SHA256 = "a7792cb000aba1303e4ad2d87e977a646f46feccd1f88e3ef789910ac614da0a"
-KIT_SOURCES = ("src/main.rs", "src/footprint.rs", "queries.json")
+KIT_SOURCES = (
+    "src/main.rs",
+    "src/main_tests.rs",
+    "src/footprint.rs",
+    "src/footprint_tests.rs",
+    "queries.json",
+)
 
 
 def _validate_dependencies(nav, api_crate):

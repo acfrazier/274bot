@@ -39,4 +39,3 @@ execution.md
 *.vault
 !/crates/vault/tests/fixtures/*.vault
 .kiss/
-.kissconfig

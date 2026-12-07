@@ -2,6 +2,7 @@ mod cli;
 mod env;
 mod flatc;
 mod kiss;
+mod test_files;
 #[cfg(test)]
 mod tests;
 mod workflow;
@@ -102,7 +103,7 @@ const PYTHON_STEPS: &[(&str, &str)] = &[
     ("secrets-scan", "tools/ci/policy_guards.py secrets-scan"),
     (
         "comment-policy-selftest",
-        "tools/ci/comment_policy.py --self-test",
+        "tools/ci/comment_policy_selftest.py",
     ),
     ("comment-policy", "tools/ci/comment_policy.py"),
     (

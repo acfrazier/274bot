@@ -20,7 +20,6 @@ and block comments nest. `////` and `/**/` are ordinary comments, not docs.
 
     python3 -B tools/ci/comment_policy.py [--root DIR] [PATH...]
     python3 -B tools/ci/comment_policy.py --strip [--root DIR] [PATH...]
-    python3 -B tools/ci/comment_policy.py --self-test
 
 Uses only Python 3.11+ stdlib. Exits 0 when clean, 1 on violations, 2 on a
 setup error.
@@ -35,7 +34,6 @@ import io
 import re
 import sys
 import tempfile
-import unittest
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -443,27 +441,12 @@ def run_strip(root: Path, paths: list[str]) -> int:
     return 0
 
 
-def self_test() -> int:
-    tool_dir = str(Path(__file__).resolve().parent)
-    if tool_dir not in sys.path:
-        sys.path.insert(0, tool_dir)
-    sys.modules.setdefault("comment_policy", sys.modules[__name__])
-    import test_comment_policy
-
-    suite = unittest.defaultTestLoader.loadTestsFromModule(test_comment_policy)
-    result = unittest.TextTestRunner(verbosity=1).run(suite)
-    return 0 if result.wasSuccessful() else 1
-
-
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     parser.add_argument("--strip", action="store_true", help="remove non-mandatory comments")
-    parser.add_argument("--self-test", action="store_true")
     parser.add_argument("paths", nargs="*", metavar="PATH")
     args = parser.parse_args(argv)
-    if args.self_test:
-        return self_test()
     try:
         runner = run_strip if args.strip else run_check
         return runner(args.root, args.paths)

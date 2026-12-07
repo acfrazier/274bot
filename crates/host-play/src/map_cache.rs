@@ -24,7 +24,7 @@ mod request;
 mod storage;
 mod writer;
 
-pub use demand::{BakePlan, MapDemand, MapJobStatus, MapProgress, MapStage};
+pub use demand::{catalogue_plan, BakePlan, MapDemand, MapJobStatus, MapProgress, MapStage};
 pub use error::MapCacheError;
 pub use handle::MapDemandHandle;
 pub use layout::MapCacheRoot;

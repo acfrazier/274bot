@@ -2,8 +2,9 @@
 //! [`BakeRequest::client_input`].
 
 use crate::map_cache::{
-    ArtifactKind, BakePlan, BakeRequest, BakeWriter, MapBakeCursor, MapBakeCursorOutput,
-    MapBakeCursorStep, MapBakeProducer, MapCacheError, MapProgressSnapshot, MapStage,
+    catalogue_plan, ArtifactKind, BakePlan, BakeRequest, BakeWriter, MapBakeCursor,
+    MapBakeCursorOutput, MapBakeCursorStep, MapBakeProducer, MapCacheError, MapProgressSnapshot,
+    MapStage,
 };
 use nav_planner::map::cache::{BakeStage, CompletedUnit, UnitKey};
 use nav_planner::map::formats::ClientPois;
@@ -97,10 +98,7 @@ struct NativeImageCursor(ImageBakeCursor);
 
 impl MapBakeCursor for NativeCatalogueCursor {
     fn plan(&self) -> Option<BakePlan> {
-        self.output.as_ref().map(|_| BakePlan {
-            planned_units: 1,
-            stage: BakeStage::Catalogue,
-        })
+        catalogue_plan(self.output.as_ref())
     }
 
     fn step(
