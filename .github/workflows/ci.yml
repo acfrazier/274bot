@@ -59,6 +59,30 @@ jobs:
       - name: ci-self-check
         run: cargo run --locked -p xtask -- ci ci-self-check
 
+  kiss:
+    name: kiss
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: kiss-xtask-ubuntu-24.04
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/274bot-ci/kiss-0.4.14
+          key: kiss-bin-${{ runner.os }}-0.4.14
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.14.8"
+          check-latest: false
+      - name: Code quality (kiss-ai)
+        run: cargo run --locked -p xtask -- ci kiss
+      - name: Comment policy self-test
+        run: cargo run --locked -p xtask -- ci comment-policy-selftest
+      - name: Comment policy
+        run: cargo run --locked -p xtask -- ci comment-policy
+
   clippy:
     name: clippy
     if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/') }}
