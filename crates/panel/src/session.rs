@@ -44,7 +44,9 @@ pub use frontend_core::{CurePoison, SurvivalEdit};
 #[cfg(test)]
 pub use host_play::SlotStatus;
 pub use nav_planner::contract::{LegView, RouteView};
-pub use nav_planner::paint::{collision_at_with, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY};
+pub use nav_planner::paint::{
+    collision_at_with, first_remaining_leg, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY,
+};
 pub use nav_planner::router::{FindOptions, Route};
 pub use nav_planner::tile::Tile;
 pub use nav_planner::transport::TransportKind;

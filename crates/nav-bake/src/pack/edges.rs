@@ -8,8 +8,8 @@ use api::query::loc_approach::LocApproach;
 use api::snapshot::WorldTile;
 use nav_planner::collision::WorldCollision;
 use nav_planner::pack::{
-    validate_resource_requirements, validate_takeoff_admission, EdgeAttribute, PackError,
-    MAX_EDGE_ATTRIBUTE_WORDS,
+    validate_approach, validate_resource_requirements, validate_takeoff_admission, EdgeAttribute,
+    PackError, MAX_EDGE_ATTRIBUTE_WORDS,
 };
 use nav_planner::transport::{
     DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
@@ -176,32 +176,6 @@ fn validate_edge(
         }
     }
     validate_resource_requirements(edge)
-}
-
-fn validate_approach(kind: TransportKind, approach: LocApproach) -> Result<(), PackError> {
-    if approach.width == 0 || approach.length == 0 {
-        return Err(PackError::BadLength(
-            "approach geometry dimensions must be positive".into(),
-        ));
-    }
-    if approach.blocked_sides & !0x0f != 0 {
-        return Err(PackError::BadLength(format!(
-            "approach blocked-side mask {:#04x} exceeds 0x0f",
-            approach.blocked_sides
-        )));
-    }
-    if !matches!(
-        kind,
-        TransportKind::Ladder
-            | TransportKind::Stairs
-            | TransportKind::AgilityShortcut
-            | TransportKind::SpiritTree
-    ) {
-        return Err(PackError::BadLength(format!(
-            "approach geometry is not valid for {kind:?}"
-        )));
-    }
-    Ok(())
 }
 
 fn body_from_edge(edge: &TransportEdge, approach: Option<LocApproach>) -> Result<Body, PackError> {

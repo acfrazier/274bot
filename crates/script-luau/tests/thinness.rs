@@ -23,6 +23,8 @@ mod prelude;
 const BINDING_FILES: &[&str] = &[
     "mod.rs",
     "host.rs",
+    "session.rs",
+    "world.rs",
     "convert/mod.rs",
     "convert/values.rs",
     "convert/log.rs",
@@ -512,9 +514,11 @@ impl Census {
                 ));
                 continue;
             };
-            if function.file != "mod.rs" || function.owner.is_some() {
+            if !matches!(function.file.as_str(), "mod.rs" | "session.rs" | "world.rs")
+                || function.owner.is_some()
+            {
                 self.violation(format!(
-                    "T3: binding `{}` must be a free function of mod.rs",
+                    "T3: binding `{}` must be a free function of mod.rs, session.rs or world.rs",
                     row.path
                 ));
             }
@@ -1560,7 +1564,7 @@ fn sources_with(edit: impl Fn(&str, String) -> String) -> Sources {
             .map(|file| file.name.as_str())
             .collect::<BTreeSet<_>>(),
         BINDING_FILES.iter().copied().collect::<BTreeSet<_>>(),
-        "the binding directory has exactly mod.rs, host.rs and the convert/ modules"
+        "the binding directory has exactly mod.rs, host.rs, session.rs, world.rs and the convert/ modules"
     );
     Sources { bindings, outside }
 }

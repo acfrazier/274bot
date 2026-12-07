@@ -383,7 +383,7 @@ fn wall_door_takeoff_geometry(edge: &TransportEdge) -> Option<WorldTile> {
     forward.then_some(edge.at)
 }
 /// The `(dx, dz)` tile step of a crossing direction.
-fn dir_delta(dir: DoorDir) -> (i32, i32) {
+pub fn dir_delta(dir: DoorDir) -> (i32, i32) {
     match dir {
         DoorDir::N => (0, 1),
         DoorDir::S => (0, -1),

@@ -33,19 +33,24 @@ impl ProgressStage {
         }
     }
 
+    fn to_host(self) -> host_play::progress::ProfileProgressStage {
+        use host_play::progress::ProfileProgressStage as S;
+        match self {
+            Self::SelectingServerProfile => S::SelectingServerProfile,
+            Self::CheckingGameFiles => S::CheckingGameFiles,
+            Self::CheckingNavigationFiles => S::CheckingNavigationFiles,
+            Self::CheckingCache => S::CheckingCache,
+            Self::PreparingCache => S::PreparingCache,
+            Self::ReadingCacheArchives => S::ReadingCacheArchives,
+            Self::LoadingGameData => S::LoadingGameData,
+            Self::PreparingNavigation => S::PreparingNavigation,
+            Self::FinalChecks => S::FinalChecks,
+        }
+    }
+
     /// The banner text for this stage.
     pub fn description(self) -> &'static str {
-        match self {
-            Self::SelectingServerProfile => "Selecting server profile",
-            Self::CheckingGameFiles => "Checking game files",
-            Self::CheckingNavigationFiles => "Verifying custom navigation",
-            Self::CheckingCache => "Checking prepared cache",
-            Self::PreparingCache => "Preparing cache snapshot",
-            Self::ReadingCacheArchives => "Reading cache archives",
-            Self::LoadingGameData => "Loading game data",
-            Self::PreparingNavigation => "Loading navigation",
-            Self::FinalChecks => "Final checks",
-        }
+        self.to_host().description()
     }
 }
 
@@ -94,7 +99,7 @@ impl ProgressView {
     #[cfg(any(test, feature = "test-support"))]
     pub(super) fn to_host(self) -> host_play::progress::ProfileProgress {
         use host_play::progress::ProfileProgress;
-        let stage = stage_to_host(self.stage);
+        let stage = self.stage.to_host();
         match self.unit {
             ProgressUnit::Bytes => ProfileProgress::bytes(stage, self.completed, self.total),
             ProgressUnit::Files => ProfileProgress::files(stage, self.completed, self.total),
@@ -162,20 +167,4 @@ pub(super) fn latest_view(latest: &LatestProgress) -> Option<ProgressView> {
         .as_ref()
         .copied()
         .map(ProgressView::from_host)
-}
-
-#[cfg(any(test, feature = "test-support"))]
-fn stage_to_host(stage: ProgressStage) -> host_play::progress::ProfileProgressStage {
-    use host_play::progress::ProfileProgressStage as S;
-    match stage {
-        ProgressStage::SelectingServerProfile => S::SelectingServerProfile,
-        ProgressStage::CheckingGameFiles => S::CheckingGameFiles,
-        ProgressStage::CheckingNavigationFiles => S::CheckingNavigationFiles,
-        ProgressStage::CheckingCache => S::CheckingCache,
-        ProgressStage::PreparingCache => S::PreparingCache,
-        ProgressStage::ReadingCacheArchives => S::ReadingCacheArchives,
-        ProgressStage::LoadingGameData => S::LoadingGameData,
-        ProgressStage::PreparingNavigation => S::PreparingNavigation,
-        ProgressStage::FinalChecks => S::FinalChecks,
-    }
 }

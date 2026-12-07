@@ -2,7 +2,7 @@
 
 #[cfg(any(feature = "js", feature = "luau"))]
 use frontend_core::scripts::paths;
-use frontend_core::scripts::{CardRuntime, CardSource};
+use frontend_core::scripts::{source_badge, CardRuntime, CardSource};
 #[cfg(any(feature = "js", feature = "luau"))]
 use std::path::{Path, PathBuf};
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -363,14 +363,6 @@ pub fn kind_badge(kind: CardRuntime) -> &'static str {
         CardRuntime::Compat => "JS",
         CardRuntime::Luau => "Luau",
         CardRuntime::Compiled => "Compiled",
-    }
-}
-
-pub fn source_badge(source: CardSource) -> &'static str {
-    match source {
-        CardSource::Catalog => "Catalog",
-        CardSource::File => "File",
-        CardSource::Builtin => "Builtin",
     }
 }
 

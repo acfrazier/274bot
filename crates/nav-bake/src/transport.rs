@@ -8,7 +8,7 @@ use client::config::LocType;
 use client::dash3d::{CollisionFlag, LocShape};
 use nav_planner::collision::WorldCollision;
 use nav_planner::transport::{
-    DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
+    dir_delta, DoorDir, TransportEdge, TransportGraphBuilder as TransportGraph, TransportKind,
     WildernessRules, WildernessZone, CELLAR_SHIFT, SHILO_CART_ROUTES, WEB_USE_OPTION,
 };
 use rs2vm::profile::EngineProfile;

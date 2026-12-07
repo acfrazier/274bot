@@ -27,27 +27,6 @@ pub struct EvaluatedCandidate {
     pub reason: String,
 }
 
-pub fn unknown_assessment(
-    why: UnknownWhy,
-    reason: &'static str,
-    admission: &Admission,
-) -> Arc<RouteAssessment> {
-    Arc::new(RouteAssessment {
-        verdict: Verdict::Unknown(why),
-        bound: 1.0,
-        poison: Default::default(),
-        plan: Default::default(),
-        crossings: Box::new([]),
-        more: 0,
-        supplies: Box::new([]),
-        hp_after: admission.input.hp,
-        volley: u8::MAX,
-        input: admission.input,
-        generation: admission.generation,
-        reason: Arc::from(reason),
-    })
-}
-
 pub fn assess_with_tables(
     route: &router::Route,
     world: &NavWorld,
@@ -56,7 +35,7 @@ pub fn assess_with_tables(
     risks: &RiskTables,
 ) -> Arc<RouteAssessment> {
     let Ok(route_view) = producer::route_view(world, route) else {
-        return unknown_assessment(
+        return admission::unknown_assessment(
             UnknownWhy::NavIdentity,
             "Route assessment unknown: navigation lease identity unavailable",
             admission,
@@ -67,7 +46,7 @@ pub fn assess_with_tables(
         producer::wilderness_view(world),
         producer::multiway_view(world),
     ) else {
-        return unknown_assessment(
+        return admission::unknown_assessment(
             UnknownWhy::NavIdentity,
             "Route assessment unknown: navigation lease identity unavailable",
             admission,

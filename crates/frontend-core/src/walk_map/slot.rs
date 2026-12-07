@@ -59,11 +59,14 @@ impl WalkExclude {
             host_play::walk_map::WalkExclude::RunningScript => Self::RunningScript,
         }
     }
-    pub fn as_str(self) -> &'static str {
+    fn to_host(self) -> host_play::walk_map::WalkExclude {
         match self {
-            Self::NotLoggedIn => "not logged in",
-            Self::NoPosition => "no position yet",
-            Self::RunningScript => "running a script (stop the script to include it)",
+            Self::NotLoggedIn => host_play::walk_map::WalkExclude::NotLoggedIn,
+            Self::NoPosition => host_play::walk_map::WalkExclude::NoPosition,
+            Self::RunningScript => host_play::walk_map::WalkExclude::RunningScript,
         }
+    }
+    pub fn as_str(self) -> &'static str {
+        self.to_host().as_str()
     }
 }

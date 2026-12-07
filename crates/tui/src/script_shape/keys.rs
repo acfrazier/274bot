@@ -2,7 +2,8 @@
 //! key table every button shows, and the badge labels the Browse rows use.
 //! Kept apart from the card rows and the pane widget in [`super`].
 
-use frontend_core::scripts::{CardRuntime, CardSource, ScriptRunState};
+pub use frontend_core::scripts::source_badge;
+use frontend_core::scripts::{CardRuntime, ScriptRunState};
 
 /// The script button labels, left to right (Pause slot is dynamic — see
 /// [`pause_button_label`]).
@@ -114,13 +115,5 @@ pub fn kind_badge(kind: CardRuntime) -> &'static str {
         CardRuntime::Compat => "Compat",
         CardRuntime::Compiled => "Compiled",
         CardRuntime::Luau => "Luau",
-    }
-}
-
-pub fn source_badge(source: CardSource) -> &'static str {
-    match source {
-        CardSource::Catalog => "Catalog",
-        CardSource::File => "File",
-        CardSource::Builtin => "Builtin",
     }
 }

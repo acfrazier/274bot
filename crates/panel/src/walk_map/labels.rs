@@ -48,18 +48,6 @@ pub fn content_priority(kind: PoiKind) -> u8 {
     }
 }
 
-pub fn kind_rank(kind: PoiKind) -> u8 {
-    match kind {
-        PoiKind::Bank => 0,
-        PoiKind::Shop => 1,
-        PoiKind::Altar => 2,
-        PoiKind::Label { .. } => 3,
-        PoiKind::MapSymbol { .. } => 4,
-        PoiKind::Transport => 5,
-        PoiKind::Teleport => 6,
-    }
-}
-
 pub fn dist2_to_centre(dx: f64, dz: f64) -> u32 {
     let d = dx.mul_add(dx, dz * dz);
     if !d.is_finite() || d >= f64::from(u32::MAX) {

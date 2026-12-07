@@ -46,6 +46,7 @@ use banks::read_bank_stands;
 pub use banks::{BankAccess, BankStand};
 pub use coord::{pack_tile_key, unpack_tile_key, KEY_COORD_MAX, KEY_LEVELS};
 pub use edge_attributes::{EdgeAttribute, MAX_EDGE_ATTRIBUTE_WORDS};
+pub use edge_rows::validate_approach;
 pub use mapsquare::walkable_dots;
 pub use multiway::{
     decode_multiway_section, encode_multiway_keys, keys_from_tiles, validate_multiway_keys,

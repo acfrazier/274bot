@@ -27,15 +27,6 @@ pub(super) fn opposite(dir: DoorDir) -> DoorDir {
         DoorDir::W => DoorDir::E,
     }
 }
-/// The `(dx, dz)` tile step of a crossing direction.
-pub(super) fn dir_delta(dir: DoorDir) -> (i32, i32) {
-    match dir {
-        DoorDir::N => (0, 1),
-        DoorDir::S => (0, -1),
-        DoorDir::E => (1, 0),
-        DoorDir::W => (-1, 0),
-    }
-}
 /// A wall door can expose the adjacent tile, not erase intervening scenery.
 pub(super) fn door_far_side(
     at: WorldTile,

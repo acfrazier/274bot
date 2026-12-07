@@ -13,6 +13,13 @@ pub struct WorldTile {
     pub level: i32,
 }
 
+impl WorldTile {
+    /// A world tile from its three coordinates.
+    pub const fn new(x: i32, z: i32, level: i32) -> Self {
+        Self { x, z, level }
+    }
+}
+
 impl Hash for WorldTile {
     #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {

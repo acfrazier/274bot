@@ -23,5 +23,5 @@ pub use setting::{format_setting_value, SettingView};
 pub use states::LoadShape;
 #[cfg(any(feature = "js", feature = "luau"))]
 pub use states::LoadStage;
-pub use states::{CardRuntime, CardSource, ScriptRunState};
+pub use states::{source_badge, CardRuntime, CardSource, ScriptRunState};
 pub use status::StatusView;

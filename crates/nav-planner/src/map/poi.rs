@@ -67,6 +67,20 @@ pub enum PoiKind {
     Transport,
     Teleport,
 }
+
+/// Stable sort/display rank of a POI kind: banks first, teleports last.
+pub fn kind_rank(kind: PoiKind) -> u8 {
+    match kind {
+        PoiKind::Bank => 0,
+        PoiKind::Shop => 1,
+        PoiKind::Altar => 2,
+        PoiKind::Label { .. } => 3,
+        PoiKind::MapSymbol { .. } => 4,
+        PoiKind::Transport => 5,
+        PoiKind::Teleport => 6,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {

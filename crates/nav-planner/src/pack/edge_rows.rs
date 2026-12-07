@@ -226,7 +226,7 @@ fn read_tile<R: PackRead>(reader: &mut R) -> Result<WorldTile, PackError> {
     })
 }
 
-fn validate_approach(kind: TransportKind, approach: LocApproach) -> Result<(), PackError> {
+pub fn validate_approach(kind: TransportKind, approach: LocApproach) -> Result<(), PackError> {
     if approach.width == 0 || approach.length == 0 {
         return Err(PackError::BadLength(
             "approach geometry dimensions must be positive".into(),

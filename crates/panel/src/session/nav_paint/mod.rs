@@ -498,25 +498,6 @@ fn trail_world_tile(sx: i32, sz: i32, base_x: i32, base_z: i32) -> Option<WorldT
     })
 }
 
-fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
-    let Some(here) = here else {
-        return 0;
-    };
-    route
-        .legs()
-        .take_while(|leg| leg_ends_at(leg, here))
-        .count()
-}
-
-/// Whether one leg ends at the player's current tile.
-fn leg_ends_at(leg: &LegView<'_>, here: WorldTile) -> bool {
-    match *leg {
-        LegView::Walk(tiles) => tiles.last().is_some_and(|last| *last == here),
-        LegView::Transport(hop) => hop.landing() == here,
-        LegView::Operate(_) => false,
-    }
-}
-
 fn visit_remaining_path_tiles(
     route: RouteView<'_>,
     here: Option<WorldTile>,

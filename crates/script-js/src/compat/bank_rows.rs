@@ -53,11 +53,7 @@ impl LocRow for SceneRow {
     }
 
     fn tile(&self) -> WorldTile {
-        WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        WorldTile::new(self.x, self.z, self.level)
     }
 
     fn distance(&self) -> i32 {

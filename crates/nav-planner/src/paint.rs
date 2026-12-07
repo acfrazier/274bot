@@ -66,7 +66,7 @@ fn walk_tiles_from(tiles: &[WorldTile], first: bool, here: Option<WorldTile>) ->
         .map_or(tiles, |pos| &tiles[pos..])
 }
 
-fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
+pub fn first_remaining_leg(route: RouteView<'_>, here: Option<WorldTile>) -> usize {
     let Some(here) = here else {
         return 0;
     };

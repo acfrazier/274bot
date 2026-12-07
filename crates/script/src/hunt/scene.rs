@@ -250,7 +250,24 @@ pub struct Projectile {
 /// A logout forgets the session: [`Scene::since_login`] holds only pages
 /// posted since the login, [`Scene::latest`] keeps every posted page, and
 /// [`Scene::since_logout`] keeps pages posted since the last logout.
-pub trait Pages {
+pub trait Pages: PagesState + PagesRows {
+    /// The posted chat options, one owned copy each; an unposted page
+    /// reads as none. Convenience for the observations that keep their
+    /// own copy.
+    fn chat_options(&self) -> Vec<String> {
+        let mut options = Vec::new();
+        self.for_each_chat_option(&mut |option| {
+            options.push(option.to_string());
+            ControlFlow::Continue(())
+        });
+        options
+    }
+}
+
+/// The scalar scene observations a hunt reads off a page set: every
+/// getter is the page's own value, `None` when the page was never
+/// posted, without a default filled in.
+pub trait PagesState {
     fn here(&self) -> Option<Tile>;
     fn ingame(&self) -> Option<bool>;
     fn hold(&self) -> Option<bool>;
@@ -277,7 +294,15 @@ pub trait Pages {
     fn collision(&self) -> Option<CollisionQuery>;
     /// The latest measured door crossing, when posted.
     fn door_crossing(&self) -> Option<DoorCrossingRef<'_>>;
+}
 
+/// The row scans a hunt runs over a page set: the `has_*` predicates
+/// answer in O(1) whether a page was posted, and the `for_each_*` scans
+/// hand out borrowed row views, so a scan makes no row copies;
+/// [`ControlFlow::Break`] from the callback cuts the scan short. A
+/// posted empty page and an unposted page scan the same (nothing), so a
+/// reader that must tell them apart checks the `has_*` predicate first.
+pub trait PagesRows {
     /// Whether the npc page was posted.
     fn has_npcs(&self) -> bool;
     /// Whether the projectile page was posted.
@@ -313,18 +338,6 @@ pub trait Pages {
     fn for_each_projectile(&self, f: &mut dyn FnMut(Projectile) -> ControlFlow<()>);
     /// Scan the posted walk-missing-carry rows.
     fn for_each_walk_missing_carry(&self, f: &mut dyn FnMut(CarryRef) -> ControlFlow<()>);
-
-    /// The posted chat options, one owned copy each; an unposted page
-    /// reads as none. Convenience for the observations that keep their
-    /// own copy.
-    fn chat_options(&self) -> Vec<String> {
-        let mut options = Vec::new();
-        self.for_each_chat_option(&mut |option| {
-            options.push(option.to_string());
-            ControlFlow::Continue(())
-        });
-        options
-    }
 }
 
 /// The posted scene a hunt reads: its epochs and its three page sets.

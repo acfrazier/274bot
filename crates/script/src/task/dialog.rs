@@ -36,7 +36,7 @@ pub fn talk_op(actions: &[Rc<str>]) -> Option<&str> {
         .find(|action| is_talk(action))
 }
 
-fn is_talk(action: &str) -> bool {
+pub fn is_talk(action: &str) -> bool {
     action
         .get(..4)
         .is_some_and(|head| head.eq_ignore_ascii_case("talk"))

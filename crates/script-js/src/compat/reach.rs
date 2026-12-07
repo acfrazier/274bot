@@ -20,6 +20,7 @@ use crate::wire::Snapshot;
 use api::snapshot::WorldTile;
 use script::interact::InteractReq;
 use script::reach_rules::Target;
+use script::task::dialog::talk_op;
 use script::travel::walk::Resilient;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -532,19 +533,6 @@ fn talk_target(npcs: &[Npc], wanted: &str) -> Option<Npc> {
         .filter(|npc| talk_op(&npc.actions).is_some())
         .min_by_key(|npc| npc.distance)
         .cloned()
-}
-
-fn talk_op(actions: &[Text]) -> Option<&str> {
-    actions
-        .iter()
-        .find(|action| is_talk(action))
-        .map(|action| &**action)
-}
-
-fn is_talk(action: &str) -> bool {
-    action
-        .get(..4)
-        .is_some_and(|head| head.eq_ignore_ascii_case("talk"))
 }
 
 fn within(here: Option<Tile>, dest: Tile, radius: i32) -> bool {
