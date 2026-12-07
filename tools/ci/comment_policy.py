@@ -51,7 +51,7 @@ SKIPPED_PREFIXES = (
     "crates/script-js/tests/upstream/",
 )
 
-TAGS = ("SAFETY", "ENGINE", "CONTENT", "CLIENT", "ORACLE", "MEASURED", "INVARIANT", "FIXTURE")
+TAGS = ("SAFETY", "ENGINE", "CONTENT", "CLIENT", "ORACLE", "MEASURED", "INVARIANT", "FIXTURE", "probe")
 TAG_RE = re.compile(r"^(?:" + "|".join(TAGS) + r"):")
 PROVENANCE_RE = re.compile(
     r"[A-Za-z0-9_.-]+\.(?:ts|rs2|cs2|java|js|mjs|rs):[0-9]+"
