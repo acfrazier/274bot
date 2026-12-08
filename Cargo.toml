@@ -35,7 +35,7 @@ unimplemented = "deny"
 disallowed_macros = "allow"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 
 [workspace.dependencies]
 client = { path = "vendor/fr-client-rust/crates/client" }

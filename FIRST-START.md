@@ -45,7 +45,7 @@ To back up your saved state, stop 274bot and copy the vaults together with
 together. Each profile's settings now live in the database, not in the vault,
 so restoring a vault alone cannot bring your profile settings back.
 
-See `CHANGELOG.md` in the repository or the 0.3.0 release notes for full
+See `CHANGELOG.md` in the repository or the 0.3.1 release notes for full
 migration details.
 
 ## What you need

@@ -1,17 +1,19 @@
 # Changelog
 
-All notable public changes to 274bot. Host workspace crate versions are `0.3.0` and
+All notable public changes to 274bot. Host workspace crate versions are `0.3.1` and
 `publish = false` (not on crates.io). Git tags are `0.1.0`, `0.1.1`, …
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-08 — Beta 3
+
 ### Saved data and startup
 
 - Saved-state compatibility now covers the current and immediately previous
-  release (`0.3.0`) SQLite local state and sealed credential vaults directly.
-  One-way migration from `0.2.9` JSON files and pre-`0.3.0` vaults has been
-  retired: upgrade `0.2.9` homes through `0.3.0` first before moving to
-  `0.3.1`.
+  release (`0.3.0`) SQLite local state (migrated in place from schema 8 to 9)
+  and sealed credential vaults directly. One-way migration from `0.2.9` JSON
+  files and pre-`0.3.0` vaults has been retired: upgrade `0.2.9` homes through
+  `0.3.0` first before moving to `0.3.1`.
 - Profile settings updates now write in a single SQLite transaction.
 - Navigation packs now use the V21 sectioned format with embedded optional
   `REAC`, `LITE`, and `POIS` sections, reducing staged navigation files from
@@ -63,6 +65,29 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
 - Added the TUI vector radar (`v` in the Map pane), the standalone
   `--vector-demo` phosphor scenes, and `--vector-models` NPC cache-model
   wireframes.
+
+### Fixed
+
+- Navigation bank-stand resolution now prefers reachable open stand tiles when
+  a bank booth or chest is flanked by blocked tiles.
+- Native hunt bank supply runs no longer misread an already-satisfied withdrawal
+  as a bank failure when top-up items are withdrawn cleanly.
+- JavaScript compatibility scripts that stop themselves cleanly after their
+  work completes now record natural completion instead of a forced cancellation.
+
+### Not in this release
+
+- Automatic protection-prayer flicking, native food/cure bank fetching during
+  walks, and Legends Guild open-door bank access remain deferred (see open
+  `not-in-release` issues on GitHub).
+
+### Known issues
+
+- Active user-visible known issues are tracked under the `known-issue` label on
+  GitHub (including experimental Luau cancellation/memory limits, AccountLeveler
+  dimmed due to unserved upstream quest-def/clue-kit modules, and individual
+  compat script edge cases). Issues tied to the retired **When survivable**
+  danger mode and legacy `PoisonUnsettled` reserves no longer apply in `0.3.1`.
 
 ## [0.3.0] — 2026-12-01 — Beta 3
 
