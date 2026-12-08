@@ -185,7 +185,7 @@ def _prepared_expect(request, source_record, inputs_record):
         "revision": int(args.revision),
         "features": "default",
         "jobs": args.jobs,
-        "verified_catalog": request["verified_catalog"],
+        "verified_catalog": request["verified_record"],
         "archives": {
             "source.tar.gz": source_record,
             "inputs.tar.gz": inputs_record,
@@ -283,6 +283,7 @@ def prepare_payload(args, repo, commit, client_commit, version):
         "g377_root": g377_root,
         "g377_version": g377_version,
         "verified_catalog": verified_catalog,
+        "verified_record": verified_record,
         "catalog_identity": catalog_identity,
         "paths": paths,
     }

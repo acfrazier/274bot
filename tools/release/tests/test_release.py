@@ -3137,6 +3137,40 @@ print(json.dumps({'images': images, 'catalogue': catalogue}))
             self.assertIn("--revision", command)
             self.assertEqual(command[command.index("--revision") + 1], "377")
 
+    def test_prepared_expect_serializes_verified_record_not_bytes(self):
+        data = b"0" * 64 + b"\tAlcher\tabcdef12\n"
+        identity = {
+            "catalog_commit": "a" * 40,
+            "catalog_sha256": "b" * 64,
+        }
+        record = release.verified_catalog_record(data, identity)
+        args = release.parser().parse_args([
+            "build",
+            "--commit", "1" * 40,
+            "--platform", "macos",
+            "--revision", "289",
+        ])
+        request = {
+            "args": args,
+            "commit": "1" * 40,
+            "client_commit": "2" * 40,
+            "version": "0.3.1",
+            "release_name": "beta 3",
+            "bundle_377": False,
+            "g377_version": None,
+            "verified_catalog": data,
+            "verified_record": record,
+        }
+        expect = release._prepared_expect(
+            request,
+            {"sha256": "c" * 64, "bytes": 10},
+            {"sha256": "d" * 64, "bytes": 20},
+        )
+        encoded = json.dumps(expect)
+        decoded = json.loads(encoded)
+        self.assertEqual(decoded["verified_catalog"], record)
+        release.validate_verified_catalog_record(decoded["verified_catalog"])
+
 
 if __name__ == "__main__":
     unittest.main()
