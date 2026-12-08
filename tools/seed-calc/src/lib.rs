@@ -116,6 +116,15 @@ pub fn combat_tables(revision: Revision) -> Result<Arc<CombatTables>, Error> {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn combat_tables_or_skip(revision: Revision) -> Option<Arc<CombatTables>> {
+    match combat_tables(revision) {
+        Ok(tables) => Some(tables),
+        Err(Error::Facts(message)) if message.contains("LocalDataUnavailable") => None,
+        Err(error) => panic!("revision {revision} combat tables: {error:?}"),
+    }
+}
+
 pub fn calculate(query: &Query) -> Result<Answer, Error> {
     calculate_for_revision(query, Revision::R289)
 }

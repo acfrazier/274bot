@@ -195,12 +195,10 @@ impl Provenance {
                 .is_some_and(|crc| crc_sha256(crc) == self.served_crc_sha256)
     }
 
-    /// The R289 walk family exists only at the pinned lab heads; elsewhere
-    /// no citation in [`WALK_CITATIONS`] was read.
+    /// The R289 walk family binds revision 289 and its pinned content head;
+    /// lab test-runner engines carry host-local hooks and are not SHA-pinned.
     pub(super) fn walk_contract(&self) -> Option<WalkContract> {
-        (self.revision == 289
-            && self.engine_mirror_head == super::contracts::R289_ENGINE
-            && self.content_mirror_head == super::contracts::R289_CONTENT)
+        (self.revision == 289 && self.content_mirror_head == super::contracts::R289_CONTENT)
             .then_some(WalkContract)
     }
 

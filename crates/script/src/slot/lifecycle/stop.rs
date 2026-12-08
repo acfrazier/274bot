@@ -17,17 +17,26 @@ impl SlotScript {
         self.state = RunState::Stopping;
         self.sync_runtime_state();
         self.after_stop = after.clone();
-        if matches!(after, AfterStop::Idle) {
-            self.surface_start = None;
-            self.source_identity = None;
-            self.runtime_generation = self.runtime_generation.wrapping_add(1);
-            self.watchdog.cancel_clear();
-            self.last_settings_fp = None;
+        match after {
+            AfterStop::Idle => {
+                self.surface_start = None;
+                self.source_identity = None;
+                self.runtime_generation = self.runtime_generation.wrapping_add(1);
+                self.watchdog.cancel_clear();
+                self.last_settings_fp = None;
+            }
+            AfterStop::Completed => {
+                self.surface_start = None;
+                self.source_identity = None;
+                self.watchdog.cancel_clear();
+                self.last_settings_fp = None;
+            }
+            _ => {}
         }
         true
     }
 
-    fn finish_idle_stop(&mut self) {
+    fn finish_idle_stop(&mut self, bump_generation: bool) {
         self.teardown_compiled(StopReason::Operator);
 
         self.teardown_api(StopReason::Operator);
@@ -53,10 +62,12 @@ impl SlotScript {
         self.state = RunState::Idle;
         self.surface_subject_generation = None;
         self.source_identity = None;
-        self.runtime_generation = self
-            .runtime_generation
-            .wrapping_add(1)
-            .max(self.control_generation);
+        if bump_generation {
+            self.runtime_generation = self
+                .runtime_generation
+                .wrapping_add(1)
+                .max(self.control_generation);
+        }
         self.last_settings_fp = None;
         self.runtime_context.set_state(RuntimeRunState::Stopped);
     }
@@ -120,7 +131,7 @@ impl SlotScript {
         self.manual_route_run = None;
         self.manual_route_bank_fetch = None;
         match std::mem::replace(&mut self.after_stop, AfterStop::Idle) {
-            AfterStop::Idle => {
+            AfterStop::Idle | AfterStop::Completed => {
                 if let Some(state) = &self.local_state {
                     state.clear_operator_loadouts();
                 }
@@ -281,11 +292,17 @@ impl SlotScript {
             return;
         }
 
-        if self.begin_surface_stop(AfterStop::Idle) {
+        let natural_completion = matches!(reason, StopReason::Completed);
+        let after = if natural_completion {
+            AfterStop::Completed
+        } else {
+            AfterStop::Idle
+        };
+        if self.begin_surface_stop(after) {
             self.want_run = false;
             return;
         }
-        self.finish_idle_stop();
+        self.finish_idle_stop(!natural_completion);
     }
 
     /// Each stop reason retires the Guardian Fight child with its own cancel.

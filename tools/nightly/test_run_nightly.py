@@ -3434,6 +3434,19 @@ class Rs2b0tApiDriftTests(unittest.TestCase):
             self.assertEqual(info["status"], "unavailable")
             self.assertNotEqual(info["status"], "unchanged")
 
+    def test_non_git_staged_catalog_uses_bare_state_mirror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = self.make_repo(root, "upstream")
+            frozen = self.commit_api(upstream, "api v1", "v1")
+            staged_catalog = root / "staged-catalog"
+            staged_catalog.mkdir()
+            tree = self.make_tree(root, str(upstream), frozen)
+            with mock.patch.object(rn, "ROOT", root / "nightly-root"):
+                info = rn.check_rs2b0t_api_drift(tree, staged_catalog)
+            self.assertEqual(info["status"], "unchanged")
+            self.assertTrue((root / "nightly-root" / "state" / "rs2b0t-api-drift.git" / "HEAD").is_file())
+
     def test_quiet_lock_before_fetch_is_unavailable_and_starts_no_fetch(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

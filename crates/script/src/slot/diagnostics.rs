@@ -103,7 +103,7 @@ impl SlotScript {
                     tick,
                 ),
                 Some(receipt) => {
-                    self.stop();
+                    self.stop_with_reason(StopReason::Completed, "completed");
                     api::host_log!(
                         api::hostlog::Category::ScriptLifecycle,
                         api::hostlog::Level::Info,

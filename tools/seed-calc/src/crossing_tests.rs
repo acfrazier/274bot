@@ -377,7 +377,9 @@ fn crossing_uses_377_tables_for_377_only_npc_and_does_not_fall_back_to_289() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let combat_377 = crate::combat_tables(Revision::R377).unwrap();
+    let Some(combat_377) = crate::combat_tables_or_skip(Revision::R377) else {
+        return;
+    };
     let risks_377 = RiskTables::build(&combat_377);
     let rockslug = combat_377
         .selected()
@@ -514,7 +516,9 @@ fn crossing_refuses_289_pack_under_377_tables_when_zone_kind_disagrees() {
         .expect("289 crossing calculation");
     assert_eq!(r289.status, CrossStatus::Admitted);
 
-    let combat_377 = crate::combat_tables(Revision::R377).unwrap();
+    let Some(combat_377) = crate::combat_tables_or_skip(Revision::R377) else {
+        return;
+    };
     let risks_377 = RiskTables::build(&combat_377);
     let err = calculate_in_world(&query, &world, &combat_377, &risks_377, true)
         .expect_err("377 tables must fail closed on a 289 pack")

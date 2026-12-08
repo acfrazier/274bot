@@ -652,7 +652,9 @@ fn revision_377_fight_uses_377_tables_food_and_whip_styles() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let tables_377 = crate::combat_tables(crate::Revision::R377).unwrap();
+    let Some(tables_377) = crate::combat_tables_or_skip(crate::Revision::R377) else {
+        return;
+    };
     let facts_path = write_temp_facts("r377-ok", &minimal_377_facts_json(377));
     let query = FightQuery {
         label: Some("r377 rockslug".into()),
@@ -707,7 +709,9 @@ fn fight_fails_closed_on_revision_mismatch_in_both_directions() {
         return;
     }
     let tables_289 = crate::combat_tables(crate::Revision::R289).unwrap();
-    let tables_377 = crate::combat_tables(crate::Revision::R377).unwrap();
+    let Some(tables_377) = crate::combat_tables_or_skip(crate::Revision::R377) else {
+        return;
+    };
     let facts_377 = write_temp_facts("mismatch-377", &minimal_377_facts_json(377));
     let facts_289 = write_temp_facts("mismatch-289", &minimal_377_facts_json(289));
     let facts_274 = write_temp_facts("mismatch-274", &minimal_377_facts_json(274));

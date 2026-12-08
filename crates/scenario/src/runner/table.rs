@@ -70,8 +70,10 @@ impl ScenarioRunner {
     fn lineage_self_stopped(lineage: &TableExecutionLineage, needle: &str) -> bool {
         lineage.trace.retirement.is_none()
             && lineage.natural_end.as_ref().is_some_and(|receipt| {
-                receipt.state == script::ScriptTerminalState::Completed
-                    && receipt.runtime_generation == lineage.trace.execution.runtime_generation
+                matches!(
+                    receipt.state,
+                    script::ScriptTerminalState::Completed | script::ScriptTerminalState::Stopped
+                ) && receipt.runtime_generation == lineage.trace.execution.runtime_generation
                     && receipt.reason.contains(needle)
             })
     }
@@ -352,7 +354,13 @@ impl ScenarioRunner {
         }
         match observation.execution {
             Some(active) => {
-                Self::check_active_frontier(lineage, observation, active, execution)?;
+                Self::check_active_frontier(
+                    lineage,
+                    observation,
+                    current.lifecycle.as_ref(),
+                    active,
+                    execution,
+                )?;
                 Self::check_active_failure(current.lifecycle.as_ref(), execution)
             }
             None => Self::check_idle_frontier(lineage, observation, &current, &self.scenario.steps),
@@ -365,6 +373,7 @@ impl ScenarioRunner {
     fn check_active_frontier(
         lineage: &TableExecutionLineage,
         observation: &script::SlotExecutionObservation,
+        lifecycle: Option<&script::ScriptLifecycleReceipt>,
         active: script::SlotExecutionRef,
         execution: script::SlotExecutionRef,
     ) -> Result<(), String> {
@@ -384,7 +393,7 @@ impl ScenarioRunner {
             {
                 return Err("table slot observed an unplanned Stop transition".into());
             }
-        } else if !Self::lifecycle_state_compatible(observation, execution) {
+        } else if !Self::lifecycle_state_compatible(observation, lifecycle, execution) {
             return Err("table slot execution has an incompatible lifecycle state".into());
         }
         Ok(())
@@ -394,6 +403,7 @@ impl ScenarioRunner {
     /// execution's generation.
     fn lifecycle_state_compatible(
         observation: &script::SlotExecutionObservation,
+        lifecycle: Option<&script::ScriptLifecycleReceipt>,
         execution: script::SlotExecutionRef,
     ) -> bool {
         match observation.state {
@@ -403,7 +413,18 @@ impl ScenarioRunner {
             script::RunState::Running | script::RunState::Paused => {
                 observation.runtime_generation == execution.runtime_generation
             }
-            script::RunState::Idle | script::RunState::Stopping | script::RunState::Error => false,
+            script::RunState::Stopping => {
+                observation.runtime_generation == execution.runtime_generation
+                    && lifecycle.is_some_and(|receipt| {
+                        receipt.runtime_generation == execution.runtime_generation
+                            && matches!(
+                                receipt.state,
+                                script::ScriptTerminalState::Completed
+                                    | script::ScriptTerminalState::Stopped
+                            )
+                    })
+            }
+            script::RunState::Idle | script::RunState::Error => false,
         }
     }
 
@@ -541,8 +562,10 @@ impl ScenarioRunner {
             return;
         };
         let Some(receipt) = current.lifecycle.as_ref().filter(|receipt| {
-            receipt.state == script::ScriptTerminalState::Completed
-                && receipt.runtime_generation == lineage.trace.execution.runtime_generation
+            matches!(
+                receipt.state,
+                script::ScriptTerminalState::Completed | script::ScriptTerminalState::Stopped
+            ) && receipt.runtime_generation == lineage.trace.execution.runtime_generation
                 && current.execution.runtime_generation
                     == lineage.trace.execution.runtime_generation
         }) else {
@@ -557,7 +580,7 @@ impl ScenarioRunner {
                 }) {
                     row.natural_end = Some(TableNaturalStopEvidence {
                         runtime_generation: receipt.runtime_generation,
-                        state: "completed",
+                        state: super::receipt::terminal_state_name(receipt.state),
                         tick: receipt.tick,
                         reason: receipt.reason.clone(),
                     });
