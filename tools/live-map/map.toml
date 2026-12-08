@@ -400,6 +400,9 @@ globs = [
   "crates/host/Cargo.toml",
   "crates/script-js/src/tooling/compat_dts.rs",
   "crates/script-js/src/tooling/compat_dts/**",
+  # Generator of the checked-in declared-surface re-export module; the
+  # declared_abi freshness tests compare its output and no session runs it.
+  "crates/script-js/src/tooling/declared_abi/render.rs",
   # Developer inventory emitter: reads a local rs2b0t tree and prints JSON for
   # comparison; it opens no session and ships no runtime path.
   "crates/script-js/examples/catalog_inventory.rs",
@@ -1479,6 +1482,18 @@ cells = [
 
 [[cover]]
 globs = ["crates/script/src/economy/fire/**", "crates/script-js/src/compat/economy/fire.rs", "crates/script/src/economy/mod.rs", "crates/script/src/economy/scene.rs", "crates/script/src/economy/js.rs", "crates/script-js/src/compat/economy/mod.rs", "crates/script-js/src/compat/economy_host.rs", "crates/script-js/src/shim/firemaking.js", "crates/script-js/src/materialize/fire_v8.rs", "crates/script-js/src/runtime/bindings.rs", "crates/scenario/src/scenarios/production/firemaking.rs"]
+cells = [
+  "scenario.firemaker-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_firemaker|--locked -p tui --lib",
+]
+
+# card.rs resolves catalog option tables (COOK_LOCATION_OPTIONS,
+# BANK_LOCATIONS/BANK_LOCATION_OPTIONS and the static LOG_LEVELS/FIRE_SPOTS
+# tables). The fact-backed COOK/BANK tables are consumed by the CookBot and
+# RoguesPurse catalog cards, which have no live cell; the firemaker card is the
+# closest real run that exercises this module's catalog_option_table path, so
+# a card.rs change requalifies it.
+[[cover]]
+globs = ["crates/script/src/card.rs"]
 cells = [
   "scenario.firemaker-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_firemaker|--locked -p tui --lib",
 ]

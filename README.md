@@ -88,7 +88,6 @@ export GAME_DATA_274_ENGINE=/path/to/274-engine
 export GAME_DATA_274_CONTENT=/path/to/274-content
 export GAME_DATA_289_ENGINE=/path/to/289-engine
 export GAME_DATA_289_CONTENT=/path/to/289-content
-export RS2B0T=/path/to/rs2b0t
 python tools/local-data/build.py
 ```
 

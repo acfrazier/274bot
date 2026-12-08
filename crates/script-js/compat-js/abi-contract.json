@@ -7003,7 +7003,7 @@
       "name": "ToolVendor",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -7089,8 +7089,7 @@
       "bases": [],
       "family_id": "acquisition",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": true
     },
@@ -7183,14 +7182,13 @@
       "name": "GERRANT_VENDOR",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "shim/fishing_gear.js",
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "acquisition",
       "declaration_type": "ToolVendor",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
         "shim/fishing_gear.js"
       ],
       "nav_consuming": true
@@ -7199,14 +7197,13 @@
       "name": "HARRY_VENDOR",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "shim/fishing_gear.js",
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "acquisition",
       "declaration_type": "ToolVendor",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
         "shim/fishing_gear.js"
       ],
       "nav_consuming": true
@@ -7335,7 +7332,7 @@
       "name": "ToolAcquirePlan",
       "kind": "type-alias",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "alias_target": "{\n    kind: 'repair';\n    brokenName: string;\n    label: 'pickaxe' | 'axe';\n    vendor: ToolVendor;\n    prefer: string[];\n} | {\n    kind: 'buy';\n    name: string;\n    cost: number;\n    qty: number;\n    vendor: ToolVendor;\n    equip: boolean;\n    reason: string;\n} | {\n    kind: 'smith';\n    name: string;\n    bar: string;\n    smithLevel: number;\n    vendorBank: Tile;\n    anvilStand: Tile;\n    equip: boolean;\n    reason: string;\n}",
       "signatures": [],
@@ -7603,8 +7600,7 @@
       ],
       "family_id": "acquisition",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": true
     },
@@ -7612,7 +7608,7 @@
       "name": "AcquireWorld",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -7685,8 +7681,7 @@
       "bases": [],
       "family_id": "acquisition",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": true
     },
@@ -7854,7 +7849,7 @@
       "name": "FishingVendorNear",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -7888,8 +7883,7 @@
       "bases": [],
       "family_id": "fishing",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": false
     },
@@ -7977,7 +7971,7 @@
       "name": "PlanFishingGearOpts",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "signatures": [],
       "members": [
@@ -8011,8 +8005,7 @@
       "bases": [],
       "family_id": "fishing",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": false
     },
@@ -8020,15 +8013,14 @@
       "name": "FishingGearBuyPlan",
       "kind": "type-alias",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": null,
+      "source_module": "api/acquisition/ToolAcquire.js",
       "runtime": false,
       "alias_target": "Extract<ToolAcquirePlan, {\n    kind: 'buy';\n}>",
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
+        "api/acquisition/ToolAcquire.js"
       ],
       "nav_consuming": false
     },
@@ -8562,7 +8554,7 @@
       "name": "FishingLocation",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingLocations.js",
+      "source_module": null,
       "runtime": false,
       "signatures": [],
       "members": [
@@ -8597,46 +8589,40 @@
         "GatheringLocation"
       ],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "FISHING_LOCATIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "FishingLocation[]",
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "FISHING_LOCATION_OPTIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "string[]",
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "resolveFishingLocation",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8647,16 +8633,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "MiningLocation",
       "kind": "type-alias",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": false,
       "alias_target": "GatheringLocation & {\n    recommendedCombat?: number;\n}",
       "signatures": [],
@@ -8676,61 +8660,53 @@
         }
       ],
       "family_id": "mining",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "MINING_LOCATIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "mining",
       "declaration_type": "MiningLocation[]",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "MINING_LOCATION_OPTIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "mining",
       "declaration_type": "string[]",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "MINING_LOCATION_OPTION_LABELS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "mining",
       "declaration_type": "Record<string, string>",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "miningLocationLabel",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8741,16 +8717,14 @@
       ],
       "members": [],
       "family_id": "mining",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "resolveMiningLocation",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/miningLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8761,61 +8735,53 @@
       ],
       "members": [],
       "family_id": "mining",
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "WoodcuttingLocation",
       "kind": "type-alias",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": false,
       "alias_target": "GatheringLocation",
       "signatures": [],
       "members": [],
       "family_id": "woodcutting",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "WOODCUTTING_LOCATIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "woodcutting",
       "declaration_type": "WoodcuttingLocation[]",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "WOODCUTTING_LOCATION_OPTIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "woodcutting",
       "declaration_type": "string[]",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "resolveWoodcuttingLocation",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8826,46 +8792,40 @@
       ],
       "members": [],
       "family_id": "woodcutting",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "ENT_NPC_IDS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "woodcutting",
       "declaration_type": "Set<number>",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "ENT_LIFE_TICKS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "woodcutting",
       "declaration_type": "number",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "isEntNpcId",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8876,16 +8836,14 @@
       ],
       "members": [],
       "family_id": "woodcutting",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "entNpcOnTile",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/woodcuttingLocations.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -8896,16 +8854,14 @@
       ],
       "members": [],
       "family_id": "woodcutting",
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "FishingGearPiece",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": false,
       "signatures": [],
       "members": [
@@ -8951,16 +8907,14 @@
       ],
       "bases": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "FishingMethod",
       "kind": "interface",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": false,
       "signatures": [],
       "members": [
@@ -9019,23 +8973,21 @@
       ],
       "bases": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "WHIRLPOOL_IDS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": "shim/fishing_gear.js",
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "Set<number>",
       "source_modules": [
-        "data/fishingMethods.js"
+        "shim/fishing_gear.js"
       ],
       "nav_consuming": false
     },
@@ -9043,52 +8995,46 @@
       "name": "FISHING_METHODS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "FishingMethod[]",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "FISHING_METHOD_OPTIONS",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "string[]",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "ALL_FISHING_GEAR_NAMES",
       "kind": "value",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [],
       "members": [],
       "family_id": "fishing",
       "declaration_type": "string[]",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "resolveFishMethod",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9099,16 +9045,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "gearKeepNames",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9119,16 +9063,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "hasFishingGear",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9139,16 +9081,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "missingFishingGear",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9159,16 +9099,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "gearLabel",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9179,16 +9117,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "fishingRestockPlan",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9199,16 +9135,14 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
       "name": "spotMatchesMethod",
       "kind": "function",
       "section": "world catalogs (data tables and pure helpers)",
-      "source_module": "data/fishingMethods.js",
+      "source_module": null,
       "runtime": true,
       "signatures": [
         {
@@ -9219,9 +9153,7 @@
       ],
       "members": [],
       "family_id": "fishing",
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
+      "source_modules": [],
       "nav_consuming": false
     },
     {
@@ -10966,344 +10898,6 @@
       "mapping_kind": "re-export"
     },
     {
-      "public_name": "ENT_NPC_IDS",
-      "source_name": "ENT_NPC_IDS",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "ENT_LIFE_TICKS",
-      "source_name": "ENT_LIFE_TICKS",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "isEntNpcId",
-      "source_name": "isEntNpcId",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "entNpcOnTile",
-      "source_name": "entNpcOnTile",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "WOODCUTTING_LOCATIONS",
-      "source_name": "WOODCUTTING_LOCATIONS",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "WOODCUTTING_LOCATION_OPTIONS",
-      "source_name": "WOODCUTTING_LOCATION_OPTIONS",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "resolveWoodcuttingLocation",
-      "source_name": "resolveWoodcuttingLocation",
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
-      "shim": "data/woodcutting_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/woodcuttingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "MINING_LOCATIONS",
-      "source_name": "MINING_LOCATIONS",
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
-      "shim": "data/mining_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "MINING_LOCATION_OPTIONS",
-      "source_name": "MINING_LOCATION_OPTIONS",
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
-      "shim": "data/mining_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "MINING_LOCATION_OPTION_LABELS",
-      "source_name": "MINING_LOCATION_OPTION_LABELS",
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
-      "shim": "data/mining_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "miningLocationLabel",
-      "source_name": "miningLocationLabel",
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
-      "shim": "data/mining_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "resolveMiningLocation",
-      "source_name": "resolveMiningLocation",
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
-      "shim": "data/mining_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/miningLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "FISHING_LOCATIONS",
-      "source_name": "FISHING_LOCATIONS",
-      "module": "data/fishingLocations.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "FISHING_LOCATION_OPTIONS",
-      "source_name": "FISHING_LOCATION_OPTIONS",
-      "module": "data/fishingLocations.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "resolveFishingLocation",
-      "source_name": "resolveFishingLocation",
-      "module": "data/fishingLocations.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_locations.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingLocations.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "WHIRLPOOL_IDS",
-      "source_name": "WHIRLPOOL_IDS",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "FISHING_METHODS",
-      "source_name": "FISHING_METHODS",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "FISHING_METHOD_OPTIONS",
-      "source_name": "FISHING_METHOD_OPTIONS",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "ALL_FISHING_GEAR_NAMES",
-      "source_name": "ALL_FISHING_GEAR_NAMES",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "resolveFishMethod",
-      "source_name": "resolveFishMethod",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "gearKeepNames",
-      "source_name": "gearKeepNames",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "hasFishingGear",
-      "source_name": "hasFishingGear",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "missingFishingGear",
-      "source_name": "missingFishingGear",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "gearLabel",
-      "source_name": "gearLabel",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "fishingRestockPlan",
-      "source_name": "fishingRestockPlan",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "spotMatchesMethod",
-      "source_name": "spotMatchesMethod",
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "shim": "data/fishing_methods.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "data/fishingMethods.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
       "public_name": "FISHING_SHOP_COSTS",
       "source_name": "FISHING_SHOP_COSTS",
       "module": "shim/fishing_gear.js",
@@ -11330,12 +10924,12 @@
       "mapping_kind": "re-export"
     },
     {
-      "public_name": "fishingVendorFor",
-      "source_name": "fishingVendorFor",
+      "public_name": "GERRANT_VENDOR",
+      "source_name": "GERRANT_VENDOR",
       "module": "shim/fishing_gear.js",
-      "family_id": "fishing",
+      "family_id": "acquisition",
       "shim": "fishing_gear.js",
-      "nav_consuming": false,
+      "nav_consuming": true,
       "source_modules": [
         "shim/fishing_gear.js"
       ],
@@ -11343,12 +10937,12 @@
       "mapping_kind": "re-export"
     },
     {
-      "public_name": "fishingShopCost",
-      "source_name": "fishingShopCost",
+      "public_name": "HARRY_VENDOR",
+      "source_name": "HARRY_VENDOR",
       "module": "shim/fishing_gear.js",
-      "family_id": "fishing",
+      "family_id": "acquisition",
       "shim": "fishing_gear.js",
-      "nav_consuming": false,
+      "nav_consuming": true,
       "source_modules": [
         "shim/fishing_gear.js"
       ],
@@ -11356,47 +10950,8 @@
       "mapping_kind": "re-export"
     },
     {
-      "public_name": "isFishingBaitPiece",
-      "source_name": "isFishingBaitPiece",
-      "module": "shim/fishing_gear.js",
-      "family_id": "fishing",
-      "shim": "fishing_gear.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "shim/fishing_gear.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "withBaitTarget",
-      "source_name": "withBaitTarget",
-      "module": "shim/fishing_gear.js",
-      "family_id": "fishing",
-      "shim": "fishing_gear.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "shim/fishing_gear.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "planFishingGearBuys",
-      "source_name": "planFishingGearBuys",
-      "module": "shim/fishing_gear.js",
-      "family_id": "fishing",
-      "shim": "fishing_gear.js",
-      "nav_consuming": false,
-      "source_modules": [
-        "shim/fishing_gear.js"
-      ],
-      "is_alias": false,
-      "mapping_kind": "re-export"
-    },
-    {
-      "public_name": "planFishingGearAcquire",
-      "source_name": "planFishingGearAcquire",
+      "public_name": "WHIRLPOOL_IDS",
+      "source_name": "WHIRLPOOL_IDS",
       "module": "shim/fishing_gear.js",
       "family_id": "fishing",
       "shim": "fishing_gear.js",
@@ -11434,8 +10989,86 @@
       "mapping_kind": "re-export"
     },
     {
+      "public_name": "fishingShopCost",
+      "source_name": "fishingShopCost",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
+      "public_name": "fishingVendorFor",
+      "source_name": "fishingVendorFor",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
+      "public_name": "isFishingBaitPiece",
+      "source_name": "isFishingBaitPiece",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
+      "public_name": "planFishingGearAcquire",
+      "source_name": "planFishingGearAcquire",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
+      "public_name": "planFishingGearBuys",
+      "source_name": "planFishingGearBuys",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
       "public_name": "shopableMissingFishingGear",
       "source_name": "shopableMissingFishingGear",
+      "module": "shim/fishing_gear.js",
+      "family_id": "fishing",
+      "shim": "fishing_gear.js",
+      "nav_consuming": false,
+      "source_modules": [
+        "shim/fishing_gear.js"
+      ],
+      "is_alias": false,
+      "mapping_kind": "re-export"
+    },
+    {
+      "public_name": "withBaitTarget",
+      "source_name": "withBaitTarget",
       "module": "shim/fishing_gear.js",
       "family_id": "fishing",
       "shim": "fishing_gear.js",
@@ -11720,6 +11353,17 @@
       "mapping_kind": "re-export"
     },
     {
+      "public_name": "ALL_FISHING_GEAR_NAMES",
+      "source_name": "ALL_FISHING_GEAR_NAMES",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
       "public_name": "AXE_BAR_FOR",
       "source_name": "AXE_BAR_FOR",
       "module": null,
@@ -11810,6 +11454,72 @@
       "mapping_kind": "direct-value"
     },
     {
+      "public_name": "ENT_LIFE_TICKS",
+      "source_name": "ENT_LIFE_TICKS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "ENT_NPC_IDS",
+      "source_name": "ENT_NPC_IDS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "FISHING_LOCATIONS",
+      "source_name": "FISHING_LOCATIONS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "FISHING_LOCATION_OPTIONS",
+      "source_name": "FISHING_LOCATION_OPTIONS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "FISHING_METHODS",
+      "source_name": "FISHING_METHODS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "FISHING_METHOD_OPTIONS",
+      "source_name": "FISHING_METHOD_OPTIONS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
       "public_name": "FORGETFUL_BANK_ODDS",
       "source_name": "FORGETFUL_BANK_ODDS",
       "module": null,
@@ -11836,30 +11546,35 @@
       "mapping_kind": "direct-value"
     },
     {
-      "public_name": "GERRANT_VENDOR",
-      "source_name": "GERRANT_VENDOR",
+      "public_name": "MINING_LOCATIONS",
+      "source_name": "MINING_LOCATIONS",
       "module": null,
       "shim": null,
-      "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
-      ],
-      "family_id": "acquisition",
-      "nav_consuming": true,
+      "source_modules": [],
+      "family_id": "mining",
+      "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-value"
     },
     {
-      "public_name": "HARRY_VENDOR",
-      "source_name": "HARRY_VENDOR",
+      "public_name": "MINING_LOCATION_OPTIONS",
+      "source_name": "MINING_LOCATION_OPTIONS",
       "module": null,
       "shim": null,
-      "source_modules": [
-        "api/acquisition/ToolAcquire.js",
-        "shim/fishing_gear.js"
-      ],
-      "family_id": "acquisition",
-      "nav_consuming": true,
+      "source_modules": [],
+      "family_id": "mining",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "MINING_LOCATION_OPTION_LABELS",
+      "source_name": "MINING_LOCATION_OPTION_LABELS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "mining",
+      "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-value"
     },
@@ -11938,6 +11653,28 @@
       ],
       "family_id": "acquisition",
       "nav_consuming": true,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "WOODCUTTING_LOCATIONS",
+      "source_name": "WOODCUTTING_LOCATIONS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "WOODCUTTING_LOCATION_OPTIONS",
+      "source_name": "WOODCUTTING_LOCATION_OPTIONS",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-value"
     },
@@ -12044,6 +11781,17 @@
       "mapping_kind": "direct-function"
     },
     {
+      "public_name": "entNpcOnTile",
+      "source_name": "entNpcOnTile",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
       "public_name": "events",
       "source_name": "events",
       "module": null,
@@ -12053,6 +11801,39 @@
       "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-value"
+    },
+    {
+      "public_name": "fishingRestockPlan",
+      "source_name": "fishingRestockPlan",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "gearKeepNames",
+      "source_name": "gearKeepNames",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "gearLabel",
+      "source_name": "gearLabel",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
     },
     {
       "public_name": "hasAll",
@@ -12066,6 +11847,17 @@
       "mapping_kind": "direct-function"
     },
     {
+      "public_name": "hasFishingGear",
+      "source_name": "hasFishingGear",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
       "public_name": "held",
       "source_name": "held",
       "module": null,
@@ -12073,6 +11865,39 @@
       "source_modules": [],
       "family_id": "acquisition",
       "nav_consuming": true,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "isEntNpcId",
+      "source_name": "isEntNpcId",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "miningLocationLabel",
+      "source_name": "miningLocationLabel",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "mining",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "missingFishingGear",
+      "source_name": "missingFishingGear",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-function"
     },
@@ -12151,6 +11976,61 @@
       ],
       "family_id": "acquisition",
       "nav_consuming": true,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "resolveFishMethod",
+      "source_name": "resolveFishMethod",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "resolveFishingLocation",
+      "source_name": "resolveFishingLocation",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "resolveMiningLocation",
+      "source_name": "resolveMiningLocation",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "mining",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "resolveWoodcuttingLocation",
+      "source_name": "resolveWoodcuttingLocation",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "woodcutting",
+      "nav_consuming": false,
+      "is_alias": false,
+      "mapping_kind": "direct-function"
+    },
+    {
+      "public_name": "spotMatchesMethod",
+      "source_name": "spotMatchesMethod",
+      "module": null,
+      "shim": null,
+      "source_modules": [],
+      "family_id": "fishing",
+      "nav_consuming": false,
       "is_alias": false,
       "mapping_kind": "direct-function"
     },
@@ -12294,11 +12174,6 @@
     },
     {
       "module": "api/bank/bankOps.js",
-      "family_id": "bank",
-      "nav_consuming": true
-    },
-    {
-      "module": "api/bank/bankQuestJunk.js",
       "family_id": "bank",
       "nav_consuming": true
     },
@@ -12753,11 +12628,6 @@
       "nav_consuming": false
     },
     {
-      "module": "data/cookingRanges.js",
-      "family_id": "cooking",
-      "nav_consuming": false
-    },
-    {
       "module": "data/cookLocations.js",
       "family_id": "cooking",
       "nav_consuming": false
@@ -12778,16 +12648,6 @@
       "nav_consuming": false
     },
     {
-      "module": "data/fishingLocations.js",
-      "family_id": "fishing",
-      "nav_consuming": false
-    },
-    {
-      "module": "data/fishingMethods.js",
-      "family_id": "fishing",
-      "nav_consuming": false
-    },
-    {
       "module": "data/gatheringLocations.js",
       "family_id": "gathering",
       "nav_consuming": false
@@ -12805,11 +12665,6 @@
     {
       "module": "data/itemdb.js",
       "family_id": "catalog-data",
-      "nav_consuming": false
-    },
-    {
-      "module": "data/miningLocations.js",
-      "family_id": "mining",
       "nav_consuming": false
     },
     {
@@ -12850,11 +12705,6 @@
     {
       "module": "data/tannedLeather.js",
       "family_id": "catalog-data",
-      "nav_consuming": false
-    },
-    {
-      "module": "data/woodcuttingLocations.js",
-      "family_id": "woodcutting",
       "nav_consuming": false
     },
     {
@@ -13897,9 +13747,9 @@
       "id": "native-fishing-gear-types",
       "module": "shim/fishing_gear.js",
       "selector": "$module",
-      "reason": "The fishing members of ToolAcquire.ts are served by this fishing-owned native adapter until the acquisition family serves that module; the declarations preserve the pinned ToolAcquire.ts signatures and caller-object identity.",
+      "reason": "The fishing_gear.js shim serves the five content-derived fishing facts (shop costs, Gerrant-only list, whirlpool ids, price lookup, bait rule), the two gear vendors over the api::fishing_gear statics, and the frozen vendor-selection and buy-plan family in Rust (`script::fishing_gear`) over those facts and the caller's own world callbacks. The acquisition surface re-exports these members; they do not resolve from the user's --catalog tree.",
       "runtime": "crates/script-js/src/shim/fishing_gear.js:1",
-      "declaration": "import Tile from '../geometry/Tile.js'; import type { FishingGearPiece, FishingMethod } from '../data/fishingMethods.js'; export interface ToolVendor { keeper: string; stand: Tile; bankStand: Tile; hopFrom?: Tile; hopLoc?: string; hopAction?: string; } export type ToolAcquirePlan = { kind: 'repair'; brokenName: string; label: 'pickaxe' | 'axe'; vendor: ToolVendor; prefer: string[]; } | { kind: 'buy'; name: string; cost: number; qty: number; vendor: ToolVendor; equip: boolean; reason: string; } | { kind: 'smith'; name: string; bar: string; smithLevel: number; vendorBank: Tile; anvilStand: Tile; equip: boolean; reason: string; }; export interface AcquireWorld { skillLevel: (skill: string) => number; heldCount: (name: string) => number; invCount: (name: string) => number; bankCount: (name: string) => number; worn: (name: string) => boolean; } export interface FishingVendorNear { x: number; z: number; } export interface PlanFishingGearOpts { near?: FishingVendorNear | null; baitQty?: number; } export type FishingGearBuyPlan = Extract<ToolAcquirePlan, { kind: 'buy'; }>; export const GERRANT_ONLY_FISHING: ReadonlySet<string>; export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>; export const GERRANT_VENDOR: ToolVendor; export const HARRY_VENDOR: ToolVendor; export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor; export function fishingShopCost(name: string): number | null; export function isFishingBaitPiece(g: Pick<FishingGearPiece, 'name' | 'restock'>): boolean; export function withBaitTarget(method: Pick<FishingMethod, 'gear'>, baitQty: number): { gear: FishingGearPiece[]; }; export function planFishingGearBuys(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; export function planFishingGearAcquire(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null; export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, 'cost'>[]): number; export function fishingGearShopCart(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; export function shopableMissingFishingGear(gear: readonly FishingGearPiece[], count: (name: string) => number): string[];",
+      "declaration": "import type { AcquireWorld, FishingGearBuyPlan, FishingVendorNear, PlanFishingGearOpts, ToolAcquirePlan, ToolVendor } from '../api/acquisition/ToolAcquire.js'; export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>; export const GERRANT_ONLY_FISHING: ReadonlySet<string>; export const WHIRLPOOL_IDS: Set<number>; export const GERRANT_VENDOR: ToolVendor; export const HARRY_VENDOR: ToolVendor; export function fishingShopCost(name: string): number | null; export function isFishingBaitPiece(g: { name: string; restock: number }): boolean; export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor; export function withBaitTarget(method: { gear: { name: string; min: number; restock: number }[] }, baitQty: number): { gear: { name: string; min: number; restock: number }[] }; export function planFishingGearBuys(method: { gear: { name: string; min: number; restock: number }[] }, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; export function planFishingGearAcquire(method: { gear: { name: string; min: number; restock: number }[] }, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null; export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, 'cost'>[]): number; export function fishingGearShopCart(method: { gear: { name: string; min: number; restock: number }[] }, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; export function shopableMissingFishingGear(gear: readonly { name: string; min: number; restock: number }[], count: (name: string) => number): string[];",
       "family_id": "fishing",
       "nav_consuming": false
     },
@@ -14146,16 +13996,6 @@
       "nav_consuming": false
     },
     {
-      "id": "catalog-three-tick-fly-gear",
-      "module": "data/fishingMethods.js",
-      "selector": "$add",
-      "reason": "Fly-fishing cards import the native knife and log gear rows.",
-      "runtime": "crates/script-js/src/shim/data/fishing_methods.js:13",
-      "declaration": "export const THREE_TICK_FLY_GEAR: FishingGearPiece[]; export function withThreeTickFlyGear(method: Pick<FishingMethod, 'gear'>): FishingGearPiece[];",
-      "family_id": "fishing",
-      "nav_consuming": false
-    },
-    {
       "id": "catalog-potion-herbs",
       "module": "data/herbs.js",
       "selector": "$add",
@@ -14261,7 +14101,7 @@
       "id": "catalog-tool-acquire",
       "module": "api/acquisition/ToolAcquire.js",
       "selector": "$module",
-      "reason": "Gathering cards plan, fund and walk tool trips through native vendor tables, planners that call the caller's own world callbacks, and one trapdoor-aware vendor walk; the fishing members are the fishing catalog's.",
+      "reason": "Gathering cards plan, fund and walk tool trips through native vendor tables, planners that call the caller's own world callbacks, and one trapdoor-aware vendor walk; the fishing members are re-exported from the fishing_gear shim, which serves them from content-derived facts and the Rust plan family (`script::fishing_gear`).",
       "runtime": "crates/script-js/src/shim/tool_acquire.js:32",
       "declaration": "import type Tile from '../../geometry/Tile.js'; import type { FishingGearPiece, FishingMethod } from '../../data/fishingMethods.js'; import type { ToolReq, ToolTier } from './Tools.js'; export { BROKEN_PICKAXE } from '../../data/miningRocks.js'; export { HAMMER } from './Tools.js'; /** Coins stack name in inventory/bank. */ export const COINS = \"Coins\"; /** Broken axe used by some private builds; repair it at Bob's before buying another. */ export const BROKEN_AXE = \"Broken axe\"; export type ToolAcquireMode = 'off' | 'on'; export function parseToolAcquireMode(raw: string | boolean | undefined | null): ToolAcquireMode; export const TOOL_ACQUIRE_OPTIONS: readonly [\"Off\", \"Buy / repair\"]; /** Shared settings fragment for Miner / Woodcutter / Fisher. */ export const TOOL_ACQUIRE_SETTING: { type: 'string'; default: string; options: (\"Off\" | \"Buy / repair\")[]; label: string; group: string; help: string; }; /** One-in-N chance to wander after closing a bank, then reopen it. Disabled by default. */ export const FORGETFUL_BANK_ODDS = 100; export const FORGETFUL_BANK_SETTING: { type: 'boolean'; default: boolean; label: string; group: string; help: string; }; export interface ToolVendor { keeper: string; stand: Tile; bankStand: Tile; /** Optional surface hop before underground walk (Nurmof). */ hopFrom?: Tile; hopLoc?: string; hopAction?: string; } export interface ShopOffer { name: string; cost: number; vendor: ToolVendor; } /** Bob, Lumbridge axes (bronze to steel) + bronze pick. */ export const BOB_VENDOR: ToolVendor; /** Nurmof, dwarven mine pickaxes (bronze to rune). */ export const NURMOF_VENDOR: ToolVendor; /** Gerrant, Port Sarim fishing (feathers, fly rod, bait, tools). */ export const GERRANT_VENDOR: ToolVendor; /** Harry, Catherby fishing (bait, tools, big net; no feathers/fly rod). */ export const HARRY_VENDOR: ToolVendor; /** Items only Gerrant stocks (Harry has no fly rod / feathers). */ export const GERRANT_ONLY_FISHING: ReadonlySet<string>; /** Varrock West anvil for mith+ axes. */ export const VARROCK_ANVIL_STAND: Tile; export const VARROCK_ANVIL_BANK: Tile; /** Shop list prices (from shopdb baselines). */ export const PICKAXE_SHOP_COSTS: Readonly<Record<string, number>>; export const AXE_SHOP_COSTS: Readonly<Record<string, number>>; export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>; /** Smithing level required to make each axe on an anvil. */ export const AXE_SMITH_LEVEL: Readonly<Record<string, number>>; export const AXE_BAR_FOR: Readonly<Record<string, string>>; export type ToolAcquirePlan = { kind: 'repair'; brokenName: string; label: 'pickaxe' | 'axe'; vendor: ToolVendor; prefer: string[]; } | { kind: 'buy'; name: string; cost: number; qty: number; vendor: ToolVendor; equip: boolean; reason: string; } | { kind: 'smith'; name: string; bar: string; smithLevel: number; vendorBank: Tile; anvilStand: Tile; equip: boolean; reason: string; }; export interface AcquireWorld { skillLevel: (skill: string) => number; /** Inv + worn count. */ heldCount: (name: string) => number; invCount: (name: string) => number; bankCount: (name: string) => number; worn: (name: string) => boolean; } /** Best tier the player can use that they already own (held or bank). */ export function bestOwnedTier(level: number, tiers: readonly ToolTier[], count: (name: string) => number): string | null; export function pickaxeShopOffers(): ShopOffer[]; export function axeShopOffers(): ShopOffer[]; /** Best usable, affordable shop offer above `owned` (any usable tier when owned is null). Tiers are best-first. */ export function bestAffordableShopTier(level: number, tiers: readonly ToolTier[], offers: readonly ShopOffer[], coins: number, owned: string | null): ShopOffer | null; /** Best axe smithable from a bar already in bank/inv (mith+ or when Bob is dry). */ export function bestSmithableAxe(woodcuttingLevel: number, smithingLevel: number, owned: string | null, barCount: (barName: string) => number, hasHammer: boolean): { name: string; bar: string; smithLevel: number; } | null; export function planBrokenToolRepair(heldOrWorn: (name: string) => boolean): Extract<ToolAcquirePlan, { kind: 'repair'; }> | null; /** Plan a pickaxe buy/repair when missing or when a better Nurmof tier is affordable. */ export function planPickaxeAcquire(w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; /** Plan an axe buy/smith when missing or when a better tier is available. Bob covers bronze to steel; mith+ uses bank bars + hammer at the Varrock anvil. */ export function planAxeAcquire(w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; export interface FishingVendorNear { x: number; z: number; } /** Preferred fishing vendor for a gear piece. */ export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor; export function fishingShopCost(name: string): number | null; /** True when the gear piece is a bait/feather stack (restock target applies). */ export function isFishingBaitPiece(g: Pick<FishingGearPiece, 'name' | 'restock'>): boolean; /** Apply the script's bait/feather target qty to the method's bait pieces; tools are untouched. */ export function withBaitTarget(method: Pick<FishingMethod, 'gear'>, baitQty: number): { gear: FishingGearPiece[]; }; export interface PlanFishingGearOpts { /** Player / spot tile, picks Harry vs Gerrant by proximity. */ near?: FishingVendorNear | null; /** Buy/restock target for bait & feathers when the method needs them. */ baitQty?: number; } export type FishingGearBuyPlan = Extract<ToolAcquirePlan, { kind: 'buy'; }>; /** Plan buys for every missing fishing gear piece that is buyable and affordable. */ export function planFishingGearBuys(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; /** First unmet buyable piece (compat / single-item callers). Prefer {@link fishingGearShopCart} so rod+feathers share one shop visit. */ export function planFishingGearAcquire(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null; /** Sum of list prices for a multi-buy cart. */ export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, 'cost'>[]): number; /** All affordable missing pieces at the first piece's vendor (same keeper). Fly rod + feathers make one Gerrant cart, so no banking between buys. */ export function fishingGearShopCart(method: Pick<FishingMethod, 'gear'>, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[]; /** Plan a tool acquire for GatheringBot tiered reqs (pick/axe); exact reqs like tinderbox are skipped. `opts.upgrade` false = only when no usable tool is owned. */ export function planGatherToolAcquire(reqs: readonly ToolReq[], w: AcquireWorld, opts: { upgrade: boolean; }): ToolAcquirePlan | null; /** Coins to withdraw so inv holds at least `need` (already counting inv coins). */ export function coinsToWithdraw(need: number, invCoins: number): number; /** True when bank+inv can cover the plan's coin cost (smith = 0). */ export function canFundPlan(plan: ToolAcquirePlan, invCoins: number, bankCoins: number): boolean; /** Gear names to keep when depositing before a shop/repair trip. */ export function acquireKeepNames(plan: ToolAcquirePlan, extra?: readonly string[]): string[]; /** Missing fishing pieces that have a known shop price (for labels). */ export function shopableMissingFishingGear(gear: readonly FishingGearPiece[], count: (name: string) => number): string[]; export function walkToToolVendor(vendor: ToolVendor, log?: (m: string) => void): Promise<boolean>;",
       "family_id": "acquisition",
@@ -23500,6 +23340,15 @@
       "reason": "The exported value throws when accessed through notImplValue."
     },
     {
+      "family_id": "fishing",
+      "member": "ALL_FISHING_GEAR_NAMES",
+      "selector": "ALL_FISHING_GEAR_NAMES",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
       "family_id": "acquisition",
       "member": "AXE_BAR_FOR",
       "selector": "AXE_BAR_FOR",
@@ -23572,6 +23421,60 @@
       "reason": "The current compatibility name map unconditionally refuses this declared member."
     },
     {
+      "family_id": "woodcutting",
+      "member": "ENT_LIFE_TICKS",
+      "selector": "ENT_LIFE_TICKS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "woodcutting",
+      "member": "ENT_NPC_IDS",
+      "selector": "ENT_NPC_IDS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "FISHING_LOCATIONS",
+      "selector": "FISHING_LOCATIONS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "FISHING_LOCATION_OPTIONS",
+      "selector": "FISHING_LOCATION_OPTIONS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "FISHING_METHODS",
+      "selector": "FISHING_METHODS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "FISHING_METHOD_OPTIONS",
+      "selector": "FISHING_METHOD_OPTIONS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
       "family_id": "acquisition",
       "member": "FORGETFUL_BANK_ODDS",
       "selector": "FORGETFUL_BANK_ODDS",
@@ -23590,18 +23493,27 @@
       "reason": "The current compatibility name map unconditionally refuses this declared member."
     },
     {
-      "family_id": "acquisition",
-      "member": "GERRANT_VENDOR",
-      "selector": "GERRANT_VENDOR",
+      "family_id": "mining",
+      "member": "MINING_LOCATIONS",
+      "selector": "MINING_LOCATIONS",
       "module": null,
       "state": "not-impl",
       "source": "declared_surface.js",
       "reason": "The current compatibility name map unconditionally refuses this declared member."
     },
     {
-      "family_id": "acquisition",
-      "member": "HARRY_VENDOR",
-      "selector": "HARRY_VENDOR",
+      "family_id": "mining",
+      "member": "MINING_LOCATION_OPTIONS",
+      "selector": "MINING_LOCATION_OPTIONS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "mining",
+      "member": "MINING_LOCATION_OPTION_LABELS",
+      "selector": "MINING_LOCATION_OPTION_LABELS",
       "module": null,
       "state": "not-impl",
       "source": "declared_surface.js",
@@ -23656,6 +23568,24 @@
       "family_id": "acquisition",
       "member": "VARROCK_ANVIL_STAND",
       "selector": "VARROCK_ANVIL_STAND",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "woodcutting",
+      "member": "WOODCUTTING_LOCATIONS",
+      "selector": "WOODCUTTING_LOCATIONS",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "woodcutting",
+      "member": "WOODCUTTING_LOCATION_OPTIONS",
+      "selector": "WOODCUTTING_LOCATION_OPTIONS",
       "module": null,
       "state": "not-impl",
       "source": "declared_surface.js",
@@ -23725,6 +23655,42 @@
       "reason": "The current compatibility name map unconditionally refuses this declared member."
     },
     {
+      "family_id": "woodcutting",
+      "member": "entNpcOnTile",
+      "selector": "entNpcOnTile",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "fishingRestockPlan",
+      "selector": "fishingRestockPlan",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "gearKeepNames",
+      "selector": "gearKeepNames",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "gearLabel",
+      "selector": "gearLabel",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
       "family_id": "acquisition",
       "member": "hasAll",
       "selector": "hasAll",
@@ -23734,9 +23700,45 @@
       "reason": "The current compatibility name map unconditionally refuses this declared member."
     },
     {
+      "family_id": "fishing",
+      "member": "hasFishingGear",
+      "selector": "hasFishingGear",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
       "family_id": "acquisition",
       "member": "held",
       "selector": "held",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "woodcutting",
+      "member": "isEntNpcId",
+      "selector": "isEntNpcId",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "mining",
+      "member": "miningLocationLabel",
+      "selector": "miningLocationLabel",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "missingFishingGear",
+      "selector": "missingFishingGear",
       "module": null,
       "state": "not-impl",
       "source": "declared_surface.js",
@@ -23795,6 +23797,51 @@
       "state": "not-impl",
       "source": "declared_surface.js",
       "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "resolveFishMethod",
+      "selector": "resolveFishMethod",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "resolveFishingLocation",
+      "selector": "resolveFishingLocation",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "mining",
+      "member": "resolveMiningLocation",
+      "selector": "resolveMiningLocation",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "woodcutting",
+      "member": "resolveWoodcuttingLocation",
+      "selector": "resolveWoodcuttingLocation",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
+    },
+    {
+      "family_id": "fishing",
+      "member": "spotMatchesMethod",
+      "selector": "spotMatchesMethod",
+      "module": null,
+      "state": "not-impl",
+      "source": "declared_surface.js",
+      "reason": "The current compatibility name map unconditionally refuses this declared member."
     }
   ],
   "active_families": [
@@ -23820,7 +23867,7 @@
       "type_aliases": 5,
       "name_aliases": 0,
       "callbacks": 0,
-      "not_impl_debt": 33
+      "not_impl_debt": 31
     },
     {
       "family_id": "bank",
@@ -24036,7 +24083,7 @@
       "type_aliases": 1,
       "name_aliases": 0,
       "callbacks": 0,
-      "not_impl_debt": 0
+      "not_impl_debt": 13
     },
     {
       "family_id": "game-state",
@@ -24144,7 +24191,7 @@
       "type_aliases": 1,
       "name_aliases": 0,
       "callbacks": 0,
-      "not_impl_debt": 0
+      "not_impl_debt": 5
     },
     {
       "family_id": "paint",
@@ -24300,7 +24347,7 @@
       "type_aliases": 1,
       "name_aliases": 0,
       "callbacks": 0,
-      "not_impl_debt": 0
+      "not_impl_debt": 7
     },
     {
       "family_id": "world-primitives",

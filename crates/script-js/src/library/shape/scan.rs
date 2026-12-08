@@ -1,6 +1,6 @@
 //! Import-specifier scans over a bot source.
 
-use super::specifiers::is_scripts_sibling_specifier;
+use super::specifiers::{is_curated_data_specifier, is_scripts_sibling_specifier};
 
 /// Scan `source` for same-folder `./Name.js` import specifiers (quoted).
 pub fn scan_same_folder_js_imports(source: &str) -> Vec<String> {
@@ -65,9 +65,19 @@ pub fn scan_scripts_sibling_js_imports(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// Same-folder imports, then scripts-sibling imports, in that order.
+pub fn scan_curated_data_js_imports(source: &str) -> Vec<String> {
+    scan_import_specifiers(source)
+        .into_iter()
+        .filter(|s| is_curated_data_specifier(s))
+        .collect()
+}
+
+/// Same-folder imports, then scripts-sibling imports, then curated data-table
+/// imports, in that order. The curated imports resolve from the catalog tree;
+/// the rest resolve against the card's own folder.
 pub(super) fn sibling_js_imports(source: &str) -> Vec<String> {
     let mut imports = scan_same_folder_js_imports(source);
     imports.extend(scan_scripts_sibling_js_imports(source));
+    imports.extend(scan_curated_data_js_imports(source));
     imports
 }

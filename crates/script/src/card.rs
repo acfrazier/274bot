@@ -249,10 +249,10 @@ static BANK_OPTION_TABLES: LazyLock<Result<BankOptionTables, api::selected::Fact
 
 static COOK_OPTION_TABLE: LazyLock<Result<Vec<String>, api::selected::FactError>> =
     LazyLock::new(|| {
-        let camps = api::cook_locations::cook_camps()?;
-        let mut options = Vec::with_capacity(camps.len() + 2);
+        let banks = api::named_banks::bank_catalog()?;
+        let mut options = Vec::with_capacity(banks.len() + 2);
         options.push("Auto".to_owned());
-        options.extend(camps.iter().map(|camp| camp.bank.to_owned()));
+        options.extend(banks.iter().map(|bank| bank.name.to_owned()));
         options.push("Custom".to_owned());
         Ok(options)
     });
@@ -280,3 +280,7 @@ pub fn catalog_option_table(
             .map(|options| options.as_slice())),
     }
 }
+
+#[cfg(test)]
+#[path = "card_tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseRows, parsePack, integer, parseParamDefinitions, parseMapsquarePath, jm2SectionName, parseJm2LocPlacements, worldFromMapsquare, requireGatherText, placementMapFiles } from './extractors/common.ts';
+import { parseRows, parsePack, integer, parseParamDefinitions, parseMapsquarePath, jm2SectionName, parseJm2LinkBelow, parseJm2LocPlacements, worldFromMapsquare, requireGatherText, placementMapFiles, requireEnvPath } from './extractors/common.ts';
 import { extractGatheringFamily, compareCodepoint, gatherResources, gatherSites, hiddenSitesBytes, hiddenSitesRecord, HIDDEN_SITES_FILE, miningHazards, type GatherSiteWire, type HiddenSitesRecord, type MethodWire } from './extractors/gathering.ts';
 import { extractQuestIdentityFacts } from './extractors/quests.ts';
 import { assertPrereqStepFacts, deriveStageJournals, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
@@ -21,8 +21,8 @@ import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
 import { extractCrossingDialogues } from './extractors/crossing-dialogues.ts';
 import { extractCombinationLocks } from './extractors/combination-locks.ts';
 import { loadServerOrderedFacts } from './extractors/server-ordered.ts';
-import { gatherCatalogFiles } from './extractors/gather-catalog.ts';
-import { requireEnvPath } from './extractors/rs2b0t-literals.ts';
+import { extractGatherCatalogFiles } from './extractors/gather-catalog.ts';
+import { extractBankCatalog } from './extractors/bank-catalog.ts';
 import { extractNpcTransformClosure, type NpcTransformClosureEvidence } from './extractors/npc-transforms.ts';
 import { parseRs2Blocks, stripComments, walkContent } from './extractors/gathering-content.ts';
 import { extractNpcBankAccesses, type NpcBankAccess } from './extractors/banks.ts';
@@ -2239,191 +2239,21 @@ type CatalogBank = {
     npcAccess?: { name: string; op: string; choose?: string };
 };
 
-type BankLiteral = string | number | BankLiteral[] | { [key: string]: BankLiteral };
-
-function catalogBank(value: BankLiteral): CatalogBank {
-    const record = (input: BankLiteral): { [key: string]: BankLiteral } => {
-        if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('bank catalog: expected object');
-        return input;
-    };
-    const string = (input: BankLiteral) => {
-        if (typeof input !== 'string') throw new Error('bank catalog: expected string');
-        return input;
-    };
-    const integer = (input: BankLiteral) => {
-        if (typeof input !== 'number' || !Number.isInteger(input)) throw new Error('bank catalog: expected integer');
-        return input;
-    };
-    const tile = (input: BankLiteral) => {
-        const row = record(input);
-        return { x: integer(row.x), z: integer(row.z), level: integer(row.level) };
-    };
-    const operation = (input: BankLiteral) => {
-        const row = record(input);
-        return { name: string(row.name), op: string(row.op) };
-    };
-    const row = record(value);
-    const bank: CatalogBank = { name: string(row.name), tile: tile(row.tile) };
-    if (row.approach !== undefined) bank.approach = tile(row.approach);
-    if (row.requires !== undefined) {
-        const req = record(row.requires);
-        bank.requires = {};
-        if (req.quest !== undefined) bank.requires.quest = string(req.quest);
-        if (req.setting !== undefined) bank.requires.setting = string(req.setting);
-        if (req.skill !== undefined) {
-            const skill = record(req.skill);
-            bank.requires.skill = { name: string(skill.name), level: integer(skill.level) };
-        }
-    }
-    if (row.access !== undefined) {
-        const access = record(row.access);
-        bank.access = operation(row.access);
-        if (access.openFirst !== undefined) bank.access.openFirst = operation(access.openFirst);
-    }
-    if (row.npcAccess !== undefined) {
-        const npc = record(row.npcAccess);
-        bank.npcAccess = operation(row.npcAccess);
-        if (npc.choose !== undefined) bank.npcAccess.choose = string(npc.choose);
-    }
-    return bank;
-}
-
-/**
- * Named top-level literals from an rs2b0t source, read from its AST:
- * strings, numbers, arrays, object literals, `new Tile(x, z, level)` and
- * references to other top-level constants. Nothing is evaluated.
- */
-async function topLevelLiteralReader(engine: string, fileName: string, source: string, label: string) {
-    // Engine path is selected per revision; a static import would bind the wrong installation.
-    const ts = await import(pathToFileURL(path.join(engine, 'node_modules/typescript/lib/typescript.js')).href);
-    const ast = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
-    const constants = new Map<string, BankAstNode>();
-    for (const statement of ast.statements) {
-        if (ts.isVariableStatement(statement)) {
-            for (const declaration of statement.declarationList.declarations) {
-                if (ts.isIdentifier(declaration.name)) constants.set(declaration.name.text, declaration.initializer);
-            }
-        }
-    }
-    function literal(node: BankAstNode | undefined): BankLiteral {
-        if (!node) throw new Error(`${label}: missing literal`);
-        if (ts.isStringLiteral(node)) return node.text;
-        if (ts.isNumericLiteral(node)) return Number(node.text);
-        if (ts.isIdentifier(node) && constants.has(node.text)) return literal(constants.get(node.text));
-        if (ts.isArrayLiteralExpression(node)) return node.elements.map(literal);
-        if (ts.isObjectLiteralExpression(node)) {
-            return Object.fromEntries(node.properties.map((property: BankAstNode) => {
-                if (!ts.isPropertyAssignment(property)) throw new Error(`${label}: nonliteral property`);
-                return [property.name.text, literal(property.initializer)];
-            }));
-        }
-        if (ts.isNewExpression(node) && node.expression.getText(ast) === 'Tile') {
-            const [x, z, level] = node.arguments.map(literal);
-            if (![x, z, level].every(value => typeof value === 'number' && Number.isInteger(value))) throw new Error(`${label}: invalid tile`);
-            return { x, z, level };
-        }
-        throw new Error(`${label}: unsupported AST ${node.getText(ast)}`);
-    }
-    return (name: string) => literal(constants.get(name));
-}
-
-/** Read the top-level literal AST, not a second curated copy or evaluated foreign module. */
-export async function extractBankCatalog(engine: string, source: string) {
-    const literal = await topLevelLiteralReader(engine, 'BankLocations.ts', source, 'bank catalog');
-    const value = literal('BANK_LOCATIONS');
-    if (!Array.isArray(value)) throw new Error('bank catalog: expected array');
-    const rows = value.map(catalogBank);
-    if (!rows.length || new Set(rows.map(row => row.name)).size !== rows.length) throw new Error('bank catalog: empty or duplicate names');
-    return rows;
-}
-
-type CookTile = { x: number; z: number; level: number };
 type CookKind = 'oven' | 'fire';
-/** A curated bank cook surface (`curatedPlan`, `data/cookLocations.ts:98-116`). */
-type CookCamp = { bank: string; stand: CookTile; approach?: CookTile; loc: CookTile; locName: string; kind: CookKind; label: string };
-export type CookCatalog = { camps: CookCamp[]; kinds: Record<string, CookKind>; maxSurfaceCheb: number; derivedArriveRadius: number; obstacles: string[] };
 
 /**
- * The cook pairing inputs, read from the local AST: the curated bank
- * surfaces (`CURATED_CAMP` → `FISH_CAMP_COOK_PLANS[camp].bank ?? .pier`,
- * `data/cookLocations.ts:92-116`, `data/cookingRanges.ts:98-181`), the
- * surface loc kinds (`tools/cooking/gen-cooksurfaces.ts` `COOK_SURFACE_KINDS`)
- * and the pairing constants (`MAX_SURFACE_CHEB`, `DERIVED_ARRIVE_RADIUS`,
- * `DEFAULT_OBSTACLES`).
+ * The cook catalog carries only the pure strategy constants (schema 2):
+ * cooking-surface placement is derived at generation time from the selected
+ * content via extractCookSurfaces, so no bank pairings, stand locs or
+ * coordinates are committed.
  */
-export async function extractCookCatalog(engine: string, sources: { cookLocations: string; cookingRanges: string; genCookSurfaces: string }): Promise<CookCatalog> {
-    const label = 'cook catalog';
-    const record = (input: BankLiteral): { [key: string]: BankLiteral } => {
-        if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error(`${label}: expected object`);
-        return input;
-    };
-    const string = (input: BankLiteral) => {
-        if (typeof input !== 'string') throw new Error(`${label}: expected string`);
-        return input;
-    };
-    const integer = (input: BankLiteral) => {
-        if (typeof input !== 'number' || !Number.isInteger(input)) throw new Error(`${label}: expected integer`);
-        return input;
-    };
-    const tile = (input: BankLiteral): CookTile => {
-        const row = record(input);
-        return { x: integer(row.x), z: integer(row.z), level: integer(row.level) };
-    };
-    const locations = await topLevelLiteralReader(engine, 'cookLocations.ts', sources.cookLocations, label);
-    const ranges = await topLevelLiteralReader(engine, 'cookingRanges.ts', sources.cookingRanges, label);
-    const generator = await topLevelLiteralReader(engine, 'gen-cooksurfaces.ts', sources.genCookSurfaces, label);
-    const plans = record(ranges('FISH_CAMP_COOK_PLANS'));
-    const camps = Object.entries(record(locations('CURATED_CAMP'))).map(([bank, campName]) => {
-        // `cookSurfaceForFishCamp(camp, 'bank')`: the bank surface, else the pier one (`cookingRanges.ts:169-181`).
-        const plan = record(plans[string(campName)] ?? {});
-        const chosen = plan.bank ?? plan.pier;
-        if (chosen === undefined) throw new Error(`${label}: no plan for ${bank}`);
-        const surface = record(chosen);
-        const stand = tile(surface.stand);
-        const locName = string(surface.locName);
-        const camp: CookCamp = {
-            bank,
-            stand,
-            loc: surface.loc === undefined ? stand : tile(surface.loc),
-            locName,
-            // `curatedPlan`: a curated `range` is an oven, anything else a fire (`cookLocations.ts:111`).
-            kind: string(surface.kind) === 'range' ? 'oven' : 'fire',
-            label: surface.label === undefined ? locName : string(surface.label),
-        };
-        if (surface.approach !== undefined) camp.approach = tile(surface.approach);
-        return camp;
-    });
-    const kinds = Object.fromEntries(Object.entries(record(generator('COOK_SURFACE_KINDS'))).map(([debugname, kind]) => {
-        if (kind !== 'oven' && kind !== 'fire') throw new Error(`${label}: unknown kind ${String(kind)}`);
-        return [debugname, kind as CookKind];
-    }));
-    const obstacles = locations('DEFAULT_OBSTACLES');
-    if (!Array.isArray(obstacles)) throw new Error(`${label}: expected obstacle array`);
-    return {
-        camps,
-        kinds,
-        maxSurfaceCheb: integer(locations('MAX_SURFACE_CHEB')),
-        derivedArriveRadius: integer(locations('DERIVED_ARRIVE_RADIUS')),
-        obstacles: obstacles.map(string),
-    };
-}
-
-export function cookCatalogJson(catalog: CookCatalog) {
+export function cookCatalogJson() {
     const facts = {
-        max_surface_cheb: catalog.maxSurfaceCheb,
-        derived_arrive_radius: catalog.derivedArriveRadius,
-        default_obstacles: catalog.obstacles,
-        camps: catalog.camps.map(camp => ({
-            bank: camp.bank,
-            stand: camp.stand,
-            approach: camp.approach ?? null,
-            loc: camp.loc,
-            loc_name: camp.locName,
-            kind: camp.kind,
-            label: camp.label,
-        })),
+        max_surface_cheb: 20,
+        derived_arrive_radius: 2,
+        default_obstacles: ['door', 'gate'],
     };
-    return `${JSON.stringify({ schema: 1, facts }, null, 2)}\n`;
+    return `${JSON.stringify({ schema: 2, facts }, null, 2)}\n`;
 }
 
 export function bankCatalogJson(rows: CatalogBank[]) {
@@ -2448,54 +2278,30 @@ export function bankCatalogJson(rows: CatalogBank[]) {
 }
 
 /** The level-1 MAP tiles whose flags carry LINK_BELOW (0x2), as `lx,lz`. */
-export function parseJm2LinkBelow(text: string) {
-    const tiles = new Set<string>();
-    let inMap = false;
-    for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line) continue;
-        const section = jm2SectionName(line);
-        if (section !== null) {
-            inMap = section === 'MAP';
-            continue;
-        }
-        if (!inMap) continue;
-        const colon = line.indexOf(':');
-        if (colon <= 0) throw new Error(`jm2 MAP: malformed row ${line}`);
-        const [plane, lx, lz] = line.slice(0, colon).trim().split(/\s+/).map((token) => integer(token, line));
-        if (plane !== 1) continue;
-        const flags = line.slice(colon + 1).trim().split(/\s+/).find((token) => token.startsWith('f'));
-        if (flags !== undefined && (integer(flags.slice(1), line) & 0x2) !== 0) tiles.add(`${lx},${lz}`);
-    }
-    return tiles;
-}
+export { parseJm2LinkBelow } from './extractors/common.ts';
 
 /**
- * Cook surfaces placed in the selected map pack. Legacy revisions retain the
- * frozen kind queries and camp checks. Revision 377 derives kinds from the
- * selected cooking categories and does not inherit curated camp coordinates.
+ * Cook surfaces placed in the selected map pack. Every revision derives the
+ * surface kinds from the selected cooking categories (cooking_oven /
+ * cooking_fire), gated by the cooking.rs2 handler, and inherits no curated
+ * camp coordinates.
  */
-export function extractCookSurfaces(content: string, catalog: CookCatalog | undefined, revision = 289) {
+export function extractCookSurfaces(content: string) {
     const locFiles = contentTreeFiles(content, 'scripts', '.loc');
     const maps = placementMapFiles(content);
     const packed = parsePack(fs.readFileSync(path.join(content, 'pack/loc.pack'), 'utf8'));
-    if (revision !== 377 && !catalog) throw new Error('cook surfaces: legacy catalog is required');
-    const kinds: Record<string, CookKind> = revision === 377 ? {} : catalog!.kinds;
-    if (revision === 377) {
-        const handlerPath = 'scripts/skill_cooking/scripts/cooking.rs2';
-        const text = fs.readFileSync(path.join(content, handlerPath), 'utf8').replace(/\/\/[^\n]*/g, '');
-        for (const category of ['cooking_oven', 'cooking_fire']) {
-            const section = text.split(/(?=^\[)/m).find(block => block.startsWith(`[oplocu,_${category}]`));
-            if (!section?.includes('@attempt_cook_item(last_useitem)')) throw new Error(`cook surfaces: ${category} cooking handler is not derived`);
-        }
+    const handlerPath = 'scripts/skill_cooking/scripts/cooking.rs2';
+    const text = fs.readFileSync(path.join(content, handlerPath), 'utf8').replace(/\/\/[^\n]*/g, '');
+    for (const category of ['cooking_oven', 'cooking_fire']) {
+        const section = text.split(/(?=^\[)/m).find(block => block.startsWith(`[oplocu,_${category}]`));
+        if (!section?.includes('@attempt_cook_item(last_useitem)')) throw new Error(`cook surfaces: ${category} cooking handler is not derived`);
     }
+    const kinds: Record<string, CookKind> = {};
     const names = new Map<string, string>();
     for (const file of locFiles) {
         for (const [alias, config] of parseNpcConfigSections(fs.readFileSync(path.join(content, file), 'utf8'))) {
-            if (revision === 377) {
-                if (config.category === 'cooking_oven') kinds[alias] = 'oven';
-                else if (config.category === 'cooking_fire') kinds[alias] = 'fire';
-            }
+            if (config.category === 'cooking_oven') kinds[alias] = 'oven';
+            else if (config.category === 'cooking_fire') kinds[alias] = 'fire';
             if (kinds[alias] !== undefined && config.name !== undefined) names.set(alias, config.name);
         }
     }
@@ -2553,8 +2359,11 @@ export function extractBankPlacements(content: string, catalog: CatalogBank[], n
     for (const map of maps) {
         const { mx, mz } = parseMapsquarePath(map);
         const text = fs.readFileSync(path.join(content, map), 'utf8');
+        const linkBelow = parseJm2LinkBelow(text);
         for (const placement of parseJm2LocPlacements(text, ids)) {
-            const tile = worldFromMapsquare(mx, mz, placement.lx, placement.lz, placement.plane);
+            const level = linkBelow.has(`${placement.lx},${placement.lz}`) ? placement.plane - 1 : placement.plane;
+            if (level < 0) continue;
+            const tile = worldFromMapsquare(mx, mz, placement.lx, placement.lz, level);
             const config = configs.get(`.loc:${packedLocs.get(placement.loc_id)}`);
             for (const bank of catalog) {
                 if (bank.npcAccess || !near(bank, tile)) continue;
@@ -2854,31 +2663,19 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const talkKey = extractTalkKeyFacts(spec.content, objModule.default.configs);
     const trioGivers = extractTrioGiversFacts(spec.content, spec.revision);
 
-    const rs2b0tRoot = requireEnvPath('RS2B0T', 'the rs2b0t source root');
-    const bankSource = path.join(rs2b0tRoot, 'src/bot/api/bank/BankLocations.ts');
-    const bankCatalog = await extractBankCatalog(spec.engine, fs.readFileSync(bankSource, 'utf8'));
     const bankNpcEvidence = extractNpcBankAccesses(spec.content);
     const bankNpcAccesses = bankNpcEvidence.rows;
+    const bankCatalog = extractBankCatalog(spec.content, bankNpcAccesses);
     const bankPlacements = extractBankPlacements(spec.content, bankCatalog, bankNpcAccesses);
     const bankNpcFile = path.join(path.dirname(spec.output), String(spec.revision), 'bank_npcs.json');
     const bankNpcRefusalsFile = path.join(path.dirname(spec.output), String(spec.revision), 'bank_npc_refusals.json');
     fs.writeFileSync(bankNpcFile, `${JSON.stringify({ schema: 1, revision: spec.revision, facts: { rows: bankNpcAccesses } }, null, 2)}\n`);
     fs.writeFileSync(bankNpcRefusalsFile, `${JSON.stringify({ schema: 1, revision: spec.revision, facts: { refusals: bankNpcEvidence.refusals } }, null, 2)}\n`);
     if (spec.revision !== 377) fs.writeFileSync(path.join(root, 'crates/api/data/game-data/bank-catalog.json'), bankCatalogJson(bankCatalog));
-    const cookFiles = {
-        cookLocations: 'src/bot/data/cookLocations.ts',
-        cookingRanges: 'src/bot/data/cookingRanges.ts',
-        genCookSurfaces: 'tools/cooking/gen-cooksurfaces.ts',
-    };
-    const cookCatalog = spec.revision === 377 ? undefined : await extractCookCatalog(spec.engine, {
-        cookLocations: fs.readFileSync(path.join(rs2b0tRoot, cookFiles.cookLocations), 'utf8'),
-        cookingRanges: fs.readFileSync(path.join(rs2b0tRoot, cookFiles.cookingRanges), 'utf8'),
-        genCookSurfaces: fs.readFileSync(path.join(rs2b0tRoot, cookFiles.genCookSurfaces), 'utf8'),
-    });
-    const cookSurfaces = extractCookSurfaces(spec.content, cookCatalog, spec.revision);
-    if (cookCatalog) fs.writeFileSync(path.join(root, 'crates/api/data/game-data/cook-catalog.json'), cookCatalogJson(cookCatalog));
+    const cookSurfaces = extractCookSurfaces(spec.content);
+    if (spec.revision !== 377) fs.writeFileSync(path.join(root, 'crates/api/data/game-data/cook-catalog.json'), cookCatalogJson());
     if (spec.revision !== 377) {
-        for (const [file, bytes] of Object.entries(await gatherCatalogFiles(spec.engine, rs2b0tRoot))) fs.writeFileSync(path.join(root, 'crates/api/data/game-data', file), bytes);
+        for (const [file, bytes] of Object.entries(extractGatherCatalogFiles(spec.content, items, bankCatalog))) fs.writeFileSync(path.join(root, 'crates/api/data/game-data', file), bytes);
     }
     fs.rmSync(path.join(root, 'crates/api/data/game-data/bank-catalog.rs'), { force: true });
     fs.rmSync(path.join(root, 'crates/api/data/game-data/cook-catalog.rs'), { force: true });
@@ -2923,25 +2720,27 @@ async function generate(spec: Revision, stage: GenerationStage) {
         cook_surfaces: cookSurfaces.facts,
         mining_hazards: miningHazards(gathering.payload),
     };
-    if (spec.revision === 377) Object.assign(payload, { coverage: [
-        { family: 'autocast', status: 'UNKNOWN', reason: '377 uses autocast_set/autocast_spell; the legacy single-varp armed/selected contract is not derived' },
-        { family: 'special', status: 'UNKNOWN', reason: 'legacy arm_confirm_ticks is a host tactic, not a 377 content fact' },
-        { family: 'special_weapons', status: 'UNKNOWN', reason: 'SPECIAL_SPECS is a frozen 14-row PvP effect table rather than extraction from selected scripts; 377 also has additional effects such as the Abyssal whip energy drain, so no legacy effect rows are copied' },
-        ...(meleeWeaponTiers?.unknown.length ? [{ family: 'melee_weapon_tiers', status: 'UNKNOWN', reason: meleeWeaponTiers.unknown.map(row => `${row.alias} (${row.obj_id}): ${row.reason}`).join('; ') }] : []),
-        ...(duelRuleButtons && duelRuleButtons.length < 14 ? [{ family: 'duel.rule_buttons', status: 'UNKNOWN', reason: `selected settings handlers prove ${duelRuleButtons.length} of the 14 declared bits; unavailable button slots ${(ruleButtons ?? []).flatMap((id, bit) => id === 0 ? [bit] : []).join(', ')} stay zero and the API refuses them` }] : []),
-        { family: 'shop_stock', status: 'UNKNOWN', reason: '377 shop inventories are in the unpacked all.inv and all.npc; the per-keeper restock join is derived for 274 and 289 only' },
-        { family: 'nurmof_essence', status: 'UNKNOWN', reason: 'legacy shop/essence family embeds frozen 289 bank and stand tactics' },
-        { family: 'flour_six', status: 'UNKNOWN', reason: 'legacy family embeds frozen 289 stand and bank tactics' },
-        { family: 'trails.access', status: 'UNKNOWN', reason: '289 curated constrained-clue annotation is not a 377 script proof' },
-        { family: 'cook_tactics', status: 'UNKNOWN', reason: 'cooking surfaces derive selected source categories and map placements; frozen 289 stand and camp pairings are not 377 facts' },
-        { family: 'gather_sites.access_and_reachability', status: 'UNKNOWN', reason: '377 sites derive selected resource placements and geometry; no 274/289 quest/access curation or nav reachability proof is inherited' },
-        { family: 'npc_names.attack_kind', status: 'UNKNOWN', reason: 'the nullable attack_kind schema cannot distinguish source-proven melee from unclassified custom attack branches; unsupported branches are not fabricated as melee and dynamic max-hit gaps remain null' },
-        { family: 'spells.runtime_maxhit', status: 'UNKNOWN', reason: 'maxhit records the selected spell DB value, not a full runtime damage proof; Magic Dart uses stat(magic) / 10 + 10 and equipment/target modifiers are not encoded by that scalar' },
-        { family: 'equipment_names.ambiguous_queries', status: 'UNKNOWN', reason: 'same-name eligible variants retain candidate identities with disposition ambiguous and no selected id; the frozen display-name query does not establish a preferred 377 variant' },
-        { family: 'dialogue_ui', status: 'UNKNOWN', reason: '377 opens questscroll for Seaslug/Watchtower and questscroll_death for the default completion branch; the legacy single common quest_scroll_root contract does not represent both' },
-        { family: 'combination_locks', status: 'UNKNOWN', reason: 'the four-dial lock scripts are read for 274 and 289 only; 377 has not been read' },
-        { family: 'server_ordered', status: 'UNKNOWN', reason: 'existing route and NPC-transform proof is owned by revision 289' },
-    ] });
+    if (spec.revision === 377) Object.assign(payload, {
+        coverage: [
+            { family: 'autocast', status: 'UNKNOWN', reason: '377 uses autocast_set/autocast_spell; the legacy single-varp armed/selected contract is not derived' },
+            { family: 'special', status: 'UNKNOWN', reason: 'legacy arm_confirm_ticks is a host tactic, not a 377 content fact' },
+            { family: 'special_weapons', status: 'UNKNOWN', reason: 'SPECIAL_SPECS is a frozen 14-row PvP effect table rather than extraction from selected scripts; 377 also has additional effects such as the Abyssal whip energy drain, so no legacy effect rows are copied' },
+            ...(meleeWeaponTiers?.unknown.length ? [{ family: 'melee_weapon_tiers', status: 'UNKNOWN', reason: meleeWeaponTiers.unknown.map(row => `${row.alias} (${row.obj_id}): ${row.reason}`).join('; ') }] : []),
+            ...(duelRuleButtons && duelRuleButtons.length < 14 ? [{ family: 'duel.rule_buttons', status: 'UNKNOWN', reason: `selected settings handlers prove ${duelRuleButtons.length} of the 14 declared bits; unavailable button slots ${(ruleButtons ?? []).flatMap((id, bit) => id === 0 ? [bit] : []).join(', ')} stay zero and the API refuses them` }] : []),
+            { family: 'shop_stock', status: 'UNKNOWN', reason: '377 shop inventories are in the unpacked all.inv and all.npc; the per-keeper restock join is derived for 274 and 289 only' },
+            { family: 'nurmof_essence', status: 'UNKNOWN', reason: 'legacy shop/essence family embeds frozen 289 bank and stand tactics' },
+            { family: 'flour_six', status: 'UNKNOWN', reason: 'legacy family embeds frozen 289 stand and bank tactics' },
+            { family: 'trails.access', status: 'UNKNOWN', reason: '289 curated constrained-clue annotation is not a 377 script proof' },
+            { family: 'cook_tactics', status: 'UNKNOWN', reason: 'cooking surfaces derive selected source categories and map placements; frozen 289 stand and camp pairings are not 377 facts' },
+            { family: 'gather_sites.access_and_reachability', status: 'UNKNOWN', reason: '377 sites derive selected resource placements and geometry; no 274/289 quest/access curation or nav reachability proof is inherited' },
+            { family: 'npc_names.attack_kind', status: 'UNKNOWN', reason: 'the nullable attack_kind schema cannot distinguish source-proven melee from unclassified custom attack branches; unsupported branches are not fabricated as melee and dynamic max-hit gaps remain null' },
+            { family: 'spells.runtime_maxhit', status: 'UNKNOWN', reason: 'maxhit records the selected spell DB value, not a full runtime damage proof; Magic Dart uses stat(magic) / 10 + 10 and equipment/target modifiers are not encoded by that scalar' },
+            { family: 'equipment_names.ambiguous_queries', status: 'UNKNOWN', reason: 'same-name eligible variants retain candidate identities with disposition ambiguous and no selected id; the frozen display-name query does not establish a preferred 377 variant' },
+            { family: 'dialogue_ui', status: 'UNKNOWN', reason: '377 opens questscroll for Seaslug/Watchtower and questscroll_death for the default completion branch; the legacy single common quest_scroll_root contract does not represent both' },
+            { family: 'combination_locks', status: 'UNKNOWN', reason: 'the four-dial lock scripts are read for 274 and 289 only; 377 has not been read' },
+            { family: 'server_ordered', status: 'UNKNOWN', reason: 'existing route and NPC-transform proof is owned by revision 289' },
+        ]
+    });
     const debugArtifact = buildDebugArtifact(spec.revision, debugCatalog);
     const debugFile = path.join(path.dirname(spec.output), String(spec.revision), 'debug.json');
     fs.mkdirSync(path.dirname(debugFile), { recursive: true });

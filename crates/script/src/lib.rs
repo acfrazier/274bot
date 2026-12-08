@@ -31,7 +31,7 @@ pub mod economy;
 /// Script-side Ent tile lookup over caller-supplied rows.
 pub mod ent;
 pub mod escape_runes;
-/// Fishing gear calculations (held, missing, restock, buy plans) over caller-owned pieces.
+/// Fishing gear buy-plan calculations over caller-owned pieces.
 pub mod fishing_gear;
 
 pub mod food_policy;

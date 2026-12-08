@@ -45,7 +45,11 @@ def describe(tree: Path) -> dict:
     frontends = {name: {"package": name, "bin": binary,
                         "features": ["scenario-luau"] if _has_luau_feature(tree, name) else []}
                  for name, binary in FRONTENDS}
-    return {"frontends": frontends, "cell_caps_s": dict(CELL_CAPS_S)}
+    # build_uses_catalog is additive: trees whose tree_entry.py predates the
+    # field omit it and the runner defaults to True (their generator still
+    # reads the rs2b0t catalog). Only an explicit False frees a tree from it.
+    return {"frontends": frontends, "cell_caps_s": dict(CELL_CAPS_S),
+            "build_uses_catalog": False}
 
 
 def _block(text: str, marker: str) -> str:

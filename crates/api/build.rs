@@ -154,20 +154,14 @@ fn emit_catalogs(manifest_dir: &Path, out: &Path) -> io::Result<()> {
         COOK_CATALOG_JSON,
         catalog_codegen::cook_catalog_rust,
     )?;
-    let gather_catalog_rust = read_codegen(
+    let fishing_gear_rust = read_codegen(
         manifest_dir,
         GATHER_CATALOG_JSON,
         catalog_codegen::gather_catalog_rust,
     )?;
     fs::write(out.join("bank_catalog.rs"), bank_catalog_rust)?;
     fs::write(out.join("cook_catalog.rs"), cook_catalog_rust)?;
-    fs::write(out.join("gather_camps.rs"), gather_catalog_rust.camps)?;
-    fs::write(out.join("fishing_gear.rs"), gather_catalog_rust.fishing)?;
-    fs::write(
-        out.join("fish_camp_cook_plans.rs"),
-        gather_catalog_rust.cook,
-    )?;
-    fs::write(out.join("quest_junk.rs"), gather_catalog_rust.quest_junk)?;
+    fs::write(out.join("fishing_gear.rs"), fishing_gear_rust)?;
     Ok(())
 }
 

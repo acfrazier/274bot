@@ -369,8 +369,8 @@ fn install_hunt_and_catalog(runtime: &mut Runtime) -> Result<(), String> {
 fn install_gathering_and_inventory(runtime: &mut Runtime) -> Result<(), String> {
     crate::materialize::gathering_v8::install(runtime)
         .map_err(|e| format!("gathering locations v8: {e}"))?;
-    crate::materialize::gather_catalog_v8::install(runtime)
-        .map_err(|e| format!("gather catalog v8: {e}"))?;
+    crate::materialize::fishing_facts_v8::install(runtime)
+        .map_err(|e| format!("fishing facts v8: {e}"))?;
     crate::materialize::walk_destinations_v8::install(runtime)
         .map_err(|e| format!("walk destinations v8: {e}"))?;
     crate::materialize::skills_v8::install(runtime).map_err(|e| format!("skills v8: {e}"))?;
@@ -409,8 +409,6 @@ fn install_bank_and_dialog(
         .map_err(|e| format!("bank backpack v8: {e}"))?;
     crate::materialize::bank_magic_v8::install(runtime)
         .map_err(|e| format!("bank magic v8: {e}"))?;
-    crate::materialize::bank_quest_junk_v8::install(runtime)
-        .map_err(|e| format!("bank quest junk v8: {e}"))?;
     crate::materialize::hunt_v8::install(runtime).map_err(|e| format!("hunt v8: {e}"))?;
     crate::materialize::dialog_v8::install(runtime).map_err(|e| format!("dialog v8: {e}"))?;
     Ok(())

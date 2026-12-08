@@ -68,16 +68,6 @@ pub trait Location {
     fn spot(&self) -> WorldTile;
 }
 
-impl Location for api::gather_camps::GatherCamp {
-    fn name(&self) -> &str {
-        self.name
-    }
-
-    fn spot(&self) -> WorldTile {
-        self.spot
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
     Freeform,

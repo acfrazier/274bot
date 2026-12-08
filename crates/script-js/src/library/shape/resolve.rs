@@ -1,10 +1,12 @@
-//! Disk resolution of same-folder and scripts-sibling imports.
+//! Disk resolution of same-folder, scripts-sibling and curated data imports.
 
 use std::path::{Path, PathBuf};
 
-use super::specifiers::is_scripts_sibling_specifier;
+use super::specifiers::{curated_data_module_rel, is_scripts_sibling_specifier};
 
-/// Resolve a same-folder import or a scripts sibling.
+/// Resolve a same-folder import, a scripts sibling, or a curated data table.
+/// The curated table resolves against `src/bot/` (the card folder's grandparent)
+/// and never escapes it.
 pub fn resolve_sibling_path(card_dir: &Path, import_rel: &str) -> Option<PathBuf> {
     if let Some(rel) = import_rel.strip_prefix("./") {
         if rel.contains("..") {
@@ -21,7 +23,35 @@ pub fn resolve_sibling_path(card_dir: &Path, import_rel: &str) -> Option<PathBuf
         let candidate = file_or_ts_twin(scripts_root, rest, verbatim)?;
         return canonical_under_dir(scripts_root, &candidate);
     }
+    if let Some(rel) = curated_data_module_rel(import_rel) {
+        return resolve_curated_data_path(card_dir, &rel);
+    }
     None
+}
+
+/// Resolve a curated data module's own same-folder import (`./Y.js`) against
+/// the module's folder, so `data/fishingLocations.ts` importing
+/// `./cookingRanges.js` lands on `src/bot/data/cookingRanges.ts`. Returns
+/// `None` when the file is not there, letting the caller fall back to the
+/// card folder.
+pub fn resolve_data_sibling_path(data_dir: &Path, import_rel: &str) -> Option<PathBuf> {
+    let rel = import_rel.strip_prefix("./")?;
+    if rel.contains("..") || rel.contains('/') || rel.contains('\\') {
+        return None;
+    }
+    let verbatim = data_dir.join(rel);
+    let candidate = file_or_ts_twin(data_dir, rel, verbatim)?;
+    canonical_under_dir(data_dir, &candidate)
+}
+
+/// Resolve a curated data table's `src/bot/`-relative path (e.g.
+/// `data/woodcuttingLocations.js`) to its on-disk file under the catalog's
+/// `src/bot/` tree, preferring the `.ts` twin when the `.js` file is absent.
+fn resolve_curated_data_path(card_dir: &Path, module_rel: &str) -> Option<PathBuf> {
+    let bot_root = card_dir.parent()?.parent()?;
+    let verbatim = bot_root.join(module_rel);
+    let candidate = file_or_ts_twin(bot_root, module_rel, verbatim)?;
+    canonical_under_dir(bot_root, &candidate)
 }
 
 fn file_or_ts_twin(root: &Path, rel: &str, verbatim: PathBuf) -> Option<PathBuf> {

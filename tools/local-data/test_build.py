@@ -32,7 +32,6 @@ class BuildWrapperTests(unittest.TestCase):
                 "GAME_DATA_274_CONTENT": str(content_274),
                 "GAME_DATA_289_ENGINE": str(engine_289),
                 "GAME_DATA_289_CONTENT": str(content_289),
-                "RS2B0T": str(root / "rs2b0t"),
             }
             commands = []
             for revision in build.REVISIONS:
@@ -683,6 +682,43 @@ class CacheTests(unittest.TestCase):
             )
             self.assertEqual(
                 [path.name for path in cache_root.iterdir()], [key]
+            )
+
+    def test_legacy_schema_entry_never_restores_and_store_replaces_it(self):
+        # Slice 3: an entry written under an older CACHE_SCHEMA (for example
+        # the schema-1 cook/gather catalogs) must never be restored; the
+        # next store replaces it and a fresh restore succeeds.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            make_cache_repo(root)
+            environment = make_cache_environment(root)
+            cache_root = root / "cache"
+            with contextlib.redirect_stdout(io.StringIO()):
+                build.build_local_data(
+                    root,
+                    environment,
+                    runner=make_generating_runner([]),
+                    cache_root=cache_root,
+                )
+            key = cache.cache_key(root, environment, build.REVISIONS)
+            entry = cache_root / key
+            manifest_path = entry / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["schema"] = cache.CACHE_SCHEMA - 1
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True))
+            entries = cache.entry_files(entry)
+            remove_generated_outputs(root)
+            self.assertFalse(cache.restore(root, entry, entries))
+            self.assertFalse((root / "crates/api/data/game-data/274.json").exists())
+            build.build_local_data(root, environment, runner=make_generating_runner([]))
+            entries = cache.collect_outputs(root, build.REVISIONS)
+            cache.store(root, cache_root, entries, key, build.REVISIONS)
+            self.assertTrue(cache.restore(root, entry, cache.entry_files(entry)))
+            self.assertEqual(
+                json.loads((root / "crates/api/data/game-data/274.json").read_text())[
+                    "revision"
+                ],
+                "274",
             )
 
 

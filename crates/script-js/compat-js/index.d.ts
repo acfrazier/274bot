@@ -60,15 +60,12 @@ export { default as EntityQuery } from '*api/query/Query.js';
 export { BANK_LOCATIONS, bankUnlocked, nearestBank } from '*api/bank/BankLocations.js';
 export { NAV_PURE_WALK, NAV_WITH_TELES } from '*api/walking/Traversal.js';
 export { PICKPOCKET_TARGETS, PICKPOCKET_TARGET_NAMES, ARDOUGNE_PICKPOCKET_TARGETS } from '*data/pickpocketTargets.js';
-export { ENT_NPC_IDS, ENT_LIFE_TICKS, isEntNpcId, entNpcOnTile, WOODCUTTING_LOCATIONS, WOODCUTTING_LOCATION_OPTIONS, resolveWoodcuttingLocation } from '*data/woodcuttingLocations.js';
-export { MINING_LOCATIONS, MINING_LOCATION_OPTIONS, MINING_LOCATION_OPTION_LABELS, miningLocationLabel, resolveMiningLocation } from '*data/miningLocations.js';
-export { FISHING_LOCATIONS, FISHING_LOCATION_OPTIONS, resolveFishingLocation } from '*data/fishingLocations.js';
-export { WHIRLPOOL_IDS, FISHING_METHODS, FISHING_METHOD_OPTIONS, ALL_FISHING_GEAR_NAMES, resolveFishMethod, gearKeepNames, hasFishingGear, missingFishingGear, gearLabel, fishingRestockPlan, spotMatchesMethod } from '*data/fishingMethods.js';
-export { FISHING_SHOP_COSTS, GERRANT_ONLY_FISHING, fishingVendorFor, fishingShopCost, isFishingBaitPiece, withBaitTarget, planFishingGearBuys, planFishingGearAcquire, buyPlansCost, fishingGearShopCart, shopableMissingFishingGear } from '*shim/fishing_gear.js';
+export { FISHING_SHOP_COSTS, GERRANT_ONLY_FISHING, GERRANT_VENDOR, HARRY_VENDOR, WHIRLPOOL_IDS, buyPlansCost, fishingGearShopCart, fishingShopCost, fishingVendorFor, isFishingBaitPiece, planFishingGearAcquire, planFishingGearBuys, shopableMissingFishingGear, withBaitTarget } from '*shim/fishing_gear.js';
 export { ROCK_OPTIONS, ROCK_TYPES, GAS_ROCK_IDS, GAS_ROCK_TICKS, BROKEN_PICKAXE, resolveRockIds } from '*data/miningRocks.js';
 export { COW_LOCATIONS, COW_LOCATION_OPTIONS, AL_KHARID_BANK, TOLL_COIN_TARGET, isCowFieldLootTile, resolveCowLocation, nearestCowLocation, needsTollCoins, shouldBootstrapTollCoins } from '*data/cowKillerLocations.js';
 export { RUNES, RUNE_OPTIONS, DEFAULT_RUNE } from '*data/runeCraftLocations.js';
 export { WALK_DESTINATIONS, WALK_OPTIONS, resolveDestination } from '*api/map/WalkDestinations.js';
+export const ALL_FISHING_GEAR_NAMES: never;
 export const AXE_BAR_FOR: never;
 export const AXE_SHOP_COSTS: never;
 export const AXE_SMITH_LEVEL: never;
@@ -76,16 +73,25 @@ export class AcquireTask { constructor(...args: unknown[]); execute(...args: unk
 export const BOB_VENDOR: never;
 export const BROKEN_AXE: never;
 export const COINS: never;
+export const ENT_LIFE_TICKS: never;
+export const ENT_NPC_IDS: never;
+export const FISHING_LOCATIONS: never;
+export const FISHING_LOCATION_OPTIONS: never;
+export const FISHING_METHODS: never;
+export const FISHING_METHOD_OPTIONS: never;
 export const FORGETFUL_BANK_ODDS: never;
 export const FORGETFUL_BANK_SETTING: never;
-export const GERRANT_VENDOR: never;
-export const HARRY_VENDOR: never;
+export const MINING_LOCATIONS: never;
+export const MINING_LOCATION_OPTIONS: never;
+export const MINING_LOCATION_OPTION_LABELS: never;
 export const NURMOF_VENDOR: never;
 export const PICKAXE_SHOP_COSTS: never;
 export const TOOL_ACQUIRE_OPTIONS: never;
 export const TOOL_ACQUIRE_SETTING: never;
 export const VARROCK_ANVIL_BANK: never;
 export const VARROCK_ANVIL_STAND: never;
+export const WOODCUTTING_LOCATIONS: never;
+export const WOODCUTTING_LOCATION_OPTIONS: never;
 export function acquireKeepNames(...args: unknown[]): never;
 export const apiVersion: 1;
 export function axeShopOffers(...args: unknown[]): never;
@@ -94,15 +100,28 @@ export function bestOwnedTier(...args: unknown[]): never;
 export function bestSmithableAxe(...args: unknown[]): never;
 export function canFundPlan(...args: unknown[]): never;
 export function coinsToWithdraw(...args: unknown[]): never;
+export function entNpcOnTile(...args: unknown[]): never;
 export const events: { off(...args: unknown[]): never; on(...args: unknown[]): never; };
+export function fishingRestockPlan(...args: unknown[]): never;
+export function gearKeepNames(...args: unknown[]): never;
+export function gearLabel(...args: unknown[]): never;
 export function hasAll(...args: unknown[]): never;
+export function hasFishingGear(...args: unknown[]): never;
 export function held(...args: unknown[]): never;
+export function isEntNpcId(...args: unknown[]): never;
+export function miningLocationLabel(...args: unknown[]): never;
+export function missingFishingGear(...args: unknown[]): never;
 export function parseToolAcquireMode(...args: unknown[]): never;
 export function pickaxeShopOffers(...args: unknown[]): never;
 export function planAxeAcquire(...args: unknown[]): never;
 export function planBrokenToolRepair(...args: unknown[]): never;
 export function planGatherToolAcquire(...args: unknown[]): never;
 export function planPickaxeAcquire(...args: unknown[]): never;
+export function resolveFishMethod(...args: unknown[]): never;
+export function resolveFishingLocation(...args: unknown[]): never;
+export function resolveMiningLocation(...args: unknown[]): never;
+export function resolveWoodcuttingLocation(...args: unknown[]): never;
+export function spotMatchesMethod(...args: unknown[]): never;
 }
 
 declare module '*adapter/ClientAdapter.js' {
@@ -423,10 +442,20 @@ export function carveFlaxPocket(options: {
 
 declare module '*api/acquisition/ToolAcquire.js' {
 import Tile from "*geometry/Tile.js";
-import { FishingGearPiece, FishingMethod } from "*data/fishingMethods.js";
 import { ToolTier, ToolReq } from "*api/acquisition/Tools.js";
 export { HAMMER } from "*api/acquisition/Tools.js";
 export { BROKEN_PICKAXE } from "*data/miningRocks.js";
+interface FishingGearPiece {
+    name: string;
+    min: number;
+    restock: number;
+}
+interface FishingMethod {
+    name: string;
+    op: string;
+    pair: string;
+    gear: FishingGearPiece[];
+}
 export const COINS = "Coins";
 export const BROKEN_AXE = "Broken axe";
 export type ToolAcquireMode = "off" | "on";
@@ -1245,27 +1274,6 @@ declare module '*api/bank/bankOps.js' {
  */
 export function withdrawOp(ops: readonly (string | null)[], amount: 'all' | '10' | '5' | '1' | 'x' | 'any'): string | null;
 export function withdrawXOpIndex(ops: readonly (string | null)[]): number;
-
-}
-
-declare module '*api/bank/bankQuestJunk.js' {
-import { QuestStatus } from "*api/ui/questlog/Quests.js";
-export interface QuestJunkEntry {
-    id: number;
-    name: string;
-    quest: string;
-}
-export const QUEST_JUNK: readonly QuestJunkEntry[];
-export interface QuestJunkFinding {
-    id: number;
-    name: string;
-    quest: string;
-    status: QuestStatus;
-    droppable: boolean;
-}
-export function findQuestJunk(banked: readonly {
-    id: number;
-}[], statusOf: (quest: string) => QuestStatus): QuestJunkFinding[];
 
 }
 
@@ -4381,41 +4389,6 @@ export const SHORTBOW: BowTier;
 
 }
 
-declare module '*data/cookingRanges.js' {
-import Tile from "*geometry/Tile.js";
-/**
- * Cooking surfaces from `cooking_sources.loc`; `bun run gen:cooksurfaces` generates their world placements.
- * Why: Fishing camps pin nearby surfaces and otherwise query the live scene for a Range or Fire.
- */
-type CookSurfaceKind = 'range' | 'fire' | 'fireplace';
-interface CookingSurface {
-    /** Final stand next to the cook surface; FishCook walks here via walkOpening and then uses the Range/Fire in leash. */
-    stand: Tile;
-    /** Optional waypoint (e.g. outside a Large door), walked first so pathing enters the building before aiming at the interior range tile. */
-    approach?: Tile;
-    /** Loc query name (Range / Fire / Fireplace). */
-    locName: string;
-    kind: CookSurfaceKind;
-    /** Optional map loc SW tile (for docs / nearest search). */
-    loc?: Tile;
-    label?: string;
-    notes?: string;
-}
-/**
- * Which surface to prefer for a cook mode.
- * `pier` is cook-then-bank near the fishing spot (the full raw pack walks short); `bank` is bank-raw-then-cook near the bank (withdraw, cook, re-bank).
- */
-export type CookSurfaceRole = 'pier' | 'bank';
-export function cookSurfaceForFishCamp(campName: string, role?: CookSurfaceRole): CookingSurface | null;
-/** Curated camp surface for the cook role, else the nearest Range to `spot`; pass the bank stand as `spot` for the `bank` role. */
-export function resolveFishCampCookSurface(campName: string | null | undefined, spot: {
-    x: number;
-    z: number;
-    level?: number;
-}, maxCheb?: number, role?: CookSurfaceRole): CookingSurface | null;
-
-}
-
 declare module '*data/cookLocations.js' {
 import { WorldTile } from "*adapter/ClientAdapter.js";
 import { BankLocation } from "*api/bank/BankLocations.js";
@@ -4511,57 +4484,6 @@ export function eligibleItems<T extends {
     name: string;
     level: number;
 }>(catalog: readonly T[], skillLevel: number, selected: readonly string[]): T[];
-
-}
-
-declare module '*data/fishingLocations.js' {
-import { WorldTile } from "*adapter/ClientAdapter.js";
-import Tile from "*geometry/Tile.js";
-import { GatheringLocation } from "*data/gatheringLocations.js";
-export const SHILO_WATER_VENDOR: {
-    readonly keeper: "Obli";
-    readonly stand: Tile;
-    readonly item: "Vial of water";
-};
-/** Fishing camps from rs2b2tgathering.csv and live checks. `rangeStand` is set when a useful cook surface is near the pier. */
-export interface FishingLocation extends GatheringLocation {
-    rangeStand?: Tile;
-    rangeName?: string;
-}
-export const FISHING_LOCATIONS: FishingLocation[];
-export const FISHING_LOCATION_OPTIONS: string[];
-export function resolveFishingLocation(setting: string, startTile: WorldTile): FishingLocation | null;
-
-}
-
-declare module '*data/fishingMethods.js' {
-export interface FishingGearPiece {
-    name: string;
-    min: number;
-    restock: number;
-}
-export interface FishingMethod {
-    name: string;
-    op: string;
-    pair: string;
-    gear: FishingGearPiece[];
-}
-export const WHIRLPOOL_IDS: Set<number>;
-export const FISHING_METHODS: FishingMethod[];
-export const FISHING_METHOD_OPTIONS: string[];
-export const ALL_FISHING_GEAR_NAMES: string[];
-export function resolveFishMethod(name: string): FishingMethod;
-export function gearKeepNames(method: Pick<FishingMethod, 'gear'>): string[];
-export function hasFishingGear(method: Pick<FishingMethod, 'gear'>, count: (name: string) => number): boolean;
-export function missingFishingGear(method: Pick<FishingMethod, 'gear'>, count: (name: string) => number): FishingGearPiece[];
-export function gearLabel(method: Pick<FishingMethod, 'gear'>): string;
-export function fishingRestockPlan(method: Pick<FishingMethod, 'gear'>, invCount: (name: string) => number, bankCount: (name: string) => number): {
-    name: string;
-    qty: number;
-}[];
-export function spotMatchesMethod(actions: readonly string[], method: Pick<FishingMethod, 'op' | 'pair'>): boolean;
-export const THREE_TICK_FLY_GEAR: FishingGearPiece[];
-export function withThreeTickFlyGear(method: Pick<FishingMethod, "gear">): FishingGearPiece[];
 
 }
 
@@ -4724,24 +4646,6 @@ export const ITEM_DB: ItemRecord[];
 
 }
 
-declare module '*data/miningLocations.js' {
-import { WorldTile } from "*adapter/ClientAdapter.js";
-import { GatheringLocation } from "*data/gatheringLocations.js";
-/** Mining camps from rs2b2tgathering.csv and live checks. `recommendedCombat` is twice the highest local aggressive NPC level plus one. */
-export type MiningLocation = GatheringLocation & {
-    /** Combat level at which resident aggressive npcs stop auto-attacking (2L+1). */
-    recommendedCombat?: number;
-};
-/** UI label: "Dwarven Mine (65 Combat recommended)" when a rec is set. */
-export function miningLocationLabel(loc: Pick<MiningLocation, 'name' | 'recommendedCombat'>): string;
-export const MINING_LOCATIONS: MiningLocation[];
-export const MINING_LOCATION_OPTIONS: string[];
-/** Persisted option value to UI label, with the combat rec where set. */
-export const MINING_LOCATION_OPTION_LABELS: Record<string, string>;
-export function resolveMiningLocation(setting: string, startTile: WorldTile): MiningLocation | null;
-
-}
-
 declare module '*data/miningRocks.js' {
 /**
  * Ore loc ids from `rocks.loc` and `loc.pack`; all render as "Rocks", so ore and depleted states are distinguished by id.
@@ -4875,37 +4779,6 @@ export const TANNED_LEATHER_IDS: {
     readonly red: 2507;
     readonly black: 2509;
 };
-
-}
-
-declare module '*data/woodcuttingLocations.js' {
-import { WorldTile } from "*adapter/ClientAdapter.js";
-import { GatheringLocation } from "*data/gatheringLocations.js";
-/** Woodcutting camps from rs2b2tgathering.csv and live checks. Burn strips remain in FiremakingLogic. */
-export type WoodcuttingLocation = GatheringLocation;
-/**
- * Ent NPCs from macro_event_ent: IDs 444-452; 453 is a suit of armour.
- * Why: Ents share tree names and Chop down actions, so match by ID.
- */
-export const ENT_NPC_IDS: Set<number>;
-/** Ent despawn timer in ticks. Same length as a smoking rock. */
-export const ENT_LIFE_TICKS = 60;
-export function isEntNpcId(id: number): boolean;
-export function entNpcOnTile(npcs: readonly {
-    id: number;
-    tile: {
-        x: number;
-        z: number;
-        level: number;
-    };
-}[], tile: {
-    x: number;
-    z: number;
-    level: number;
-}): boolean;
-export const WOODCUTTING_LOCATIONS: WoodcuttingLocation[];
-export const WOODCUTTING_LOCATION_OPTIONS: string[];
-export function resolveWoodcuttingLocation(setting: string, startTile: WorldTile): WoodcuttingLocation | null;
 
 }
 
@@ -5812,73 +5685,58 @@ export const HOST_CONTROLS: readonly [
 }
 
 declare module '*shim/fishing_gear.js' {
-import Tile from "*geometry/Tile.js";
-import { FishingGearPiece, FishingMethod } from "*data/fishingMethods.js";
-export interface ToolVendor {
-    keeper: string;
-    stand: Tile;
-    bankStand: Tile;
-    hopFrom?: Tile;
-    hopLoc?: string;
-    hopAction?: string;
-}
-export type ToolAcquirePlan = {
-    kind: "repair";
-    brokenName: string;
-    label: "pickaxe" | "axe";
-    vendor: ToolVendor;
-    prefer: string[];
-} | {
-    kind: "buy";
-    name: string;
-    cost: number;
-    qty: number;
-    vendor: ToolVendor;
-    equip: boolean;
-    reason: string;
-} | {
-    kind: "smith";
-    name: string;
-    bar: string;
-    smithLevel: number;
-    vendorBank: Tile;
-    anvilStand: Tile;
-    equip: boolean;
-    reason: string;
-};
-export interface AcquireWorld {
-    skillLevel: (skill: string) => number;
-    heldCount: (name: string) => number;
-    invCount: (name: string) => number;
-    bankCount: (name: string) => number;
-    worn: (name: string) => boolean;
-}
-export interface FishingVendorNear {
-    x: number;
-    z: number;
-}
-export interface PlanFishingGearOpts {
-    near?: FishingVendorNear | null;
-    baitQty?: number;
-}
-export type FishingGearBuyPlan = Extract<ToolAcquirePlan, {
-    kind: "buy";
-}>;
-export const GERRANT_ONLY_FISHING: ReadonlySet<string>;
+import { ToolVendor, FishingVendorNear, AcquireWorld, PlanFishingGearOpts, FishingGearBuyPlan, ToolAcquirePlan } from "*api/acquisition/ToolAcquire.js";
 export const FISHING_SHOP_COSTS: Readonly<Record<string, number>>;
+export const GERRANT_ONLY_FISHING: ReadonlySet<string>;
+export const WHIRLPOOL_IDS: Set<number>;
 export const GERRANT_VENDOR: ToolVendor;
 export const HARRY_VENDOR: ToolVendor;
-export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor;
 export function fishingShopCost(name: string): number | null;
-export function isFishingBaitPiece(g: Pick<FishingGearPiece, "name" | "restock">): boolean;
-export function withBaitTarget(method: Pick<FishingMethod, "gear">, baitQty: number): {
-    gear: FishingGearPiece[];
+export function isFishingBaitPiece(g: {
+    name: string;
+    restock: number;
+}): boolean;
+export function fishingVendorFor(name: string, near?: FishingVendorNear | null): ToolVendor;
+export function withBaitTarget(method: {
+    gear: {
+        name: string;
+        min: number;
+        restock: number;
+    }[];
+}, baitQty: number): {
+    gear: {
+        name: string;
+        min: number;
+        restock: number;
+    }[];
 };
-export function planFishingGearBuys(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
-export function planFishingGearAcquire(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null;
+export function planFishingGearBuys(method: {
+    gear: {
+        name: string;
+        min: number;
+        restock: number;
+    }[];
+}, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
+export function planFishingGearAcquire(method: {
+    gear: {
+        name: string;
+        min: number;
+        restock: number;
+    }[];
+}, w: AcquireWorld, opts?: PlanFishingGearOpts): ToolAcquirePlan | null;
 export function buyPlansCost(plans: readonly Pick<FishingGearBuyPlan, "cost">[]): number;
-export function fishingGearShopCart(method: Pick<FishingMethod, "gear">, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
-export function shopableMissingFishingGear(gear: readonly FishingGearPiece[], count: (name: string) => number): string[];
+export function fishingGearShopCart(method: {
+    gear: {
+        name: string;
+        min: number;
+        restock: number;
+    }[];
+}, w: AcquireWorld, opts?: PlanFishingGearOpts): FishingGearBuyPlan[];
+export function shopableMissingFishingGear(gear: readonly {
+    name: string;
+    min: number;
+    restock: number;
+}[], count: (name: string) => number): string[];
 
 }
 

@@ -1,66 +1,17 @@
-//! Fishing methods, gear, shop prices and gear vendors of the rs2b0t script API
-//! (`data/fishingMethods.ts`, and the fishing facts of
-//! `api/acquisition/ToolAcquire.ts`), generated from the rs2b0t sources into `gather-catalog.json` by
-//! `tools/game-data/generate-gather-catalogs.ts` and compiled by this crate's
-//! build script. Immutable process-wide statics; the calculations over them (restock and buy plans) live in
-//! `script::fishing_gear`.
+//! Fishing shop prices, the Gerrant-only item list, the whirlpool ids and the
+//! two gear vendors of the rs2b0t script API
+//! (`api/acquisition/ToolAcquire.ts`), generated from the local game-data
+//! sources into `gather-catalog.json` and compiled by this crate's build
+//! script. Immutable process-wide statics.
 
 use crate::game_data::SelectedGameData;
 use crate::selected::FactError;
 use crate::snapshot::WorldTile;
 
-/// One gear piece a method needs (`FishingGearPiece`, `fishingMethods.ts:1-8`): held count to fish, and the
-/// held target a restock tops it up to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GearPiece {
-    /// Item name.
-    pub name: &'static str,
-    /// Minimum held count to fish.
-    pub min: i32,
-    /// Held target of a restock.
-    pub restock: i32,
-}
-
-/// One fishing method (`FishingMethod`, `fishingMethods.ts:10-18`): the spot action pair and the gear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FishingMethod {
-    /// Method name, the persisted setting.
-    pub name: &'static str,
-    /// Primary spot action.
-    pub op: &'static str,
-    /// The action the spot pairs with it; empty when unpaired.
-    pub pair: &'static str,
-    /// Gear in the order the method lists it.
-    pub gear: &'static [GearPiece],
-}
-
-/// A gear shopkeeper (`ToolVendor`, `ToolAcquire.ts:59-67`, without the surface-hop fields these two never set).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FishingVendor {
-    /// The shopkeeper's name.
-    pub keeper: &'static str,
-    /// Where to stand to trade.
-    pub stand: WorldTile,
-    /// The bank stand to restock coins at.
-    pub bank_stand: WorldTile,
-}
-
 #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
 mod generated {
     use super::*;
     include!(concat!(env!("OUT_DIR"), "/fishing_gear.rs"));
-}
-
-/// `FISHING_METHODS` in table order (`fishingMethods.ts:20-82`).
-pub fn fishing_methods() -> Result<&'static [FishingMethod], FactError> {
-    #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
-    {
-        Ok(generated::FISHING_METHODS)
-    }
-    #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
-    {
-        Err(crate::selected::local_game_data_unavailable())
-    }
 }
 
 /// The pinned `WHIRLPOOL_IDS` (`fishingMethods.ts`); the runtime ids come from [`whirlpool_ids`].
@@ -99,6 +50,41 @@ pub fn gerrant_only_fishing() -> Result<&'static [&'static str], FactError> {
     }
 }
 
+/// A gear shopkeeper (`ToolVendor`, `ToolAcquire.ts:59-67`, without the surface-hop fields these two never set).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FishingVendor {
+    /// The shopkeeper's name.
+    pub keeper: &'static str,
+    /// Where to stand to trade.
+    pub stand: WorldTile,
+    /// The bank stand to restock coins at.
+    pub bank_stand: WorldTile,
+}
+
+/// Gerrant, Port Sarim (`GERRANT_VENDOR`).
+pub fn gerrant_vendor() -> Result<&'static FishingVendor, FactError> {
+    #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
+    {
+        Ok(&generated::GERRANT_VENDOR)
+    }
+    #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
+    {
+        Err(crate::selected::local_game_data_unavailable())
+    }
+}
+
+/// Harry, Catherby (`HARRY_VENDOR`).
+pub fn harry_vendor() -> Result<&'static FishingVendor, FactError> {
+    #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
+    {
+        Ok(&generated::HARRY_VENDOR)
+    }
+    #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
+    {
+        Err(crate::selected::local_game_data_unavailable())
+    }
+}
+
 /// The two fishing gear shops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FishingShop {
@@ -117,28 +103,6 @@ pub struct FishingTables {
     pub harry: &'static FishingVendor,
     /// Gerrant, Port Sarim.
     pub gerrant: &'static FishingVendor,
-}
-
-fn harry_vendor() -> Result<&'static FishingVendor, FactError> {
-    #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
-    {
-        Ok(&generated::HARRY_VENDOR)
-    }
-    #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
-    {
-        Err(crate::selected::local_game_data_unavailable())
-    }
-}
-
-fn gerrant_vendor() -> Result<&'static FishingVendor, FactError> {
-    #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
-    {
-        Ok(&generated::GERRANT_VENDOR)
-    }
-    #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]
-    {
-        Err(crate::selected::local_game_data_unavailable())
-    }
 }
 
 /// The vendor tables, or the refusal of a build without local game data.
@@ -206,28 +170,13 @@ pub fn whirlpool_ids(data: &SelectedGameData) -> Option<Vec<i32>> {
     Some(ids)
 }
 
-/// `FISHING_METHOD_OPTIONS`: the method names in table order (`fishingMethods.ts:84`).
-pub fn method_names() -> Result<impl ExactSizeIterator<Item = &'static str>, FactError> {
-    Ok(fishing_methods()?.iter().map(|method| method.name))
-}
-
-/// `ALL_FISHING_GEAR_NAMES`: every gear name once, in first-seen order (`fishingMethods.ts:86-88`).
-pub fn all_gear_names() -> Result<Vec<&'static str>, FactError> {
-    let mut names: Vec<&'static str> = Vec::new();
-    for piece in fishing_methods()?.iter().flat_map(|method| method.gear) {
-        if !names.contains(&piece.name) {
-            names.push(piece.name);
-        }
-    }
-    Ok(names)
-}
-
-/// `fishingShopCost` over a name already lowercased the way the script's `toLowerCase` did
-/// (`ToolAcquire.ts:443-446`): the first price-table row whose key lowercases to it.
-pub fn shop_cost(lowered_name: &str) -> Result<Option<i32>, FactError> {
+/// `fishingShopCost` over a name (`ToolAcquire.ts:443-446`): the first
+/// price-table row whose key matches the name case-insensitively, since
+/// `FISHING_SHOP_COSTS` carries the display-case item names.
+pub fn shop_cost(name: &str) -> Result<Option<i32>, FactError> {
     Ok(fishing_shop_costs()?
         .iter()
-        .find(|(key, _)| key.to_ascii_lowercase() == lowered_name)
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
         .map(|(_, cost)| *cost))
 }
 

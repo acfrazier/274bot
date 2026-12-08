@@ -108,10 +108,6 @@
     "shim": "bank_sort.js"
   },
   {
-    "module": "api/bank/bankQuestJunk.js",
-    "shim": "bank_quest_junk.js"
-  },
-  {
     "module": "api/npcs/Npcs.js",
     "shim": "npcs.js"
   },
@@ -268,28 +264,8 @@
     "shim": "gathering_locations.js"
   },
   {
-    "module": "data/woodcuttingLocations.js",
-    "shim": "data/woodcutting_locations.js"
-  },
-  {
-    "module": "data/miningLocations.js",
-    "shim": "data/mining_locations.js"
-  },
-  {
     "module": "data/gatheringLocations.js",
     "shim": "data/gathering_locations.js"
-  },
-  {
-    "module": "data/fishingMethods.js",
-    "shim": "data/fishing_methods.js"
-  },
-  {
-    "module": "data/fishingLocations.js",
-    "shim": "data/fishing_locations.js"
-  },
-  {
-    "module": "data/cookingRanges.js",
-    "shim": "data/cooking_ranges.js"
   },
   {
     "module": "shim/fishing_gear.js",

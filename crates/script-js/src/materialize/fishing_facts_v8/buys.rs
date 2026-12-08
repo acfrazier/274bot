@@ -2,6 +2,8 @@
 //! piece copies, and the plan objects the frozen `planFishingGearBuys` returns.
 
 use super::*;
+use script::fishing_gear::{self as gear, BuyPlan};
+use script::gather_locations::js_max;
 
 pub(super) fn shop_cost<'s>(
     scope: &mut v8::PinScope<'s, '_>,
@@ -10,7 +12,7 @@ pub(super) fn shop_cost<'s>(
     let lowered = lowercase(scope, name)?;
     let cost = facts(scope, fishing_gear::shop_cost(&lowered))?;
     Ok(match cost {
-        Some(cost) => int(scope, cost),
+        Some(cost) => v8::Integer::new(scope, cost).into(),
         None => v8::null(scope).into(),
     })
 }
@@ -19,13 +21,14 @@ pub(super) fn vendor_for<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     name: Value<'s>,
     near: Value<'s>,
+    tile_class: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
     let lowered = lowercase(scope, name)?;
     let tables = facts(scope, fishing_gear::fishing_tables())?;
     let shop = tables.vendor_for(&lowered, |harry, gerrant| {
         near_distances(scope, near, harry, gerrant)
     })?;
-    vendor_object(scope, shop)
+    vendor_object(scope, tile_class, tables.vendor(shop))
 }
 
 pub(super) fn is_bait<'s>(
@@ -66,16 +69,13 @@ pub(super) fn with_bait<'s>(
         });
     }
     let gear_array = array(host.scope, &out);
-    object(host.scope, &["gear"], &[gear_array])
+    cb::object(host.scope, &[("gear", gear_array)])
 }
 
-/// The own keys of a method's gear piece (`api::fishing_gear`), the one piece shape the catalog knows.
-pub(super) const PIECE_KEYS: [&str; 3] = ["name", "min", "restock"];
-
-/// `{ ...piece, restock: target }`. A piece with exactly the catalog's own keys, in order, becomes an instance of
-/// the cached piece shape. Any other piece, with whatever string, index or symbol keys the caller gave it
-/// (including an own `__proto__`, which stays an own data property), is copied by spread semantics onto a plain
-/// object: nothing about a caller's key list is cached, so callers cannot grow the catalog's per-isolate state.
+/// `{ ...piece, restock: target }`: the piece's own enumerable keys, in order, copied onto a plain object with
+/// `restock` set to the target. Whatever string, index or symbol keys the caller gave it (including an own
+/// `__proto__`, which stays an own data property) are copied by spread semantics: nothing about a caller's key
+/// list is cached, so callers cannot grow the per-isolate state.
 pub(super) fn copy_with_restock<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     piece: Value<'s>,
@@ -84,21 +84,17 @@ pub(super) fn copy_with_restock<'s>(
     let Ok(source) = v8::Local::<v8::Object>::try_from(piece) else {
         return Err(cb::not_impl(scope, "bait piece that is not an object"));
     };
-    let (names, known) = own_enumerable_keys(scope, source)?;
-    let mut values = own_values(scope, source, &names)?;
+    let names = own_enumerable_keys(scope, source)?;
+    let values = own_values(scope, source, &names)?;
     let target = cb::num(scope, target);
-    if known {
-        values[2] = target;
-        return object(scope, &PIECE_KEYS, &values);
-    }
     spread_with_restock(scope, &names, &values, target)
 }
 
-/// The source's own enumerable keys, in order, and whether they are exactly the catalog's piece keys.
+/// The source's own enumerable keys, in order.
 fn own_enumerable_keys<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     source: v8::Local<'s, v8::Object>,
-) -> JsResult<'s, (Vec<v8::Local<'s, v8::Name>>, bool)> {
+) -> JsResult<'s, Vec<v8::Local<'s, v8::Name>>> {
     let mut options = v8::GetPropertyNamesArgsBuilder::new();
     options
         .mode(v8::KeyCollectionMode::OwnOnly)
@@ -108,22 +104,17 @@ fn own_enumerable_keys<'s>(
     let listed = cb::catching(scope, |s| source.get_own_property_names(s, options.build()))?;
     let length = listed.length();
     let mut names: Vec<v8::Local<'s, v8::Name>> = Vec::with_capacity(length as usize);
-    let mut known = length as usize == PIECE_KEYS.len();
     for index in 0..length {
         let name = cb::get_index(scope, listed.into(), index)?;
-        if known {
-            let expected = key(scope, PIECE_KEYS[index as usize]);
-            known = name.strict_equals(expected.into());
-        }
         let Ok(name) = v8::Local::<v8::Name>::try_from(name) else {
             return Err(cb::type_error(
                 scope,
-                "gather catalog: a property key is neither a string nor a symbol",
+                "fishing facts: a property key is neither a string nor a symbol",
             ));
         };
         names.push(name);
     }
-    Ok((names, known))
+    Ok(names)
 }
 
 /// The source's values under `names`, read in key order.
@@ -157,7 +148,7 @@ fn spread_with_restock<'s>(
         if !cb::catching(scope, |s| copy.create_data_property(s, name, value))? {
             return Err(cb::type_error(
                 scope,
-                "gather catalog: could not set a property",
+                "fishing facts: could not set a property",
             ));
         }
     }
@@ -180,6 +171,7 @@ pub(super) fn plan_buys<'s>(
     method: Value<'s>,
     world: Value<'s>,
     opts: Value<'s>,
+    tile_class: Value<'s>,
     shape: PlanShape,
 ) -> JsResult<'s, Value<'s>> {
     let (opts, bait_qty) = if opts.is_undefined() {
@@ -204,25 +196,27 @@ pub(super) fn plan_buys<'s>(
     };
     if matches!(shape, PlanShape::First) {
         return match plans.first() {
-            Some(plan) => plan_object(&mut host, plan),
+            Some(plan) => plan_object(&mut host, plan, tile_class),
             None => Ok(v8::null(host.scope).into()),
         };
     }
     let mut rows = Vec::with_capacity(plans.len());
     for plan in &plans {
-        rows.push(plan_object(&mut host, plan)?);
+        rows.push(plan_object(&mut host, plan, tile_class)?);
     }
     Ok(array(host.scope, &rows))
 }
 
 /// `{ kind: 'buy', name, cost, qty, vendor, equip: false, reason }`.
-pub(super) fn plan_object<'s>(
+fn plan_object<'s>(
     host: &mut V8Gear<'_, 's, '_>,
     plan: &BuyPlan,
+    tile_class: Value<'s>,
 ) -> JsResult<'s, Value<'s>> {
     let name = host.name_value(plan.piece)?;
     let scope = &mut *host.scope;
-    let vendor = vendor_object(scope, plan.shop)?;
+    let tables = facts(scope, fishing_gear::fishing_tables())?;
+    let vendor = vendor_object(scope, tile_class, tables.vendor(plan.shop))?;
     let qty = cb::num(scope, plan.qty);
     let shown_qty = cb::to_string(scope, qty)?;
     let shown_name = cb::to_string(scope, name)?;
@@ -235,10 +229,17 @@ pub(super) fn plan_object<'s>(
         boolean(scope, false),
         cb::string(scope, &format!("buy {shown_qty}\u{d7} {shown_name}")),
     ];
-    object(
+    cb::object(
         scope,
-        &["kind", "name", "cost", "qty", "vendor", "equip", "reason"],
-        &values,
+        &[
+            ("kind", values[0]),
+            ("name", values[1]),
+            ("cost", values[2]),
+            ("qty", values[3]),
+            ("vendor", values[4]),
+            ("equip", values[5]),
+            ("reason", values[6]),
+        ],
     )
 }
 
@@ -268,22 +269,17 @@ pub(super) fn plans_cost<'s>(
     Ok(sum)
 }
 
-/// The property key `FISH_CAMP_COOK_PLANS[campName]` reads. A symbol key names no camp.
-pub(super) fn plan_key<'s>(
+/// Frozen `shopableMissingFishingGear`: the names of the missing pieces that have a shop price.
+pub(super) fn shopable_missing<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    camp: Value<'s>,
-) -> JsResult<'s, Option<String>> {
-    if camp.is_symbol() {
-        return Ok(None);
+    gear: Value<'s>,
+    count: Value<'s>,
+) -> JsResult<'s, Value<'s>> {
+    let mut host = V8Gear::open(scope, gear, "", Counts::Plain(count), None)?;
+    let missing = gear::shopable_missing_gear(&mut host)?;
+    let mut names = Vec::with_capacity(missing.len());
+    for piece in missing {
+        names.push(host.name_value(piece)?);
     }
-    cb::to_string(scope, camp).map(Some)
-}
-
-pub(super) fn role_of<'s>(scope: &mut v8::PinScope<'s, '_>, role: Value<'s>) -> CookRole {
-    let bank = cb::string(scope, "bank");
-    if role.strict_equals(bank) {
-        CookRole::Bank
-    } else {
-        CookRole::Pier
-    }
+    Ok(array(host.scope, &names))
 }

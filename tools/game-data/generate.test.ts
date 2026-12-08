@@ -51,7 +51,6 @@ import { extractNpcNamesFacts } from './extractors/npc-names.ts';
 import './dialogue-ui.test.ts';
 import './gather-catalog.test.ts';
 import './extractors/progress-values.test.ts';
-import './quest-junk.test.ts';
 import './extractors/prereq-steps.test.ts';
 import './extractors/crossing-dialogues.test.ts';
 import './extractors/journal-rules.test.ts';
@@ -119,30 +118,16 @@ assert.throws(() => bankCatalogJson([{
     requires: { skill: { name: 'mining', level: 1 } },
 }]), /bank catalog: unknown skill mining/);
 
-const cookJsonFixture = cookCatalogJson({
-    camps: [
-        { bank: 'First bank', stand: { x: 1, z: 2, level: 0 }, loc: { x: 3, z: 4, level: 0 }, locName: 'Range', kind: 'oven', label: 'First range' },
-        { bank: 'Second bank', stand: { x: 5, z: 6, level: 1 }, approach: { x: 4, z: 6, level: 1 }, loc: { x: 7, z: 8, level: 1 }, locName: 'Fire', kind: 'fire', label: 'Second fire' },
-    ],
-    kinds: { range: 'oven', fire: 'fire' },
-    maxSurfaceCheb: 9,
-    derivedArriveRadius: 4,
-    obstacles: ['counter', 'wall'],
-});
+const cookJsonFixture = cookCatalogJson();
 assert.equal(cookJsonFixture.endsWith('\n'), true, 'cook catalog JSON ends with a newline');
 assert.deepEqual(JSON.parse(cookJsonFixture), {
-    schema: 1,
+    schema: 2,
     facts: {
-        max_surface_cheb: 9,
-        derived_arrive_radius: 4,
-        default_obstacles: ['counter', 'wall'],
-        camps: [
-            { bank: 'First bank', stand: { x: 1, z: 2, level: 0 }, approach: null, loc: { x: 3, z: 4, level: 0 }, loc_name: 'Range', kind: 'oven', label: 'First range' },
-            { bank: 'Second bank', stand: { x: 5, z: 6, level: 1 }, approach: { x: 4, z: 6, level: 1 }, loc: { x: 7, z: 8, level: 1 }, loc_name: 'Fire', kind: 'fire', label: 'Second fire' },
-        ],
+        max_surface_cheb: 20,
+        derived_arrive_radius: 2,
+        default_obstacles: ['door', 'gate'],
     },
 });
-assert.equal(JSON.parse(cookJsonFixture).facts.kinds, undefined, 'cook surface kinds stay internal to extraction');
 
 assert.deepEqual(
     ['fishing.a_b.op1', 'fishing.a-b.op1', 'fishing.A.op1'].sort(compareCodepoint),
@@ -3860,12 +3845,14 @@ const noOverrides: readonly SiteOverride[] = [];
         '==== NPC ====',
     ].join('\n'));
     const npcNames = { rows: [{ id: 500, config: 'luthas', display: 'Fixture Luthas', ops: ['Talk-to'] }] };
-    const locNames = { rows: [
-        { id: 700, config: 'bananacrate', display: 'Crate', ops: ['Search'] },
-        { id: 701, config: 'bananatreefull', display: 'Banana Tree', ops: ['Search'] },
-        { id: 702, config: 'bananatreeone', display: 'Banana Tree', ops: ['Search'] },
-        { id: 703, config: 'bananatreeempty', display: 'Banana Tree', ops: ['Search'] },
-    ] };
+    const locNames = {
+        rows: [
+            { id: 700, config: 'bananacrate', display: 'Crate', ops: ['Search'] },
+            { id: 701, config: 'bananatreefull', display: 'Banana Tree', ops: ['Search'] },
+            { id: 702, config: 'bananatreeone', display: 'Banana Tree', ops: ['Search'] },
+            { id: 703, config: 'bananatreeempty', display: 'Banana Tree', ops: ['Search'] },
+        ]
+    };
     const npcPlacements = { rows: [{ npc_id: 500, x: 2882, z: 3139, plane: 0, mapsquare: 'm45_49' }] };
     const result = extractKaramjaFacts(content, npcNames, locNames, npcPlacements);
     assert.deepEqual(result.facts, {
@@ -4088,13 +4075,13 @@ default=1000
         fs.writeFileSync(path.join(content, relative), text);
     }
 
-    const selected = extractCookSurfaces(content, undefined, 377);
+    const selected = extractCookSurfaces(content);
     assert.deepEqual(selected.facts.rows, [
         { x: 3201, z: 3202, level: 0, name: 'Selected oven', debugname: 'new_oven', kind: 'oven' },
         { x: 3203, z: 3204, level: 0, name: 'Selected fire', debugname: 'new_fire', kind: 'fire' },
     ], '377 kinds and identities derive from selected categories, not frozen aliases or display names');
     fs.writeFileSync(path.join(content, 'scripts/skill_cooking/scripts/cooking.rs2'), '[oplocu,_cooking_fire] @attempt_cook_item(last_useitem);\n');
-    assert.throws(() => extractCookSurfaces(content, undefined, 377), /cooking_oven cooking handler is not derived/);
+    assert.throws(() => extractCookSurfaces(content), /cooking_oven cooking handler is not derived/);
     fs.rmSync(content, { recursive: true });
 }
 
@@ -4220,7 +4207,7 @@ if (process.env.GAME_DATA_377_CONTENT) {
     assert.deepEqual(payload.herbs, extractHerbFacts(spec377.content, decoded377Items, 377).herbs);
     const equipment377 = extractEquipmentNamesFacts(payload.items, repoRoot, 377);
     assert.deepEqual(payload.equipment_names, JSON.parse(JSON.stringify(equipment377)), 'the wire omits undefined optional metadata');
-    assert.deepEqual(payload.cook_surfaces, extractCookSurfaces(spec377.content, undefined, 377).facts);
+    assert.deepEqual(payload.cook_surfaces, extractCookSurfaces(spec377.content).facts);
     const aliases377 = new Map<number, string>();
     for (const item of payload.items) if (typeof item.alias === 'string') aliases377.set(item.id, item.alias);
     const tiers377 = extractMeleeWeaponTiers(spec377.content, payload.weapon_styles, aliases377, 377);

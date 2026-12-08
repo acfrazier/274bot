@@ -93,6 +93,29 @@ export function parseJm2LocPlacements(text: string, locIds: ReadonlySet<number>)
     return placements;
 }
 
+/** The level-1 MAP tiles whose flags carry LINK_BELOW (0x2), as `lx,lz`. */
+export function parseJm2LinkBelow(text: string) {
+    const tiles = new Set<string>();
+    let inMap = false;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        const section = jm2SectionName(line);
+        if (section !== null) {
+            inMap = section === 'MAP';
+            continue;
+        }
+        if (!inMap) continue;
+        const colon = line.indexOf(':');
+        if (colon <= 0) throw new Error(`jm2 MAP: malformed row ${line}`);
+        const [plane, lx, lz] = line.slice(0, colon).trim().split(/\s+/).map((token) => integer(token, line));
+        if (plane !== 1) continue;
+        const flags = line.slice(colon + 1).trim().split(/\s+/).find((token) => token.startsWith('f'));
+        if (flags !== undefined && (integer(flags.slice(1), line) & 0x2) !== 0) tiles.add(`${lx},${lz}`);
+    }
+    return tiles;
+}
+
 /**
  * NPC placements only — the `==== NPC ====` section of one jm2. Rows are
  * `plane lx lz: npc_id` with exactly one data token.
@@ -245,4 +268,11 @@ export function placementMapFiles(content: string): string[] {
         parseMapsquarePath(relative);
         return relative;
     });
+}
+
+/** Every external source root is explicit: an unset variable fails closed and names itself. */
+export function requireEnvPath(name: string, label: string): string {
+    const value = process.env[name];
+    if (!value) throw new Error(`set ${name} to ${label}`);
+    return path.resolve(value);
 }

@@ -1,242 +1,254 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { extractQuestJunk, type QuestJunk } from './quest-junk.ts';
-import { bool, int, list, LiteralMapped, LiteralSet, onlyKeys, pinnedLiterals, record, str, type Literal } from './rs2b0t-literals.ts';
+import { parsePack, parseMapsquarePath, parseJm2LinkBelow, parseJm2NpcPlacements, worldFromMapsquare, placementMapFiles } from './common.ts';
+import { parseInvStockSections } from './shop-stock.ts';
+import { parseSections, walkContent } from './gathering-content.ts';
+import type { CatalogBank } from './bank-catalog.ts';
 
 /**
- * Generated gather catalogs: the curated camp tables (woodcutting, mining and
- * fishing camps), the fishing methods and the fishing facts of
- * `ToolAcquire.ts`, the fish-camp cook plans, and the bank quest-junk table.
- * Every table is read from the rs2b0t AST (`pinnedLiterals`, which evaluates
- * nothing) and emitted as one JSON catalog, `crates/api/data/game-data/gather-catalog.json`;
- * the tracked API build code turns it into immutable Rust tables in `OUT_DIR`. Fields upstream computes with code
- * (`withCampCook`, `rangeStandFromLoc`) are computed in Rust from these inputs.
+ * The gather catalog, derived entirely from the selected content tree — no
+ * foreign source, no committed coordinates, item ids or prices. The schema-2
+ * facts:
+ *
+ *  - `fishing_shop_costs`: display name -> price for the fishing gear and bait
+ *    (never raw fish) union of the two fishing-shop inventories (Gerrant's
+ *    `fishingshop` and Harry's `fishingshop2`), priced from the content item
+ *    database.
+ *  - `gerrant_only_fishing`: sorted lowercase names stocked by Gerrant but not
+ *    by Harry.
+ *  - `whirlpool_ids`: sorted npc ids whose pack alias is a `macro_whirlpool_*`
+ *    whirlpool.
+ *  - `gerrant` / `harry`: the two fishing vendors. `keeper` is the content NPC
+ *    config display name; `stand` is the keeper's single NPC spawn placement
+ *    tile in the selected `.jm2` maps; `bank_stand` is the content-derived
+ *    bank catalog tile of the bank the vendor restocks at (Draynor for
+ *    Gerrant, Catherby for Harry).
+ *
+ * The keeper-to-inventory join is the `param=owned_shop,<inv>` row of the
+ * `gerrant` / `harry` NPC configs; the stock rows are `stockN=<alias>,<base>,
+ * <rate>` in the matching `.inv`; prices and display names come from the item
+ * database the generator already builds.
  */
 
-type Tile = { x: number; z: number; level: number };
+/** A world tile as the catalog JSON and `crates/api`'s `WorldTile` spell it. */
+type CatalogTile = { x: number; z: number; level: number };
 
-export const CAMP_KEYS = [
-    'name', 'spot', 'bankStand', 'boothName', 'boothOp', 'verified', 'obstacles', 'campRadius', 'chaseRadius',
-    'resources', 'avoidSpots', 'sweep', 'baitVendor', 'notes', 'recommendedCombat',
-] as const;
-type CampKey = (typeof CAMP_KEYS)[number];
-type BaitVendor = { keeper: string; stand: Tile; price: number; item: string };
-export type Camp = {
-    name: string; spot: Tile; bankStand: Tile; boothName?: string; boothOp?: string; verified: boolean;
-    obstacles?: string[]; campRadius?: number; chaseRadius?: number; resources?: string[];
-    avoidSpots?: Tile[]; sweep?: Tile[]; baitVendor?: BaitVendor; notes?: string; recommendedCombat?: number;
-    /** Own-property order of the source object, including keys whose value is `undefined`. */
-    keys: CampKey[];
+/** One fishing vendor: the keeper, the trade stand and the restock bank stand. */
+export type FishingVendorFact = {
+    keeper: string;
+    stand: CatalogTile;
+    bank_stand: CatalogTile;
 };
-export type GearPiece = { name: string; min: number; restock: number };
-export type FishingMethod = { name: string; op: string; pair: string; gear: GearPiece[] };
-type Vendor = { keeper: string; stand: Tile; bankStand: Tile };
-export type FishingFacts = {
-    methods: FishingMethod[]; whirlpoolIds: number[]; shopCosts: [string, number][]; gerrantOnly: string[];
-    gerrant: Vendor; harry: Vendor;
-};
-export type CookKind = 'range' | 'fire' | 'fireplace';
-export type CookSurface = {
-    approachFirst: boolean; approach?: Tile; stand: Tile; loc?: Tile; locName: string; kind: CookKind; label?: string; notes?: string;
-};
-export type CookPlans = { surfaces: CookSurface[]; plans: { camp: string; pier?: number; bank?: number }[] };
 
-function tile(input: Literal, label: string): Tile {
-    const row = record(input, label);
-    return { x: int(row.x, label), z: int(row.z, label), level: int(row.level, label) };
-}
-function strings(input: Literal, label: string) {
-    return list(input, label).map((value) => str(value, label));
-}
-/** One camp row. `undefined` values keep their key (`notes: undefined` is an own property upstream). */
-function camp(input: Literal, label: string): Camp {
-    const row = record(input, label);
-    onlyKeys(row, CAMP_KEYS, label);
-    const out: Camp = {
-        name: str(row.name, `${label} name`), spot: tile(row.spot, `${label} spot`), bankStand: tile(row.bankStand, `${label} bankStand`),
-        verified: bool(row.verified, `${label} verified`), keys: Object.keys(row) as CampKey[],
-    };
-    if (row.boothName !== undefined) out.boothName = str(row.boothName, label);
-    if (row.boothOp !== undefined) out.boothOp = str(row.boothOp, label);
-    if (row.obstacles !== undefined) out.obstacles = strings(row.obstacles, label);
-    if (row.campRadius !== undefined) out.campRadius = int(row.campRadius, label);
-    if (row.chaseRadius !== undefined) out.chaseRadius = int(row.chaseRadius, label);
-    if (row.resources !== undefined) out.resources = strings(row.resources, label);
-    if (row.avoidSpots !== undefined) out.avoidSpots = list(row.avoidSpots, label).map((value) => tile(value, label));
-    if (row.sweep !== undefined) out.sweep = list(row.sweep, label).map((value) => tile(value, label));
-    if (row.baitVendor !== undefined) {
-        const vendor = record(row.baitVendor, label);
-        onlyKeys(vendor, ['keeper', 'stand', 'price', 'item'], label);
-        out.baitVendor = { keeper: str(vendor.keeper, label), stand: tile(vendor.stand, label), price: int(vendor.price, label), item: str(vendor.item, label) };
+export type GatherCatalogFacts = {
+    fishing_shop_costs: Record<string, number>;
+    gerrant_only_fishing: string[];
+    whirlpool_ids: number[];
+    gerrant: FishingVendorFact;
+    harry: FishingVendorFact;
+};
+
+/** The item-database fields this catalog reads (structurally `SelectedItemRow`). */
+type ItemRow = { alias: string | null; name: string | null; cost: number };
+
+/** The two fishing-shop keepers, by their stable NPC config alias. */
+const FISHING_KEEPERS = ['gerrant', 'harry'] as const;
+
+/** The bank each fishing vendor restocks at, by content-derived bank display name. */
+const VENDOR_BANKS: Readonly<Record<(typeof FISHING_KEEPERS)[number], string>> = {
+    gerrant: 'Draynor',
+    harry: 'Catherby',
+};
+
+/** A fishing-keeper NPC config: its owned inventory and content display name. */
+type KeeperConfig = { inv: string; name: string };
+
+/**
+ * The fishing-keeper NPC configs with an `owned_shop` row, as config alias to
+ * inventory and display name. A second definition of one keeper with different
+ * content refuses generation.
+ */
+function keeperConfigs(content: string): Map<string, KeeperConfig> {
+    const keepers = new Map<string, KeeperConfig>();
+    for (const file of walkContent(content, 'scripts', ['.npc'])) {
+        for (const section of parseSections(file, fs.readFileSync(path.join(content, file), 'utf8'))) {
+            if (!(FISHING_KEEPERS as readonly string[]).includes(section.name)) continue;
+            const inv = section.params.get('owned_shop')?.[0];
+            if (inv === undefined) continue;
+            const name = section.props.get('name')?.[0];
+            if (name === undefined || name === '') {
+                throw new Error(`gather catalog: ${section.name} keeper config has no display name`);
+            }
+            const seen = keepers.get(section.name);
+            if (seen !== undefined && (seen.inv !== inv || seen.name !== name)) {
+                throw new Error(`gather catalog: ${section.name} keeper config defined twice with different content`);
+            }
+            keepers.set(section.name, { inv, name });
+        }
     }
-    if (row.notes !== undefined) out.notes = str(row.notes, label);
-    if (row.recommendedCombat !== undefined) out.recommendedCombat = int(row.recommendedCombat, label);
-    if (new Set(out.keys).size !== out.keys.length) throw new Error(`${label}: duplicate keys`);
-    return out;
+    return keepers;
 }
 
-function campTable(input: Literal, label: string, helper?: string): Camp[] {
-    let rows = input;
-    if (rows instanceof LiteralMapped) {
-        if (rows.helper !== helper) throw new Error(`${label}: unexpected helper ${rows.helper}`);
-        rows = rows.rows;
-    } else if (helper !== undefined) {
-        throw new Error(`${label}: expected the ${helper} map`);
+/** Every `.inv` section with stock rows across the content tree, merged by inv name. */
+function invStock(content: string): Map<string, { restock: boolean; stock: string[] }> {
+    const invs = new Map<string, { restock: boolean; stock: string[] }>();
+    for (const file of walkContent(content, 'scripts', ['.inv'])) {
+        for (const [inv, stock] of parseInvStockSections(fs.readFileSync(path.join(content, file), 'utf8'))) {
+            const seen = invs.get(inv);
+            if (seen !== undefined && JSON.stringify(seen) !== JSON.stringify(stock)) {
+                throw new Error(`gather catalog: ${inv} defined twice with different stock`);
+            }
+            invs.set(inv, stock);
+        }
     }
-    const camps = list(rows, label).map((row, index) => camp(row, `${label}[${index}]`));
-    if (!camps.length || new Set(camps.map((row) => row.name)).size !== camps.length) throw new Error(`${label}: empty or duplicate names`);
-    return camps;
+    return invs;
 }
 
-export type CampTables = { woodcutting: Camp[]; mining: Camp[]; fishing: Camp[]; shiloWaterVendor: { keeper: string; stand: Tile; item: string } };
-
-export async function extractCampTables(engine: string, sources: { woodcutting: string; mining: string; fishing: string }): Promise<CampTables> {
-    const woodcutting = await pinnedLiterals(engine, 'woodcuttingLocations.ts', sources.woodcutting, 'woodcutting camps');
-    const mining = await pinnedLiterals(engine, 'miningLocations.ts', sources.mining, 'mining camps');
-    const fishing = await pinnedLiterals(engine, 'fishingLocations.ts', sources.fishing, 'fishing camps');
-    const vendor = record(fishing('SHILO_WATER_VENDOR'), 'Shilo water vendor');
-    onlyKeys(vendor, ['keeper', 'stand', 'item'], 'Shilo water vendor');
-    return {
-        woodcutting: campTable(woodcutting('WOODCUTTING_LOCATIONS'), 'WOODCUTTING_LOCATIONS'),
-        mining: campTable(mining('MINING_LOCATIONS'), 'MINING_LOCATIONS'),
-        fishing: campTable(fishing('FISHING_LOCATIONS'), 'FISHING_LOCATIONS', 'withCampCook'),
-        shiloWaterVendor: { keeper: str(vendor.keeper, 'vendor'), stand: tile(vendor.stand, 'vendor'), item: str(vendor.item, 'vendor') },
-    };
-}
-
-function vendorOf(input: Literal, label: string): Vendor {
-    const row = record(input, label);
-    onlyKeys(row, ['keeper', 'stand', 'bankStand'], label);
-    return { keeper: str(row.keeper, label), stand: tile(row.stand, label), bankStand: tile(row.bankStand, label) };
-}
-
-export async function extractFishingFacts(engine: string, sources: { fishingMethods: string; toolAcquire: string }): Promise<FishingFacts> {
-    const methods = await pinnedLiterals(engine, 'fishingMethods.ts', sources.fishingMethods, 'fishing methods');
-    const acquire = await pinnedLiterals(engine, 'ToolAcquire.ts', sources.toolAcquire, 'tool acquire');
-    const rows = list(methods('FISHING_METHODS'), 'FISHING_METHODS').map((input, index): FishingMethod => {
-        const row = record(input, `method ${index}`);
-        onlyKeys(row, ['name', 'op', 'pair', 'gear'], `method ${index}`);
-        return {
-            name: str(row.name, 'method'), op: str(row.op, 'method'), pair: str(row.pair, 'method'),
-            gear: list(row.gear, 'gear').map((piece): GearPiece => {
-                const gear = record(piece, 'gear piece');
-                onlyKeys(gear, ['name', 'min', 'restock'], 'gear piece');
-                return { name: str(gear.name, 'gear'), min: int(gear.min, 'gear'), restock: int(gear.restock, 'gear') };
-            }),
-        };
+/** The stocked item aliases of one inventory, in stock order. */
+function stockAliases(inv: string, stock: { stock: string[] }): string[] {
+    return stock.stock.map((line) => {
+        const parts = line.slice(line.indexOf('=') + 1).split(',');
+        if (parts.length < 3) throw new Error(`gather catalog: ${inv} bad stock line ${line}`);
+        return parts[0];
     });
-    if (!rows.length || new Set(rows.map((row) => row.name)).size !== rows.length) throw new Error('fishing methods: empty or duplicate names');
-    const whirlpool = methods('WHIRLPOOL_IDS');
-    if (!(whirlpool instanceof LiteralSet)) throw new Error('WHIRLPOOL_IDS: expected a Set');
-    const costs = record(acquire('FISHING_SHOP_COSTS'), 'FISHING_SHOP_COSTS');
-    const gerrantOnly = acquire('GERRANT_ONLY_FISHING');
-    if (!(gerrantOnly instanceof LiteralSet)) throw new Error('GERRANT_ONLY_FISHING: expected a Set');
-    return {
-        methods: rows,
-        whirlpoolIds: whirlpool.values.map((value) => int(value, 'whirlpool')),
-        shopCosts: Object.entries(costs).map(([name, cost]) => [name, int(cost, 'cost')]),
-        gerrantOnly: gerrantOnly.values.map((value) => str(value, 'gerrant only')),
-        gerrant: vendorOf(acquire('GERRANT_VENDOR'), 'GERRANT_VENDOR'),
-        harry: vendorOf(acquire('HARRY_VENDOR'), 'HARRY_VENDOR'),
-    };
 }
 
-const COOK_KINDS = ['range', 'fire', 'fireplace'];
-const COOK_SURFACE_KEYS = ['approach', 'stand', 'loc', 'locName', 'kind', 'label', 'notes'];
+/** Raw fish are not shop gear: the two shops sell gear and bait only. */
+function isRawFish(name: string): boolean {
+    return name.toLowerCase().startsWith('raw ');
+}
 
-export async function extractCookPlans(engine: string, source: string): Promise<CookPlans> {
-    const ranges = await pinnedLiterals(engine, 'cookingRanges.ts', source, 'fish camp cook plans');
-    const plans = record(ranges('FISH_CAMP_COOK_PLANS'), 'FISH_CAMP_COOK_PLANS');
-    const surfaces: CookSurface[] = [];
-    const seen = new Map<object, number>();
-    const index = (input: Literal, label: string) => {
-        const row = record(input, label);
-        const known = seen.get(row);
-        if (known !== undefined) return known;
-        onlyKeys(row, COOK_SURFACE_KEYS, label);
-        const keys = Object.keys(row);
-        if (keys.includes('approach') && keys[0] !== 'approach') throw new Error(`${label}: approach must be the first key`);
-        const kind = str(row.kind, label);
-        if (!COOK_KINDS.includes(kind)) throw new Error(`${label}: unknown kind ${kind}`);
-        const surface: CookSurface = {
-            approachFirst: keys[0] === 'approach', stand: tile(row.stand, label), locName: str(row.locName, label), kind: kind as CookKind,
-        };
-        if (row.approach !== undefined) surface.approach = tile(row.approach, label);
-        if (row.loc !== undefined) surface.loc = tile(row.loc, label);
-        if (row.label !== undefined) surface.label = str(row.label, label);
-        if (row.notes !== undefined) surface.notes = str(row.notes, label);
-        surfaces.push(surface);
-        seen.set(row, surfaces.length - 1);
-        return surfaces.length - 1;
+/**
+ * The single NPC spawn placement tile of one keeper, with the same LINK_BELOW
+ * plane adjustment the bank catalog applies to loc placements. Zero or several
+ * placements are ambiguous and refuse generation.
+ */
+function keeperStand(content: string, npcIds: ReadonlyMap<string, number>, alias: string): CatalogTile {
+    const npcId = npcIds.get(alias);
+    if (npcId === undefined) throw new Error(`gather catalog: npc.pack has no ${alias} entry`);
+    const tiles: CatalogTile[] = [];
+    for (const map of placementMapFiles(content)) {
+        const { mx, mz } = parseMapsquarePath(map);
+        const text = fs.readFileSync(path.join(content, map), 'utf8');
+        const linkBelow = parseJm2LinkBelow(text);
+        for (const placement of parseJm2NpcPlacements(text)) {
+            if (placement.npc_id !== npcId) continue;
+            const level = linkBelow.has(`${placement.lx},${placement.lz}`) ? placement.plane - 1 : placement.plane;
+            if (level < 0) continue;
+            const { x, z } = worldFromMapsquare(mx, mz, placement.lx, placement.lz, level);
+            tiles.push({ x, z, level });
+        }
+    }
+    if (tiles.length !== 1) {
+        throw new Error(`gather catalog: ${alias} has ${tiles.length} spawn placements, expected exactly 1`);
+    }
+    return tiles[0];
+}
+
+/** The catalog tile of one content-derived bank, by display name. */
+function bankStandTile(bankCatalog: readonly CatalogBank[], name: string, keeper: string): CatalogTile {
+    const bank = bankCatalog.find((row) => row.name === name);
+    if (bank === undefined) throw new Error(`gather catalog: no ${name} bank for ${keeper}'s bank stand`);
+    return { x: bank.tile.x, z: bank.tile.z, level: bank.tile.level };
+}
+
+export function extractGatherCatalogFacts(
+    content: string,
+    items: readonly ItemRow[],
+    bankCatalog: readonly CatalogBank[],
+): GatherCatalogFacts {
+    // Item database: alias -> display name + price. Every stocked alias must resolve.
+    const byAlias = new Map<string, { name: string; cost: number }>();
+    for (const item of items) {
+        if (item.alias === null || item.name === null || item.name === '') continue;
+        byAlias.set(item.alias, { name: item.name, cost: item.cost });
+    }
+    const resolve = (alias: string, inv: string) => {
+        const item = byAlias.get(alias);
+        if (item === undefined) throw new Error(`gather catalog: ${inv} stock names unknown item ${alias}`);
+        return item;
     };
-    const rows = Object.entries(plans).map(([name, input]) => {
-        const plan = record(input, name);
-        onlyKeys(plan, ['pier', 'bank'], name);
-        const out: { camp: string; pier?: number; bank?: number } = { camp: name };
-        if (plan.pier !== undefined) out.pier = index(plan.pier, `${name} pier`);
-        if (plan.bank !== undefined) out.bank = index(plan.bank, `${name} bank`);
-        return out;
+
+    // Keeper -> owned fishing inventory and display name, from the content NPC configs.
+    const keepers = keeperConfigs(content);
+    const gerrant = keepers.get('gerrant');
+    const harry = keepers.get('harry');
+    if (gerrant === undefined || harry === undefined) {
+        throw new Error('gather catalog: missing owned_shop for a fishing keeper');
+    }
+    if (gerrant.inv === harry.inv) throw new Error('gather catalog: Gerrant and Harry share one inventory');
+
+    const invs = invStock(content);
+    const gerrantStock = invs.get(gerrant.inv);
+    const harryStock = invs.get(harry.inv);
+    if (gerrantStock === undefined) throw new Error(`gather catalog: ${gerrant.inv} has no stock rows`);
+    if (harryStock === undefined) throw new Error(`gather catalog: ${harry.inv} has no stock rows`);
+
+    const gerrantAliases = stockAliases(gerrant.inv, gerrantStock);
+    const harryAliases = new Set(stockAliases(harry.inv, harryStock));
+
+    // Union of both shops: gear and bait only (raw fish are caught, not sold
+    // as shop stock), display name -> price (fail closed on any duplicate
+    // name with a different price).
+    const fishingShopCosts = new Map<string, number>();
+    for (const alias of [...gerrantAliases, ...harryAliases]) {
+        const { name, cost } = resolve(alias, gerrant.inv);
+        if (isRawFish(name)) continue;
+        const seen = fishingShopCosts.get(name);
+        if (seen !== undefined && seen !== cost) {
+            throw new Error(`gather catalog: ${name} priced ${seen} and ${cost}`);
+        }
+        fishingShopCosts.set(name, cost);
+    }
+
+    // Gerrant-only: gear stocked by Gerrant, absent from Harry, sorted lowercase
+    // display names.
+    const gerrantOnly = new Set<string>();
+    for (const alias of gerrantAliases) {
+        if (harryAliases.has(alias)) continue;
+        const { name } = resolve(alias, gerrant.inv);
+        if (isRawFish(name)) continue;
+        gerrantOnly.add(name.toLowerCase());
+    }
+
+    // Whirlpools: npc pack ids whose alias is a macro_whirlpool_* whirlpool;
+    // the same pack resolves the two keeper npc ids for their spawn stands.
+    const npcIds = parsePack(fs.readFileSync(path.join(content, 'pack/npc.pack'), 'utf8'));
+    const whirlpoolIds: number[] = [];
+    for (const [alias, id] of npcIds) {
+        if (/^macro_whirlpool_/.test(alias)) whirlpoolIds.push(id);
+    }
+    whirlpoolIds.sort((a, b) => a - b);
+
+    // The two vendors: keeper display name from the NPC config, the spawn
+    // stand from the selected maps, and the restock bank from the content-
+    // derived bank catalog.
+    const vendor = (alias: (typeof FISHING_KEEPERS)[number], keeper: KeeperConfig): FishingVendorFact => ({
+        keeper: keeper.name,
+        stand: keeperStand(content, npcIds, alias),
+        bank_stand: bankStandTile(bankCatalog, VENDOR_BANKS[alias], keeper.name),
     });
-    return { surfaces, plans: rows };
-}
 
-const nullable = <T, U>(value: T | undefined, emit: (value: T) => U): U | null => (value === undefined ? null : emit(value));
-const pascal = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
-
-function campJson(row: Camp) {
+    const costs: Record<string, number> = {};
+    for (const name of [...fishingShopCosts.keys()].sort()) costs[name] = fishingShopCosts.get(name)!;
     return {
-        name: row.name, spot: row.spot, bank_stand: row.bankStand,
-        booth_name: row.boothName ?? null, booth_op: row.boothOp ?? null, verified: row.verified,
-        obstacles: row.obstacles ?? null, camp_radius: row.campRadius ?? null, chase_radius: row.chaseRadius ?? null,
-        resources: row.resources ?? null, avoid_spots: row.avoidSpots ?? null, sweep: row.sweep ?? null,
-        bait_vendor: nullable(row.baitVendor, (vendor) => ({ keeper: vendor.keeper, stand: vendor.stand, price: vendor.price, item: vendor.item })),
-        notes: row.notes ?? null, recommended_combat: row.recommendedCombat ?? null,
-        keys: row.keys.map(pascal),
+        fishing_shop_costs: costs,
+        gerrant_only_fishing: [...gerrantOnly].sort(),
+        whirlpool_ids: whirlpoolIds,
+        gerrant: vendor('gerrant', gerrant),
+        harry: vendor('harry', harry),
     };
-}
-
-/** The whole gather catalog as the JSON the API build code compiles (schema 1; every optional field is an explicit `null`). */
-export function gatherCatalogJson(camps: CampTables, fishing: FishingFacts, cook: CookPlans, junk: QuestJunk[]) {
-    const vendor = (value: Vendor) => ({ keeper: value.keeper, stand: value.stand, bank_stand: value.bankStand });
-    const catalog = {
-        schema: 1,
-        facts: {
-            woodcutting_camps: camps.woodcutting.map(campJson),
-            mining_camps: camps.mining.map(campJson),
-            fishing_camps: camps.fishing.map(campJson),
-            shilo_water_vendor: camps.shiloWaterVendor,
-            fishing: {
-                methods: fishing.methods.map((method) => ({ name: method.name, op: method.op, pair: method.pair, gear: method.gear })),
-                whirlpool_ids: fishing.whirlpoolIds,
-                shop_costs: fishing.shopCosts,
-                gerrant_only: fishing.gerrantOnly,
-                gerrant: vendor(fishing.gerrant),
-                harry: vendor(fishing.harry),
-            },
-            cook: {
-                surfaces: cook.surfaces.map((surface) => ({
-                    approach_first: surface.approachFirst, approach: surface.approach ?? null, stand: surface.stand, loc: surface.loc ?? null,
-                    loc_name: surface.locName, kind: surface.kind, label: surface.label ?? null, notes: surface.notes ?? null,
-                })),
-                plans: cook.plans.map((plan) => ({ camp: plan.camp, pier: plan.pier ?? null, bank: plan.bank ?? null })),
-            },
-            quest_junk: junk,
-        },
-    };
-    return `${JSON.stringify(catalog, null, 2)}\n`;
 }
 
 /** The gather catalog file name under `crates/api/data/game-data/`. */
 export const GATHER_CATALOG_FILE = 'gather-catalog.json';
 
-/** The gather catalog JSON, read from an rs2b0t checkout root. */
-export async function gatherCatalogFiles(engine: string, rs2b0tRoot: string): Promise<Record<string, string>> {
-    const read = (relative: string) => fs.readFileSync(path.join(rs2b0tRoot, relative), 'utf8');
-    const camps = await extractCampTables(engine, {
-        woodcutting: read('src/bot/data/woodcuttingLocations.ts'), mining: read('src/bot/data/miningLocations.ts'), fishing: read('src/bot/data/fishingLocations.ts'),
-    });
-    const fishing = await extractFishingFacts(engine, { fishingMethods: read('src/bot/data/fishingMethods.ts'), toolAcquire: read('src/bot/api/acquisition/ToolAcquire.ts') });
-    const cook = await extractCookPlans(engine, read('src/bot/data/cookingRanges.ts'));
-    const junk = await extractQuestJunk(engine, read('src/bot/api/bank/bankQuestJunk.ts'));
-    return { [GATHER_CATALOG_FILE]: gatherCatalogJson(camps, fishing, cook, junk) };
+/** The gather catalog as schema-2 JSON bytes, keyed by file name. */
+export function extractGatherCatalogFiles(
+    content: string,
+    items: readonly ItemRow[],
+    bankCatalog: readonly CatalogBank[],
+): Record<string, string> {
+    const facts = extractGatherCatalogFacts(content, items, bankCatalog);
+    return { [GATHER_CATALOG_FILE]: `${JSON.stringify({ schema: 2, facts }, null, 2)}\n` };
 }

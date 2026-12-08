@@ -2,17 +2,16 @@
 //! and the selected cook surfaces.
 //!
 //! Frozen `buildCookLocations(BANK_LOCATIONS)` (`data/cookLocations.ts:118-132`)
-//! pairs every bank, in catalog order, with a curated camp surface
-//! (`curatedPlan`, `:92-116`) or else the nearest placed surface within
+//! pairs every bank, in catalog order, with the nearest placed surface within
 //! the configured Chebyshev radius of the bank tile on its plane, ovens first
-//! (`nearestCookSurface` / `betterSurface`, `:54-78`; `derivePlan`, `:80-89`).
+//! (`nearestCookSurface` / `betterSurface`, `:54-78`; `derivePlan`, `:80-89`). The
+//! curated camp plan went with the curated tables, so every bank resolves to its
+//! nearest content-derived surface and `verified` is always false.
 //! `resolveCookLocation` (`api/cooking/CookLocations.ts:25-49`) then picks a
 //! named location only when unlocked, or for `Auto` the unlocked one whose
 //! bank approach is nearest in a straight x/z line.
 
-use api::cook_locations::{
-    cook_camps, derived_arrive_radius, max_surface_cheb, CookCamp, CookSurface, CookSurfaceKind,
-};
+use api::cook_locations::{derived_arrive_radius, max_surface_cheb, CookSurface, CookSurfaceKind};
 use api::named_banks::NamedBank;
 use api::snapshot::WorldTile;
 
@@ -39,20 +38,6 @@ pub(crate) struct CookLocation {
     pub name: &'static str,
     pub surface: Option<CookPlan>,
     pub verified: bool,
-}
-
-/// Frozen `curatedPlan` (`data/cookLocations.ts:98-116`).
-fn curated(bank: &str, camps: &[CookCamp]) -> Option<CookPlan> {
-    let camp = camps.iter().find(|camp| camp.bank == bank)?;
-    Some(CookPlan {
-        stand: camp.stand,
-        approach: camp.approach,
-        loc_name: camp.loc_name.to_string(),
-        kind: camp.kind,
-        loc: camp.loc,
-        arrive_radius: 0,
-        label: camp.label.to_string(),
-    })
 }
 
 /// Frozen `nearestCookSurface(origin, max_surface_cheb())`: same plane, within
@@ -89,31 +74,6 @@ pub(crate) fn nearest_surface(
     best.map(|(surface, _)| surface)
 }
 
-/// Frozen `nearestCookingRange(origin, maxCheb)` (`data/cookingRanges.ts:50-71`) over the selected placements:
-/// among the surfaces named `Range` (`COOKING_RANGE_LOCS`, `:29-31`), the one with the least Chebyshev distance
-/// not above `max_cheb`; the first wins a tie. `distance` answers a surface's distance from the caller's origin,
-/// or `None` when it is on another plane, and may fail (a script getter threw). A NaN distance is never above the
-/// radius and never replaces an earlier pick, as in the frozen `d > maxCheb` / `d < best.d` tests.
-pub(crate) fn nearest_range<E>(
-    surfaces: &[CookSurface],
-    max_cheb: f64,
-    mut distance: impl FnMut(&CookSurface) -> Result<Option<f64>, E>,
-) -> Result<Option<(&CookSurface, f64)>, E> {
-    let mut best: Option<(&CookSurface, f64)> = None;
-    for surface in surfaces.iter().filter(|surface| surface.name == "Range") {
-        let Some(d) = distance(surface)? else {
-            continue;
-        };
-        if d > max_cheb {
-            continue;
-        }
-        if best.is_none_or(|(_, current)| d < current) {
-            best = Some((surface, d));
-        }
-    }
-    Ok(best)
-}
-
 /// Frozen `derivePlan` (`data/cookLocations.ts:80-89`; the stand is one tile
 /// south, `rangeStandFromLoc`, `data/cookingRanges.ts:35-37`).
 fn derived(surface: &CookSurface, arrive_radius: i32) -> CookPlan {
@@ -137,29 +97,21 @@ pub(crate) fn build(
     banks: &[NamedBank],
     surfaces: &[CookSurface],
 ) -> Result<Vec<CookLocation>, api::selected::FactError> {
-    let camps = cook_camps()?;
     let max_cheb = max_surface_cheb()?;
     let arrive_radius = derived_arrive_radius()?;
-    Ok(build_with_facts(
-        banks,
-        surfaces,
-        camps,
-        max_cheb,
-        arrive_radius,
-    ))
+    Ok(build_with_facts(banks, surfaces, max_cheb, arrive_radius))
 }
 
 fn build_with_facts(
     banks: &[NamedBank],
     surfaces: &[CookSurface],
-    camps: &[CookCamp],
     max_cheb: i32,
     arrive_radius: i32,
 ) -> Vec<CookLocation> {
     banks
         .iter()
         .enumerate()
-        .map(|(index, bank)| cook_location(index, bank, surfaces, camps, max_cheb, arrive_radius))
+        .map(|(index, bank)| cook_location(index, bank, surfaces, max_cheb, arrive_radius))
         .collect()
 }
 
@@ -167,21 +119,16 @@ fn cook_location(
     index: usize,
     bank: &NamedBank,
     surfaces: &[CookSurface],
-    camps: &[CookCamp],
     max_cheb: i32,
     arrive_radius: i32,
 ) -> CookLocation {
-    let verified = camps.iter().any(|camp| camp.bank == bank.name);
-    let surface = match curated(bank.name, camps) {
-        Some(plan) => Some(plan),
-        None => nearest_surface(bank.tile, surfaces, f64::from(max_cheb))
-            .map(|surface| derived(surface, arrive_radius)),
-    };
+    let surface = nearest_surface(bank.tile, surfaces, f64::from(max_cheb))
+        .map(|surface| derived(surface, arrive_radius));
     CookLocation {
         bank: index,
         name: bank.name,
         surface,
-        verified,
+        verified: false,
     }
 }
 

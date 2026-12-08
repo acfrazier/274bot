@@ -20,7 +20,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-CACHE_SCHEMA = 1
+CACHE_SCHEMA = 2
 BYPASS_VALUES = frozenset({"0", "off", "false", "none"})
 MANIFEST_NAME = "manifest.json"
 SHARED_CATALOG_NAMES = ("bank-catalog.json", "cook-catalog.json", "gather-catalog.json")
@@ -221,9 +221,7 @@ def cache_key(repo_root, environment, revisions):
             root = Path(environment[f"GAME_DATA_{revision}_{kind}"]).expanduser()
             identity["inputs"][revision][kind.lower()] = _path_identity(root)
             identity["inputs"][revision][f"{kind.lower()}_packs"] = _pack_identity(root)
-    rs2b0t = environment.get("RS2B0T")
-    if rs2b0t:
-        identity["inputs"]["rs2b0t"] = _path_identity(rs2b0t)
+
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -294,7 +292,13 @@ def _copy_into(destination, source_root, relative):
 
 
 def _read_manifest(entry):
-    """Parse the entry's ``manifest.json``; None when missing or invalid."""
+    """Parse the entry's ``manifest.json``.
+
+    None when missing, invalid, or written under another ``CACHE_SCHEMA``:
+    entries from an older cache format (for example the schema-1 cook and
+    gather catalogs) are never restored into a newer tree, and ``store``
+    treats them as damaged and replaces them.
+    """
     path = entry / MANIFEST_NAME
     if not path.is_file():
         return None
@@ -303,6 +307,8 @@ def _read_manifest(entry):
     except (OSError, ValueError):
         return None
     if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        return None
+    if manifest.get("schema") != CACHE_SCHEMA:
         return None
     return manifest
 

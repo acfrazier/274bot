@@ -1,13 +1,14 @@
-//! Compat v1 contract tests for the mining, woodcutting, gathering, cooking and fishing rows of the rs2b0t script
-//! API (COMPAT-FINISH-029, `impl/rows/{mining,woodcutting,gathering,cooking,fishing}.json`).
+//! Compat v1 contract tests for the gathering rows of the rs2b0t script API (COMPAT-FINISH-029) plus the
+//! content-derived fishing facts. The curated rs2b0t tables (mining/woodcutting/fishing locations, cooking
+//! ranges, bank quest junk) are no longer compiled into the API; a script that imports them resolves them
+//! from the user's `--catalog` source tree instead.
 //!
-//! The expected value of every case is the result of running the same source against the real upstream modules
-//! (`tools/game-data/gather-oracle.ts`, fixture `fixtures/compat_v1_gather_oracle.json`): table contents, own-key
-//! order, `undefined`-valued keys, `Tile` instances, `Set` versus array, argument coercion, error classes and the
-//! order in which the caller's own count functions are called. Each case runs through the package-root barrel and
-//! through every module route the case names, on the revision 289 selected content, and must encode identically.
-//! Before the rows were implemented the modules were missing or their members threw `not impl`, so every test below
-//! failed.
+//! Per ADR 0019 this file and its fixture commit NO shop prices, item ids or coordinates. The contract cases
+//! below only cover the selectors whose contract is not game data (position modes, radius constants, radius
+//! coercion, the bait rule). The game-data-derived members (`FISHING_SHOP_COSTS`, `GERRANT_ONLY_FISHING`,
+//! `WHIRLPOOL_IDS`, `GAS_ROCK_IDS`, `fishingShopCost`, the two vendors) are checked against the live locally
+//! generated `api::fishing_gear` / `api::gather_methods` statics when they are available, and the pure JS
+//! buy-plan family is checked against synthetic inputs; the expected values are never committed.
 
 use client::io::ClientRevision;
 use script_js::{LoadIsolate, LoadShape};
@@ -31,7 +32,7 @@ fn data(revision: ClientRevision) -> Data {
 enum Route {
     /// `import { ... } from '@rs2b0t/api'`.
     Barrel,
-    /// Each name from the module the oracle names for it (`../../data/miningLocations.js`).
+    /// Each name from the module the oracle names for it (`../../data/gatheringLocations.js`).
     Modules,
 }
 
@@ -208,15 +209,6 @@ macro_rules! contract_tests {
 }
 
 contract_tests! {
-    compat_v1_mining_mining_locations_contract => "MINING_LOCATIONS",
-    compat_v1_mining_mining_location_options_contract => "MINING_LOCATION_OPTIONS",
-    compat_v1_mining_mining_location_option_labels_contract => "MINING_LOCATION_OPTION_LABELS",
-    compat_v1_mining_mininglocationlabel_contract => "miningLocationLabel",
-    compat_v1_mining_resolvemininglocation_contract => "resolveMiningLocation",
-    compat_v1_mining_gas_rock_ids_contract => "GAS_ROCK_IDS",
-    compat_v1_woodcutting_resolvewoodcuttinglocation_contract => "resolveWoodcuttingLocation",
-    compat_v1_woodcutting_woodcutting_locations_contract => "WOODCUTTING_LOCATIONS",
-    compat_v1_woodcutting_woodcutting_location_options_contract => "WOODCUTTING_LOCATION_OPTIONS",
     compat_v1_gathering_use_custom_position_contract => "USE_CUSTOM_POSITION",
     compat_v1_gathering_default_chase_radius_contract => "DEFAULT_CHASE_RADIUS",
     compat_v1_gathering_none_legacy_contract => "NONE_LEGACY",
@@ -226,37 +218,10 @@ contract_tests! {
     compat_v1_gathering_default_camp_radius_contract => "DEFAULT_CAMP_RADIUS",
     compat_v1_gathering_use_closest_contract => "USE_CLOSEST",
     compat_v1_gathering_use_start_position_contract => "USE_START_POSITION",
-    compat_v1_cooking_cooksurfaceforfishcamp_contract => "cookSurfaceForFishCamp",
-    compat_v1_cooking_resolvefishcampcooksurface_contract => "resolveFishCampCookSurface",
-    compat_v1_fishing_all_fishing_gear_names_contract => "ALL_FISHING_GEAR_NAMES",
-    compat_v1_fishing_fishing_locations_contract => "FISHING_LOCATIONS",
-    compat_v1_fishing_fishing_location_options_contract => "FISHING_LOCATION_OPTIONS",
-    compat_v1_fishing_fishing_methods_contract => "FISHING_METHODS",
-    compat_v1_fishing_fishing_method_options_contract => "FISHING_METHOD_OPTIONS",
-    compat_v1_fishing_fishing_shop_costs_contract => "FISHING_SHOP_COSTS",
-    compat_v1_fishing_gerrant_only_fishing_contract => "GERRANT_ONLY_FISHING",
-    compat_v1_fishing_buyplanscost_contract => "buyPlansCost",
-    compat_v1_fishing_fishinggearshopcart_contract => "fishingGearShopCart",
-    compat_v1_fishing_fishingrestockplan_contract => "fishingRestockPlan",
-    compat_v1_fishing_fishingshopcost_contract => "fishingShopCost",
-    compat_v1_fishing_fishingvendorfor_contract => "fishingVendorFor",
-    compat_v1_fishing_gearkeepnames_contract => "gearKeepNames",
-    compat_v1_fishing_gearlabel_contract => "gearLabel",
-    compat_v1_fishing_hasfishinggear_contract => "hasFishingGear",
     compat_v1_fishing_isfishingbaitpiece_contract => "isFishingBaitPiece",
-    compat_v1_fishing_missingfishinggear_contract => "missingFishingGear",
-    compat_v1_fishing_planfishinggearacquire_contract => "planFishingGearAcquire",
-    compat_v1_fishing_planfishinggearbuys_contract => "planFishingGearBuys",
-    compat_v1_fishing_resolvefishmethod_contract => "resolveFishMethod",
-    compat_v1_fishing_resolvefishinglocation_contract => "resolveFishingLocation",
-    compat_v1_fishing_shopablemissingfishinggear_contract => "shopableMissingFishingGear",
-    compat_v1_fishing_spotmatchesmethod_contract => "spotMatchesMethod",
-    compat_v1_fishing_withbaittarget_contract => "withBaitTarget",
-    compat_v1_fishing_whirlpool_ids_contract => "WHIRLPOOL_IDS",
-    compat_v1_fishing_shilo_water_vendor_contract => "SHILO_WATER_VENDOR",
 }
 
-/// Every selector the five census row files name has a contract test above.
+/// Every selector the oracle fixture names has a contract test above.
 #[test]
 fn every_census_selector_has_an_oracle_case() {
     let oracle = oracle();
@@ -275,119 +240,465 @@ fn every_census_selector_has_an_oracle_case() {
     }
     assert_eq!(
         selectors.len(),
-        46,
-        "the five families publish 46 distinct selectors"
+        10,
+        "the gathering and bait-rule selectors the oracle keeps; the game-data-derived fishing and gas-rock selectors are checked against live statics below, not a committed oracle"
     );
 }
 
-/// Whirlpool ids come from the selected content's NPC records on both revisions, and without selected content the
-/// export refuses by name instead of publishing an empty set.
+/// One isolate with or without selected content; tick once and return the loop's probe text.
+fn probe_text(source: &str, game: Option<Data>) -> String {
+    let iso = match game {
+        Some(game) => {
+            LoadIsolate::spawn_with_game_data(source.into(), LoadShape::CompatClass, vec![], game)
+                .expect("the script must link")
+        }
+        None => LoadIsolate::spawn(source.into(), LoadShape::CompatClass, vec![])
+            .expect("the script must link"),
+    };
+    iso.on_game_tick(1);
+    let probe = iso
+        .probe("globalThis.__probe")
+        .expect("the loop must publish its probe");
+    iso.join();
+    probe.as_str().expect("probe text").to_string()
+}
+
+/// The shim's `WHIRLPOOL_IDS` follows the selected content's NPC records on both revisions, and without
+/// selected content the export refuses by name instead of publishing an empty set. The ids are never committed
+/// here; they are read live from `api::fishing_gear::whirlpool_ids` over each revision's selected content.
 #[test]
 fn whirlpool_ids_follow_the_selected_content_and_refuse_without_it() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let oracle = oracle();
-    let ids = ["WHIRLPOOL_IDS.table"];
-    for revision in [ClientRevision::R274, ClientRevision::R289] {
-        let got = run(Route::Modules, &ids, &oracle, &data(revision));
-        assert_eq!(
-            got[ids[0]], oracle["cases"][ids[0]]["expected"],
-            "{revision:?}"
-        );
-    }
     let source = r#"
-import { WHIRLPOOL_IDS } from '../../data/fishingMethods.js';
+import { WHIRLPOOL_IDS } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        globalThis.__probe = JSON.stringify([...WHIRLPOOL_IDS]);
+    }
+}
+"#;
+    for revision in [ClientRevision::R274, ClientRevision::R289] {
+        let game = data(revision);
+        let got: Vec<i32> = serde_json::from_str(&probe_text(source, Some(game.clone())))
+            .expect("the probe publishes the id array");
+        let expected = api::fishing_gear::whirlpool_ids(game.as_ref())
+            .expect("the selected content must carry the whirlpool npc records");
+        assert_eq!(got, expected, "{revision:?}");
+    }
+    let without = probe_text(
+        r#"
+import { WHIRLPOOL_IDS } from '../../shim/fishing_gear.js';
 export default class T extends LoopingBot {
     loop() {
         try { globalThis.__probe = String(WHIRLPOOL_IDS.size); } catch (e) { globalThis.__probe = String(e.message); }
     }
 }
-"#;
-    let iso = LoadIsolate::spawn(source.into(), LoadShape::CompatClass, vec![])
-        .expect("the module loads without game data");
-    iso.on_game_tick(1);
-    let probe = iso.probe("globalThis.__probe").expect("probe");
-    iso.join();
+"#,
+        None,
+    );
     assert!(
-        probe
-            .as_str()
-            .is_some_and(|text| text.contains("not impl") && text.contains("WHIRLPOOL_IDS")),
-        "{probe:?}"
+        without.contains("not impl") && without.contains("WHIRLPOOL_IDS"),
+        "{without:?}"
     );
 }
 
-/// `GAS_ROCK_IDS` is the one `data/miningRocks.js` set on every route and keeps its data-unavailable refusal.
+/// `GAS_ROCK_IDS` is the one `data/miningRocks.js` set on every route: the barrel re-exports the catalog
+/// module, so both names resolve to the same object. Without selected content it refuses by name. The set's
+/// contents are game data and are never committed here, so only the identity and the refusal are asserted.
 #[test]
 fn gas_rock_ids_are_one_set_on_every_route_and_refuse_without_content() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let source = r#"
+    let identity = probe_text(
+        r#"
 import { GAS_ROCK_IDS as moduleSet } from '../../data/miningRocks.js';
 import { GAS_ROCK_IDS as barrelSet } from '@rs2b0t/api';
 export default class T extends LoopingBot {
     loop() {
-        try { globalThis.__probe = String(moduleSet === barrelSet) + ':' + moduleSet.size; } catch (e) { globalThis.__probe = String(e.message); }
+        try { globalThis.__probe = String(moduleSet === barrelSet); } catch (e) { globalThis.__probe = String(e.message); }
     }
 }
-"#;
-    let with = LoadIsolate::spawn_with_game_data(
-        source.into(),
-        LoadShape::CompatClass,
-        vec![],
-        data(ClientRevision::R289),
-    )
-    .expect("loads");
-    with.on_game_tick(1);
-    assert_eq!(with.probe("globalThis.__probe").expect("probe"), "true:21");
-    with.join();
-    let without = LoadIsolate::spawn(source.into(), LoadShape::CompatClass, vec![]).expect("loads");
-    without.on_game_tick(1);
-    let probe = without.probe("globalThis.__probe").expect("probe");
-    without.join();
+"#,
+        Some(data(ClientRevision::R289)),
+    );
+    assert_eq!(
+        identity, "true",
+        "the barrel must re-export the one catalog set"
+    );
+    let without = probe_text(
+        r#"
+import { GAS_ROCK_IDS } from '../../data/miningRocks.js';
+export default class T extends LoopingBot {
+    loop() {
+        try { globalThis.__probe = String(GAS_ROCK_IDS.size); } catch (e) { globalThis.__probe = String(e.message); }
+    }
+}
+"#,
+        None,
+    );
     assert!(
-        probe
-            .as_str()
-            .is_some_and(|text| text.contains("not impl") && text.contains("GAS_ROCK_IDS")),
-        "{probe:?}"
+        without.contains("not impl") && without.contains("GAS_ROCK_IDS"),
+        "{without:?}"
     );
 }
 
-/// The vendor objects `fishingVendorFor` and the buy plans return are the very `GERRANT_VENDOR` and `HARRY_VENDOR`
-/// objects the fishing-owned module exports (the acquisition family re-exports them from there).
+/// `FISHING_SHOP_COSTS` and `fishingShopCost` over the live locally generated price table: own-key order, the
+/// case-insensitive lookup and the object-coercion quirk all follow `api::fishing_gear::fishing_shop_costs` /
+/// `shop_cost`. No price is committed here.
 #[test]
-fn vendor_results_are_the_exported_vendor_objects() {
+fn fishing_shop_costs_table_and_lookups_match_the_live_statics() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let source = r#"
-import { GERRANT_VENDOR, HARRY_VENDOR, fishingVendorFor, planFishingGearBuys, fishingGearShopCart } from '../../shim/fishing_gear.js';
-import { FISHING_METHODS } from '../../data/fishingMethods.js';
+    let game = data(ClientRevision::R289);
+    let live = api::fishing_gear::fishing_shop_costs().expect("the live price table");
+    let (_, first_price) = live[0];
+    let text = probe_text(
+        r#"
+import { FISHING_SHOP_COSTS, fishingShopCost } from '../../shim/fishing_gear.js';
 export default class T extends LoopingBot {
     loop() {
-        const w = { heldCount: () => 0, invCount: () => 0, bankCount: () => 0 };
-        const rich = { heldCount: () => 0, invCount: (n) => (n === 'Coins' ? 1000 : 0), bankCount: () => 0 };
-        const cart = fishingGearShopCart(FISHING_METHODS[2], rich);
+        const names = Object.keys(FISHING_SHOP_COSTS);
+        globalThis.__probe = JSON.stringify({
+            entries: names.map((n) => [n, FISHING_SHOP_COSTS[n]]),
+            upper: fishingShopCost(names[0].toUpperCase()),
+            lower: fishingShopCost(names[0].toLowerCase()),
+            coerced: fishingShopCost({ toLowerCase() { return names[0]; } }),
+            unknown: fishingShopCost('zzz synthetic nonexistent zzz'),
+        });
+    }
+}
+"#,
+        Some(game),
+    );
+    let got: Value = serde_json::from_str(&text).expect("the probe publishes the table");
+    let expected_entries: Vec<Value> = live
+        .iter()
+        .map(|(name, cost)| serde_json::json!([name, cost]))
+        .collect();
+    assert_eq!(
+        got["entries"],
+        serde_json::json!(expected_entries),
+        "the table must carry the live names and prices in order"
+    );
+    assert_eq!(
+        got["upper"],
+        serde_json::json!(first_price),
+        "lookup is case-insensitive"
+    );
+    assert_eq!(got["lower"], serde_json::json!(first_price));
+    assert_eq!(
+        got["coerced"],
+        serde_json::json!(first_price),
+        "a name-like object is coerced through toLowerCase"
+    );
+    assert_eq!(
+        got["unknown"],
+        Value::Null,
+        "an unstocked name is null, never a price"
+    );
+}
+
+/// `GERRANT_ONLY_FISHING` follows the live static: the lowercase item names only Gerrant stocks. The list is
+/// never committed here.
+#[test]
+fn gerrant_only_fishing_set_matches_the_live_static() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let text = probe_text(
+        r#"
+import { GERRANT_ONLY_FISHING } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        globalThis.__probe = JSON.stringify([...GERRANT_ONLY_FISHING]);
+    }
+}
+"#,
+        Some(data(ClientRevision::R289)),
+    );
+    let got: Vec<String> = serde_json::from_str(&text).expect("the probe publishes the set");
+    let expected: Vec<&str> = api::fishing_gear::gerrant_only_fishing()
+        .expect("the live Gerrant-only list")
+        .to_vec();
+    assert_eq!(
+        got, expected,
+        "the Gerrant-only set must follow the live static"
+    );
+}
+
+/// `GERRANT_VENDOR` / `HARRY_VENDOR` are `{ keeper, stand, bankStand }` built from the live statics, the two
+/// stands as `Tile` instances. No coordinate is committed here; the expected tiles are read live.
+#[test]
+fn fishing_vendors_match_the_live_statics() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let text = probe_text(
+        r#"
+import { GERRANT_VENDOR, HARRY_VENDOR } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        const v = (x) => ({ keeper: x.keeper, stand: [x.stand.x, x.stand.z, x.stand.level], bankStand: [x.bankStand.x, x.bankStand.z, x.bankStand.level] });
+        globalThis.__probe = JSON.stringify({ gerrant: v(GERRANT_VENDOR), harry: v(HARRY_VENDOR) });
+    }
+}
+"#,
+        Some(data(ClientRevision::R289)),
+    );
+    let got: Value = serde_json::from_str(&text).expect("the probe publishes the vendors");
+    for (key, vendor) in [
+        (
+            "gerrant",
+            api::fishing_gear::gerrant_vendor().expect("the live Gerrant vendor"),
+        ),
+        (
+            "harry",
+            api::fishing_gear::harry_vendor().expect("the live Harry vendor"),
+        ),
+    ] {
+        assert_eq!(
+            got[key]["keeper"],
+            serde_json::json!(vendor.keeper),
+            "{key} keeper"
+        );
+        assert_eq!(
+            got[key]["stand"],
+            serde_json::json!([vendor.stand.x, vendor.stand.z, vendor.stand.level]),
+            "{key} stand"
+        );
+        assert_eq!(
+            got[key]["bankStand"],
+            serde_json::json!([
+                vendor.bank_stand.x,
+                vendor.bank_stand.z,
+                vendor.bank_stand.level
+            ]),
+            "{key} bank stand"
+        );
+    }
+}
+
+/// `fishingShopCost` refuses a name without `toLowerCase` before it reads any fact, so the `TypeError` cases
+/// need no selected content; the unknown-name `null` case does. No price is committed.
+#[test]
+fn fishing_shop_cost_rejects_non_strings_and_unknown_names() {
+    let rejects = probe_text(
+        r#"
+import { fishingShopCost } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        const errname = (f) => { try { f(); return 'no throw'; } catch (e) { return e.constructor.name; } };
         globalThis.__probe = JSON.stringify([
-            fishingVendorFor('Feather') === GERRANT_VENDOR, fishingVendorFor('Fishing bait') === HARRY_VENDOR,
-            planFishingGearBuys(FISHING_METHODS[5], rich, { near: { x: 2833, z: 3443 } })[0].vendor === HARRY_VENDOR,
-            cart.length === 2 && cart.every((plan) => plan.vendor === GERRANT_VENDOR),
-            GERRANT_VENDOR.stand !== GERRANT_VENDOR.bankStand, GERRANT_VENDOR.keeper, HARRY_VENDOR.keeper,
-            planFishingGearBuys(FISHING_METHODS[2], w).length,
+            errname(() => fishingShopCost(undefined)),
+            errname(() => fishingShopCost(5)),
+            errname(() => fishingShopCost(null)),
         ]);
     }
 }
-"#;
-    let iso = LoadIsolate::spawn_with_game_data(
-        source.into(),
-        LoadShape::CompatClass,
-        vec![],
-        data(ClientRevision::R289),
-    )
-    .expect("the fishing module loads");
-    iso.on_game_tick(1);
-    let probe = iso.probe("globalThis.__probe").expect("probe");
-    iso.join();
-    assert_eq!(probe, "[true,true,true,true,true,\"Gerrant\",\"Harry\",0]");
+"#,
+        None,
+    );
+    let got: Vec<String> =
+        serde_json::from_str(&rejects).expect("the probe publishes the error names");
+    assert_eq!(
+        got,
+        vec!["TypeError"; 3],
+        "a name without toLowerCase earns the engine TypeError"
+    );
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let unknown = probe_text(
+        r#"
+import { fishingShopCost } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        globalThis.__probe = JSON.stringify([
+            fishingShopCost('zzz synthetic nonexistent zzz'),
+            fishingShopCost(''),
+        ]);
+    }
+}
+"#,
+        Some(data(ClientRevision::R289)),
+    );
+    let got: Vec<Value> = serde_json::from_str(&unknown).expect("the probe publishes the nulls");
+    assert_eq!(
+        got,
+        vec![Value::Null, Value::Null],
+        "an unknown name is null, never a price"
+    );
+}
+
+/// The pure JS buy-plan family over synthetic gear and world callbacks. The world is a plain callback object,
+/// the gear is synthetic, and the only real names used are read live from the price table at runtime, so no
+/// price is committed. These cover the arithmetic the frozen `ToolAcquire.ts` planners define.
+#[test]
+fn plan_family_runs_the_synthetic_world_arithmetic() {
+    let cost = probe_text(
+        r#"
+import { buyPlansCost, withBaitTarget } from '../../shim/fishing_gear.js';
+export default class T extends LoopingBot {
+    loop() {
+        const method = { gear: [
+            { name: 'Fishing rod', min: 1, restock: 1 },
+            { name: 'Fishing bait', min: 2, restock: 5 },
+        ] };
+        const baited = withBaitTarget(method, 1000);
+        globalThis.__probe = JSON.stringify({
+            empty: buyPlansCost([]),
+            sum: buyPlansCost([{ cost: 5 }, { cost: 7 }]),
+            baitTarget: baited.gear.map((g) => g.restock),
+            toolsUntouched: baited.gear[0] === method.gear[0],
+        });
+    }
+}
+"#,
+        None,
+    );
+    let got: Value = serde_json::from_str(&cost).expect("the probe publishes the plan arithmetic");
+    assert_eq!(
+        got["empty"],
+        serde_json::json!(0),
+        "an empty cart costs nothing"
+    );
+    assert_eq!(
+        got["sum"],
+        serde_json::json!(12),
+        "buyPlansCost sums the line prices"
+    );
+    assert_eq!(
+        got["baitTarget"],
+        serde_json::json!([1, 1000]),
+        "the bait piece is topped up to the target, the tool is untouched"
+    );
+    assert_eq!(
+        got["toolsUntouched"],
+        serde_json::json!(true),
+        "a non-bait piece keeps its identity"
+    );
+
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let live = api::fishing_gear::fishing_shop_costs().expect("the live price table");
+    let (tool_name, tool_price) = live[0];
+    let tool = serde_json::to_string(tool_name).expect("a JS string literal");
+    let planned = probe_text(
+        &format!(
+            r#"
+import {{ planFishingGearBuys, planFishingGearAcquire, fishingGearShopCart, shopableMissingFishingGear }} from '../../shim/fishing_gear.js';
+const w = {{
+    invCount: (n) => (n === 'Coins' ? 1000 : 0),
+    bankCount: (n) => (n === 'Coins' ? 0 : 0),
+    heldCount: (n) => 0,
+}};
+export default class T extends LoopingBot {{
+    loop() {{
+        const method = {{ gear: [{{ name: {tool}, min: 1, restock: 1 }}] }};
+        const plans = planFishingGearBuys(method, w);
+        globalThis.__probe = JSON.stringify({{
+            count: plans.length,
+            cost: plans[0] ? plans[0].cost : null,
+            qty: plans[0] ? plans[0].qty : null,
+            equip: plans[0] ? plans[0].equip : null,
+            acquire: planFishingGearAcquire(method, w) ? planFishingGearAcquire(method, w).cost : null,
+            cart: fishingGearShopCart(method, w).length,
+            shopable: shopableMissingFishingGear(method.gear, w.heldCount),
+        }});
+    }}
+}}
+"#
+        ),
+        Some(data(ClientRevision::R289)),
+    );
+    let got: Value = serde_json::from_str(&planned).expect("the probe publishes the buy plans");
+    assert_eq!(
+        got["count"],
+        serde_json::json!(1),
+        "the missing tool yields one buy plan"
+    );
+    assert_eq!(
+        got["cost"],
+        serde_json::json!(tool_price),
+        "the plan costs the live unit price"
+    );
+    assert_eq!(
+        got["qty"],
+        serde_json::json!(1),
+        "a tool is bought one at a time"
+    );
+    assert_eq!(
+        got["equip"],
+        serde_json::json!(false),
+        "a buy plan is not an equip"
+    );
+    assert_eq!(
+        got["acquire"],
+        serde_json::json!(tool_price),
+        "acquire returns the first plan"
+    );
+    assert_eq!(
+        got["cart"],
+        serde_json::json!(1),
+        "the cart keeps the same-keeper plans"
+    );
+    assert_eq!(
+        got["shopable"],
+        serde_json::json!([tool_name]),
+        "shopableMissing lists the missing pieces with a known price"
+    );
+}
+
+/// `planFishingGearBuys` skips gear with no shop price and stops a bait stack it cannot afford, over a
+/// synthetic world. The bait name is read live so no price is committed.
+#[test]
+fn plan_family_skips_unpriceable_and_unaffordable_gear() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
+    let live = api::fishing_gear::fishing_shop_costs().expect("the live price table");
+    let bait = serde_json::to_string("Fishing bait").expect("a JS string literal");
+    let bait_price = live
+        .iter()
+        .find(|(name, _)| *name == "Fishing bait")
+        .map(|(_, cost)| *cost)
+        .expect("the live table must stock bait");
+    let text = probe_text(
+        &format!(
+            r#"
+import {{ planFishingGearBuys }} from '../../shim/fishing_gear.js';
+const w = {{
+    invCount: (n) => (n === 'Coins' ? 4 : 0),
+    bankCount: (n) => 0,
+    heldCount: (n) => 0,
+}};
+export default class T extends LoopingBot {{
+    loop() {{
+        const method = {{ gear: [
+            {{ name: 'zzz synthetic nonexistent zzz', min: 1, restock: 1 }},
+            {{ name: {bait}, min: 1, restock: 1000 }},
+        ] }};
+        const plans = planFishingGearBuys(method, w);
+        globalThis.__probe = JSON.stringify(plans.map((p) => [p.name, p.qty, p.cost]));
+    }}
+}}
+"#
+        ),
+        Some(data(ClientRevision::R289)),
+    );
+    let got: Vec<Vec<Value>> = serde_json::from_str(&text).expect("the probe publishes the plans");
+    assert_eq!(
+        got,
+        vec![vec![
+            serde_json::json!("Fishing bait"),
+            serde_json::json!(1),
+            serde_json::json!(bait_price)
+        ]],
+        "the unpriceable piece is skipped and the bait stack is cut to what 4 coins afford"
+    );
 }

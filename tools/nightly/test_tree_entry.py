@@ -66,6 +66,9 @@ class TreeEntryFunctionTests(unittest.TestCase):
         self.assertEqual(data["frontends"]["panel"],
                          {"package": "panel", "bin": "panel-play", "features": ["scenario-luau"]})
         self.assertEqual(data["cell_caps_s"], {"jive_kbd": 3600, "quester_queue": 7500})
+        # This tree's generator reads the exact engine/content roots alone, so
+        # the additive contract field frees the runner from staging RS2B0T.
+        self.assertIs(data["build_uses_catalog"], False)
 
     def test_describe_omits_features_a_tree_does_not_declare(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -148,6 +151,27 @@ class TreeContractHelperTests(unittest.TestCase):
             self.assertEqual(rn.tree_required_outputs(tree, "289"),
                              ["target/local-data/nav/289/274bot.navpack",
                               "target/local-data/nav/289/274bot.navflags"])
+
+    def test_build_uses_catalog_defaults_and_explicit_false(self):
+        # A describe predating the field (the e73ffd150/bbed53c22 contract-v1
+        # shape) and a legacy tree both still read the catalog; only an explicit
+        # False frees a tree from staging RS2B0T.
+        older = ("import json\n"
+                 "print(json.dumps({'contract': 1, 'frontends': {}, 'cell_caps_s': {}}))\n")
+        current = ("import json\n"
+                   "print(json.dumps({'contract': 1, 'build_uses_catalog': False}))\n")
+        affirmative = ("import json\n"
+                       "print(json.dumps({'contract': 1, 'build_uses_catalog': True}))\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertTrue(rn.tree_build_uses_catalog(make_tree(root / "legacy")))
+            self.assertTrue(rn.tree_build_uses_catalog(
+                make_tree(root / "older", entry_source=older)))
+            self.assertTrue(rn.tree_build_uses_catalog(
+                make_tree(root / "affirmative", entry_source=affirmative)))
+            self.assertFalse(rn.tree_build_uses_catalog(
+                make_tree(root / "current", entry_source=current)))
+        self.assertFalse(rn.tree_build_uses_catalog(REAL_TREE))
 
     def test_unusable_entrypoints_fail_closed(self):
         for source in (BROKEN_JSON, WRONG_CONTRACT, NONZERO_EXIT):

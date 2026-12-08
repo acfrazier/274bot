@@ -71,6 +71,9 @@ required-features = ["test-hooks"]
 name = "upstream_tier1"
 
 [[test]]
+name = "catalog_data_admission"
+
+[[test]]
 name = "crypto_stub"
 [[test]]
 name = "v8_builder_memory"

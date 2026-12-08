@@ -34,7 +34,7 @@
         "callbacks": 0,
         "type_aliases": 5,
         "name_aliases": 0,
-        "not_impl_debt": 33
+        "not_impl_debt": 31
       }
     },
     {
@@ -527,7 +527,7 @@
         "callbacks": 0,
         "type_aliases": 1,
         "name_aliases": 0,
-        "not_impl_debt": 0
+        "not_impl_debt": 13
       }
     },
     {
@@ -772,7 +772,7 @@
         "callbacks": 0,
         "type_aliases": 1,
         "name_aliases": 0,
-        "not_impl_debt": 0
+        "not_impl_debt": 5
       }
     },
     {
@@ -1135,7 +1135,7 @@
         "callbacks": 0,
         "type_aliases": 1,
         "name_aliases": 0,
-        "not_impl_debt": 0
+        "not_impl_debt": 7
       }
     },
     {

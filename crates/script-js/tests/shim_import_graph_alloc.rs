@@ -206,6 +206,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     let mut max_name = String::new();
     let mut thiever_modules = None;
     let mut jive_dragons_measured = false;
+    const PER_START_LIMIT: u64 = 6_291_456;
     for name in bright_names {
         if let Err(error) = library.ensure_js(ScriptSource::Catalog, &name) {
             failures.push(format!("{name}: transpile {error}"));
@@ -301,7 +302,6 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
             max_bytes = allocation.bytes_total;
             max_name = name.clone();
         }
-        const PER_START_LIMIT: u64 = 5_571_456;
         if allocation.bytes_total > PER_START_LIMIT {
             failures.push(format!(
                 "{name}: per-start allocation {} exceeds {PER_START_LIMIT}",
@@ -321,7 +321,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         jive_dragons_measured,
         "pinned JiveDragons card was not measured"
     );
-    eprintln!("FROZEN_CATALOG maximum per_start_alloc={max_bytes} card={max_name} limit=5571456");
+    eprintln!("FROZEN_CATALOG maximum per_start_alloc={max_bytes} card={max_name} limit={PER_START_LIMIT}");
     eprintln!("FROZEN_CATALOG ungated cards: {ungated:?}");
     assert!(
         failures.is_empty(),

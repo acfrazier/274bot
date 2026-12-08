@@ -428,7 +428,6 @@ import { tilesTo, trailWalkOpts, TRACE_STORAGE_KEY } from '#/bot/api/ai/clues/Cl
 import { trailKit, nextCoordTool, extraItemShop, gateItemShop, SPADE_SPAWNS, PROFESSOR, MURPHY, KOJO, KOJO_EXIT } from '#/bot/api/ai/clues/data/toolAcquire.js';
 import { pickByLine, isUnderground, needsHop } from '#/bot/api/ai/quests/exec/primitives.js';
 import * as clientAdapterExports from '#/bot/adapter/ClientAdapter.js';
-import * as woodcuttingExports from '#/bot/data/woodcuttingLocations.js';
 import * as settingsExports from '#/bot/runtime/Settings.js';
 import * as runManagerExports from '#/bot/runtime/RunManager.js';
 import * as scriptRunnerExports from '#/bot/runtime/ScriptRunner.js';
@@ -649,12 +648,6 @@ check(
         typeof reader.selectButtonLabelsByVarp === 'function' &&
         typeof reader.objCatalog === 'function',
     'supported ClientAdapter reader siblings are missing',
-);
-check(
-    woodcuttingExports.WOODCUTTING_LOCATIONS.length === 14 &&
-        woodcuttingExports.WOODCUTTING_LOCATION_OPTIONS[5] === woodcuttingExports.WOODCUTTING_LOCATIONS[0].name &&
-        woodcuttingExports.resolveWoodcuttingLocation('Use Start Position', { x: 0, z: 0, level: 0 }) === null,
-    'the woodcutting location exports are served natively'
 );
 await refuses('BotHostImpl', () => new botHostExports.BotHostImpl());
 await refuses('PaintFrame', () => new paintExports.PaintFrame());

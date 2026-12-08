@@ -5,6 +5,16 @@
       "file": "api/input/input.test.ts",
       "case": " > Input > exposes every driver operation",
       "why": "Approved cut plan-r3.md:762-776; operator scope call 2026-10-29; the test checks that driver operations exist; no catalog script or upstream Load path calls them."
+    },
+    {
+      "file": "api/cooking/cookLocations.test.ts",
+      "case": " > cook location catalog > keeps the curated Catherby range",
+      "why": "Slice-3 Lane-3 curated-table cut: compat/cook_locations.rs dropped curated()/cook_camps(); every bank now resolves to its content-derived nearest cook surface. The upstream test asserts a curated Catherby range that no longer ships."
+    },
+    {
+      "file": "api/cooking/cookLocations.test.ts",
+      "case": " > cook location catalog > keeps the curated Draynor fireplace and its door approach",
+      "why": "Slice-3 Lane-3 curated-table cut: no curated Draynor fireplace survives, so the door-approach assertion finds no curated entry; cook locations are content-derived for every bank."
     }
   ],
   "files": [
@@ -948,11 +958,13 @@
         },
         {
           "name": " > cook location catalog > keeps the curated Catherby range",
-          "status": "pass"
+          "status": "fail",
+          "reason": "Error: expected 2 to be 0"
         },
         {
           "name": " > cook location catalog > keeps the curated Draynor fireplace and its door approach",
-          "status": "pass"
+          "status": "fail",
+          "reason": "Error: expected undefined to equal {\"x\":3102,\"z\":3258,\"level\":0}"
         },
         {
           "name": " > cook location catalog > prefers an oven over an equally close fire",
@@ -1247,57 +1259,8 @@
     },
     {
       "file": "data/WoodcuttingLocations.test.ts",
-      "stage": "ran",
-      "cases": [
-        {
-          "name": " > resolveWoodcuttingLocation > Use Start Position and Use Custom Position are freeform (null)",
-          "status": "pass"
-        },
-        {
-          "name": " > resolveWoodcuttingLocation > Use Closest near Draynor willows",
-          "status": "pass"
-        },
-        {
-          "name": " > resolveWoodcuttingLocation > Use Closest near Seers maples",
-          "status": "pass"
-        },
-        {
-          "name": " > resolveWoodcuttingLocation > Use Closest still snaps even NW of Crafting Guild (no chunk gate)",
-          "status": "pass"
-        },
-        {
-          "name": " > resolveWoodcuttingLocation > named match is case-insensitive",
-          "status": "pass"
-        },
-        {
-          "name": " > WOODCUTTING_LOCATIONS table > dropdown is Auto + Use Closest + Use Start Position + Use Custom Position + legacy None + camps",
-          "status": "pass"
-        },
-        {
-          "name": " > WOODCUTTING_LOCATIONS table > every bankStand is a known BANK_LOCATIONS tile",
-          "status": "pass"
-        },
-        {
-          "name": " > WOODCUTTING_LOCATIONS table > core catalog entries are verified; tick-manip camps may be provisional",
-          "status": "pass"
-        },
-        {
-          "name": " > WOODCUTTING_LOCATIONS table > includes tick-manip WC camps (#160)",
-          "status": "pass"
-        },
-        {
-          "name": " > WOODCUTTING_LOCATIONS table > fire spots are not mixed into chop camps",
-          "status": "pass"
-        },
-        {
-          "name": " > ENT_NPC_IDS > covers pack 444-452 and stops before suit of armour",
-          "status": "pass"
-        },
-        {
-          "name": " > ENT_NPC_IDS > entNpcOnTile is the clicked loc only",
-          "status": "pass"
-        }
-      ]
+      "stage": "load",
+      "reason": "load: Uncaught TypeError: Module not found \"file:///rs2b0t/bot/data/woodcuttingLocations.js\" imported from \"file:///rs2b0t/upstream/2de6bb23/test/data/WoodcuttingLocations.test.js\""
     },
     {
       "file": "data/itemParse.test.ts",

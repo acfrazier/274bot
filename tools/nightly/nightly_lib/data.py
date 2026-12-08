@@ -43,7 +43,10 @@ def local_data_environment(tree: Path, target: Path) -> dict[str, str]:
     environment.pop("BOT_NAV_BUILD", None)
     environment.pop("GAME_DATA_289_PREREQ_CROSSINGS", None)
     environment["CARGO_TARGET_DIR"] = str(target)
-    environment["RS2B0T"] = str(run_nightly.CATALOG)
+    if run_nightly.tree_build_uses_catalog(tree):
+        environment["RS2B0T"] = str(run_nightly.CATALOG)
+    else:
+        environment.pop("RS2B0T", None)
     for revision in ("274", "289"):
         engine_setting = f"NIGHTLY_GAME_DATA_{revision}_ENGINE"
         content_setting = f"NIGHTLY_GAME_DATA_{revision}_CONTENT"
@@ -79,7 +82,7 @@ def local_data_environment(tree: Path, target: Path) -> dict[str, str]:
 
 
 def local_data_identity(tree: Path, environment: dict[str, str]) -> str:
-    """Fingerprint generator code, both exact input revisions, and catalog sources."""
+    """Fingerprint generator code, both exact input revisions, and the catalog a catalog-reading tree's generator still consumes."""
     identity = {
         "schema": 1,
         "revisions": {
@@ -106,8 +109,9 @@ def local_data_identity(tree: Path, environment: dict[str, str]) -> str:
             "rust-toolchain.toml": run_nightly._tree_sha256(tree / "rust-toolchain.toml"),
             ".cargo": run_nightly._tree_sha256(tree / ".cargo"),
         },
-        "catalog": run_nightly._tree_sha256(run_nightly.Path(environment["RS2B0T"])),
     }
+    if "RS2B0T" in environment:
+        identity["catalog"] = run_nightly._tree_sha256(run_nightly.Path(environment["RS2B0T"]))
     encoded = run_nightly.json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return run_nightly.hashlib.sha256(encoded).hexdigest()
 

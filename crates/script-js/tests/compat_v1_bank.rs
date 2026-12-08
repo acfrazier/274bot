@@ -1,5 +1,5 @@
 //! COMPAT-FINISH-029 bank family: published contracts that run in the
-//! isolate (`findQuestJunk`, `Bank.normalBackpackSnapshot`) and the absence
+//! isolate (`Bank.normalBackpackSnapshot`) and the absence
 //! checks for the removed private exports and compat-only Bank members
 //! (plan-r3 section 3, "Removal tests and proxy traps").
 
@@ -207,79 +207,6 @@ fn compat_v1_bank_bank_opennearestworld_removed() {
         "__ok",
     );
     assert_eq!(value, serde_json::json!(true));
-}
-
-#[test]
-fn compat_v1_bank_findquestjunk_contract() {
-    if !api::test_support::game_data_available() {
-        return;
-    }
-    let src = bot(
-        "import { QUEST_JUNK, findQuestJunk } from '../../api/bank/bankQuestJunk.js';",
-        r#"
-const asked = [];
-const statuses = { 'Demon Slayer': 'complete', 'Dragon Slayer': 'inProgress' };
-const banked = [{ id: 2400 }, { id: 2399 }, { id: 2400 }, { id: 1538 }, { id: 995 }, { id: '2401' }];
-const found = findQuestJunk(banked, (quest) => { asked.push(quest); return statuses[quest] ?? 'unknown'; });
-let oversized = null;
-try {
-    findQuestJunk(Array.from({ length: 289 }, () => ({ id: 2399 })), () => { asked.push('oversized'); return 'complete'; });
-} catch (e) { oversized = e.constructor.name; }
-let notArray = null;
-try { findQuestJunk(null, () => 'complete'); } catch (e) { notArray = e.constructor.name; }
-globalThis.__junk = {
-    table: QUEST_JUNK.length > 0 && QUEST_JUNK.every((r) => typeof r.id === 'number' && typeof r.name === 'string' && typeof r.quest === 'string'),
-    tableOrderIds: QUEST_JUNK.filter((r) => [2399, 2400, 1538].includes(r.id)).map((r) => r.id),
-    found,
-    asked,
-    oversized,
-    notArray,
-};
-"#,
-    );
-    let value = run(&src, "__junk");
-    assert_eq!(value["table"], true, "QUEST_JUNK is the native table");
-    let order: Vec<i64> = value["tableOrderIds"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_i64().unwrap())
-        .collect();
-    let found = value["found"].as_array().unwrap();
-    let ids: Vec<i64> = found
-        .iter()
-        .map(|row| row["id"].as_i64().unwrap())
-        .collect();
-    assert_eq!(ids, order);
-    assert_eq!(value["asked"].as_array().unwrap().len(), found.len());
-    for row in found {
-        let status = row["status"].as_str().unwrap();
-        assert_eq!(row["droppable"], status == "complete");
-        let keys: Vec<&str> = row
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            keys.len(),
-            5,
-            "id, name, quest, status, droppable: {keys:?}"
-        );
-    }
-    let demon = found.iter().find(|row| row["id"] == 2399).unwrap();
-    assert_eq!(demon["quest"], "Demon Slayer");
-    assert_eq!(demon["droppable"], true);
-    let dragon = found.iter().find(|row| row["id"] == 1538).unwrap();
-    assert_eq!(dragon["status"], "inProgress");
-    assert_eq!(dragon["droppable"], false);
-    assert_eq!(value["oversized"], "RangeError");
-    assert!(!value["asked"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|quest| quest == "oversized"));
-    assert_eq!(value["notArray"], "TypeError");
 }
 
 fn pack_row(name: &'static str, id: i32, count: i32, slot: i32) -> ItemRowInput<'static> {

@@ -929,13 +929,43 @@ fn check_no_error_logs(logs: &[TimedLog]) -> Result<(), String> {
     }
 }
 
+/// The quest-junk rows the catalog's `bankQuestJunk.ts` lists under one quest:
+/// the source segment that starts at `junk('<quest>'` and runs to the next
+/// `junk(` call. The table is source text only (`...junk('Quest', [[id,
+/// 'Name'], ...])` spreads); nothing is evaluated, mirroring how the former
+/// build-time extractor read it.
+fn catalog_quest_junk_block<'a>(source: &'a str, quest: &str) -> Option<&'a str> {
+    source.split("junk(").skip(1).find(|segment| {
+        segment.starts_with(&format!("'{quest}'")) || segment.starts_with(&format!("\"{quest}\""))
+    })
+}
+
+/// Whether the catalog's quest-junk table lists `(id, name)` under `quest`.
+/// Whitespace is collapsed before comparing, so the row's formatting inside
+/// the `junk(...)` block does not matter.
+fn catalog_quest_junk_lists(source: &str, quest: &str, id: i32, name: &str) -> bool {
+    let Some(block) = catalog_quest_junk_block(source, quest) else {
+        return false;
+    };
+    let collapsed = block.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.contains(&format!("[{id}, '{name}']"))
+        || collapsed.contains(&format!("[{id}, \"{name}\"]"))
+}
+
 fn bank_sort_result(receipt: &mut Receipt) -> Result<(), String> {
-    let junk =
-        api::quest_junk::quest_junk().map_err(|error| format!("quest-junk catalog: {error:?}"))?;
-    if !junk.iter().any(|entry| {
-        entry.id == QUEST_RED_BEAD && entry.name == "Red bead" && entry.quest == "Imp Catcher"
-    }) {
-        return Err("red bead seed is not present in the generated quest-junk catalog".into());
+    let catalog_root = receipt
+        .catalog_root
+        .as_deref()
+        .ok_or_else(|| "no catalog root recorded for the quest-junk check".to_string())?;
+    let junk_path = Path::new(catalog_root).join("src/bot/api/bank/bankQuestJunk.ts");
+    let junk_source = std::fs::read_to_string(&junk_path).map_err(|error| {
+        format!(
+            "read catalog quest-junk table {}: {error}",
+            junk_path.display()
+        )
+    })?;
+    if !catalog_quest_junk_lists(&junk_source, "Imp Catcher", QUEST_RED_BEAD, "Red bead") {
+        return Err("red bead seed is not present in the catalog quest-junk table".into());
     }
     let initial = receipt
         .observations

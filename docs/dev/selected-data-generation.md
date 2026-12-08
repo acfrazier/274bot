@@ -15,7 +15,6 @@ export GAME_DATA_274_ENGINE=/absolute/path/to/274-engine
 export GAME_DATA_274_CONTENT=/absolute/path/to/274-content
 export GAME_DATA_289_ENGINE=/absolute/path/to/289-engine
 export GAME_DATA_289_CONTENT=/absolute/path/to/289-content
-export RS2B0T=/absolute/path/to/rs2b0t
 ```
 
 Run the canonical cross-platform builder from the repository:
@@ -43,26 +42,21 @@ does not prove access. A category selects a handler but does not prove access.
 The packed bank table and named-bank placements consume the same derived NPC
 identities. Existing booth discovery stays unchanged.
 
-## The rs2b0t gather catalogs
+## The gather catalog
 
-The curated camp tables (woodcutting, mining and fishing camps), the fishing methods and gear vendors, the fish-camp
-cook plans and the bank quest-junk table are written as one JSON catalog, `gather-catalog.json`, beside the other local
-game data. They are read from the rs2b0t sources by `tools/game-data/extractors/rs2b0t-literals.ts`, an AST reader that
-evaluates nothing: it expands local helper calls (`camp(...)`, `mine(...)`, `tool(...)`) with their default parameters
-and recognises two library calls by their exact source text (`.sort((a, b) => a.name.localeCompare(b.name))` and
-`.map(<local helper>)`). `generate.ts` writes the catalog with the rest of the selected data. Tracked API build code
-(`crates/api/build_support/catalog_codegen.rs`) converts it to static Rust tables in Cargo's `OUT_DIR`; no Rust source is
-generated beneath the ignored data directory. The catalog needs none of the engine or content checkouts, so one command
-regenerates only it (the engine root only supplies `node_modules/typescript`):
+The gather catalog facts (the fishing-shop price list, the Gerrant-only fishing list, the Gerrant and Harry gear vendors, and the whirlpool ids) are
+derived entirely from the selected content tree by `tools/game-data/extractors/gather-catalog.ts`: no foreign source,
+no committed coordinates, item ids or prices. The keeper-to-inventory join is the `param=owned_shop,<inv>` row of the
+`gerrant` / `harry` NPC configs; the stock rows are `stockN=<alias>,<base>,<rate>` in the matching `.inv`; prices and
+display names come from the item database the generator already builds, and vendor stand tiles come from the `.jm2` NPC
+placements alongside the content-derived bank catalog. `generate.ts` writes the catalog files with
+the rest of the selected data, and tracked API build code (`crates/api/build_support/catalog_codegen.rs`) converts
+them to static Rust tables in Cargo's `OUT_DIR`; no Rust source is generated beneath the ignored data directory.
 
-```bash
-RS2B0T=/absolute/path/to/rs2b0t GAME_DATA_289_ENGINE=/absolute/path/to/a-root-with-node_modules/typescript \
-    bun tools/game-data/generate-gather-catalogs.ts [--check]
-```
-
-`--check` writes nothing and fails when the local file differs from the rs2b0t export.
-`tools/game-data/gather-oracle.ts` runs the same upstream modules to produce the expected results of the
-`compat_v1_gather` contract tests (`RS2B0T=<rs2b0t ae56ccc95 checkout> bun tools/game-data/gather-oracle.ts`).
+Generating local game data does not require `$RS2B0T`. The former build-time rs2b0t extraction (the camp tables,
+fishing methods, the fish-camp cook plans and the bank quest-junk table) is gone. Catalog scripts
+such as `bankQuestJunk.ts` are read at runtime from the configured rs2b0t checkout instead, through the script-js
+catalog admission (`--catalog` / `$RS2B0T`), under bounded per-file and aggregate sizes.
 
 ### Revision 377
 

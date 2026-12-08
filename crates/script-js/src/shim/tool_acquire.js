@@ -1,7 +1,7 @@
 // Catalog ToolAcquire URL. The tables, vendors and planners are Rust (`__rs2b0t_tool_acquire`); the caller's
 // `AcquireWorld` callbacks stay the caller's and are called from there in the frozen order. The fishing members are
-// `fishing_gear.js` (their own native binding), re-exported here, and `walkToToolVendor` is the `tool-vendor-walk`
-// machine. This module copies no JS game-data table.
+// `fishing_gear.js` (content-derived facts plus the Rust plan family), re-exported here, and `walkToToolVendor`
+// is the `tool-vendor-walk` machine. This module copies no JS game-data table.
 import Tile from '../../geometry/Tile.js';
 import { notImpl, runMachine } from '../../shim/_kernel.js';
 import { Sustain } from '../sustain/Sustain.js';

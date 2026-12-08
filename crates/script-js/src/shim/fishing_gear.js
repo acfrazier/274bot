@@ -2,46 +2,48 @@
 // that module; it re-exports these. The price table, vendors and plans are Rust (`api::fishing_gear`,
 // `script::fishing_gear`); the caller's count functions stay the caller's and are called from there.
 import Tile from '../geometry/Tile.js';
+import { notImplValue } from '../shim/_kernel.js';
 
-const catalog = globalThis.__rs2b0t_gather_catalog;
+const facts = globalThis.__rs2b0t_fishing_facts;
 
-export const FISHING_SHOP_COSTS = catalog(11, Tile);
-export const GERRANT_ONLY_FISHING = catalog(12, Tile);
-export const GERRANT_VENDOR = catalog(5, Tile);
-export const HARRY_VENDOR = catalog(6, Tile);
-
-export function fishingVendorFor(name, near) {
-    return catalog(29, name, near);
-}
+export const FISHING_SHOP_COSTS = facts('shopCosts');
+export const GERRANT_ONLY_FISHING = facts('gerrantOnly');
+export const WHIRLPOOL_IDS = facts('whirlpoolIds') ?? notImplValue('WHIRLPOOL_IDS');
+export const GERRANT_VENDOR = facts('gerrantVendor', Tile) ?? notImplValue('GERRANT_VENDOR');
+export const HARRY_VENDOR = facts('harryVendor', Tile) ?? notImplValue('HARRY_VENDOR');
 
 export function fishingShopCost(name) {
-    return catalog(28, name);
+    return facts('shopCost', name);
 }
 
 export function isFishingBaitPiece(g) {
-    return catalog(30, g);
+    return facts('isBait', g);
+}
+
+export function fishingVendorFor(name, near) {
+    return facts('vendorFor', name, near, Tile);
 }
 
 export function withBaitTarget(method, baitQty) {
-    return catalog(31, method, baitQty);
+    return facts('withBait', method, baitQty);
 }
 
 export function planFishingGearBuys(method, w, opts = {}) {
-    return catalog(32, method, w, opts);
+    return facts('planBuys', method, w, opts, Tile);
 }
 
 export function planFishingGearAcquire(method, w, opts = {}) {
-    return catalog(33, method, w, opts);
+    return facts('planAcquire', method, w, opts, Tile);
 }
 
 export function buyPlansCost(plans) {
-    return catalog(34, plans);
+    return facts('buyPlansCost', plans);
 }
 
 export function fishingGearShopCart(method, w, opts = {}) {
-    return catalog(35, method, w, opts);
+    return facts('shopCart', method, w, opts, Tile);
 }
 
 export function shopableMissingFishingGear(gear, count) {
-    return catalog(36, gear, count);
+    return facts('shopableMissing', gear, count);
 }

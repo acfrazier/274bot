@@ -49,10 +49,6 @@ const BANK_READS: usize = 32;
 /// banks.
 const BANK_HEAP_MEASURED: usize = 756_056;
 
-/// Collected V8 heap growth of the woodcutting, mining, fishing and method
-/// tables of the selected revision-289 content (14 + 24 + 9 + 9 rows).
-const GATHER_HEAP_MEASURED: usize = 47_472;
-
 /// Every non-array object reachable from `roots` (own enumerable values),
 /// with the paths of those V8 reports in dictionary mode.
 const FAST_WALK: &str = r#"(roots) => {
@@ -517,61 +513,6 @@ fn bank_results() {
     iso.join();
 }
 
-const GATHER_SRC: &str = r#"
-import Tile from '../../geometry/Tile.js';
-export default class T extends LoopingBot {
-    loop() {
-        try {
-            const catalog = globalThis.__rs2b0t_gather_catalog;
-            globalThis.__kept = globalThis.__tables
-                ? { woodcutting: catalog(0, Tile), mining: catalog(1, Tile), fishing: catalog(2, Tile), methods: catalog(4, Tile) }
-                : { shilo: catalog(3, Tile) };
-            globalThis.__again = globalThis.__tables ? catalog(0, Tile) : null;
-        } catch (error) {
-            globalThis.__kept = { error: String(error) };
-        }
-    }
-}
-"#;
-
-/// The gather catalog tables of the selected revision-289 content.
-fn gather_catalog() {
-    let iso = LoadIsolate::spawn(GATHER_SRC.into(), LoadShape::CompatClass, vec![])
-        .expect("spawn the gather catalog isolate");
-    tick(&iso, 1);
-    assert_fast(&iso, "cold gather vendor", "__kept", 1);
-    probe(&iso, "(globalThis.__kept = null, true)");
-    let baseline = collected(&iso);
-
-    probe(&iso, "globalThis.__tables = true");
-    tick(&iso, 2);
-    let counts = probe(
-        &iso,
-        "({ woodcutting: __kept.woodcutting.length, mining: __kept.mining.length, fishing: __kept.fishing.length, methods: __kept.methods.length, reused: __again === __kept.woodcutting })",
-    );
-    println!("gather catalog tables: {counts}");
-    assert_eq!(
-        counts["reused"],
-        json!(true),
-        "a second read returns the materialized table"
-    );
-    let rows: usize = ["woodcutting", "mining", "fishing", "methods"]
-        .iter()
-        .map(|table| counts[table].as_u64().unwrap_or(0) as usize)
-        .sum();
-    assert!(rows > 0, "the selected content has gather tables: {counts}");
-    assert_fast(&iso, "gather catalog tables", "__kept", rows as u64);
-    let after = collected(&iso);
-    assert_heap(
-        "gather catalog",
-        rows,
-        baseline,
-        after,
-        GATHER_HEAP_MEASURED,
-    );
-    iso.join();
-}
-
 fn main() {
     v8::V8::set_flags_from_string(
         "--allow-natives-syntax --no-sparkplug --no-maglev --no-turbofan --single-threaded-gc",
@@ -584,10 +525,4 @@ fn main() {
     println!("PASS inventory and ClientAdapter rows: fast properties, shared maps, heap bound");
     bank_results();
     println!("PASS bank results: fast properties, shared template maps, heap bound");
-    if api::gather_camps::woodcutting_camps().is_ok() {
-        gather_catalog();
-        println!("PASS gather catalog tables: fast properties, identity reuse, heap bound");
-    } else {
-        println!("SKIP gather catalog tables: this build has no local game data");
-    }
 }

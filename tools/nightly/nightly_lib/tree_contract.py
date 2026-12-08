@@ -69,6 +69,21 @@ def tree_describe(tree: Path) -> dict | None:
     return _contract(tree, "describe")
 
 
+def tree_build_uses_catalog(tree: Path) -> bool:
+    """Whether the tree's local-data build still reads the rs2b0t catalog.
+
+    True for a legacy tree (no tree_entry.py) and for a contract-v1 tree whose
+    describe predates the field; False only when the tree's describe contract
+    explicitly declares ``build_uses_catalog: false``. A broken contract fails
+    closed like every other tree_entry.py reader.
+    """
+    describe = _contract(tree, "describe")
+    if describe is None:
+        return True
+    flag = describe.get("build_uses_catalog")
+    return flag if isinstance(flag, bool) else True
+
+
 def tree_cells(tree: Path) -> list[str]:
     """The catalog cell names: the tree contract when present, else the legacy reader."""
     data = _contract(tree, "cells")

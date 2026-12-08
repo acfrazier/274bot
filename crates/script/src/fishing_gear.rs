@@ -1,6 +1,6 @@
-//! Fishing gear calculations over caller-owned pieces: which gear is held or missing, the restock top-up, and
-//! the shop buy plan with its single-vendor cart (`data/fishingMethods.ts:98-135`,
-//! `api/acquisition/ToolAcquire.ts:449-561,624-629`).
+//! Fishing gear calculations over caller-owned pieces: the bait target, the shop
+//! buy plan with its single-vendor cart, and the shopable-missing filter
+//! (`api/acquisition/ToolAcquire.ts:449-561,624-629`).
 //!
 //! The method's gear and the caller's count functions stay with the caller. [`GearHost`] is how a
 //! calculation reads them, so the V8 adapter calls the script's own functions exactly where the frozen loops
@@ -8,20 +8,20 @@
 //! comparisons and arithmetic run here. The tables are `api::fishing_gear`. Every calculation is pure: it waits
 //! for nothing and sends nothing.
 
-use crate::gather_locations::{js_max, js_min};
+use crate::gather_locations::js_max;
 use api::fishing_gear::{self, FishingShop, FishingTables, FishingVendor};
 use api::selected::FactError;
 
 /// Which caller count function a read goes through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Count {
-    /// The lone `count(name)` callback of `hasFishingGear` and friends.
+    /// The lone `count(name)` callback of `shopableMissingFishingGear` and friends.
     Plain,
     /// `w.heldCount(name)`: inventory plus worn.
     Held,
-    /// `w.invCount(name)` / `invCount(name)`.
+    /// `w.invCount(name)`.
     Inv,
-    /// `w.bankCount(name)` / `bankCount(name)`.
+    /// `w.bankCount(name)`.
     Bank,
 }
 
@@ -67,30 +67,6 @@ fn at_least(a: f64, b: f64) -> bool {
     )
 }
 
-/// Frozen `hasFishingGear` (`fishingMethods.ts:98-103`): every piece meets its minimum. Stops at the first
-/// piece that does not, so later pieces' counts are never asked.
-pub fn has_gear<H: GearHost>(host: &mut H) -> Result<bool, H::Error> {
-    for piece in 0..host.pieces() {
-        let held = host.count(Count::Plain, Item::Piece(piece))?;
-        if !at_least(held, host.min(piece)?) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Frozen `missingFishingGear` (`fishingMethods.ts:105-110`): the pieces below their minimum, in method order.
-pub fn missing_gear<H: GearHost>(host: &mut H) -> Result<Vec<usize>, H::Error> {
-    let mut missing = Vec::new();
-    for piece in 0..host.pieces() {
-        let held = host.count(Count::Plain, Item::Piece(piece))?;
-        if held < host.min(piece)? {
-            missing.push(piece);
-        }
-    }
-    Ok(missing)
-}
-
 /// Frozen `shopableMissingFishingGear` (`ToolAcquire.ts:624-629`): the missing pieces that have a shop price.
 pub fn shopable_missing_gear<H: GearHost>(host: &mut H) -> Result<Vec<usize>, H::Error> {
     let mut missing = Vec::new();
@@ -105,25 +81,6 @@ pub fn shopable_missing_gear<H: GearHost>(host: &mut H) -> Result<Vec<usize>, H:
         }
     }
     Ok(missing)
-}
-
-/// Frozen `fishingRestockPlan` (`fishingMethods.ts:116-135`): per piece in order, top up from the bank by
-/// `min(restock - inventory, bank)`, skipping a nonpositive need and an empty bank. Returns `(piece, quantity)`.
-pub fn restock_plan<H: GearHost>(host: &mut H) -> Result<Vec<(usize, f64)>, H::Error> {
-    let mut plan = Vec::new();
-    for piece in 0..host.pieces() {
-        let have = host.count(Count::Inv, Item::Piece(piece))?;
-        let need = host.restock(piece)? - have;
-        if need <= 0.0 {
-            continue;
-        }
-        let available = host.count(Count::Bank, Item::Piece(piece))?;
-        if available <= 0.0 {
-            continue;
-        }
-        plan.push((piece, js_min(need, available)));
-    }
-    Ok(plan)
 }
 
 /// Frozen `withBaitTarget` (`ToolAcquire.ts:458-466`): the target `max(1, floor(baitQty))` and, per piece,

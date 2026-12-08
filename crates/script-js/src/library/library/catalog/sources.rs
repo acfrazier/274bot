@@ -60,6 +60,7 @@ pub(super) fn complete_catalog_sources_bounded(
     source_limit: usize,
     source_files: &mut usize,
 ) -> Result<(), String> {
+    read_curated_data_modules(root, sources, used, source_limit, source_files)?;
     let sibling_rels = collect_sibling_rels(sources)?;
     read_missing_siblings(
         root,
@@ -140,6 +141,65 @@ fn read_shopdb_fallback(
         count_catalog_source_file(source_files)?;
         if read_catalog_source_into(&path, relative, sources, used, source_limit)? {
             break;
+        }
+    }
+    Ok(())
+}
+
+/// Read the curated rs2b0t data tables a catalog source imports. They are no
+/// longer embedded shims, so a card that imports one needs its source present
+/// in the catalog snapshot. Curated imports are `../`-relative (e.g.
+/// `../../data/fishingLocations.js`); each resolves to `src/bot/<rel>` under
+/// the catalog root, preferring the `.ts` twin. Bounded and charged like the
+/// other catalog reads.
+fn read_curated_data_modules(
+    root: &Path,
+    sources: &mut HashMap<String, String>,
+    used: &mut usize,
+    source_limit: usize,
+    source_files: &mut usize,
+) -> Result<(), String> {
+    let mut curated_rels: HashSet<String> = HashSet::new();
+    for text in sources.values() {
+        for spec in crate::library::shape::scan_curated_data_js_imports(text) {
+            if let Some(rel) = crate::library::shape::curated_data_module_rel(&spec) {
+                if curated_rels.insert(rel) && curated_rels.len() > MAX_CATALOG_FILES {
+                    return Err("catalog source graph exceeds 8192 curated modules".into());
+                }
+            }
+        }
+    }
+    for rel in curated_rels {
+        read_one_curated_data_module(root, &rel, sources, used, source_limit, source_files)?;
+    }
+    Ok(())
+}
+
+/// Read one curated data table (`rel` like `data/woodcuttingLocations.js`)
+/// from `src/bot/<stem>.ts` or `.js` under the catalog root. Skips tables
+/// already in the snapshot; a table absent from the catalog is left out (the
+/// loader then fails closed at load with `Module not found`).
+fn read_one_curated_data_module(
+    root: &Path,
+    rel: &str,
+    sources: &mut HashMap<String, String>,
+    used: &mut usize,
+    source_limit: usize,
+    source_files: &mut usize,
+) -> Result<(), String> {
+    let stem = rel.strip_suffix(".js").unwrap_or(rel);
+    for ext in [".ts", ".js"] {
+        let relative = format!("./src/bot/{stem}{ext}");
+        if sources.contains_key(&relative) {
+            return Ok(());
+        }
+        let path = root.join(format!("src/bot/{stem}{ext}"));
+        if !path.exists() {
+            continue;
+        }
+        count_catalog_source_file(source_files)?;
+        if read_catalog_source_into(&path, &relative, sources, used, source_limit)? {
+            return Ok(());
         }
     }
     Ok(())

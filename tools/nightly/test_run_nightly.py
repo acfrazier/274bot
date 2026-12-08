@@ -1797,6 +1797,55 @@ class LocalDataRunnerTests(unittest.TestCase):
             self.assertIn("exact revision-289 engine and content roots", message)
             self.assertIn("NIGHTLY_GAME_DATA_289_ENGINE and NIGHTLY_GAME_DATA_289_CONTENT", message)
 
+    def test_local_data_catalog_binding_follows_build_uses_catalog(self):
+        # Opus R1 #4: the tree's own tree_entry.py decides whether its local-data
+        # build still reads the rs2b0t catalog. A legacy tree and a contract-v1
+        # tree whose describe predates the field must keep RS2B0T (and the catalog
+        # in the identity hash); only an explicit build_uses_catalog=false frees a
+        # tree from it. Checking tree_entry.py existence alone would break the
+        # e73ffd150/bbed53c22 trees, which ship the contract but still need RS2B0T.
+        older = ("import json\n"
+                 "print(json.dumps({'contract': 1, 'frontends': {}, 'cell_caps_s': {}}))\n")
+        current = ("import json\n"
+                   "print(json.dumps({'contract': 1, 'build_uses_catalog': False}))\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tree, catalog, inputs = self.make_inputs(root)
+            target = root / "target"
+            entry = tree / "tools" / "nightly" / "tree_entry.py"
+
+            def environment_for():
+                with mock.patch.object(rn, "CATALOG", catalog), mock.patch.dict(
+                        os.environ, inputs, clear=True):
+                    return rn.local_data_environment(tree, target)
+
+            # Case 1 - legacy tree, no tree_entry.py: still reads the catalog.
+            environment = environment_for()
+            self.assertEqual(environment["RS2B0T"], str(catalog))
+            legacy_identity = rn.local_data_identity(tree, environment)
+
+            # Case 2 - contract-v1 tree whose describe predates the field: the
+            # field is absent, so it defaults to True and RS2B0T stays. The
+            # generator sources never include tree_entry.py, so the fingerprint
+            # is unchanged from the legacy tree.
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text(older, encoding="utf-8")
+            environment = environment_for()
+            self.assertEqual(environment["RS2B0T"], str(catalog))
+            self.assertEqual(rn.local_data_identity(tree, environment), legacy_identity)
+
+            # Case 3 - an explicit build_uses_catalog=false frees the tree: RS2B0T
+            # is not staged, so the catalog drops out of the identity hash.
+            entry.write_text(current, encoding="utf-8")
+            environment = environment_for()
+            self.assertNotIn("RS2B0T", environment)
+            current_identity = rn.local_data_identity(tree, environment)
+            self.assertNotEqual(current_identity, legacy_identity)
+            # Restoring RS2B0T by hand brings the catalog back into the hash,
+            # proving the difference above came from the catalog binding alone.
+            environment["RS2B0T"] = str(catalog)
+            self.assertEqual(rn.local_data_identity(tree, environment), legacy_identity)
+
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class PurgedGameDataRestoreTests(unittest.TestCase):

@@ -88,10 +88,6 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         "/rs2b0t/bot/api/bank/bankSort.js",
         include_str!("bank_sort.js"),
     ),
-    (
-        "/rs2b0t/bot/api/bank/bankQuestJunk.js",
-        include_str!("bank_quest_junk.js"),
-    ),
     ("/rs2b0t/bot/api/npcs/Npcs.js", include_str!("npcs.js")),
     ("/rs2b0t/bot/api/model/Npc.js", include_str!("model_npc.js")),
     ("/rs2b0t/bot/api/locs/Locs.js", include_str!("locs.js")),
@@ -216,28 +212,8 @@ pub(super) const SHIM_MODULE_SOURCES: &[(&str, &str)] = &[
         include_str!("gathering_locations.js"),
     ),
     (
-        "/rs2b0t/bot/data/woodcuttingLocations.js",
-        include_str!("data/woodcutting_locations.js"),
-    ),
-    (
-        "/rs2b0t/bot/data/miningLocations.js",
-        include_str!("data/mining_locations.js"),
-    ),
-    (
         "/rs2b0t/bot/data/gatheringLocations.js",
         include_str!("data/gathering_locations.js"),
-    ),
-    (
-        "/rs2b0t/bot/data/fishingMethods.js",
-        include_str!("data/fishing_methods.js"),
-    ),
-    (
-        "/rs2b0t/bot/data/fishingLocations.js",
-        include_str!("data/fishing_locations.js"),
-    ),
-    (
-        "/rs2b0t/bot/data/cookingRanges.js",
-        include_str!("data/cooking_ranges.js"),
     ),
     (
         "/rs2b0t/bot/shim/fishing_gear.js",
