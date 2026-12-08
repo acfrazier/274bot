@@ -2,8 +2,13 @@
 //! bound walk surface. Unsupported geometry stays visible for air fallback, but
 //! never becomes a route target merely because the old catalog had a tile.
 
+use crate::collision::WorldCollision;
+use crate::movement::step_ok;
+use crate::service_pick::{touched_tile, wall_between};
 use api_read::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
 use api_read::snapshot::WorldTile;
+use std::cmp::Reverse;
+use std::collections::{HashSet, VecDeque};
 
 /// The map footprint of one bank access: a placed booth or chest loc, or a
 /// teller NPC (one tile).
@@ -127,6 +132,79 @@ pub fn is_access_tile(
             .any(|footprint| footprint.touches(tile, reach))
 }
 
+const STAND_REACH_CAP: usize = 64;
+
+fn reachable_floor_area(collision: &WorldCollision, start: WorldTile) -> usize {
+    if !collision.standable(start) {
+        return 0;
+    }
+    let mut seen = HashSet::with_capacity(STAND_REACH_CAP);
+    let mut queue = VecDeque::with_capacity(STAND_REACH_CAP);
+    seen.insert(start);
+    queue.push_back(start);
+    const CARDINALS: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+    while let Some(cur) = queue.pop_front() {
+        if seen.len() >= STAND_REACH_CAP {
+            break;
+        }
+        for d in CARDINALS {
+            let next = WorldTile {
+                x: cur.x + d.0,
+                z: cur.z + d.1,
+                level: cur.level,
+            };
+            if !seen.contains(&next) && step_ok(collision, cur, d) && collision.standable(next) {
+                seen.insert(next);
+                if seen.len() >= STAND_REACH_CAP {
+                    break;
+                }
+                queue.push_back(next);
+            }
+        }
+    }
+    seen.len()
+}
+
+fn unobstructed_access(
+    collision: &WorldCollision,
+    tile: WorldTile,
+    footprints: &[Footprint],
+    reach: AccessReach,
+) -> bool {
+    collision.standable(tile)
+        && footprints
+            .iter()
+            .all(|footprint| footprint.distance(tile) != 0)
+        && footprints.iter().any(|&footprint| {
+            footprint.touches(tile, reach)
+                && !wall_between(collision, tile, touched_tile(footprint, tile))
+        })
+}
+
+fn stand_for_collision(
+    definition: &BankDefinition,
+    footprints: &[Footprint],
+    collision: &WorldCollision,
+) -> Option<WorldTile> {
+    if footprints.is_empty() {
+        return None;
+    }
+    let mut candidates: Vec<WorldTile> = footprints
+        .iter()
+        .flat_map(|footprint| footprint.around())
+        .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::Adjacent))
+        .collect();
+    candidates.sort_unstable_by_key(|t| (t.x, t.z, t.level));
+    candidates.dedup();
+    candidates.into_iter().min_by_key(|&tile| {
+        let area = reachable_floor_area(collision, tile);
+        let in_line = unobstructed_access(collision, tile, footprints, AccessReach::InLine);
+        let dx = i64::from(tile.x) - i64::from(definition.tile.x);
+        let dz = i64::from(tile.z) - i64::from(definition.tile.z);
+        (Reverse(area), !in_line, dx * dx + dz * dz, tile.x, tile.z)
+    })
+}
+
 fn stand_for(
     definition: &BankDefinition,
     footprints: &[Footprint],
@@ -145,6 +223,28 @@ fn stand_for(
             let dz = i64::from(tile.z) - i64::from(definition.tile.z);
             (dx * dx + dz * dz, tile.x, tile.z)
         })
+}
+
+pub fn resolve_in_world(
+    catalog: &'static [BankDefinition],
+    placements: &[BankPlacement],
+    collision: &WorldCollision,
+) -> NamedBankFacts {
+    NamedBankFacts::from_banks(
+        catalog
+            .iter()
+            .map(|definition| {
+                let matched = matched_footprints(definition, placements);
+                let stand = stand_for_collision(definition, &matched, collision);
+                NamedBank {
+                    name: definition.name,
+                    tile: stand.unwrap_or(definition.tile),
+                    definition: Some(definition),
+                    routable: stand.is_some(),
+                }
+            })
+            .collect(),
+    )
 }
 
 pub fn resolve(

@@ -190,11 +190,11 @@ impl NavWorld {
         }
         let catalog =
             api_read::named_banks::bank_catalog().map_err(|_| "local bank catalog unavailable")?;
-        let facts = Arc::new(crate::named_banks::resolve(
+        let facts = Arc::new(crate::named_banks::resolve_in_world(
             catalog,
             data.bank_placements()
                 .map_or(&[], |facts| facts.rows.as_slice()),
-            |tile| self.collision.standable(tile),
+            &self.collision,
         ));
         self.named_banks
             .set(facts)

@@ -62,7 +62,7 @@ fn footprint_side(footprint: Footprint, tile: WorldTile) -> usize {
     }
 }
 
-fn touched_tile(footprint: Footprint, tile: WorldTile) -> WorldTile {
+pub(crate) fn touched_tile(footprint: Footprint, tile: WorldTile) -> WorldTile {
     WorldTile {
         x: tile.x.clamp(footprint.x, footprint.x + footprint.width - 1),
         z: tile
@@ -72,7 +72,7 @@ fn touched_tile(footprint: Footprint, tile: WorldTile) -> WorldTile {
     }
 }
 
-fn wall_between(collision: &WorldCollision, a: WorldTile, b: WorldTile) -> bool {
+pub(crate) fn wall_between(collision: &WorldCollision, a: WorldTile, b: WorldTile) -> bool {
     if a.level != b.level {
         return false;
     }

@@ -21,7 +21,7 @@
     "selector": "SolveClue",
     "reason": "The Rust session exposes host, token, status and hooks; retry returns its native acknowledgement rather than upstream void.",
     "runtime": "crates/script-js/src/shim/solve_clue.js:19",
-    "declaration": "export class SolveClue implements Task { host: Partial<SolveClueHost>; token: number | null; status: string; constructor(host?: Partial<SolveClueHost>); ownsEquipment(): boolean; clueStatus(): string; noteDeath(): void; retry(): boolean; enabled(): boolean; hooks(): { enabled(): boolean; log(message: unknown): void; setStatus(message: unknown): void }; validate(): boolean; execute(): Promise<void>; }"
+    "declaration": "export class SolveClue implements Task { host: Partial<SolveClueHost>; token: number | null; status: string; constructor(host?: Partial<SolveClueHost>); ownsEquipment(): boolean; clueStatus(): string; canLoot(id: number, tile: WorldTile): boolean; noteDeath(): void; retry(): boolean; enabled(): boolean; hooks(): { enabled(): boolean; log(message: unknown): void; setStatus(message: unknown): void }; validate(): boolean; execute(): Promise<void>; }"
   },
   {
     "id": "duel-handshake-initiator",

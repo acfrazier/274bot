@@ -569,7 +569,8 @@ pub fn mule_settings(
             MuleRole::Mule => "Mule",
         }),
     );
+    bag.insert("meetingPoint".into(), json!("Ruins (outside)"));
     bag.insert("partner".into(), json!(partner));
-    bag.insert("bankFill".into(), json!(true));
+    bag.insert("bankFill".into(), json!(false));
     script::merge_bag(schema, &bag, None)
 }

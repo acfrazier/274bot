@@ -239,8 +239,9 @@ pub(crate) fn fire_giant_bank_scenario() -> Scenario {
     scenario
 }
 
-/// Prepared earned-kill bank witness. One Lobster creates the source's earliest
-/// food-empty yield after eating; the strict gate still requires Big bones to
+/// Prepared earned-kill bank witness. Three Lobsters let kill #1 finish and
+/// earn Big bones before upstream `FireGiant.ts` yields mid-fight on
+/// `needsResupply()` after eating; the strict gate still requires Big bones to
 /// have been earned, never seeded. The 25-Lobster restock plus amulet and rope
 /// leaves one cargo slot free. Exact upstream-preparation stats bound the cycle.
 pub(crate) fn fire_giant_bank_prepared_scenario() -> Scenario {
@@ -505,7 +506,7 @@ const CAMELOT_TELE_STOCK: i32 = 2;
 const CAMELOT_AIR_CARRY: i32 = CAMELOT_TELE_AIR * (CAMELOT_TELE_STOCK + 1);
 const CAMELOT_LAW_CARRY: i32 = CAMELOT_TELE_LAW * (CAMELOT_TELE_STOCK + 1);
 pub(super) const FIRE_GIANT_FOOD: i32 = 12;
-pub(crate) const FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD: i32 = 1;
+pub(crate) const FIRE_GIANT_BANK_PREPARED_INITIAL_FOOD: i32 = 3;
 pub(crate) const FIRE_GIANT_BANK_PREPARED_RESTOCK: i32 = 25;
 /// Camelot escape restocks Air/Law after food; `foodWithdraw` 25 fills 28/28 and
 /// re-triggers frozen `BankRun.isFull()`. Barrel prepared keeps the shared 25.

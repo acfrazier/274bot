@@ -751,6 +751,7 @@ export function missingClueRequirements(id: number, state: State): Requirements;
 
 declare module '*api/ai/clues/SolveClue.js' {
 import { Task } from '*api/bot/Bot.js';
+import { WorldTile } from '*adapter/ClientAdapter.js';
 interface NavPoint {
     x: number;
     z: number;
@@ -791,6 +792,7 @@ export class SolveClue implements Task {
     constructor(host?: Partial<SolveClueHost>);
     ownsEquipment(): boolean;
     clueStatus(): string;
+    canLoot(id: number, tile: WorldTile): boolean;
     noteDeath(): void;
     retry(): boolean;
     enabled(): boolean;

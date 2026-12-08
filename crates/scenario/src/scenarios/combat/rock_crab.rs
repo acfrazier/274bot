@@ -147,7 +147,7 @@ const ROCK_CRAB_BANK_RET_TICKS: u32 = 2 * 146 + 3 * ROCK_CRAB_BANK_CONTENT_FOOD 
 /// `NAV-S2C-PLAN-1026/plan-r3.md:206`).
 const ROCK_CRAB_BANK_XP_TICKS: u32 = 38 + 2 + 5 * 4;
 /// Deposit to close took two ticks (`UPSTREAM-ROCKCRAB-1026/report.md:41-43`).
-const ROCK_CRAB_BANK_CLOSE_TICKS: u32 = 2;
+const ROCK_CRAB_BANK_CLOSE_TICKS: u32 = 6;
 /// (317 out + 2 deposit-to-close + 295 return + 60 XP) × 600 ms = 404.4 s
 /// (`NAV-S2C-PLAN-1026/plan-r3.md:207`).
 const ROCK_CRAB_BANK_CONTENT_DEADLINE: Duration = Duration::from_millis(

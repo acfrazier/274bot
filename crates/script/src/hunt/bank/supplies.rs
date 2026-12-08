@@ -282,9 +282,13 @@ pub(super) fn style_supplies(rt: &mut BankRuntime, proj: &BankProj) -> Option<Va
     }
     let obs = observation();
     if proj.style.eq_ignore_ascii_case("mage") {
-        mage_supplies(rt, proj, &obs)?;
+        if let Some(effect) = mage_supplies(rt, proj, &obs) {
+            return Some(effect);
+        }
     } else if proj.style.eq_ignore_ascii_case("range") && !proj.ammo.is_empty() {
-        range_supplies(rt, proj, &obs)?;
+        if let Some(effect) = range_supplies(rt, proj, &obs) {
+            return Some(effect);
+        }
     }
     rt.stage = Stage::Escape;
     None
@@ -306,7 +310,9 @@ fn mage_supplies(rt: &mut BankRuntime, proj: &BankProj, obs: &BankObservation) -
             item.target
         ));
     }
-    withdraw_runes(rt, proj, obs)?;
+    if let Some(effect) = withdraw_runes(rt, proj, obs) {
+        return Some(effect);
+    }
     if !rt.style_checked {
         rt.style_checked = true;
         if casts_left(proj, obs) < 1.0 {

@@ -156,15 +156,15 @@ const THIEVER_NO_BANK_INJECT: &[ScriptSettingInject] = &[
 /// 46.8 XP in `skill_thieving/configs/pickpocking/pickpocket.dbrow:74`)
 /// that is at least 45 successes: 44 pay 2059.2 XP, 45 pay 2106 XP.
 const THIEVER_NO_BANK_XP: i32 = 2084;
-/// The 750-game-tick cap allows 450s at 600ms per game tick; the 2084 XP gate
-/// is priced against a 300s post-Start rate window. The 420s whole-run wall
-/// keeps seed/login time outside that window and can pre-empt the step cap.
-const THIEVER_NO_BANK_WATCH_TICKS: u32 = 750;
-/// 420 s = the 300 s post-Start rate window plus 120 s for seed, login
-/// and Start, so seeding time is not counted against a script that
-/// only just meets 25k XP/hr. The watch budget above, not this
-/// scenario deadline, is the rate window.
-const THIEVER_NO_BANK_DEADLINE: Duration = Duration::from_secs(420);
+/// At Thieving 50, Guard pickpocket succeeds at 146/256 (57.03%) with an
+/// 8-tick stun (`ThievingBot` waits `STUN_COMBAT_TICKS = 9` plus `loopDelay`).
+/// Expected time to 45 successes is ~605 ticks (sigma ~81 ticks); 850 ticks
+/// (510 s) covers the +3 sigma binomial tail without pre-empting healthy runs.
+const THIEVER_NO_BANK_WATCH_TICKS: u32 = 850;
+/// 600 s = the 510 s post-Start watch plus 90 s for seed, login and Start,
+/// staying inside upstream `thievingbot-test.ts`'s 720 s soak budget while
+/// preventing the wall deadline from cutting off the 850-tick step budget.
+const THIEVER_NO_BANK_DEADLINE: Duration = Duration::from_secs(600);
 
 /// Ported from rs2b0t `e2e/thievingbot-test.ts` @2de6bb23.
 /// Changed: the wall-clock XP/hr >= 25k rate gate (after a 180s warmup)

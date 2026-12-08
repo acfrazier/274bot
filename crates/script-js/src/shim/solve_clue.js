@@ -32,6 +32,10 @@ export class SolveClue {
         return this.status;
     }
 
+    canLoot(_id, _tile) {
+        return true;
+    }
+
     noteDeath() {
         // Callbacks stay script owned; the death latch is not this file's.
     }

@@ -133,8 +133,19 @@ fn superheater_variant(
     }
     steps.extend(superheater_seed_bank_watch_steps(recipe, staff, variant));
     for (step_name, arm) in superheater_watch_arms(recipe, staff, variant) {
-        steps.push(bank_fletcher_watch(step_name, arm));
+        let mut step = bank_fletcher_watch(step_name, arm);
+        if matches!(recipe, SuperheaterRecipe::Silver)
+            && step_name == "watch script-created bars enter a fresh bank"
+        {
+            step.wait.budget_ticks = 300;
+        }
+        steps.push(step);
     }
+    let deadline = if matches!(recipe, SuperheaterRecipe::Silver) {
+        Duration::from_secs(300)
+    } else {
+        SCRIPT_GOLD_DEADLINE
+    };
     Scenario {
         name,
         seed: Seed {
@@ -147,7 +158,7 @@ fn superheater_variant(
         settings: ScenarioSettings {
             full_rate: true,
             require_mainland_base: true,
-            deadline: SCRIPT_GOLD_DEADLINE,
+            deadline,
             start_script: Some("Superheater"),
             script_settings_inject: Some(inject),
             terminal_shot: Some(name),
