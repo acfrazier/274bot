@@ -709,13 +709,13 @@ impl AirPairWitness {
 /// The schema's own spelling of the Air rune option: NatureCrafter names it
 /// `Air runes`, JiveRC (which folded NatureCrafter in) `Air rune`.
 fn air_rune_option(schema: &[script::SettingDef]) -> String {
-    schema
+    let Some(def) = schema.iter().find(|def| def.id == "rune") else {
+        return "Air runes".to_owned();
+    };
+    def.options
         .iter()
-        .find(|def| def.id == "rune")
-        .and_then(|def| {
-            def.options.iter().find(|option| {
-                option.eq_ignore_ascii_case("Air rune") || option.eq_ignore_ascii_case("Air runes")
-            })
+        .find(|option| {
+            option.eq_ignore_ascii_case("Air rune") || option.eq_ignore_ascii_case("Air runes")
         })
         .cloned()
         .unwrap_or_else(|| "Air runes".to_owned())

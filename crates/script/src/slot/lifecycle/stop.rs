@@ -281,14 +281,7 @@ impl SlotScript {
         self.settle_start(StartOutcome::Cancelled);
 
         if self.state == RunState::Stopping {
-            self.after_stop = AfterStop::Idle;
-            self.setup_generation_base = None;
-            self.want_run = false;
-            self.surface_start = None;
-            self.source_identity = None;
-            self.runtime_generation = self.runtime_generation.wrapping_add(1);
-            self.watchdog.cancel_clear();
-            self.last_settings_fp = None;
+            self.clear_stopping_slot_state();
             return;
         }
 
@@ -303,6 +296,17 @@ impl SlotScript {
             return;
         }
         self.finish_idle_stop(!natural_completion);
+    }
+
+    fn clear_stopping_slot_state(&mut self) {
+        self.after_stop = AfterStop::Idle;
+        self.setup_generation_base = None;
+        self.want_run = false;
+        self.surface_start = None;
+        self.source_identity = None;
+        self.runtime_generation = self.runtime_generation.wrapping_add(1);
+        self.watchdog.cancel_clear();
+        self.last_settings_fp = None;
     }
 
     /// Each stop reason retires the Guardian Fight child with its own cancel.
