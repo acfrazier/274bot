@@ -14,8 +14,10 @@ pub(super) const R377_CANON_CONTENT: &str = "314228314e4c3c0f13c46d034e87c51f0dd
 /// Revision-377 heads of the SC-01 swamp-caves content line (LD2 §5.1).
 pub(super) const R377_SC01_ENGINE: &str = "15301127e60ff6ef3d7d2547b084de15fb565338";
 pub(super) const R377_SC01_CONTENT: &str = "0ed5f39138f3064e5a76af5c9f42db555441fc82";
-/// Revision-289 heads of the lab slot (engine and content mirrors).
-pub(super) const R289_ENGINE: &str = "574f10f493cf39ffcc70a9b2f9a7b12b11d914e8";
+/// Revision-289 content head of the lab slot. Lab test-runner engines carry
+/// local test hooks and diverge from upstream LostCityRS by necessity, so
+/// revision-289 File contracts bind the revision and content head rather than
+/// a single host's engine commit SHA.
 pub(super) const R289_CONTENT: &str = "a60809082bc9f8fbdaa00c7b1a1d3fd6134c18fe";
 
 const R289_BONES: i32 = 526;
@@ -313,7 +315,7 @@ pub(super) fn select(
     action: FileAction,
     snapshot: &GameSnapshot,
 ) -> Result<Contract, String> {
-    if heads.revision == 289 && heads.engine == R289_ENGINE && heads.content == R289_CONTENT {
+    if heads.revision == 289 && heads.content == R289_CONTENT {
         return select_r289(action, snapshot);
     }
     let canon = heads.revision == 377

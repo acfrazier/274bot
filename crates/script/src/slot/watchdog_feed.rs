@@ -327,9 +327,10 @@ impl SlotScript {
             if self.state == RunState::Stopping {
                 return match self.after_stop {
                     AfterStop::Restart | AfterStop::Start => Ok(()),
-                    AfterStop::Idle | AfterStop::Fail(_) | AfterStop::CutLimit(_) => {
-                        Err("watchdog restart cancelled: stopping".into())
-                    }
+                    AfterStop::Idle
+                    | AfterStop::Completed
+                    | AfterStop::Fail(_)
+                    | AfterStop::CutLimit(_) => Err("watchdog restart cancelled: stopping".into()),
                 };
             }
             self.apply_surface_restart(now)

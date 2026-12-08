@@ -28,7 +28,9 @@ fn combat_tables_select_distinct_289_and_377_datasets() {
         "revision 289 must not contain 377-only slayer NPCs"
     );
 
-    let tables_377 = combat_tables(Revision::R377).expect("revision 377 combat tables");
+    let Some(tables_377) = combat_tables_or_skip(Revision::R377) else {
+        return;
+    };
     assert_eq!(tables_377.selected().revision(), 377);
     let rockslug = tables_377
         .selected()

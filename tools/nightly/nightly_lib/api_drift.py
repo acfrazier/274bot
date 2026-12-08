@@ -120,19 +120,40 @@ def fetch_upstream_main(catalog: Path, repository: str,
     return tip
 
 
+def _drift_repo(catalog: Path) -> Path:
+    """Writable git repo for fetching upstream main: `catalog` when it is a
+    git checkout, else a bare mirror under `ROOT/state/rs2b0t-api-drift.git`
+    so read-only / `.git`-stripped staged catalogs (such as Mac nightly) still
+    report real API drift instead of `UNAVAILABLE`."""
+    if (catalog / ".git").exists() or (catalog / "HEAD").is_file():
+        return catalog
+    bare = run_nightly.ROOT / "state" / "rs2b0t-api-drift.git"
+    if not (bare / "HEAD").is_file():
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        init = run_nightly.run(
+            run_nightly.git_cmd("init", "--bare", str(bare)),
+            env=run_nightly.git_env(),
+            check=False,
+        )
+        if init.returncode != 0:
+            return catalog
+    return bare
+
+
 def _fetch_and_cache(catalog: Path, repository: str, timeout: float) -> tuple:
     """Fetch upstream main and return (tip, ""); raise on any failure."""
     locked = run_nightly.note_quiet_lock()
     if locked:
         raise run_nightly.QuietLockError(f"quiet lock held: {locked}")
-    fetched = run_nightly._run_fetch_group(run_nightly.git_cmd("-C", str(catalog), "fetch", "--no-tags", repository,
+    repo = _drift_repo(catalog)
+    fetched = run_nightly._run_fetch_group(run_nightly.git_cmd("-C", str(repo), "fetch", "--no-tags", repository,
                                       f"+refs/heads/main:{run_nightly.RS2B0T_UPSTREAM_REF}"),
                               env=run_nightly.git_env(), timeout=timeout)
     if fetched.returncode != 0:
         detail = run_nightly._short_line(fetched.stdout)
         suffix = f": {detail}" if detail != "unknown reason" else ""
         raise RuntimeError(f"fetch failed (exit {fetched.returncode}){suffix}")
-    tip = run_nightly.run(run_nightly.git_cmd("-C", str(catalog), "rev-parse", f"{run_nightly.RS2B0T_UPSTREAM_REF}^{{commit}}"),
+    tip = run_nightly.run(run_nightly.git_cmd("-C", str(repo), "rev-parse", f"{run_nightly.RS2B0T_UPSTREAM_REF}^{{commit}}"),
               env=run_nightly.git_env(), check=False).stdout.strip()
     if not tip:
         raise RuntimeError("fetch ok but the upstream ref is empty")
@@ -197,10 +218,11 @@ def _check_rs2b0t_api_drift(tree: Path | None, catalog: Path, timeout: float) ->
 
 def _analyze_drift(base: dict, catalog: Path, freeze_rev: str, tip: str) -> dict:
     """Diff the frozen API files against the fetched tip and build the drift result."""
-    if not run_nightly.has_commit(catalog, freeze_rev):
+    repo = _drift_repo(catalog)
+    if not run_nightly.has_commit(repo, freeze_rev):
         return {**base, "status": "unavailable", "files": {}, "commits": [], "commit_count": 0,
                 "reason": f"freeze revision {freeze_rev[:8]} is not in the fetched history"}
-    diff = run_nightly.run(run_nightly.git_cmd("-C", str(catalog), "diff", "--numstat", freeze_rev, tip,
+    diff = run_nightly.run(run_nightly.git_cmd("-C", str(repo), "diff", "--numstat", freeze_rev, tip,
                        "--", *run_nightly.RS2B0T_API_FILES), env=run_nightly.git_env(), check=False)
     if diff.returncode != 0:
         return {**base, "status": "unavailable", "files": {}, "commits": [], "commit_count": 0,
@@ -208,7 +230,7 @@ def _analyze_drift(base: dict, catalog: Path, freeze_rev: str, tip: str) -> dict
     files = _parse_diff(diff.stdout)
     if not files:
         return {**base, "status": "unchanged", "files": {}, "commits": [], "commit_count": 0}
-    logged = run_nightly.run(run_nightly.git_cmd("-C", str(catalog), "log", "--format=%H%x00%s", f"{freeze_rev}..{tip}",
+    logged = run_nightly.run(run_nightly.git_cmd("-C", str(repo), "log", "--format=%H%x00%s", f"{freeze_rev}..{tip}",
                          "--", *run_nightly.RS2B0T_API_FILES), env=run_nightly.git_env(), check=False)
     if logged.returncode != 0:
         detail = run_nightly._short_line(logged.stdout)

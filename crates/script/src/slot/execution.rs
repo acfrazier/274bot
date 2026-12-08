@@ -120,15 +120,21 @@ impl SlotExecutionObservation {
             && self.extension_end.as_ref().is_none_or(|end| {
                 end.binding.slot_incarnation == execution.slot_incarnation
                     && end.binding.run_key == execution.runtime_generation
-                    && end.is_clean_end(
+                    && (end.is_clean_end(
                         end.binding,
                         crate::surface::extension::ExtensionEndCause::Completed,
-                    )
+                    ) || end.is_clean_end(
+                        end.binding,
+                        crate::surface::extension::ExtensionEndCause::Stopped,
+                    ))
             })
             && match receipt {
                 Some(receipt) => {
                     receipt.runtime_generation == execution.runtime_generation
-                        && receipt.state == ScriptTerminalState::Completed
+                        && matches!(
+                            receipt.state,
+                            ScriptTerminalState::Completed | ScriptTerminalState::Stopped
+                        )
                         && reason.is_none_or(|needle| receipt.reason.contains(needle))
                 }
                 None => false,
@@ -158,6 +164,7 @@ pub struct ScriptLifecycleReceipt {
 #[derive(Clone)]
 pub(super) enum AfterStop {
     Idle,
+    Completed,
     Restart,
     CutLimit(String),
     Start,
