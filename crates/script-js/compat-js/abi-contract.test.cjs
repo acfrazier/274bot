@@ -19,7 +19,7 @@ const {
 const here = __dirname;
 const crate = path.resolve(here, '..');
 const frozenRoot = process.env.RS2B0T ? fs.realpathSync(process.env.RS2B0T) : null;
-const frozenRevision = 'ae56ccc95ba5681b12f1f66ec2adea14427fe497';
+const frozenRevision = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
 const frozenRepository = 'https://github.com/rs2b2t/rs2b0t.git';
 const contractText = fs.readFileSync(path.join(here, 'abi-contract.json'), 'utf8');
 const predecessorText = fs.readFileSync(path.join(here, 'family-predecessors.json'), 'utf8');
@@ -47,7 +47,7 @@ test('the generated ABI contract and family graph are complete', () => {
     const nav = new Set(predecessors.families.filter(row => row.nav_consuming).map(row => row.family_id));
     assert.deepEqual(
         [...nav].sort(),
-        ['acquisition', 'bank', 'clues', 'duel', 'hunt', 'quests', 'runtime', 'shop', 'tasks', 'thieving', 'walking'],
+        ['acquisition', 'bank', 'clues', 'duel', 'hunt', 'magic', 'quests', 'runtime', 'shop', 'tasks', 'thieving', 'walking'],
         'nav families are exactly those reached from served or declared ABI sources and called native backends',
     );
 });
@@ -143,12 +143,13 @@ test('unpublished refusal members have no declaration or refusal overlay', () =>
     }
 });
 
-test('module-only families have explicit non-nav predecessor rows without activation credit', () => {
+test('module-only families have explicit predecessor rows without activation credit', () => {
     assert.deepEqual(predecessors.base_predecessors, ['F0', 'T1.3b', 'T2.1']);
     assert.equal(predecessors.families.length, 42);
     assert.equal(predecessors.families.filter(row => row.activation_state === 'not-activated').length, 32);
-    for (const [familyId, modules] of [
-        ['magic', ['api/magic/alchemy.js', 'api/magic/Autocast.js', 'api/magic/BankMagicBot.js', 'api/magic/fireStaves.js', 'api/magic/superheat.js']],
+    for (const [familyId, modules, nav] of [
+        // BankMagicBot imports the navigator, so the family is reached from nav source.
+        ['magic', ['api/magic/alchemy.js', 'api/magic/Autocast.js', 'api/magic/BankMagicBot.js', 'api/magic/fireStaves.js', 'api/magic/superheat.js'], true],
         ['prayer', ['api/prayer/Prayer.js']],
         ['catalog-data', [
             'data/amulets.js', 'data/bows.js', 'data/dropdb.js', 'data/eligibleItems.js', 'data/herbloreSecondarySources.js', 'data/herbs.js',
@@ -157,9 +158,9 @@ test('module-only families have explicit non-nav predecessor rows without activa
     ]) {
         const family = predecessors.families.find(row => row.family_id === familyId);
         assert.ok(family, familyId);
-        assert.equal(family.nav_consuming, false);
+        assert.equal(family.nav_consuming, nav === true);
         assert.equal(family.activation_state, 'not-activated');
-        assert.deepEqual(family.predecessors, ['F0', 'T1.3b', 'T2.1']);
+        assert.deepEqual(family.predecessors, nav === true ? ['F0', 'T1.3b', 'T2.1', 'T5.1'] : ['F0', 'T1.3b', 'T2.1']);
         assert.deepEqual(
             contract.typed_modules.filter(row => row.family_id === familyId).map(row => row.module),
             modules,

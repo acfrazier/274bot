@@ -9,6 +9,7 @@ export {
     boothFields,
     resolveGatheringLocation,
 } from '../shim/gathering_locations.js';
+import { DEFAULT_BOOTH_NAME, DEFAULT_BOOTH_OP } from '../shim/gathering_locations.js';
 
 const native = globalThis.__rs2b0t_gathering_locations;
 
@@ -30,4 +31,17 @@ export function resolveChaseRadius(chaseRadius, fallback = DEFAULT_CHASE_RADIUS)
 
 export function normalizeGatherRadius(radius, fallback) {
     return native(14, radius, fallback);
+}
+
+export function camp(name, spot, bankStand, resources, notes, verified = true) {
+    return {
+        name,
+        spot,
+        bankStand,
+        boothName: DEFAULT_BOOTH_NAME,
+        boothOp: DEFAULT_BOOTH_OP,
+        verified,
+        resources,
+        notes,
+    };
 }

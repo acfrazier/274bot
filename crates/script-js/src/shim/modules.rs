@@ -110,6 +110,7 @@ globalThis.LoopingBot = class LoopingBot {
             onStop() {}
             onPause() {}
             onResume() {}
+            stallDetails() { return ''; }
             onPaint() {}
             loop() {}
             recoveryAnchor() { return null; }

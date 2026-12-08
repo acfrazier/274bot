@@ -129,12 +129,15 @@
     "module": "api/firemaking/Firemaking.js",
     "selector": "findBurnLane",
     "operation": "optional",
-    "parameters": ["want", "walkable", "canStep"],
+    "parameters": [
+      "want",
+      "walkable",
+      "canStep"
+    ],
     "reason": "Native lane search defaults want and never calls the legacy walkable or canStep predicates.",
     "runtime": "crates/script-js/src/shim/firemaking.js:106"
   },
   {
-
     "id": "game-current-combat-mode",
     "module": "api/game/Game.js",
     "selector": "Game.combatStyleMode",
@@ -171,7 +174,9 @@
     "module": "api/thieving/CakeStall.js",
     "selector": "stealCakes",
     "operation": "optional",
-    "parameters": ["opts"],
+    "parameters": [
+      "opts"
+    ],
     "reason": "Native cake task defaults its callback/options bag to an empty object.",
     "runtime": "crates/script-js/src/shim/cake_stall.js:36"
   },
@@ -188,7 +193,9 @@
     "module": "api/walking/Traversal.js",
     "selector": "Traversal.walkResilient",
     "operation": "optional",
-    "parameters": ["opts"],
+    "parameters": [
+      "opts"
+    ],
     "reason": "Native walker defaults its options while retaining the frozen typed option fields.",
     "runtime": "crates/script-js/src/shim/traversal.js:58"
   },
@@ -205,7 +212,9 @@
     "module": "data/cookLocations.js",
     "selector": "buildCookLocations",
     "operation": "optional",
-    "parameters": ["banks"],
+    "parameters": [
+      "banks"
+    ],
     "reason": "Host returns its prebuilt table and ignores the legacy banks argument.",
     "runtime": "crates/script-js/src/shim/cook_locations_data.js:28"
   },
@@ -279,7 +288,10 @@
     "module": "api/combat/ranged.js",
     "selector": "rockCrabRangeLoadout",
     "operation": "optional",
-    "parameters": ["weapon", "ammo"],
+    "parameters": [
+      "weapon",
+      "ammo"
+    ],
     "reason": "Host forwards rest arguments to rangeLoadoutOf, whose string bridge defaults missing weapon and ammo to empty names.",
     "runtime": "crates/script-js/src/shim/ranged.js:13"
   },
@@ -314,15 +326,6 @@
     "reason": "The native resolver prefers exact saved names, selects the first row for a blank setting when rows exist, returns null for a blank setting with no rows, and refuses unresolved or ambiguous explicit names.",
     "runtime": "crates/script-js/src/shim/loadout_setting.js:10",
     "declaration": "/** Exact names win; a blank setting selects the first loadout when saved rows exist, otherwise returns null. Otherwise a unique trimmed, ASCII case-insensitive match is required, or the function throws with the available loadout names. */\nexport function selectedLoadout(bag: SettingsBag): Loadout | null;"
-  },
-
-  {
-    "id": "duel-challenge-area",
-    "module": "api/duel/Duel.js",
-    "selector": "$add",
-    "reason": "The current rs2b0t Duel API adds this lobby predicate beyond the frozen compat revision; the host keeps its bounds and fight-pen exclusion native.",
-    "runtime": "crates/script-js/src/shim/duel.js:33",
-    "declaration": "/** Whether a tile is in the level-zero challenge area outside every fight pen. */\nexport function inDuelChallengeArea(tile: WorldTile | null): boolean;"
   },
   {
     "id": "combat-style-autocast-choose-component",
@@ -415,54 +418,6 @@
     "declaration": "import type { MeleeCombatStyle } from './CombatStyle.js'; export function dragonMeleeStyle(requested: MeleeCombatStyle, weapon: string | null | undefined, targets: readonly string[], activeTarget?: string | null): MeleeCombatStyle;"
   },
   {
-    "id": "catalog-coal-rock-ids",
-    "module": "data/miningRocks.js",
-    "selector": "$add",
-    "reason": "CoalTrucks now imports the coal rock types from the selected mining catalog.",
-    "runtime": "crates/script-js/src/shim/mining_rocks.js:1",
-    "declaration": "export const COAL_ROCK_IDS: readonly number[];"
-  },
-  {
-    "id": "catalog-configured-loot-names",
-    "module": "api/bank/bankRules.js",
-    "selector": "$add",
-    "reason": "Combat cards now use the native normalization for configured bank loot names.",
-    "runtime": "crates/script-js/src/shim/bank_rules.js:1",
-    "declaration": "export function configuredLootNames(names: readonly string[]): string[];"
-  },
-  {
-    "id": "catalog-fire-space-wait",
-    "module": "api/firemaking/LightFire.js",
-    "selector": "$add",
-    "reason": "Cooking and firemaking expose a native bounded wait for a blocked fire plot.",
-    "runtime": "crates/script-js/src/shim/light_fire.js:1",
-    "declaration": "export function waitForFireSpace(plot: import('./Firemaking.js').FirePlot, maxTicks: number): Promise<void>;"
-  },
-  {
-    "id": "catalog-minimum-melee-style",
-    "module": "api/combat/CombatStyle.js",
-    "selector": "MeleeCombatStyle",
-    "reason": "Melee style also selects the lowest base level through the selected weapon interface.",
-    "runtime": "crates/script-js/src/shim/combat_style.js:1",
-    "declaration": "export type MeleeCombatStyle = 'attack' | 'strength' | 'controlled' | 'defence' | 'minimum';"
-  },
-  {
-    "id": "catalog-minimum-style-selector",
-    "module": "api/combat/CombatStyle.js",
-    "selector": "$add",
-    "reason": "The lowest base-level style selection is available to imported catalogs.",
-    "runtime": "crates/script-js/src/shim/combat_style.js:1",
-    "declaration": "export function minimumMeleeStyle(attack: number, strength: number, defence: number): MeleeCombatStyle;"
-  },
-  {
-    "id": "game-wait-for-player-tile",
-    "module": "api/game/Game.js",
-    "selector": "$add",
-    "reason": "Waits for the selected in-game player tile before production or traversal starts.",
-    "runtime": "crates/script-js/src/shim/game.js:22",
-    "declaration": "export function waitForPlayerTile(timeoutMs?: number): Promise<boolean>;"
-  },
-  {
     "id": "entrana-posted-gear-check",
     "module": "event/webwalk/exec/specialCrossing.js",
     "selector": "$module",
@@ -495,28 +450,12 @@
     "declaration": "import type { Recipe } from '../../data/smelting.js'; export const MAGIC_REQUIRED: 43, SUPERHEAT_FIRES: 4, SUPERHEAT_SLOTS: 27; export function barsPerTrip(recipe: Recipe, useFireRunes?: boolean): number; export function superheatBatchSize(recipe: Recipe, fundedCasts: number, useFireRunes: boolean, oreCount: (ore: string) => number): number;"
   },
   {
-    "id": "catalog-nearest-bank-open",
-    "module": "api/bank/Banking.js",
-    "selector": "$add",
-    "reason": "Production cards use the host's reachable bank selection, walk, and opening policy.",
-    "runtime": "crates/script-js/src/shim/banking.js:86",
-    "declaration": "export function openNearestBank(bot: { setStatus(status: string): void; log(message: string): void }, status?: string): Promise<import('./BankLocations.js').BankLocation | null>;"
-  },
-  {
     "id": "catalog-standalone-withdraw",
     "module": "api/bank/withdrawTo.js",
     "selector": "$module",
     "reason": "Supply tasks share the native refill-to-target bank operation.",
     "runtime": "crates/script-js/src/shim/withdraw_to.js:1",
     "declaration": "export function withdrawTo(name: string, target: number): Promise<number>;"
-  },
-  {
-    "id": "catalog-withdraw-x-index",
-    "module": "api/bank/bankOps.js",
-    "selector": "$add",
-    "reason": "Bank menu recovery uses the native Withdraw-X selector on the original menu slots.",
-    "runtime": "crates/script-js/src/shim/bank_ops.js:3",
-    "declaration": "export function withdrawXOpIndex(ops: readonly (string | null)[]): number;"
   },
   {
     "id": "catalog-selected-food",
@@ -527,62 +466,12 @@
     "declaration": "import type { InvItem } from '../inventory/Inventory.js'; export function shouldEatNow(food: string, count: number): boolean; export function eatSelectedFood(bot: { setStatus(status: string): void }, food: InvItem | undefined, confirm: 'heal' | 'bite'): Promise<boolean>;"
   },
   {
-    "id": "catalog-find-scene-target",
-    "module": "api/walking/Reach.js",
-    "selector": "$add",
-    "reason": "The host retries scene observations on actual posted ticks.",
-    "runtime": "crates/script-js/src/shim/reach.js:1",
-    "declaration": "export function findSceneTarget<T>(read: () => T, maxTicks?: number): Promise<T>;"
-  },
-  {
-    "id": "catalog-gather-radius",
-    "module": "data/gatheringLocations.js",
-    "selector": "$add",
-    "reason": "Gathering cards apply the native radius normalization to their location settings.",
-    "runtime": "crates/script-js/src/shim/data/gathering_locations.js:1",
-    "declaration": "export function normalizeGatherRadius(radius: number | null | undefined, fallback: number): number;"
-  },
-  {
-    "id": "catalog-potion-herbs",
-    "module": "data/herbs.js",
-    "selector": "$add",
-    "reason": "The native item catalog exposes the herb-to-unfinished-potion identity used by production cards.",
-    "runtime": "crates/script-js/src/shim/data/herbs.js:1",
-    "declaration": "export interface PotionHerb extends Pick<HerbDef, 'key' | 'name' | 'id'> { unfId: number; } export const POTION_HERBS: readonly PotionHerb[]; export function potionHerbByName(name: string): PotionHerb | null;"
-  },
-  {
-    "id": "catalog-equip-exact-id",
-    "module": "api/equipment/Equipment.js",
-    "selector": "Equipment.equipById",
-    "add": true,
-    "reason": "Equipment swaps can select the posted pack row by its exact item ID.",
-    "runtime": "crates/script-js/src/shim/equipment.js:22",
-    "declaration": "equipById(id: number): Promise<boolean>;"
-  },
-  {
-    "id": "catalog-disarm-special",
-    "module": "api/combat/Special.js",
-    "selector": "Special.disarm",
-    "add": true,
-    "reason": "Combat cards can turn off an armed special attack and wait for the observed engine state.",
-    "runtime": "crates/script-js/src/shim/special.js:78",
-    "declaration": "disarm(): Promise<boolean>;"
-  },
-  {
     "id": "bank-deposit-matching-batch",
     "module": "api/bank/Bank.js",
     "selector": "Bank.depositAllMatching",
     "reason": "The native deposit loop clicks one row per pass, the upstream default batch; a 5-row batch is refused, not run as 1.",
     "runtime": "crates/script-js/src/shim/bank.js:74",
     "declaration": "depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1): Promise<void>;"
-  },
-  {
-    "id": "catalog-shop-restock-wait",
-    "module": "api/shop/Shop.js",
-    "selector": "$add",
-    "reason": "The native shop driver waits for observed restock at most once after a zero purchase.",
-    "runtime": "crates/script-js/src/shim/shop.js:25",
-    "declaration": "export function buyWithRestockWait(name: string, quantity: number, maxTicks: number): Promise<number>;"
   },
   {
     "id": "catalog-hunting-bot",

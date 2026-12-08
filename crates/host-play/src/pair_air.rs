@@ -706,13 +706,28 @@ impl AirPairWitness {
         Ok(())
     }
 }
+/// The schema's own spelling of the Air rune option: NatureCrafter names it
+/// `Air runes`, JiveRC (which folded NatureCrafter in) `Air rune`.
+fn air_rune_option(schema: &[script::SettingDef]) -> String {
+    schema
+        .iter()
+        .find(|def| def.id == "rune")
+        .and_then(|def| {
+            def.options.iter().find(|option| {
+                option.eq_ignore_ascii_case("Air rune") || option.eq_ignore_ascii_case("Air runes")
+            })
+        })
+        .cloned()
+        .unwrap_or_else(|| "Air runes".to_owned())
+}
+
 pub fn air_settings(
     schema: &[script::SettingDef],
     role: AirRole,
     partner: &str,
 ) -> Map<String, Value> {
     let mut bag = Map::new();
-    bag.insert("rune".into(), json!("Air runes"));
+    bag.insert("rune".into(), json!(air_rune_option(schema)));
     bag.insert(
         "mode".into(),
         json!(match role {

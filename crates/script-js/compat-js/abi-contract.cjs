@@ -105,7 +105,7 @@ const MODULE_RULES = [
     ['api/crafting/', { id: 'crafting', nav: false }],
     ['api/cooking/', { id: 'cooking', nav: false }],
     ['api/prayer/', { id: 'prayer', nav: false }],
-    ['api/magic/', { id: 'magic', nav: false }],
+    ['api/magic/', { id: 'magic', nav: true }],
     ['api/sustain/', { id: 'combat', nav: false }],
     ['api/chatbox/', { id: 'chatbox', nav: false }],
     ['api/market/', { id: 'market', nav: false }],

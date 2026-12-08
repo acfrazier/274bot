@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 use vault::{Profile, ProfileSettings};
 
 const GAME_PORT: u16 = 47594;
-const CATALOG_SHORT: &str = "ae56ccc95";
+const CATALOG_SHORT: &str = "2fb49e8a2";
 const HTTP_PORT: u16 = 3080;
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const PREPARATION_DEADLINE: Duration = Duration::from_secs(240);

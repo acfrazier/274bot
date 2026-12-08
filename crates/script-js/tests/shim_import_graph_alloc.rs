@@ -89,7 +89,7 @@ fn small_import_source_closure_allocation_is_bounded() {
 }
 #[test]
 fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
-    const FROZEN_REVISION: &str = "ae56ccc95ba5681b12f1f66ec2adea14427fe497";
+    const FROZEN_REVISION: &str = "2fb49e8a2a6f40878d7d68e4567eab09fe24a640";
     const THIEVER_C_PRIME_SHIMS: &[&str] = &[
         "/rs2b0t/bot/adapter/ClientAdapter.js",
         "/rs2b0t/bot/api/bank/Bank.js",
@@ -128,7 +128,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     } else {
         "RS2B0T"
     };
-    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen ae56ccc95 catalog")
+    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen 2fb49e8a2 catalog")
     else {
         return;
     };

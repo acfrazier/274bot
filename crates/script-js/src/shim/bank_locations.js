@@ -8,6 +8,14 @@ export const BANK_LOCATIONS = globalThis.__rs2b0t_bank_locations(Tile);
 
 export function approachOf(bank) { return globalThis.__rs2b0t_bank_approach(bank); }
 
+export function bankTile(bankName) {
+    const loc = BANK_LOCATIONS.find(bank => bank.name === bankName);
+    if (!loc) {
+        throw new Error(`bankTile: unknown bank '${bankName}'`);
+    }
+    return loc.tile;
+}
+
 /** Eligibility is evaluated against the native observed account facts. */
 export function bankUnlocked(bank) {
     if (!bank || typeof bank !== 'object') {

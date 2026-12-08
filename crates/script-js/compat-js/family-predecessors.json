@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "endpoint": "T2.1",
-  "frozen_revision": "ae56ccc95ba5681b12f1f66ec2adea14427fe497",
+  "frozen_revision": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
   "base_predecessors": [
     "F0",
     "T1.3b",
@@ -58,7 +58,7 @@
       ],
       "counts": {
         "declarations": 27,
-        "members": 55,
+        "members": 56,
         "overloads": 0,
         "aliases": 2,
         "callbacks": 11,
@@ -85,7 +85,7 @@
       ],
       "counts": {
         "declarations": 13,
-        "members": 49,
+        "members": 56,
         "overloads": 0,
         "aliases": 4,
         "callbacks": 0,
@@ -222,7 +222,7 @@
       ],
       "counts": {
         "declarations": 1,
-        "members": 7,
+        "members": 8,
         "overloads": 0,
         "aliases": 0,
         "callbacks": 0,
@@ -658,7 +658,7 @@
       ],
       "counts": {
         "declarations": 3,
-        "members": 20,
+        "members": 21,
         "overloads": 0,
         "aliases": 0,
         "callbacks": 0,
@@ -696,19 +696,21 @@
     },
     {
       "family_id": "magic",
-      "nav_consuming": false,
+      "nav_consuming": true,
       "activation_unit": "I-family(magic)",
       "activation_endpoint": "T2.rest",
       "activation_state": "not-activated",
       "canonical_endpoint_predecessors": [
         "F0",
         "T1.3b",
-        "T2.1"
+        "T2.1",
+        "T5.1"
       ],
       "predecessors": [
         "F0",
         "T1.3b",
-        "T2.1"
+        "T2.1",
+        "T5.1"
       ],
       "counts": {
         "declarations": 0,
@@ -819,8 +821,8 @@
         "T2.1"
       ],
       "counts": {
-        "declarations": 0,
-        "members": 0,
+        "declarations": 1,
+        "members": 8,
         "overloads": 0,
         "aliases": 0,
         "callbacks": 0,
@@ -931,8 +933,8 @@
         "T5.1"
       ],
       "counts": {
-        "declarations": 4,
-        "members": 8,
+        "declarations": 5,
+        "members": 16,
         "overloads": 0,
         "aliases": 0,
         "callbacks": 0,
@@ -1101,8 +1103,8 @@
         "T5.1"
       ],
       "counts": {
-        "declarations": 10,
-        "members": 34,
+        "declarations": 13,
+        "members": 47,
         "overloads": 0,
         "aliases": 0,
         "callbacks": 15,

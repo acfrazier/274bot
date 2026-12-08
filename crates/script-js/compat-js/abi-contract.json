@@ -4,7 +4,7 @@
   "activation_state": "partially-activated",
   "frozen_source": {
     "repository": "https://github.com/rs2b2t/rs2b0t.git",
-    "revision": "ae56ccc95ba5681b12f1f66ec2adea14427fe497",
+    "revision": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
     "runtime_declarations": "packages/rs2b0t-api/index.js",
     "typed_declarations": "packages/rs2b0t-api/index.d.ts"
   },
@@ -369,7 +369,7 @@
       "section": "game state",
       "source_module": "api/combat/CombatStyle.js",
       "runtime": false,
-      "alias_target": "'attack' | 'strength' | 'controlled' | 'defence'",
+      "alias_target": "'attack' | 'strength' | 'controlled' | 'defence' | 'minimum'",
       "signatures": [],
       "members": [],
       "family_id": "game-state",
@@ -2098,6 +2098,19 @@
           ]
         },
         {
+          "name": "equipById",
+          "kind": "method",
+          "path": "Equipment.equipById",
+          "family_id": "inventory",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "inventory",
+              "text": "equipById(id: number): Promise<boolean>;"
+            }
+          ]
+        },
+        {
           "name": "unequip",
           "kind": "method",
           "path": "Equipment.unequip",
@@ -2112,7 +2125,7 @@
         }
       ],
       "family_id": "inventory",
-      "declaration_type": "{\n    items(): InvItem[];\n    contains(name: string): boolean;\n    /** Wear/wield from the backpack (Wield/Wear/Equip op). */\n    equip(name: string): Promise<boolean>;\n    /** Remove from a worn slot into the backpack. */\n    unequip(name: string): Promise<boolean>;\n}",
+      "declaration_type": "{\n    items(): InvItem[];\n    contains(name: string): boolean;\n    /** Wear/wield from the backpack (Wield/Wear/Equip op). */\n    equip(name: string): Promise<boolean>;\n    equipById(id: number): Promise<boolean>;\n    /** Remove from a worn slot into the backpack. */\n    unequip(name: string): Promise<boolean>;\n}",
       "source_modules": [
         "api/equipment/Equipment.js"
       ],
@@ -2216,10 +2229,23 @@
               "text": "/** Arm the current weapon's special attack for the next attack. */\narm(): Promise<boolean>;"
             }
           ]
+        },
+        {
+          "name": "disarm",
+          "kind": "method",
+          "path": "Special.disarm",
+          "family_id": "combat",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "combat",
+              "text": "disarm(): Promise<boolean>;"
+            }
+          ]
         }
       ],
       "family_id": "combat",
-      "declaration_type": "{\n    /** Current special-attack energy, 0–1000. */\n    energy(): number;\n    /** Whether a special is armed for the next attack. */\n    armed(): boolean;\n    /** Currently wielded weapon name, or '' with no weapon equipped. */\n    wielded(): string;\n    /** Special energy cost for a supported weapon, or null when unsupported. */\n    cost(weaponName: string): number | null;\n    /** Whether current energy is sufficient for this weapon's special. */\n    ready(weaponName: string): boolean;\n    /** Current weapon's special-bar component, or -1 when unavailable. */\n    barComponent(): number;\n    /** Arm the current weapon's special attack for the next attack. */\n    arm(): Promise<boolean>;\n}",
+      "declaration_type": "{\n    /** Current special-attack energy, 0–1000. */\n    energy(): number;\n    /** Whether a special is armed for the next attack. */\n    armed(): boolean;\n    /** Currently wielded weapon name, or '' with no weapon equipped. */\n    wielded(): string;\n    /** Special energy cost for a supported weapon, or null when unsupported. */\n    cost(weaponName: string): number | null;\n    /** Whether current energy is sufficient for this weapon's special. */\n    ready(weaponName: string): boolean;\n    /** Current weapon's special-bar component, or -1 when unavailable. */\n    barComponent(): number;\n    /** Arm the current weapon's special attack for the next attack. */\n    arm(): Promise<boolean>;\n    disarm(): Promise<boolean>;\n}",
       "source_modules": [
         "api/combat/Special.js"
       ],
@@ -2303,6 +2329,126 @@
       "declaration_type": "{\n    /** Skill index by lowercase name ('woodcutting', ...), -1 if unknown. */\n    index(name: string): number;\n    /** Base (unboosted) level. */\n    level(name: string): number;\n    /** Current (boosted/drained) level. */\n    effective(name: string): number;\n    xp(name: string): number;\n    /** Effective/base hitpoints, 1 while the stat isn't readable yet. */\n    hpFraction(): number;\n}",
       "source_modules": [
         "api/skills/Skills.js"
+      ],
+      "nav_consuming": false
+    },
+    {
+      "name": "Prayer",
+      "kind": "value",
+      "section": "hud",
+      "source_module": "api/prayer/Prayer.js",
+      "runtime": true,
+      "signatures": [],
+      "members": [
+        {
+          "name": "points",
+          "kind": "method",
+          "path": "Prayer.points",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "points(): number;"
+            }
+          ]
+        },
+        {
+          "name": "max",
+          "kind": "method",
+          "path": "Prayer.max",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "max(): number;"
+            }
+          ]
+        },
+        {
+          "name": "full",
+          "kind": "method",
+          "path": "Prayer.full",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "full(): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "known",
+          "kind": "method",
+          "path": "Prayer.known",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "known(name: string): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "available",
+          "kind": "method",
+          "path": "Prayer.available",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "available(name: string): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "active",
+          "kind": "method",
+          "path": "Prayer.active",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "active(name: string): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "set",
+          "kind": "method",
+          "path": "Prayer.set",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "set(name: string, on: boolean): Promise<boolean>;"
+            }
+          ]
+        },
+        {
+          "name": "clear",
+          "kind": "method",
+          "path": "Prayer.clear",
+          "family_id": "prayer",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "prayer",
+              "text": "clear(): Promise<void>;"
+            }
+          ]
+        }
+      ],
+      "family_id": "prayer",
+      "declaration_type": "{\n    points(): number;\n    max(): number;\n    full(): boolean;\n    known(name: string): boolean;\n    available(name: string): boolean;\n    active(name: string): boolean;\n    set(name: string, on: boolean): Promise<boolean>;\n    clear(): Promise<void>;\n}",
+      "source_modules": [
+        "api/prayer/Prayer.js"
       ],
       "nav_consuming": false
     },
@@ -2703,6 +2849,19 @@
           ]
         },
         {
+          "name": "depositXById",
+          "kind": "method",
+          "path": "Bank.depositXById",
+          "family_id": "bank",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bank",
+              "text": "depositXById(id: number, count: number): Promise<boolean>;"
+            }
+          ]
+        },
+        {
           "name": "depositInventory",
           "kind": "method",
           "path": "Bank.depositInventory",
@@ -2724,7 +2883,7 @@
             {
               "ordinal": 1,
               "family_id": "bank",
-              "text": "/**\n * Deposit every side-backpack item for which `match(name, id)` is true.\n * Prefer building matchers with `depositAllExcept` / `depositMatcher`.\n */\ndepositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void): Promise<void>;"
+              "text": "/**\n * Deposit every side-backpack item for which `match(name, id)` is true.\n * Prefer building matchers with `depositAllExcept` / `depositMatcher`.\n */\ndepositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1 | 5): Promise<void>;"
             }
           ]
         },
@@ -2782,7 +2941,7 @@
         }
       ],
       "family_id": "bank",
-      "declaration_type": "{\n    isOpen(): boolean;\n    /** True after a nonempty item list arrives. False also describes an empty bank; use ready() to distinguish an empty snapshot from missing data. */\n    loaded(): boolean;\n    /** True when loaded() or an open bank has a snapshot, including an empty one. */\n    ready(): boolean;\n    /** Wait for the bank item snapshot after opening. */\n    waitReady(timeoutMs?: number, log?: (msg: string) => void): Promise<boolean>;\n    /** A bank snapshot has arrived since opening. */\n    snapshotReady(): boolean;\n    /** Snapshot counter; pass it to waitSnapshotAfter. */\n    snapshotGeneration(): number;\n    /** Wait for a snapshot newer than generation. */\n    waitSnapshotAfter(generation: number, timeoutMs?: number): Promise<boolean>;\n    /** Toggle note/item withdraw mode (resets to Item when the bank opens). */\n    setNoteMode(on: boolean): Promise<void>;\n    items(): BankItemSnapshot[];\n    /** Exact name match (case-insensitive). */\n    count(name: string): number;\n    /** Count by object id, for stock whose display name is shared. */\n    countById(id: number): number;\n    /**\n     * Withdraw by context-menu op label (default `'Withdraw-1'`).\n     * Prefer `withdrawOp(item.ops, 'all'|'10'|'5'|'1'|'x'|'any')` for the label the bank shows.\n     */\n    withdraw(name: string, op?: string): boolean | Promise<boolean>;\n    /** `withdraw` by object id (default op `'Withdraw-1'`). */\n    withdrawById(id: number, op?: string): boolean | Promise<boolean>;\n    /** Withdraw-X + count dialog for an exact quantity. */\n    withdrawX(name: string, count: number): Promise<boolean>;\n    /** `withdrawX` by object id; in note mode `landsAsId` names the noted obj the pack receives. */\n    withdrawXById(id: number, count: number, landsAsId?: number): Promise<boolean>;\n    /** Fill the pack: Withdraw-All when present, otherwise Withdraw-X for free slots. */\n    withdrawLoad(name: string | number): Promise<boolean>;\n    deposit(name: string, op?: string): boolean | Promise<boolean>;\n    /** Deposit every backpack slot (Deposit-All each). */\n    depositInventory(): Promise<void>;\n    /**\n     * Deposit every side-backpack item for which `match(name, id)` is true.\n     * Prefer building matchers with `depositAllExcept` / `depositMatcher`.\n     */\n    depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void): Promise<void>;\n    /**\n     * Open a booth near a known stand tile (walk onto the counter if needed).\n     * Prefer `Banking.open({ stand, boothName, boothOp })` for script work.\n     */\n    openBooth(stand: WorldTile, boothName: string, op: string, log?: (msg: string) => void): Promise<boolean>;\n    /** Open the nearest named bank object already in the loaded scene. */\n    openNearest(boothName: string, op: string, log?: (msg: string) => void): Promise<boolean>;\n    /** Like openNearest, but may open a chest/door first via `access.openFirst`. */\n    openNearestAccess(access: BankObjectAccess, log?: (msg: string) => void): Promise<boolean>;\n    /** Close the bank modal so inventory ops (Wield, Use, Bury, ...) hit the backpack again. */\n    close(timeoutMs?: number): Promise<boolean>;\n}",
+      "declaration_type": "{\n    isOpen(): boolean;\n    /** True after a nonempty item list arrives. False also describes an empty bank; use ready() to distinguish an empty snapshot from missing data. */\n    loaded(): boolean;\n    /** True when loaded() or an open bank has a snapshot, including an empty one. */\n    ready(): boolean;\n    /** Wait for the bank item snapshot after opening. */\n    waitReady(timeoutMs?: number, log?: (msg: string) => void): Promise<boolean>;\n    /** A bank snapshot has arrived since opening. */\n    snapshotReady(): boolean;\n    /** Snapshot counter; pass it to waitSnapshotAfter. */\n    snapshotGeneration(): number;\n    /** Wait for a snapshot newer than generation. */\n    waitSnapshotAfter(generation: number, timeoutMs?: number): Promise<boolean>;\n    /** Toggle note/item withdraw mode (resets to Item when the bank opens). */\n    setNoteMode(on: boolean): Promise<void>;\n    items(): BankItemSnapshot[];\n    /** Exact name match (case-insensitive). */\n    count(name: string): number;\n    /** Count by object id, for stock whose display name is shared. */\n    countById(id: number): number;\n    /**\n     * Withdraw by context-menu op label (default `'Withdraw-1'`).\n     * Prefer `withdrawOp(item.ops, 'all'|'10'|'5'|'1'|'x'|'any')` for the label the bank shows.\n     */\n    withdraw(name: string, op?: string): boolean | Promise<boolean>;\n    /** `withdraw` by object id (default op `'Withdraw-1'`). */\n    withdrawById(id: number, op?: string): boolean | Promise<boolean>;\n    /** Withdraw-X + count dialog for an exact quantity. */\n    withdrawX(name: string, count: number): Promise<boolean>;\n    /** `withdrawX` by object id; in note mode `landsAsId` names the noted obj the pack receives. */\n    withdrawXById(id: number, count: number, landsAsId?: number): Promise<boolean>;\n    /** Fill the pack: Withdraw-All when present, otherwise Withdraw-X for free slots. */\n    withdrawLoad(name: string | number): Promise<boolean>;\n    deposit(name: string, op?: string): boolean | Promise<boolean>;\n    depositXById(id: number, count: number): Promise<boolean>;\n    /** Deposit every backpack slot (Deposit-All each). */\n    depositInventory(): Promise<void>;\n    /**\n     * Deposit every side-backpack item for which `match(name, id)` is true.\n     * Prefer building matchers with `depositAllExcept` / `depositMatcher`.\n     */\n    depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1 | 5): Promise<void>;\n    /**\n     * Open a booth near a known stand tile (walk onto the counter if needed).\n     * Prefer `Banking.open({ stand, boothName, boothOp })` for script work.\n     */\n    openBooth(stand: WorldTile, boothName: string, op: string, log?: (msg: string) => void): Promise<boolean>;\n    /** Open the nearest named bank object already in the loaded scene. */\n    openNearest(boothName: string, op: string, log?: (msg: string) => void): Promise<boolean>;\n    /** Like openNearest, but may open a chest/door first via `access.openFirst`. */\n    openNearestAccess(access: BankObjectAccess, log?: (msg: string) => void): Promise<boolean>;\n    /** Close the bank modal so inventory ops (Wield, Use, Bury, ...) hit the backpack again. */\n    close(timeoutMs?: number): Promise<boolean>;\n}",
       "source_modules": [
         "api/bank/Bank.js"
       ],
@@ -4440,6 +4599,219 @@
       "nav_consuming": true
     },
     {
+      "name": "ReachOptions",
+      "kind": "interface",
+      "section": "movement",
+      "source_module": null,
+      "runtime": false,
+      "signatures": [],
+      "members": [
+        {
+          "name": "maxSteps",
+          "kind": "property",
+          "path": "ReachOptions.maxSteps",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "maxSteps?: number;"
+            }
+          ]
+        },
+        {
+          "name": "adjacentOk",
+          "kind": "property",
+          "path": "ReachOptions.adjacentOk",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "adjacentOk?: boolean;"
+            }
+          ]
+        }
+      ],
+      "bases": [],
+      "family_id": "walking",
+      "source_modules": [],
+      "nav_consuming": true
+    },
+    {
+      "name": "ArrivalProbe",
+      "kind": "interface",
+      "section": "movement",
+      "source_module": null,
+      "runtime": false,
+      "signatures": [],
+      "members": [
+        {
+          "name": "canReach",
+          "kind": "method",
+          "path": "ArrivalProbe.canReach",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "canReach(tile: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "walkable",
+          "kind": "method",
+          "path": "ArrivalProbe.walkable",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "walkable(tile: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "canReachAdjacent",
+          "kind": "method",
+          "path": "ArrivalProbe.canReachAdjacent",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "canReachAdjacent(tile: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "probeable",
+          "kind": "method",
+          "path": "ArrivalProbe.probeable",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "probeable(tile: WorldTile): boolean;"
+            }
+          ]
+        }
+      ],
+      "bases": [],
+      "family_id": "walking",
+      "source_modules": [],
+      "nav_consuming": true
+    },
+    {
+      "name": "Reachability",
+      "kind": "value",
+      "section": "movement",
+      "source_module": "event/webwalk/geometry/Reachability.js",
+      "runtime": true,
+      "signatures": [],
+      "members": [
+        {
+          "name": "canReach",
+          "kind": "method",
+          "path": "Reachability.canReach",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "canReach(dest: WorldTile, opts?: ReachOptions): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "canStep",
+          "kind": "method",
+          "path": "Reachability.canStep",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "canStep(from: WorldTile, to: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "lineOfSight",
+          "kind": "method",
+          "path": "Reachability.lineOfSight",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "lineOfSight(from: WorldTile, to: WorldTile, size?: number): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "walkable",
+          "kind": "method",
+          "path": "Reachability.walkable",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "walkable(dest: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "probeable",
+          "kind": "method",
+          "path": "Reachability.probeable",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "probeable(dest: WorldTile): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "routeProbe",
+          "kind": "method",
+          "path": "Reachability.routeProbe",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "routeProbe(me: WorldTile, maxSteps: number): (dest: WorldTile) => boolean;"
+            }
+          ]
+        },
+        {
+          "name": "arrivalProbe",
+          "kind": "method",
+          "path": "Reachability.arrivalProbe",
+          "family_id": "walking",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "walking",
+              "text": "arrivalProbe(): ArrivalProbe;"
+            }
+          ]
+        }
+      ],
+      "family_id": "walking",
+      "declaration_type": "{\n    canReach(dest: WorldTile, opts?: ReachOptions): boolean;\n    canStep(from: WorldTile, to: WorldTile): boolean;\n    lineOfSight(from: WorldTile, to: WorldTile, size?: number): boolean;\n    walkable(dest: WorldTile): boolean;\n    probeable(dest: WorldTile): boolean;\n    routeProbe(me: WorldTile, maxSteps: number): (dest: WorldTile) => boolean;\n    arrivalProbe(): ArrivalProbe;\n}",
+      "source_modules": [
+        "event/webwalk/geometry/Reachability.js"
+      ],
+      "nav_consuming": true
+    },
+    {
       "name": "ChatLine",
       "kind": "interface",
       "section": "events",
@@ -4949,6 +5321,19 @@
               "ordinal": 1,
               "family_id": "bot",
               "text": "onResume?(): void;"
+            }
+          ]
+        },
+        {
+          "name": "stallDetails",
+          "kind": "method",
+          "path": "AbstractBot.stallDetails",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "stallDetails?(): string;"
             }
           ]
         },
@@ -5647,6 +6032,19 @@
           ]
         },
         {
+          "name": "step",
+          "kind": "property",
+          "path": "SettingDef.step",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "step?: number;"
+            }
+          ]
+        },
+        {
           "name": "help",
           "kind": "property",
           "path": "SettingDef.help",
@@ -5686,6 +6084,32 @@
           ]
         },
         {
+          "name": "selectionMode",
+          "kind": "property",
+          "path": "SettingDef.selectionMode",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "selectionMode?: 'includeExclude';"
+            }
+          ]
+        },
+        {
+          "name": "optionStatuses",
+          "kind": "property",
+          "path": "SettingDef.optionStatuses",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "optionStatuses?: () => Record<string, 'complete' | 'incomplete' | 'unknown'>;"
+            }
+          ]
+        },
+        {
           "name": "group",
           "kind": "property",
           "path": "SettingDef.group",
@@ -5708,6 +6132,45 @@
               "ordinal": 1,
               "family_id": "bot",
               "text": "showIf?: {\n    key: string;\n    anyOf: string[];\n};"
+            }
+          ]
+        },
+        {
+          "name": "color",
+          "kind": "property",
+          "path": "SettingDef.color",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "color?: boolean;"
+            }
+          ]
+        },
+        {
+          "name": "optionsFrom",
+          "kind": "property",
+          "path": "SettingDef.optionsFrom",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "optionsFrom?: 'loadouts' | 'priceBooks';"
+            }
+          ]
+        },
+        {
+          "name": "csvToggle",
+          "kind": "property",
+          "path": "SettingDef.csvToggle",
+          "family_id": "bot",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "bot",
+              "text": "csvToggle?: string;"
             }
           ]
         }
@@ -5733,6 +6196,126 @@
         "runtime/Settings.js"
       ],
       "nav_consuming": false
+    },
+    {
+      "name": "SettingsStore",
+      "kind": "value",
+      "section": "manifest",
+      "source_module": "runtime/Settings.js",
+      "runtime": true,
+      "signatures": [],
+      "members": [
+        {
+          "name": "saved",
+          "kind": "method",
+          "path": "SettingsStore.saved",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "saved(name: string, key: string): string | undefined;"
+            }
+          ]
+        },
+        {
+          "name": "save",
+          "kind": "method",
+          "path": "SettingsStore.save",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "save(name: string, key: string, rawString: string): void;"
+            }
+          ]
+        },
+        {
+          "name": "onChange",
+          "kind": "method",
+          "path": "SettingsStore.onChange",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "onChange(listener: (name: string, key: string, value: string) => void): () => void;"
+            }
+          ]
+        },
+        {
+          "name": "displayString",
+          "kind": "method",
+          "path": "SettingsStore.displayString",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "displayString(name: string, key: string, def: SettingDef): string;"
+            }
+          ]
+        },
+        {
+          "name": "resolve",
+          "kind": "method",
+          "path": "SettingsStore.resolve",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "resolve(name: string, schema: SettingsSchema): Record<string, unknown>;"
+            }
+          ]
+        },
+        {
+          "name": "globalBag",
+          "kind": "method",
+          "path": "SettingsStore.globalBag",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "globalBag(): SettingsBag;"
+            }
+          ]
+        },
+        {
+          "name": "isUrlOverride",
+          "kind": "method",
+          "path": "SettingsStore.isUrlOverride",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "isUrlOverride(name: string, key: string): boolean;"
+            }
+          ]
+        },
+        {
+          "name": "clear",
+          "kind": "method",
+          "path": "SettingsStore.clear",
+          "family_id": "runtime",
+          "signatures": [
+            {
+              "ordinal": 1,
+              "family_id": "runtime",
+              "text": "clear(name: string, key: string): void;"
+            }
+          ]
+        }
+      ],
+      "family_id": "runtime",
+      "declaration_type": "{\n    saved(name: string, key: string): string | undefined;\n    save(name: string, key: string, rawString: string): void;\n    onChange(listener: (name: string, key: string, value: string) => void): () => void;\n    displayString(name: string, key: string, def: SettingDef): string;\n    resolve(name: string, schema: SettingsSchema): Record<string, unknown>;\n    globalBag(): SettingsBag;\n    isUrlOverride(name: string, key: string): boolean;\n    clear(name: string, key: string): void;\n}",
+      "source_modules": [
+        "runtime/Settings.js"
+      ],
+      "nav_consuming": true
     },
     {
       "name": "BotManifestInput",
@@ -12405,27 +12988,27 @@
     {
       "module": "api/magic/alchemy.js",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "module": "api/magic/Autocast.js",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "module": "api/magic/BankMagicBot.js",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "module": "api/magic/fireStaves.js",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "module": "api/magic/superheat.js",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "module": "api/map/regions.js",
@@ -12900,7 +13483,7 @@
       "selector": "AbstractBot",
       "reason": "AbstractBot aliases the concrete prelude LoopingBot with settings views, default lifecycle hooks, posted recovery tiles and string subscriptions. Posted event payloads follow PostedEventMap (entry events-varp-changed-refused); settings tile fallbacks are returned unchanged.",
       "runtime": "crates/script-js/src/shim/bot.js:7",
-      "declaration": "export interface SettingsView { str(name: string, fallback?: string): string; num(name: string, fallback?: number): number; bool(name: string, fallback?: boolean): boolean; tile(name: string, fallback?: undefined): import('../../geometry/Tile.js').default | null; tile<F extends import('../../adapter/ClientAdapter.js').WorldTile | null>(name: string, fallback: F): import('../../geometry/Tile.js').default | F; list(name: string, fallback?: string[]): string[] }\nexport class AbstractBot { loopDelay: number; loopCadence: LoopCadence | null; onStart(): void | Promise<void>; onStop(): void | Promise<void>; onPause(): void; onResume(): void; onPaint(ctx?: CanvasRenderingContext2D): void; loop(): number | void | Promise<number | void>; recoveryAnchor(): import('../../adapter/ClientAdapter.js').WorldTile | null; grindTargets(): string[]; ignoredRandoms(): string[]; on<K extends keyof PostedEventMap>(event: K, cb: (payload: PostedEventMap[K]) => unknown): void; on(event: string, cb: (payload: unknown) => unknown): void; log(message: string): void; get settings(): SettingsView; get delegated(): boolean; requestFinish(reason: string): void; bindFinish(sink: (reason: string) => void): void; bindLog(sink: unknown): void; disposeSubscriptions(): void; subscriptions: Array<() => boolean>; }",
+      "declaration": "export interface SettingsView { str(name: string, fallback?: string): string; num(name: string, fallback?: number): number; bool(name: string, fallback?: boolean): boolean; tile(name: string, fallback?: undefined): import('../../geometry/Tile.js').default | null; tile<F extends import('../../adapter/ClientAdapter.js').WorldTile | null>(name: string, fallback: F): import('../../geometry/Tile.js').default | F; list(name: string, fallback?: string[]): string[] }\nexport class AbstractBot { loopDelay: number; loopCadence: LoopCadence | null; onStart(): void | Promise<void>; onStop(): void | Promise<void>; onPause(): void; onResume(): void; stallDetails(): string; onPaint(ctx?: CanvasRenderingContext2D): void; loop(): number | void | Promise<number | void>; recoveryAnchor(): import('../../adapter/ClientAdapter.js').WorldTile | null; grindTargets(): string[]; ignoredRandoms(): string[]; on<K extends keyof PostedEventMap>(event: K, cb: (payload: PostedEventMap[K]) => unknown): void; on(event: string, cb: (payload: unknown) => unknown): void; log(message: string): void; get settings(): SettingsView; get delegated(): boolean; requestFinish(reason: string): void; bindFinish(sink: (reason: string) => void): void; bindLog(sink: unknown): void; disposeSubscriptions(): void; subscriptions: Array<() => boolean>; }",
       "family_id": "bot",
       "nav_consuming": false
     },
@@ -12979,7 +13562,7 @@
       "module": "api/bot/Bot.js",
       "selector": "TaskBot",
       "reason": "The prelude's existing task loop publishes the validated task label while it executes and clears it after the turn.",
-      "runtime": "crates/script-js/src/shim/modules.rs:214",
+      "runtime": "crates/script-js/src/shim/modules.rs:215",
       "declaration": "export class TaskBot extends LoopingBot { activeTaskName: string | null; constructor(); add(...tasks: Task[]): void; loop(): Promise<number | void>; }",
       "family_id": "bot",
       "nav_consuming": false
@@ -13714,16 +14297,6 @@
       "nav_consuming": false
     },
     {
-      "id": "duel-challenge-area",
-      "module": "api/duel/Duel.js",
-      "selector": "$add",
-      "reason": "The current rs2b0t Duel API adds this lobby predicate beyond the frozen compat revision; the host keeps its bounds and fight-pen exclusion native.",
-      "runtime": "crates/script-js/src/shim/duel.js:33",
-      "declaration": "/** Whether a tile is in the level-zero challenge area outside every fight pen. */\nexport function inDuelChallengeArea(tile: WorldTile | null): boolean;",
-      "family_id": "duel",
-      "nav_consuming": true
-    },
-    {
       "id": "combat-style-autocast-choose-component",
       "module": "api/combat/CombatStyleLogic.js",
       "selector": "AUTO_CHOOSE_COM",
@@ -13836,66 +14409,6 @@
       "nav_consuming": false
     },
     {
-      "id": "catalog-coal-rock-ids",
-      "module": "data/miningRocks.js",
-      "selector": "$add",
-      "reason": "CoalTrucks now imports the coal rock types from the selected mining catalog.",
-      "runtime": "crates/script-js/src/shim/mining_rocks.js:1",
-      "declaration": "export const COAL_ROCK_IDS: readonly number[];",
-      "family_id": "mining",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-configured-loot-names",
-      "module": "api/bank/bankRules.js",
-      "selector": "$add",
-      "reason": "Combat cards now use the native normalization for configured bank loot names.",
-      "runtime": "crates/script-js/src/shim/bank_rules.js:1",
-      "declaration": "export function configuredLootNames(names: readonly string[]): string[];",
-      "family_id": "bank",
-      "nav_consuming": true
-    },
-    {
-      "id": "catalog-fire-space-wait",
-      "module": "api/firemaking/LightFire.js",
-      "selector": "$add",
-      "reason": "Cooking and firemaking expose a native bounded wait for a blocked fire plot.",
-      "runtime": "crates/script-js/src/shim/light_fire.js:1",
-      "declaration": "export function waitForFireSpace(plot: import('./Firemaking.js').FirePlot, maxTicks: number): Promise<void>;",
-      "family_id": "firemaking",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-minimum-melee-style",
-      "module": "api/combat/CombatStyle.js",
-      "selector": "MeleeCombatStyle",
-      "reason": "Melee style also selects the lowest base level through the selected weapon interface.",
-      "runtime": "crates/script-js/src/shim/combat_style.js:1",
-      "declaration": "export type MeleeCombatStyle = 'attack' | 'strength' | 'controlled' | 'defence' | 'minimum';",
-      "family_id": "combat",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-minimum-style-selector",
-      "module": "api/combat/CombatStyle.js",
-      "selector": "$add",
-      "reason": "The lowest base-level style selection is available to imported catalogs.",
-      "runtime": "crates/script-js/src/shim/combat_style.js:1",
-      "declaration": "export function minimumMeleeStyle(attack: number, strength: number, defence: number): MeleeCombatStyle;",
-      "family_id": "combat",
-      "nav_consuming": false
-    },
-    {
-      "id": "game-wait-for-player-tile",
-      "module": "api/game/Game.js",
-      "selector": "$add",
-      "reason": "Waits for the selected in-game player tile before production or traversal starts.",
-      "runtime": "crates/script-js/src/shim/game.js:22",
-      "declaration": "export function waitForPlayerTile(timeoutMs?: number): Promise<boolean>;",
-      "family_id": "game-state",
-      "nav_consuming": false
-    },
-    {
       "id": "entrana-posted-gear-check",
       "module": "event/webwalk/exec/specialCrossing.js",
       "selector": "$module",
@@ -13913,7 +14426,7 @@
       "runtime": "crates/script-js/src/shim/alchemy.js:1",
       "declaration": "export interface AlchSpell { key: 'High' | 'Low'; name: string; level: number; rate: number; } export interface AlchItem { key: string; id: number; name: string; label: string; alchValue: number; } export const HIGH_ALCH_RATE: 0.6, LOW_ALCH_RATE: 0.4, HIGH_ALCH_LEVEL: 55, LOW_ALCH_LEVEL: 21, HIGH_ALCH_FIRES: 5, LOW_ALCH_FIRES: 3, HIGH_ALCH_SPELL: 'High Level Alchemy', LOW_ALCH_SPELL: 'Low Level Alchemy', SPELL_HIGH: 'High', SPELL_LOW: 'Low', CUSTOM_ALCH_KEY: 'custom'; export const ALCH_FODDER_OBJS: readonly string[]; export const DEFAULT_ALCH_ITEMS: string[]; export const ALCH_ITEMS: readonly AlchItem[]; export function resolveAlchSpell(raw: string): AlchSpell; export function alchValueOf(cost: number, rate?: number): number; export function customAlchItem(text: string, rate?: number): AlchItem | null; export function alchItem(key: string): AlchItem | null; export function selectedAlchItems(keys: readonly string[], customText?: string, rate?: number): AlchItem[]; export function nextAlchTarget(selected: readonly AlchItem[], empty: ReadonlySet<string>): AlchItem | null;",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "id": "catalog-smelting-recipes",
@@ -13933,16 +14446,6 @@
       "runtime": "crates/script-js/src/shim/superheat.js:1",
       "declaration": "import type { Recipe } from '../../data/smelting.js'; export const MAGIC_REQUIRED: 43, SUPERHEAT_FIRES: 4, SUPERHEAT_SLOTS: 27; export function barsPerTrip(recipe: Recipe, useFireRunes?: boolean): number; export function superheatBatchSize(recipe: Recipe, fundedCasts: number, useFireRunes: boolean, oreCount: (ore: string) => number): number;",
       "family_id": "magic",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-nearest-bank-open",
-      "module": "api/bank/Banking.js",
-      "selector": "$add",
-      "reason": "Production cards use the host's reachable bank selection, walk, and opening policy.",
-      "runtime": "crates/script-js/src/shim/banking.js:86",
-      "declaration": "export function openNearestBank(bot: { setStatus(status: string): void; log(message: string): void }, status?: string): Promise<import('./BankLocations.js').BankLocation | null>;",
-      "family_id": "bank",
       "nav_consuming": true
     },
     {
@@ -13952,16 +14455,6 @@
       "reason": "Supply tasks share the native refill-to-target bank operation.",
       "runtime": "crates/script-js/src/shim/withdraw_to.js:1",
       "declaration": "export function withdrawTo(name: string, target: number): Promise<number>;",
-      "family_id": "bank",
-      "nav_consuming": true
-    },
-    {
-      "id": "catalog-withdraw-x-index",
-      "module": "api/bank/bankOps.js",
-      "selector": "$add",
-      "reason": "Bank menu recovery uses the native Withdraw-X selector on the original menu slots.",
-      "runtime": "crates/script-js/src/shim/bank_ops.js:3",
-      "declaration": "export function withdrawXOpIndex(ops: readonly (string | null)[]): number;",
       "family_id": "bank",
       "nav_consuming": true
     },
@@ -13976,58 +14469,6 @@
       "nav_consuming": false
     },
     {
-      "id": "catalog-find-scene-target",
-      "module": "api/walking/Reach.js",
-      "selector": "$add",
-      "reason": "The host retries scene observations on actual posted ticks.",
-      "runtime": "crates/script-js/src/shim/reach.js:1",
-      "declaration": "export function findSceneTarget<T>(read: () => T, maxTicks?: number): Promise<T>;",
-      "family_id": "walking",
-      "nav_consuming": true
-    },
-    {
-      "id": "catalog-gather-radius",
-      "module": "data/gatheringLocations.js",
-      "selector": "$add",
-      "reason": "Gathering cards apply the native radius normalization to their location settings.",
-      "runtime": "crates/script-js/src/shim/data/gathering_locations.js:1",
-      "declaration": "export function normalizeGatherRadius(radius: number | null | undefined, fallback: number): number;",
-      "family_id": "gathering",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-potion-herbs",
-      "module": "data/herbs.js",
-      "selector": "$add",
-      "reason": "The native item catalog exposes the herb-to-unfinished-potion identity used by production cards.",
-      "runtime": "crates/script-js/src/shim/data/herbs.js:1",
-      "declaration": "export interface PotionHerb extends Pick<HerbDef, 'key' | 'name' | 'id'> { unfId: number; } export const POTION_HERBS: readonly PotionHerb[]; export function potionHerbByName(name: string): PotionHerb | null;",
-      "family_id": "catalog-data",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-equip-exact-id",
-      "module": "api/equipment/Equipment.js",
-      "selector": "Equipment.equipById",
-      "add": true,
-      "reason": "Equipment swaps can select the posted pack row by its exact item ID.",
-      "runtime": "crates/script-js/src/shim/equipment.js:22",
-      "declaration": "equipById(id: number): Promise<boolean>;",
-      "family_id": "inventory",
-      "nav_consuming": false
-    },
-    {
-      "id": "catalog-disarm-special",
-      "module": "api/combat/Special.js",
-      "selector": "Special.disarm",
-      "add": true,
-      "reason": "Combat cards can turn off an armed special attack and wait for the observed engine state.",
-      "runtime": "crates/script-js/src/shim/special.js:78",
-      "declaration": "disarm(): Promise<boolean>;",
-      "family_id": "combat",
-      "nav_consuming": false
-    },
-    {
       "id": "bank-deposit-matching-batch",
       "module": "api/bank/Bank.js",
       "selector": "Bank.depositAllMatching",
@@ -14035,16 +14476,6 @@
       "runtime": "crates/script-js/src/shim/bank.js:74",
       "declaration": "depositAllMatching(match: (name: string, id: number) => boolean, log?: (msg: string) => void, batchSize?: 1): Promise<void>;",
       "family_id": "bank",
-      "nav_consuming": true
-    },
-    {
-      "id": "catalog-shop-restock-wait",
-      "module": "api/shop/Shop.js",
-      "selector": "$add",
-      "reason": "The native shop driver waits for observed restock at most once after a zero purchase.",
-      "runtime": "crates/script-js/src/shim/shop.js:25",
-      "declaration": "export function buyWithRestockWait(name: string, quantity: number, maxTicks: number): Promise<number>;",
-      "family_id": "shop",
       "nav_consuming": true
     },
     {
@@ -14115,7 +14546,7 @@
       "runtime": "crates/script-js/src/shim/fire_staves.js:5",
       "declaration": "export const NATURE_RUNE: 'Nature rune'; export const FIRE_STAFF: 'Staff of fire'; export const FIRE_STAVES: readonly string[]; export function pickFireStaff(has: (name: string) => boolean): string | undefined;",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "id": "catalog-bank-magic-bot",
@@ -14125,7 +14556,7 @@
       "runtime": "crates/script-js/src/shim/bank_magic_bot.js:32",
       "declaration": "import type { BankLocation, BankNpcAccess, BankObjectAccess } from '../bank/BankLocations.js'; import { TaskBot, type Task } from '../bot/Bot.js'; export abstract class BankMagicBot extends TaskBot { protected bank: BankLocation | null; protected readonly warningColor?: string; abstract openBank(): Promise<boolean>; abstract setStatus(status: string, color?: string): void; protected get bankAccess(): BankNpcAccess | BankObjectAccess | { name: string; op: string; }; resolveBank(): Promise<boolean>; protected openResolvedBank(): boolean | Promise<boolean>; bankTrulyOutOf(...names: string[]): Promise<boolean>; closeBankToEquip(item: string): Promise<boolean>; protected fireStaffTask(useFireRunes: () => boolean, mustYield?: () => boolean): Task; private equipFireStaff; }",
       "family_id": "magic",
-      "nav_consuming": false
+      "nav_consuming": true
     },
     {
       "id": "catalog-herblore-secondary-sources",
@@ -23873,7 +24304,7 @@
       "family_id": "bank",
       "nav_consuming": true,
       "declarations": 27,
-      "members": 55,
+      "members": 56,
       "overloads": 0,
       "aliases": 2,
       "type_aliases": 2,
@@ -23885,7 +24316,7 @@
       "family_id": "bot",
       "nav_consuming": false,
       "declarations": 13,
-      "members": 49,
+      "members": 56,
       "overloads": 0,
       "aliases": 4,
       "type_aliases": 4,
@@ -23945,7 +24376,7 @@
       "family_id": "combat",
       "nav_consuming": false,
       "declarations": 1,
-      "members": 7,
+      "members": 8,
       "overloads": 0,
       "aliases": 0,
       "type_aliases": 0,
@@ -24137,7 +24568,7 @@
       "family_id": "inventory",
       "nav_consuming": false,
       "declarations": 3,
-      "members": 20,
+      "members": 21,
       "overloads": 0,
       "aliases": 0,
       "type_aliases": 0,
@@ -24159,7 +24590,7 @@
     },
     {
       "family_id": "magic",
-      "nav_consuming": false,
+      "nav_consuming": true,
       "declarations": 0,
       "members": 0,
       "overloads": 0,
@@ -24208,8 +24639,8 @@
     {
       "family_id": "prayer",
       "nav_consuming": false,
-      "declarations": 0,
-      "members": 0,
+      "declarations": 1,
+      "members": 8,
       "overloads": 0,
       "aliases": 0,
       "type_aliases": 0,
@@ -24256,8 +24687,8 @@
     {
       "family_id": "runtime",
       "nav_consuming": true,
-      "declarations": 4,
-      "members": 8,
+      "declarations": 5,
+      "members": 16,
       "overloads": 0,
       "aliases": 0,
       "type_aliases": 0,
@@ -24328,8 +24759,8 @@
     {
       "family_id": "walking",
       "nav_consuming": true,
-      "declarations": 10,
-      "members": 34,
+      "declarations": 13,
+      "members": 47,
       "overloads": 0,
       "aliases": 0,
       "type_aliases": 0,

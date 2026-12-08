@@ -32,8 +32,9 @@ pub(super) fn pair_watch_settings_with_deadline(
     }
 }
 
-/// NatureCrafter Air Master/Runner: two visible slots, shared Start after
-/// both native preps. Pair watch supplies complementary mode/partner bags.
+/// JiveRC Air Master/Runner (rs2b0t folded NatureCrafter into JiveRC, keeping its
+/// settings): two visible slots, shared Start after both native preps. Pair watch
+/// supplies complementary rune/mode/partner bags.
 pub(crate) fn nature_crafter_air_scenario() -> Scenario {
     let ruins = MULECRAFTER_AIR_RUINS;
     let mut steps = script_live_seed_steps();
@@ -97,7 +98,7 @@ pub(crate) fn nature_crafter_air_scenario() -> Scenario {
         steps,
         proof: Proof::Stat { id: 16, min: 0 },
         companions: vec![pair_companion(PairCompanionKind::AirRunner)],
-        settings: pair_watch_settings("nature_crafter_air", "NatureCrafter"),
+        settings: pair_watch_settings("nature_crafter_air", "JiveRC"),
     }
 }
 

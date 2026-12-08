@@ -42,6 +42,12 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.0` 
   output.
 - Queued JavaScript tasks drain at each tick checkpoint, and `setImmediate`
   is refused explicitly.
+- The rs2b0t compatibility layer now tracks upstream `2fb49e8a`. Catalog
+  scripts that import any flat `src/bot/data/*` table from the catalog
+  checkout (GemCutter, for one) load, `MuleCrafter` and `MuleDepot` resolve
+  `bankTile` through the named-bank facts, and the Air pair watch runs JiveRC,
+  which folded NatureCrafter in. AccountLeveler is now dimmed because its new
+  quest-def and clue-kit imports are not served.
 
 ### Panel
 

@@ -2,6 +2,8 @@ use super::*;
 pub const CATALOG_COMMIT_A: &str = "100adccc037d9f6898080e1cad58fcfc43364775";
 pub const CATALOG_COMMIT_B: &str = "8e7d965be2071d6ec65c3265e12af797082d720a";
 
+/// The Air pair card in the frozen A/B catalogs. Later rs2b0t folded it into
+/// `JiveRC`, which the `nature_crafter_air` scenario starts.
 pub const NATURECRAFTER: &str = "NatureCrafter";
 pub const MULECRAFTER: &str = "MuleCrafter";
 pub const FLAXRUNNER: &str = "FlaxRunner";

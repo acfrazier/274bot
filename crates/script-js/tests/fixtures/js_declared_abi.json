@@ -53,7 +53,8 @@
       "onStop",
       "recoveryAnchor",
       "requestFinish",
-      "settings"
+      "settings",
+      "stallDetails"
     ]
   },
   {
@@ -226,6 +227,7 @@
     "kind": "class",
     "members": [
       "action",
+      "constructor",
       "count",
       "exists",
       "first",

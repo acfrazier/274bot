@@ -4,7 +4,7 @@
 //! link once failed (Opus R1 finding #1), with the support cards that share
 //! their import graph, must each reach `Ready::Ready`.
 //!
-//! The cards are the pinned frozen catalog (`ae56ccc9`); the run is gated on the
+//! The cards are the pinned frozen catalog (`2fb49e8a`); the run is gated on the
 //! `RS2B0T` / `RS2B0T_FROZEN` asset like the import-graph allocation test, so it
 //! skips cleanly when the catalog is absent. No game-data value is committed here:
 //! the expected vendor / price facts are read live from `api::fishing_gear` by the
@@ -22,16 +22,33 @@ use script::{ScriptKind, ScriptSource};
 use script_js::shim::remap_catalog_imports;
 use script_js::{CacheMeta, JsCache, LoadIsolate, Ready};
 
-const FROZEN_REVISION: &str = "ae56ccc95ba5681b12f1f66ec2adea14427fe497";
+const FROZEN_REVISION: &str = "2fb49e8a2a6f40878d7d68e4567eab09fe24a640";
 /// The cards that failed to link before the fishing/acquisition surface was
 /// restored; these MUST reach Ready.
 const MUST_BE_READY: &[&str] = &[
     "Miner",
     "Fisher",
     "Woodcutter",
-    "AccountLeveler",
     "Thiever",
     "BankSorter",
+    "GemCutter",
+    "MuleCrafter",
+    "MuleDepot",
+    "JiveRC",
+];
+/// Catalog cards the picker dims because they import modules the host does not
+/// serve: quest `defs/`, the market ledger and the quest/market planners the
+/// native Quester, Gatherer and MarketMaker replace. A change here is a catalog
+/// policy decision, never a silent load regression.
+const EXPECTED_DIMMED: &[&str] = &[
+    "AIOQuester",
+    "AccountLeveler",
+    "ArravSupplier",
+    "Barcrawl",
+    "JiveMarketDumper",
+    "MarketMaker",
+    "RoguesPurse",
+    "ShadesOfMortton",
 ];
 /// Every loadable card of the pinned catalog must link: a failure whose message
 /// names one of these is a link failure, never a legitimate runtime refusal.
@@ -53,13 +70,22 @@ fn wait_ready(isolate: &LoadIsolate) -> Result<(), String> {
     }
 }
 
-/// Cards that legitimately refuse at evaluation time under this harness:
-/// `spawn_with_game_data` passes empty named-bank facts, and MuleCrafter's
-/// instance initializer resolves the bank name `Falador East`, which those
-/// empty facts do not name. Its module graph links; the refusal is data,
-/// never a link failure. A card listed here that starts loading fails the
-/// proof until it is removed from this list.
-const EXPECTED_REFUSALS: &[&str] = &["MuleCrafter"];
+/// Selected-account bank facts for the whole local bank catalog. MuleCrafter and
+/// MuleDepot resolve a bank by name in their instance initializers, so a load with
+/// no named banks refuses at evaluation time instead of exercising the module graph.
+fn catalog_bank_facts() -> std::sync::Arc<api::named_banks::NamedBankFacts> {
+    let banks = api::named_banks::bank_catalog()
+        .expect("local bank catalog")
+        .iter()
+        .map(|definition| api::named_banks::NamedBank {
+            name: definition.name,
+            tile: definition.tile,
+            definition: Some(definition),
+            routable: true,
+        })
+        .collect();
+    std::sync::Arc::new(api::named_banks::NamedBankFacts::from_banks(banks))
+}
 
 /// A failure that names a link failure marker is a link failure; everything else
 /// (an evaluation-time refusal) is not.
@@ -76,7 +102,7 @@ fn every_loadable_frozen_catalog_card_links_and_the_gathering_cards_reach_ready(
     } else {
         "RS2B0T"
     };
-    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen ae56ccc95 catalog")
+    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen 2fb49e8a2 catalog")
     else {
         return;
     };
@@ -109,6 +135,17 @@ fn every_loadable_frozen_catalog_card_links_and_the_gathering_cards_reach_ready(
     let game =
         api::game_data::for_revision(client::io::ClientRevision::R289).expect("selected game data");
 
+    let mut dimmed: Vec<String> = library
+        .cards()
+        .iter()
+        .filter(|card| card.source == ScriptSource::Catalog && card.unloadable.is_some())
+        .map(|card| card.name.clone())
+        .collect();
+    dimmed.sort_unstable();
+    assert_eq!(
+        dimmed, EXPECTED_DIMMED,
+        "catalog cards dimmed by an import the host does not serve"
+    );
     let mut loadable: Vec<String> = library
         .cards()
         .iter()
@@ -157,18 +194,23 @@ fn every_loadable_frozen_catalog_card_links_and_the_gathering_cards_reach_ready(
             .map(|(url, source)| (url, remap_catalog_imports(&source)))
             .collect::<Vec<_>>();
         let source = remap_catalog_imports(&card.js);
-        let isolate =
-            match LoadIsolate::spawn_with_game_data(source, card.shape(), siblings, game.clone()) {
-                Ok(isolate) => isolate,
-                Err(error) => {
-                    let failure = format!("{name}: spawn {error:?}");
-                    failures.push(failure.clone());
-                    if is_link_failure(&failure) {
-                        link_failures.push(failure);
-                    }
-                    continue;
+        let isolate = match LoadIsolate::spawn_with_content(
+            source,
+            card.shape(),
+            siblings,
+            Some(game.clone()),
+            catalog_bank_facts(),
+        ) {
+            Ok(isolate) => isolate,
+            Err(error) => {
+                let failure = format!("{name}: spawn {error:?}");
+                failures.push(failure.clone());
+                if is_link_failure(&failure) {
+                    link_failures.push(failure);
                 }
-            };
+                continue;
+            }
+        };
         if let Err(error) = wait_ready(&isolate) {
             let logs = isolate.join();
             let failure = format!("{name}: V8 load failed: {error}\nisolate log: {logs:#?}");
@@ -195,21 +237,9 @@ fn every_loadable_frozen_catalog_card_links_and_the_gathering_cards_reach_ready(
         link_failures.join("\n"),
         n = loadable.len()
     );
-    for name in &loadable {
-        if reached_ready.iter().any(|ready| ready == name) {
-            continue;
-        }
-        assert!(
-            EXPECTED_REFUSALS.contains(&name.as_str()),
-            "{name} did not reach Ready and is not a documented evaluation-time refusal; failures:\n{}",
-            failures.join("\n")
-        );
-    }
-    for name in EXPECTED_REFUSALS {
-        assert!(
-            !reached_ready.iter().any(|ready| ready == name),
-            "{name} now loads; remove it from EXPECTED_REFUSALS"
-        );
-    }
+    assert!(
+        failures.is_empty(),
+        "every loadable catalog card must reach Ready, but the load reported: {failures:#?}"
+    );
     let _ = std::fs::remove_dir_all(&scratch);
 }

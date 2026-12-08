@@ -5,43 +5,43 @@ use std::path::Path;
 use super::resolve::resolve_sibling_path;
 use super::scan::{scan_import_specifiers, sibling_js_imports};
 
-/// Curated rs2b0t data tables that lane 3 removed from the embedded shim
-/// table. A card that imports one of them resolves it from the user's
-/// `--catalog` tree instead of the built-in shims; with no catalog the import
-/// still fails closed at load with `Module not found`. Paths are relative to
-/// `src/bot/`.
-pub(crate) const CURATED_DATA_MODULES: &[&str] = &[
-    "data/woodcuttingLocations",
-    "data/miningLocations",
-    "data/fishingLocations",
-    "data/fishingMethods",
-    "data/cookingRanges",
-    "api/bank/bankQuestJunk",
-];
+/// Catalog data tables outside the flat `src/bot/data/` folder. Every
+/// `src/bot/data/<name>` module is admitted by [`curated_data_module_rel`]; the
+/// tables listed here are the only other modules a card may resolve from the
+/// user's `--catalog` tree. Paths are relative to `src/bot/`.
+pub(crate) const CURATED_API_DATA_MODULES: &[&str] = &["api/bank/bankQuestJunk"];
 
-/// Whether `spec` is a relative import (`../…`) naming a curated data table.
+/// Whether `spec` is a relative import (`../…`) naming a catalog data table.
 /// Any number of leading `../` qualifies; the path resolved against the
 /// importing module decides whether the file exists.
 pub(crate) fn is_curated_data_specifier(spec: &str) -> bool {
     curated_data_module_rel(spec).is_some()
 }
 
-/// The `src/bot/`-relative `.js` path (e.g. `data/cookingRanges.js`) a
-/// curated data import names, or `None`. Type extensions normalize to `.js`
-/// through [`specifier_js`], matching the on-disk `.ts` twin.
+/// The `src/bot/`-relative `.js` path (e.g. `data/cookingRanges.js`) a catalog
+/// data import names, or `None`. A data table is any single-segment module
+/// under `data/`, or one of [`CURATED_API_DATA_MODULES`]. Type extensions
+/// normalize to `.js` through [`specifier_js`], matching the on-disk `.ts` twin.
+/// A table an embedded shim already serves stays on the shim; the sibling graph
+/// reads the catalog copy only for the rest, and with no catalog the import
+/// still fails closed at load with `Module not found`.
 pub fn curated_data_module_rel(spec: &str) -> Option<String> {
     if !spec.starts_with("../") {
         return None;
     }
     let js = specifier_js(spec);
     let rest = strip_relative_prefix(&js);
-    if rest.is_empty() || rest.starts_with('/') {
+    if rest.is_empty() || rest.starts_with('/') || rest.contains("..") || rest.contains('\\') {
         return None;
     }
-    CURATED_DATA_MODULES
+    let is_data_table = rest
+        .strip_prefix("data/")
+        .and_then(|leaf| leaf.strip_suffix(".js"))
+        .is_some_and(|stem| !stem.is_empty() && !stem.contains('/'));
+    let is_curated_api = CURATED_API_DATA_MODULES
         .iter()
-        .any(|module| rest == format!("{module}.js"))
-        .then(|| rest.to_string())
+        .any(|module| rest == format!("{module}.js"));
+    (is_data_table || is_curated_api).then(|| rest.to_string())
 }
 
 pub(crate) fn specifier_remaps_to_shim(spec: &str) -> bool {

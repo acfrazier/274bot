@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { installAdapters, rpc, UnsupportedCapabilityError } from './adapter.ts';
 
 const PIN = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
-const ABI_PIN = 'ae56ccc95ba5681b12f1f66ec2adea14427fe497';
+const ABI_PIN = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
 const repository = resolve(import.meta.dir, '../../../../');
 const metadataPath = join(repository, 'tools/live-map/upstream-cases.json');
 const root = JSON.parse(readFileSync(metadataPath, 'utf8')) as unknown;
