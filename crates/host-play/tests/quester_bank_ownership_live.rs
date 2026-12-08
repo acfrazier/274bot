@@ -89,7 +89,6 @@ const SHILO_BANK_STAND: WorldTile = WorldTile {
     z: 2954,
     level: 0,
 };
-const GUNDAI_CHOICE_NEEDLE: &str = "I'd like to access my bank account";
 const GUNDAI_CHOICE_TEXT: &str = "Cool, I'd like to access my bank account please.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -767,8 +766,7 @@ fn selected_gundai_metadata(selected: &SelectedGameData) -> (i32, &'static BankD
     let teller = definition.npc.expect("Mage Arena declares its teller");
     assert_eq!(teller.name, "Gundai");
     assert_eq!(teller.op, "Talk-to");
-    assert_eq!(definition.choose, Some(GUNDAI_CHOICE_NEEDLE));
-    assert!(GUNDAI_CHOICE_TEXT.contains(GUNDAI_CHOICE_NEEDLE));
+    assert_eq!(definition.choose, Some(GUNDAI_CHOICE_TEXT));
     (npc.id, definition)
 }
 
