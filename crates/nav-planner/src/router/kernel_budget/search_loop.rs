@@ -28,6 +28,7 @@ use crate::router::search_options::KernelLimits;
 use crate::router::search_options::KernelPolicy;
 use crate::router::search_options::SearchEnv;
 use crate::router::sync::work_unit;
+use crate::router::sync::SYNCHRONOUS_WORK;
 use crate::router::target_costs::TargetCost;
 use crate::transport::TransportGraph;
 use crate::world_state::WorldState;
@@ -103,9 +104,12 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
             }
         }
     };
+    let sync_mode = SYNCHRONOUS_WORK.get();
     let mut counters = LoopCounters { expanded: 0 };
     'search: while run.seed.heap.len() != 0 {
-        work_unit().await;
+        if !sync_mode {
+            work_unit().await;
+        }
         match settle_popped::<B>(&mut run, &mut counters).await {
             PopOutcome::Stop(settled, stop) => {
                 return KernelOutcome::finish(
@@ -151,6 +155,7 @@ pub(crate) async fn search_kernel_budget<B: Budget>(
                     node_id: label.node_id,
                     cur: label.cur,
                     escaping,
+                    sync_mode,
                 };
                 if expand_label::<B>(
                     &mut expansion,
@@ -246,6 +251,7 @@ async fn seed_kernel_run<'a, 'z, 'g, 'gl, 'k, B: Budget>(
 /// Settle one popped label: check the deadline, pop and seat the label,
 /// record its reached balance and ask the goals whether the search is done.
 /// `PopOutcome::Continue` carries the label into the expansion phases.
+#[inline]
 async fn settle_popped<B: Budget>(
     run: &mut BudgetRun<'_, '_, '_, '_, '_, B>,
     counters: &mut LoopCounters,
@@ -296,6 +302,7 @@ async fn settle_popped<B: Budget>(
 
 /// Run the three expansion phases for one settled label. `true` means a
 /// phase spent the budget and the search loop must stop.
+#[inline]
 async fn expand_label<B: Budget>(
     expansion: &mut Expansion<'_, '_, '_, '_, '_, B>,
     collision: &WorldCollision,
@@ -305,20 +312,24 @@ async fn expand_label<B: Budget>(
     if expand_walk_steps::<B>(expansion, collision).await {
         return true;
     }
-    if expand_footprint::<B>(expansion, collision, essence).await {
+    if (essence.is_some() || expansion.graph.may_have_near(expansion.cur))
+        && expand_footprint::<B>(expansion, collision, essence).await
+    {
         return true;
     }
-    expand_teleports::<B>(expansion, allowed_teleports).await
+    !allowed_teleports.is_empty() && expand_teleports::<B>(expansion, allowed_teleports).await
 }
 
 /// Whether the logical budget is already exceeded for a non-first goal
 /// shape: the loop must stop before settling another label.
+#[inline]
 fn budget_stop_pending(goals: &Goals<'_>, expanded: usize, budget: usize) -> bool {
     expanded > budget && !matches!(goals, Goals::First(_))
 }
 
 /// Settle one popped label and decide what the loop does next. The label's
 /// cost is charged at the settle ordinal the goals observe.
+#[inline]
 async fn settle_label(
     goals: &mut Goals<'_>,
     cur: WorldTile,
@@ -342,6 +353,7 @@ async fn settle_label(
 }
 
 /// Whether the run's wall-clock deadline has passed.
+#[inline]
 fn deadline_expired(deadline: Option<Instant>) -> bool {
     match deadline {
         Some(end) => Instant::now() >= end,

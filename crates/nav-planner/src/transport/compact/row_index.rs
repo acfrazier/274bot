@@ -22,12 +22,63 @@ pub struct RowRun {
 
 const _: () = assert!(std::mem::size_of::<RowRun>() == 8);
 
-/// Flat tile index: sorted tiles, `len + 1` offsets, and row runs.
+const TILE_BLOOM_WORDS: usize = 4096;
+const TILE_BLOOM_MASK: usize = (TILE_BLOOM_WORDS * 64) - 1;
+const NEAR_CHUNK_WORDS: usize = 512;
+const NEAR_CHUNK_MASK: usize = (NEAR_CHUNK_WORDS * 64) - 1;
+
+#[inline]
+fn tile_hash(x: i32, z: i32, level: i32) -> u64 {
+    let mut h = ((x as u32 as u64) << 32) ^ ((z as u32 as u64) << 4) ^ (level as u32 as u64);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
+}
+
+#[inline]
+fn bloom_bit_positions(tile: WorldTile) -> (usize, usize) {
+    let h = tile_hash(tile.x, tile.z, tile.level);
+    let b1 = (h as usize) & TILE_BLOOM_MASK;
+    let b2 = ((h >> 32) as usize) & TILE_BLOOM_MASK;
+    (b1, b2)
+}
+
+#[inline]
+fn near_chunk_bit(x: i32, z: i32, level: i32) -> usize {
+    (tile_hash(x >> 3, z >> 3, level) as usize) & NEAR_CHUNK_MASK
+}
+
+fn build_tile_filters(tiles: &[WorldTile]) -> (Box<[u64]>, Box<[u64]>) {
+    if tiles.is_empty() {
+        return (Box::default(), Box::default());
+    }
+    let mut present = vec![0u64; TILE_BLOOM_WORDS];
+    let mut near_chunks = vec![0u64; NEAR_CHUNK_WORDS];
+    for &tile in tiles {
+        let (b1, b2) = bloom_bit_positions(tile);
+        present[b1 >> 6] |= 1u64 << (b1 & 63);
+        present[b2 >> 6] |= 1u64 << (b2 & 63);
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let cb = near_chunk_bit(tile.x + dx, tile.z + dz, tile.level);
+                near_chunks[cb >> 6] |= 1u64 << (cb & 63);
+            }
+        }
+    }
+    (present.into_boxed_slice(), near_chunks.into_boxed_slice())
+}
+
+/// Flat tile index: sorted tiles, `len + 1` offsets, row runs, and compact
+/// L1-resident presence filters so empty walk tiles skip binary search.
 #[derive(Debug, Default)]
 pub struct TakeoffIndex {
     tiles: Box<[WorldTile]>,
     offsets: Box<[u32]>,
     runs: Box<[RowRun]>,
+    present: Box<[u64]>,
+    near_chunks: Box<[u64]>,
 }
 
 impl TakeoffIndex {
@@ -82,14 +133,38 @@ impl TakeoffIndex {
             at = end;
         }
         offsets.push(runs.len() as u32);
+        let (present, near_chunks) = build_tile_filters(&tiles);
         Self {
             tiles: tiles.into_boxed_slice(),
             offsets: offsets.into_boxed_slice(),
             runs: runs.into_boxed_slice(),
+            present,
+            near_chunks,
         }
     }
 
+    /// Cheap L1-resident check: returns `false` only when no indexed tile lies
+    /// within Chebyshev radius 1 of `tile`.
+    #[inline]
+    pub(crate) fn may_have_near(&self, tile: WorldTile) -> bool {
+        if self.near_chunks.is_empty() {
+            return false;
+        }
+        let cb = near_chunk_bit(tile.x, tile.z, tile.level);
+        (self.near_chunks[cb >> 6] & (1u64 << (cb & 63))) != 0
+    }
+
+    #[inline]
     pub(crate) fn runs_at(&self, tile: WorldTile) -> &[RowRun] {
+        if self.present.is_empty() {
+            return &[];
+        }
+        let (b1, b2) = bloom_bit_positions(tile);
+        if (self.present[b1 >> 6] & (1u64 << (b1 & 63))) == 0
+            || (self.present[b2 >> 6] & (1u64 << (b2 & 63))) == 0
+        {
+            return &[];
+        }
         let key = (tile.x, tile.z, tile.level);
         let Ok(index) = self
             .tiles
@@ -103,6 +178,7 @@ impl TakeoffIndex {
     }
 
     /// Every row index of `tile`, in ascending order.
+    #[inline]
     pub fn rows_at(&self, tile: WorldTile) -> impl Iterator<Item = u32> + '_ {
         self.runs_at(tile)
             .iter()

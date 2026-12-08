@@ -10,6 +10,7 @@ use super::*;
 /// wilderness the search walks freely — only the entry is gated. Membership
 /// is the packed [`TransportGraph::wilderness`] table; empty zones gate
 /// nothing.
+#[inline]
 pub(crate) fn wildy_step_ok(
     graph: &TransportGraph,
     cur: WorldTile,

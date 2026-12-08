@@ -98,6 +98,7 @@ impl Goals<'_> {
             Self::Nearest { targets, .. } | Self::Frontier { targets, .. } => Some(targets.len()),
         }
     }
+    #[inline]
     pub(crate) fn is_target(&self, tile: WorldTile) -> bool {
         match self {
             Self::Single { to, .. } => *to == tile,
@@ -110,10 +111,12 @@ impl Goals<'_> {
             }
         }
     }
+    #[inline]
     pub(crate) fn is_frontier(&self) -> bool {
         matches!(self, Self::Frontier { .. })
     }
 
+    #[inline]
     pub(crate) async fn record_blockers(&mut self, blockers: impl Iterator<Item = u16>) {
         if let Self::Frontier {
             blockers: recorded, ..
@@ -126,6 +129,7 @@ impl Goals<'_> {
         }
     }
 
+    #[inline]
     pub(crate) fn settle_non_first(&mut self, tile: WorldTile, cost: TargetCost) -> Settle {
         let done = match self {
             Goals::Single { to, cost: found } => {
@@ -347,6 +351,7 @@ impl<'a> FirstGoals<'a> {
     /// An ordered search with a goal already found decides the settle by
     /// the incumbent: `true` when this settle is handled here and the search
     /// stops or continues on the found rank.
+    #[inline]
     async fn settle_ordered_found(
         &mut self,
         tile: WorldTile,
@@ -369,6 +374,7 @@ impl<'a> FirstGoals<'a> {
 
     /// The decision an ordered found-settle reports: the first rank stops,
     /// later ranks continue.
+    #[inline]
     fn settle_ordered_decision(&self) -> Settle {
         if self.preferred.found_rank == Some(0) {
             Settle::Stop
@@ -378,6 +384,7 @@ impl<'a> FirstGoals<'a> {
     }
 
     /// Accept one preferred settle under the ordered or ordinary policy.
+    #[inline]
     async fn accept_preferred(&mut self, tile: WorldTile, cost: TargetCost) -> bool {
         if self.preferred.ordered {
             self.preferred.live()
@@ -390,6 +397,7 @@ impl<'a> FirstGoals<'a> {
 
     /// The settle tail when no preferred goal accepted: record a late
     /// fallback goal, step the open preferred proof, and decide the search.
+    #[inline]
     async fn settle_unaccepted(
         &mut self,
         tile: WorldTile,

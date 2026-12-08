@@ -54,18 +54,49 @@ pub(super) struct Expansion<'a, 'zr, 'zi, 'gr, 'gl, B: Budget> {
     pub(super) node_id: u32,
     pub(super) cur: WorldTile,
     pub(super) escaping: bool,
+    pub(super) sync_mode: bool,
 }
 
 impl<B: Budget> Expansion<'_, '_, '_, '_, '_, B> {
-    /// Relax one packed candidate into the record table and heap. The stop
-    /// reason surfaces when the budget or table capacity is exhausted.
-    pub(super) async fn relax_candidate(
+    /// Relax one packed candidate synchronously when in sync mode and under
+    /// `pending_limit`. Returns `Ok(false)` to fall back to `relax_candidate`.
+    #[inline(always)]
+    pub(super) fn relax_candidate_sync(
         &mut self,
         key: B::Key,
         cost: f64,
         action: u8,
         action_index: usize,
-    ) -> Result<(), SearchStop> {
+    ) -> Result<bool, SearchStop> {
+        if !self.sync_mode {
+            return Ok(false);
+        }
+        crate::router::kernel::relax_packed_sync::<B>(
+            self.table,
+            self.heap,
+            self.maximum_table_capacity,
+            PackedCandidate {
+                key,
+                cost,
+                parent: self.node_id,
+                action,
+                action_index,
+            },
+            self.pending_limit,
+            self.pending_after_limit,
+        )
+    }
+
+    /// Relax one packed candidate into the record table and heap. The stop
+    /// reason surfaces when the budget or table capacity is exhausted.
+    #[inline(always)]
+    pub(super) fn relax_candidate(
+        &mut self,
+        key: B::Key,
+        cost: f64,
+        action: u8,
+        action_index: usize,
+    ) -> impl std::future::Future<Output = Result<(), SearchStop>> + '_ {
         relax_packed::<B>(
             self.table,
             self.heap,
@@ -80,7 +111,6 @@ impl<B: Budget> Expansion<'_, '_, '_, '_, '_, B> {
             self.pending_limit,
             self.pending_after_limit,
         )
-        .await
     }
 
     /// Relax the essence-mine return from `cur` through `portal`, when the
@@ -171,6 +201,7 @@ pub(super) async fn charge_blocked_frontier<B: Budget>(
 /// the state blocks it. `true` means a gate blocked the landing and the
 /// charge settled; `Err(())` means the budget is spent and the search loop
 /// must stop.
+#[inline]
 pub(super) async fn charge_zone_landing<B: Budget>(
     run: &mut Expansion<'_, '_, '_, '_, '_, B>,
     takeoff: WorldTile,
@@ -253,6 +284,7 @@ pub(super) async fn sequence_landing<B: Budget>(
 
 /// Relax the eight fixed collision steps around `cur`. `true` means the
 /// budget is spent and the search loop must stop.
+#[inline]
 pub(super) async fn expand_walk_steps<B: Budget>(
     run: &mut Expansion<'_, '_, '_, '_, '_, B>,
     collision: &WorldCollision,
@@ -278,17 +310,22 @@ pub(super) async fn expand_walk_steps<B: Budget>(
                     run.goals.is_target(nb)
                 });
             if let Some(first) = blocked.next() {
-                run.goals
-                    .record_blockers(std::iter::once(first).chain(blocked))
-                    .await;
+                if run.goals.is_frontier() {
+                    run.goals
+                        .record_blockers(std::iter::once(first).chain(blocked))
+                        .await;
+                }
                 continue;
             }
         }
         let next = run.current.at(nb);
-        if let Err(stop) = run
-            .relax_candidate(next, run.current_cost + run.model.run_per_step, 0, 0)
-            .await
-        {
+        let cost = run.current_cost + run.model.run_per_step;
+        let relaxed = match run.relax_candidate_sync(next, cost, 0, 0) {
+            Ok(true) => Ok(()),
+            Ok(false) => run.relax_candidate(next, cost, 0, 0).await,
+            Err(stop) => Err(stop),
+        };
+        if let Err(stop) = relaxed {
             *run.budget_spent = true;
             *run.budget_stop = stop;
             return true;

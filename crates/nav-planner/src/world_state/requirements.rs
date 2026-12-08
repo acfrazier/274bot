@@ -18,6 +18,7 @@ impl WorldState {
     }
 
     /// Held-item and per-hop consumed-supply requirements against inventory.
+    #[inline]
     fn carry_requirements_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         e.item_req()
             .iter()
@@ -28,11 +29,13 @@ impl WorldState {
     }
 
     /// Whether the inventory carries at least `n` of item `id`.
+    #[inline]
     fn item_carried_enough(&self, id: i32, n: i32) -> bool {
         self.inv.get(&id).is_some_and(|&c| c >= n)
     }
 
     /// Whether the consumed-supply requirement for `id` is met.
+    #[inline]
     fn consumed_requirement_met<'a>(
         &self,
         e: impl EdgeFacts<'a>,
@@ -54,11 +57,13 @@ impl WorldState {
 
     /// The legacy any-of gate also accepts items explicitly made available
     /// to a BankBudget route probe. `worn_all_req` deliberately does not.
+    #[inline]
     pub(crate) fn worn_req_allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         e.worn_req().is_empty() || e.worn_req().iter().any(|id| self.worn_or_fetchable(id))
     }
 
     /// Whether `id` is currently worn, or carried for a BankBudget probe.
+    #[inline]
     fn worn_or_fetchable(&self, id: &i32) -> bool {
         self.worn.contains(id)
             || (self.allow_fetchable_worn && self.inv.get(id).is_some_and(|&count| count > 0))
@@ -98,6 +103,7 @@ impl WorldState {
             && self.varp_requirements_allow(e)
     }
 
+    #[inline]
     fn skill_requirements_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         e.skill_req()
             .iter()
@@ -105,10 +111,12 @@ impl WorldState {
     }
 
     /// Whether the effective level for `skill` is at least `level`.
+    #[inline]
     fn skill_level_reached(&self, skill: i32, level: i32) -> bool {
         self.stats.get(&skill).is_some_and(|&l| l >= level)
     }
 
+    #[inline]
     fn varp_requirements_allow<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
         e.varp_req()
             .iter()
@@ -116,6 +124,7 @@ impl WorldState {
     }
 
     /// Whether the varp `varp` has value at least `min`.
+    #[inline]
     fn varp_value_reached(&self, varp: i32, min: i32) -> bool {
         self.varps.get(&varp).is_some_and(|&v| v >= min)
     }

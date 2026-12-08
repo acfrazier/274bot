@@ -189,14 +189,17 @@ impl PackedSearchTable {
         Ok(true)
     }
 
+    #[inline]
     pub(in crate::router) fn slot(&self, id: u32) -> &PackedSearchSlot {
         &self.slots[id as usize]
     }
 
+    #[inline]
     pub(in crate::router) fn slot_mut(&mut self, id: u32) -> &mut PackedSearchSlot {
         &mut self.slots[id as usize]
     }
 
+    #[inline]
     pub(in crate::router) fn is_settled(&self, id: u32) -> bool {
         self.slots[id as usize].state() == PACKED_SETTLED
     }
@@ -297,6 +300,7 @@ impl PackedSearchTable {
         None
     }
 
+    #[inline]
     pub(in crate::router) fn insert(
         &mut self,
         id: u32,

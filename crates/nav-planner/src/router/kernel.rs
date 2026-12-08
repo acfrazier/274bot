@@ -281,6 +281,99 @@ struct LocatedCandidate<K> {
     action_index: u32,
 }
 
+#[inline(always)]
+fn locate_packed_sync(
+    run: &mut RelaxRun<'_, '_, '_>,
+    tile: WorldTile,
+    balance: u32,
+) -> Result<PackedLookup, SearchStop> {
+    loop {
+        match run.table.locate_for_insert(tile, balance) {
+            Ok(lookup) => return Ok(lookup),
+            Err(()) if run.pending_limit == 0 => {
+                *run.pending_after_limit = true;
+                return Err(SearchStop::Budget);
+            }
+            Err(()) => match run.table.try_grow(run.maximum_table_capacity) {
+                Ok(true) => run
+                    .heap
+                    .try_grow_to(run.table.capacity())
+                    .map_err(|_| SearchStop::Allocation)?,
+                Ok(false) => return Err(SearchStop::Budget),
+                Err(_) => return Err(SearchStop::Allocation),
+            },
+        }
+    }
+}
+
+/// Synchronous fast path for `relax_packed` when the caller already checked
+/// `SYNCHRONOUS_WORK.get()`. Returns `Ok(true)` when handled, `Ok(false)` to
+/// fall back to the cooperative/evicting async path.
+#[inline(always)]
+pub(crate) fn relax_packed_sync<B: Budget>(
+    table: &mut PackedSearchTable,
+    heap: &mut PackedMinMaxHeap,
+    maximum_table_capacity: usize,
+    candidate: PackedCandidate<B::Key>,
+    pending_limit: usize,
+    pending_after_limit: &mut bool,
+) -> Result<bool, SearchStop> {
+    let mut run = RelaxRun {
+        table,
+        heap,
+        maximum_table_capacity,
+        pending_limit,
+        pending_after_limit,
+    };
+    relax_packed_fast::<B>(&mut run, candidate, true)
+}
+
+/// Synchronous fast path for the common case (sync work with heap room below
+/// `pending_limit`). Returns `Ok(true)` when handled, `Ok(false)` to fall back
+/// to the cooperative/evicting async path.
+#[inline(always)]
+fn relax_packed_fast<B: Budget>(
+    run: &mut RelaxRun<'_, '_, '_>,
+    candidate: PackedCandidate<B::Key>,
+    sync_mode: bool,
+) -> Result<bool, SearchStop> {
+    let PackedCandidate {
+        key,
+        cost,
+        parent,
+        action,
+        action_index,
+    } = candidate;
+    let balance = key.tie();
+    let action_index = u32::try_from(action_index).map_err(|_| SearchStop::Budget)?;
+    if !sync_mode {
+        return Ok(false);
+    }
+    if balance > 0x3fff || action_index > 0x00ff_ffff {
+        return Err(SearchStop::Budget);
+    }
+    match locate_packed_sync(run, key.tile(), balance)? {
+        PackedLookup::Found(id) => {
+            if !run.table.is_settled(id) && cost < run.table.slot(id).cost() {
+                run.table.update(id, action, action_index, cost);
+                run.heap.decrease_key(run.table, id, parent);
+            }
+            Ok(true)
+        }
+        PackedLookup::Vacant(_) if run.pending_limit == 0 => {
+            *run.pending_after_limit = true;
+            Ok(true)
+        }
+        PackedLookup::Vacant(_) if run.heap.len() >= run.pending_limit => Ok(false),
+        PackedLookup::Vacant(id) => {
+            run.table
+                .insert(id, key.tile(), balance, action, action_index, cost);
+            run.heap.push(run.table, id, parent);
+            Ok(true)
+        }
+    }
+}
+
 /// Relax one packed candidate into the search table and heap.
 #[inline(always)]
 pub(crate) fn relax_packed<'table, 'heap, 'pending, B: Budget>(
@@ -307,6 +400,19 @@ pub(crate) fn relax_packed<'table, 'heap, 'pending, B: Budget>(
             pending_limit,
             pending_after_limit,
         };
+        if relax_packed_fast::<B>(
+            &mut run,
+            PackedCandidate {
+                key,
+                cost,
+                parent,
+                action,
+                action_index,
+            },
+            SYNCHRONOUS_WORK.get(),
+        )? {
+            return Ok(());
+        }
         relax_packed_candidate::<B>(&mut run, key, cost, parent, action, action_index).await
     }
 }

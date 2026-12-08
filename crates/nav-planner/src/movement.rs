@@ -25,6 +25,7 @@ const MASK_SW: u32 = CollisionFlag::PL_WALK_SW as u32;
 /// reject entry from every direction. Every step stays inside the bake's
 /// x/z grid (the whole-world mapsquare bbox); each level tests its own
 /// plane (an unstamped plane is unrestricted within it).
+#[inline]
 pub fn step_ok(collision: &WorldCollision, cur: WorldTile, d: (i32, i32)) -> bool {
     let nb = WorldTile {
         x: cur.x + d.0,

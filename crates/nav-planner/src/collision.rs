@@ -168,6 +168,7 @@ impl WorldCollision {
     /// tiles outside the grid and for unknown levels (same indexing as
     /// [`Self::flag`]). Reconstructed from the packed walk word, so it is
     /// identical whether or not the flags sidecar is loaded.
+    #[inline]
     pub fn walkable_word(&self, x: i32, z: i32, level: i32) -> u32 {
         let Some(plane) = self.plane(level) else {
             return 0;

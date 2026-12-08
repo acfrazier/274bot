@@ -128,6 +128,7 @@ impl TransportGraph {
     }
 
     /// Borrow one ordinary row.
+    #[inline]
     pub fn edge(&self, index: usize) -> Option<EdgeRef<'_>> {
         let row = *self.rows.get(index)?;
         let index = u32::try_from(index).ok()?;
@@ -141,6 +142,35 @@ impl TransportGraph {
         })
     }
 
+    /// `(item_req, consumed_req, item_returns)` lengths for one route edge
+    /// (`index < edge_count()` for walk edges, offset by `edge_count()` for
+    /// teleports), read straight from `reqs` without looking up loc state.
+    #[inline]
+    pub(crate) fn route_edge_carry_lens(&self, index: usize) -> Option<(usize, usize, usize)> {
+        let row = if index < self.rows.len() {
+            *self.rows.get(index)?
+        } else {
+            *self.teleport_rows.get(index - self.rows.len())?
+        };
+        let set = self.reqs.sets.get(row.set as usize)?;
+        Some((
+            set.pairs(&self.reqs, super::req_table::RUN_ITEM).len(),
+            set.pairs(&self.reqs, super::req_table::RUN_CONSUMED).len(),
+            set.pairs(&self.reqs, super::req_table::RUN_RETURNS).len(),
+        ))
+    }
+
+    /// Borrow one route edge by combined index (walk edges, then teleports).
+    #[inline]
+    pub(crate) fn route_edge(&self, index: usize) -> Option<EdgeRef<'_>> {
+        if index < self.rows.len() {
+            self.edge(index)
+        } else {
+            self.teleport(index - self.rows.len())
+        }
+    }
+
+    #[inline]
     fn state_row(&self, row: u32) -> Option<&RowState> {
         let state = self.state.as_deref()?;
         let found = state
@@ -151,6 +181,7 @@ impl TransportGraph {
     }
 
     /// Borrow one teleport row.
+    #[inline]
     pub fn teleport(&self, index: usize) -> Option<EdgeRef<'_>> {
         let row = *self.teleport_rows.get(index)?;
         Some(EdgeRef {
@@ -172,7 +203,14 @@ impl TransportGraph {
         (0..self.teleport_count()).filter_map(|index| self.teleport(index))
     }
 
+    /// Cheap radius-1 neighborhood hint backed by `TakeoffIndex`.
+    #[inline]
+    pub fn may_have_near(&self, tile: WorldTile) -> bool {
+        self.at.may_have_near(tile)
+    }
+
     /// Row indexes indexed at `tile`, in ascending order.
+    #[inline]
     pub fn rows_at(&self, tile: WorldTile) -> impl Iterator<Item = u32> + '_ {
         self.at.rows_at(tile)
     }

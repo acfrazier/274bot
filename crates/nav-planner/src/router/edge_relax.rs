@@ -5,6 +5,7 @@ use super::route_errors::INTERACT_RADIUS;
 use super::route_errors::STEPS;
 use super::search_options::GateRelaxation;
 use super::sync::work_unit;
+use super::sync::SYNCHRONOUS_WORK;
 use super::target_costs::ReverseProof;
 use super::target_costs::REVERSE_PROOF_BUDGET;
 use super::*;
@@ -300,6 +301,7 @@ impl<'a> ReverseClosure<'a> {
         }
     }
 
+    #[inline]
     pub(crate) async fn zone_step_ok(&self, from: WorldTile, to: WorldTile) -> bool {
         let Some(zones) = self.zones else {
             return true;
@@ -307,6 +309,9 @@ impl<'a> ReverseClosure<'a> {
         let mut blocked = zones.blocking_transition_at(&self.graph.wilderness, from, to, &|| {
             self.targets.contains(&to)
         });
+        if SYNCHRONOUS_WORK.get() {
+            return blocked.next().is_none();
+        }
         let mut is_blocked = false;
         while blocked.next().is_some() {
             work_unit().await;
@@ -318,6 +323,7 @@ impl<'a> ReverseClosure<'a> {
     /// Admit a predecessor. `Some` ends the proof: the origin (or a teleport
     /// landing it can reach directly) precedes the goals, or the closure
     /// outgrew [`REVERSE_PROOF_BUDGET`].
+    #[inline]
     pub(crate) async fn admit(
         &mut self,
         tile: WorldTile,
@@ -345,13 +351,19 @@ impl<'a> ReverseClosure<'a> {
         let Some(tile) = self.queue.pop_front() else {
             return self.cross_transports().await;
         };
+        let sync_mode = SYNCHRONOUS_WORK.get();
         for d in STEPS {
-            work_unit().await;
+            if !sync_mode {
+                work_unit().await;
+            }
             let before = WorldTile {
                 x: tile.x - d.0,
                 z: tile.z - d.1,
                 level: tile.level,
             };
+            if self.seen.contains(&before) {
+                continue;
+            }
             if step_ok(self.collision, before, d)
                 && wildy_step_ok(self.graph, before, tile, self.allow_wilderness)
                 && (self.zones.is_none() || self.zone_step_ok(before, tile).await)

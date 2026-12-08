@@ -100,6 +100,7 @@ pub struct ZoneAt<'a> {
 impl Iterator for ZoneAt<'_> {
     type Item = u16;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         self.candidates
             .by_ref()
@@ -221,6 +222,7 @@ impl ZoneTable {
 
     /// Every shaped/carve-adjusted zone whose identity geometrically contains
     /// `tile`, regardless of combat activation or exemptions.
+    #[inline]
     pub fn at(&self, tile: WorldTile) -> ZoneAt<'_> {
         let candidates = self.bucket_entries(tile);
         ZoneAt {
@@ -451,6 +453,7 @@ impl ZoneTable {
         }
     }
 
+    #[inline]
     fn bucket_entries(&self, tile: WorldTile) -> &[u16] {
         let Some(key) = self.bucket_key(tile) else {
             return &[];
@@ -497,6 +500,7 @@ impl ZoneTable {
             .checked_add(bx)
     }
 
+    #[inline]
     pub(crate) fn zone_contains(&self, index: u16, tile: WorldTile) -> bool {
         let zone = &self.zones[usize::from(index)];
         if i32::from(zone.level) != tile.level

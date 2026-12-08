@@ -15,9 +15,9 @@ use crate::router::edge_relax::Relax;
 use crate::router::sync::dedup_sorted_by_cooperative;
 use crate::router::sync::sort_unstable_by_cooperative;
 use crate::router::sync::work_unit;
+use crate::router::sync::SYNCHRONOUS_WORK;
 use crate::transport::EdgeFacts;
 use crate::transport::EdgeFactsRef;
-use crate::transport::EdgeRef;
 use crate::transport::TransportGraph;
 use crate::world_state::WorldState;
 
@@ -90,14 +90,10 @@ pub(crate) async fn can_carry<'a>(
     true
 }
 
-/// All route edges: walk edges plus, when `teleports` is set, teleport edges.
-fn all_route_edges(
-    graph: &TransportGraph,
-    teleports: bool,
-) -> impl Iterator<Item = EdgeRef<'_>> + '_ {
-    graph
-        .edges()
-        .chain(graph.teleports().filter(move |_| teleports))
+/// Total route edges: walk edges plus, when `teleports` is set, teleport edges.
+#[inline]
+fn route_edge_count(graph: &TransportGraph, teleports: bool) -> usize {
+    graph.edge_count() + if teleports { graph.teleport_count() } else { 0 }
 }
 
 pub(in crate::router) fn fixed_allowed<'a>(
@@ -234,10 +230,21 @@ async fn has_paid_hop(
     teleports: bool,
     relax: Relax,
 ) -> bool {
-    for edge in all_route_edges(graph, teleports) {
-        work_unit().await;
-        if !edge.consumed_req().is_empty() && edge_allowed(state, edge, relax) {
-            return true;
+    let sync_mode = SYNCHRONOUS_WORK.get();
+    for index in 0..route_edge_count(graph, teleports) {
+        if !sync_mode {
+            work_unit().await;
+        }
+        let Some((_, consumed, _)) = graph.route_edge_carry_lens(index) else {
+            continue;
+        };
+        if consumed == 0 {
+            continue;
+        }
+        if let Some(edge) = graph.route_edge(index) {
+            if edge_allowed(state, edge, relax) {
+                return true;
+            }
         }
     }
     false
@@ -245,18 +252,22 @@ async fn has_paid_hop(
 
 /// Count the carry and return requirement rows across all route edges.
 async fn count_carry_rows(graph: &TransportGraph, teleports: bool) -> Result<(usize, usize), ()> {
+    let sync_mode = SYNCHRONOUS_WORK.get();
     let mut carry_rows = 0usize;
     let mut return_rows = 0usize;
-    for edge in all_route_edges(graph, teleports) {
-        work_unit().await;
+    for index in 0..route_edge_count(graph, teleports) {
+        if !sync_mode {
+            work_unit().await;
+        }
+        let Some((items, consumed, returns)) = graph.route_edge_carry_lens(index) else {
+            continue;
+        };
         carry_rows = carry_rows
-            .checked_add(edge.item_req().len())
-            .and_then(|rows| rows.checked_add(edge.consumed_req().len()))
-            .and_then(|rows| rows.checked_add(edge.item_returns().len()))
+            .checked_add(items)
+            .and_then(|rows| rows.checked_add(consumed))
+            .and_then(|rows| rows.checked_add(returns))
             .ok_or(())?;
-        return_rows = return_rows
-            .checked_add(edge.item_returns().len())
-            .ok_or(())?;
+        return_rows = return_rows.checked_add(returns).ok_or(())?;
     }
     Ok((carry_rows, return_rows))
 }
@@ -272,10 +283,23 @@ async fn collect_possible_returns(
 ) -> Result<HashSet<i32>, ()> {
     let mut possible_returns = HashSet::new();
     possible_returns.try_reserve(return_rows).map_err(|_| ())?;
+    let sync_mode = SYNCHRONOUS_WORK.get();
+    let total = route_edge_count(graph, teleports);
     loop {
         let mut changed = false;
-        for edge in all_route_edges(graph, teleports) {
-            work_unit().await;
+        for index in 0..total {
+            if !sync_mode {
+                work_unit().await;
+            }
+            if !graph
+                .route_edge_carry_lens(index)
+                .is_some_and(|(_, _, returns)| returns > 0)
+            {
+                continue;
+            }
+            let Some(edge) = graph.route_edge(index) else {
+                continue;
+            };
             if !fixed_allowed(state, edge, relax)
                 || !can_carry(EdgeFactsRef::Compact(edge), state, &possible_returns).await
             {
@@ -312,8 +336,20 @@ async fn accumulate_totals(
     acc.totals.try_reserve(carry_rows).map_err(|_| ())?;
     acc.held.try_reserve(carry_rows).map_err(|_| ())?;
     acc.ids.try_reserve_exact(carry_rows).map_err(|_| ())?;
-    for (index, edge) in all_route_edges(graph, teleports).enumerate() {
-        work_unit().await;
+    let sync_mode = SYNCHRONOUS_WORK.get();
+    for index in 0..route_edge_count(graph, teleports) {
+        if !sync_mode {
+            work_unit().await;
+        }
+        if !graph
+            .route_edge_carry_lens(index)
+            .is_some_and(|(items, consumed, returns)| items > 0 || consumed > 0 || returns > 0)
+        {
+            continue;
+        }
+        let Some(edge) = graph.route_edge(index) else {
+            continue;
+        };
         if !fixed_allowed(state, edge, relax)
             || !can_carry(EdgeFactsRef::Compact(edge), state, possible_returns).await
         {

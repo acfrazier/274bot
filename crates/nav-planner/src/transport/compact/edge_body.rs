@@ -62,22 +62,27 @@ impl EdgeBody {
         }
     }
 
+    #[inline]
     pub(crate) fn takeoff(self) -> Option<WorldTile> {
         (self.flags & TAKEOFF_PRESENT != 0).then_some(self.takeoff)
     }
 
+    #[inline]
     pub(crate) fn player_delta(self) -> Option<WorldTile> {
         (self.flags & PLAYER_RELATIVE != 0).then_some(self.player_delta)
     }
 
+    #[inline]
     pub(crate) fn open_loc_id(self) -> Option<i32> {
         (self.open_loc_id != NO_OPEN_LOC).then_some(self.open_loc_id)
     }
 
+    #[inline]
     pub(crate) fn approach(self) -> Option<LocApproach> {
         unpack_approach(self.approach)
     }
 
+    #[inline]
     pub(crate) fn dir(self) -> Option<DoorDir> {
         (self.flags & (1 << 2) != 0).then_some(self.dir)
     }

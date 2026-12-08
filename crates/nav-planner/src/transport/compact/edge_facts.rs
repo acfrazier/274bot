@@ -13,90 +13,119 @@ use super::req_table::{
 };
 
 impl<'a> EdgeFacts<'a> for EdgeRef<'a> {
+    #[inline]
     fn conditions(self) -> &'a [Condition] {
         self.state.map_or(&[], |extra| &extra.conditions)
     }
+    #[inline]
     fn walk_through(self) -> bool {
         self.state.is_some_and(|extra| extra.walk_through)
     }
+    #[inline]
     fn sequence(self) -> Option<u16> {
         self.state.and_then(|extra| extra.sequence)
     }
+    #[inline]
     fn kind(self) -> TransportKind {
         self.body.kind
     }
+    #[inline]
     fn at(self) -> WorldTile {
         self.body.at
     }
+    #[inline]
     fn to(self) -> WorldTile {
         self.body.to
     }
+    #[inline]
     fn takeoff(self) -> Option<WorldTile> {
         self.body.takeoff()
     }
+    #[inline]
     fn player_delta(self) -> Option<WorldTile> {
         self.body.player_delta()
     }
+    #[inline]
     fn loc_id(self) -> i32 {
         self.body.loc_id
     }
+    #[inline]
     fn option(self) -> i32 {
         self.body.option
     }
+    #[inline]
     fn ticks(self) -> i32 {
         self.body.ticks
     }
+    #[inline]
     fn dir(self) -> Option<DoorDir> {
         self.body.dir()
     }
+    #[inline]
     fn open_loc_id(self) -> Option<i32> {
         self.body.open_loc_id()
     }
+    #[inline]
     fn skill_req(self) -> &'a [(i32, i32)] {
         self.set.pairs(self.reqs, RUN_SKILL)
     }
+    #[inline]
     fn item_req(self) -> &'a [(i32, i32)] {
         self.set.pairs(self.reqs, RUN_ITEM)
     }
+    #[inline]
     fn consumed_req(self) -> &'a [(i32, i32)] {
         self.set.pairs(self.reqs, RUN_CONSUMED)
     }
+    #[inline]
     fn item_returns(self) -> &'a [(i32, i32)] {
         self.set.pairs(self.reqs, RUN_RETURNS)
     }
+    #[inline]
     fn quest_req(self) -> NameList<'a> {
         NameList::Boxes(self.set.names(self.reqs))
     }
+    #[inline]
     fn varp_req(self) -> &'a [(i32, i32)] {
         self.set.pairs(self.reqs, RUN_VARP)
     }
+    #[inline]
     fn worn_req(self) -> &'a [i32] {
         self.set.ids(self.reqs, RUN_WORN)
     }
+    #[inline]
     fn worn_all_req(self) -> &'a [i32] {
         self.set.ids(self.reqs, RUN_WORN_ALL)
     }
+    #[inline]
     fn forbidden_held(self) -> &'a [i32] {
         self.set.ids(self.reqs, RUN_FORBIDDEN_HELD)
     }
+    #[inline]
     fn forbidden_worn(self) -> &'a [i32] {
         self.set.ids(self.reqs, RUN_FORBIDDEN_WORN)
     }
+    #[inline]
     fn members_req(self) -> bool {
         self.set.members()
     }
+    #[inline]
     fn wildy_cap(self) -> Option<i32> {
         self.set.wildy_cap
     }
+    #[inline]
     fn quest_gates(self) -> &'a [QuestGate] {
         self.set.conditions(self.reqs)
     }
+    #[inline]
     fn approach(self) -> Option<LocApproach> {
         self.body.approach()
     }
+    #[inline]
     fn row(self) -> u32 {
         self.row
     }
+    #[inline]
     fn landing_from(self, from: WorldTile) -> Option<WorldTile> {
         match self.player_delta() {
             Some(delta) => Some(WorldTile {

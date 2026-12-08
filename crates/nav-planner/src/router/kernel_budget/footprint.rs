@@ -203,6 +203,7 @@ fn footprint_landing_clear<B: Budget>(
 
 /// Relax the footprint edges and essence-mine portals around `cur`. `true`
 /// means the budget is spent and the search loop must stop.
+#[inline]
 pub(super) async fn expand_footprint<B: Budget>(
     run: &mut Expansion<'_, '_, '_, '_, '_, B>,
     collision: &WorldCollision,
@@ -211,6 +212,27 @@ pub(super) async fn expand_footprint<B: Budget>(
     if !collision.standable(run.cur) {
         return false;
     }
+    if run.graph.may_have_near(run.cur) && expand_nearby_edges(run, collision).await {
+        return true;
+    }
+    if let Some(session) = essence {
+        for (portal, &at) in ESSENCE_MINE_PORTALS.iter().enumerate() {
+            work_unit().await;
+            if let Err(stop) = run.relax_essence_portal(session, portal, at).await {
+                *run.budget_spent = true;
+                *run.budget_stop = stop;
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[inline]
+async fn expand_nearby_edges<B: Budget>(
+    run: &mut Expansion<'_, '_, '_, '_, '_, B>,
+    collision: &WorldCollision,
+) -> bool {
     for dx in -INTERACT_RADIUS..=INTERACT_RADIUS {
         for dz in -INTERACT_RADIUS..=INTERACT_RADIUS {
             let at = WorldTile {
@@ -224,16 +246,6 @@ pub(super) async fn expand_footprint<B: Budget>(
                     Ok(false) => {}
                     Err(()) => return true,
                 }
-            }
-        }
-    }
-    if let Some(session) = essence {
-        for (portal, &at) in ESSENCE_MINE_PORTALS.iter().enumerate() {
-            work_unit().await;
-            if let Err(stop) = run.relax_essence_portal(session, portal, at).await {
-                *run.budget_spent = true;
-                *run.budget_stop = stop;
-                return true;
             }
         }
     }

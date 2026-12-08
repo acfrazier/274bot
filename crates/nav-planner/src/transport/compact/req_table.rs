@@ -34,35 +34,42 @@ pub(crate) const RUN_STATE_CONDITIONS: usize = 11;
 pub(crate) const MEMBERS_FLAG: u8 = 1;
 
 impl ReqSet {
+    #[inline]
     fn run(self, index: usize) -> (usize, usize) {
         unpack_run(self.runs[index])
     }
 
+    #[inline]
     pub(crate) fn pairs(self, table: &ReqTable, index: usize) -> &[(i32, i32)] {
         let (start, len) = self.run(index);
         &table.pairs[start..start + len]
     }
 
+    #[inline]
     pub(crate) fn ids(self, table: &ReqTable, index: usize) -> &[i32] {
         let (start, len) = self.run(index);
         &table.ids[start..start + len]
     }
 
+    #[inline]
     pub(crate) fn names(self, table: &ReqTable) -> &[Box<str>] {
         let (start, len) = self.run(RUN_QUEST);
         &table.names[start..start + len]
     }
 
+    #[inline]
     pub(crate) fn conditions(self, table: &ReqTable) -> &[QuestGate] {
         let (start, len) = self.run(RUN_CONDITIONS);
         &table.conditions[start..start + len]
     }
 
+    #[inline]
     pub(crate) fn state_conditions(self, table: &ReqTable) -> &[StateTerm] {
         let (start, len) = self.run(RUN_STATE_CONDITIONS);
         &table.state_conditions[start..start + len]
     }
 
+    #[inline]
     pub(crate) fn members(self) -> bool {
         self.flags & MEMBERS_FLAG != 0
     }

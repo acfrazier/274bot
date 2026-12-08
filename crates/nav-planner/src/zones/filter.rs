@@ -135,12 +135,14 @@ impl<'a> ZoneFilter<'a> {
         })
     }
 
+    #[inline]
     pub(crate) fn origin_active(&self, wilderness: &WildernessRules, index: u16) -> bool {
         self.origin.is_some_and(|origin| {
             self.table.zone_contains(index, origin) && self.active(index, wilderness, origin)
         })
     }
 
+    #[inline]
     fn destination_active(&self, wilderness: &WildernessRules, index: u16) -> bool {
         self.destination.is_some_and(|goal| {
             self.table.zone_contains(index, goal) && self.active(index, wilderness, goal)

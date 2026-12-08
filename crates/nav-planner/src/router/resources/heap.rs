@@ -76,6 +76,7 @@ impl PackedMinMaxHeap {
         self.entries.capacity()
     }
 
+    #[inline]
     pub(in crate::router) fn push(
         &mut self,
         table: &mut PackedSearchTable,
@@ -93,6 +94,7 @@ impl PackedMinMaxHeap {
         }
     }
 
+    #[inline]
     pub(in crate::router) fn pop_min(
         &mut self,
         table: &mut PackedSearchTable,
@@ -137,6 +139,7 @@ impl PackedMinMaxHeap {
         Some(removed)
     }
 
+    #[inline]
     pub(in crate::router) fn decrease_key(
         &mut self,
         table: &mut PackedSearchTable,
@@ -166,6 +169,7 @@ impl PackedMinMaxHeap {
         }
     }
 
+    #[inline]
     fn bubble_up_binary(&mut self, mut position: usize, table: &mut PackedSearchTable) {
         let entry = self.entries[position];
         let slot = *table.slot(entry.node());
@@ -191,6 +195,7 @@ impl PackedMinMaxHeap {
         table.slot_mut(entry.node()).set_open(position);
     }
 
+    #[inline]
     fn trickle_down_binary(&mut self, mut position: usize, table: &mut PackedSearchTable) {
         let start = position;
         let entry = self.entries[position];

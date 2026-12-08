@@ -17,6 +17,7 @@ pub struct WildernessZone {
 }
 
 impl WildernessZone {
+    #[inline]
     pub fn contains(self, t: WorldTile) -> bool {
         t.x >= self.x1
             && t.x <= self.x2
@@ -37,6 +38,7 @@ pub struct WildernessRules {
 
 impl WildernessRules {
     /// Content `~wilderness_level(coord)`: 0 outside every zone.
+    #[inline]
     pub fn level(&self, t: WorldTile) -> i32 {
         if self.divisor <= 0 {
             return 0;
@@ -52,6 +54,7 @@ impl WildernessRules {
     /// Inclusive `inzone` membership against packed `wilderness_zones`.
     /// A reversed bound in the listed pair is an empty zone, matching the
     /// engine (`x1..x2` / `level1..level2` as written, not min/max).
+    #[inline]
     pub fn contains(&self, t: WorldTile) -> bool {
         self.zones.iter().any(|z| z.contains(t))
     }
@@ -60,11 +63,13 @@ impl WildernessRules {
 impl TransportGraph {
     /// Whether `edge` may be taken from `from` under the packed wilderness cap.
     /// Non-teleports and teleports with no derived cap stay unrestricted.
+    #[inline]
     pub fn teleport_legal_from<'a>(&self, from: WorldTile, edge: impl EdgeFacts<'a>) -> bool {
         Self::teleport_legal_at_level(self.wilderness.level(from), edge)
     }
 
     /// [`Self::teleport_legal_from`] with a precomputed wilderness level.
+    #[inline]
     pub fn teleport_legal_at_level<'a>(level: i32, edge: impl EdgeFacts<'a>) -> bool {
         match edge.wildy_cap() {
             None => true,
