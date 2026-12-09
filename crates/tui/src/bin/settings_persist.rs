@@ -338,6 +338,58 @@ impl TuiSession {
         self.submit(command, Targets::Application).map(|_| ())
     }
 
+    /// Save a changed TUI look (colour theme, simple layout) as members of
+    /// the shared preferences that only the TUI reads, and settle the saves
+    /// the writer accepted: a refused one shows the saved value again.
+    pub(super) fn persist_look(&mut self, app: &mut TuiApp) {
+        if !self.persist_ui {
+            return;
+        }
+        if let Some(theme) = app.look.take_theme_write() {
+            match frontend_core::persist_tui_theme(&self.preferences, theme) {
+                Ok(update) => self.look_writes.push((LookKind::Theme, update)),
+                Err(error) => {
+                    app.error = Some(format!("settings: theme: {error}"));
+                    app.look.release_theme();
+                }
+            }
+        }
+        if let Some(simple) = app.look.take_simple_write() {
+            match frontend_core::persist_tui_simple_mode(&self.preferences, simple) {
+                Ok(update) => self.look_writes.push((LookKind::SimpleMode, update)),
+                Err(error) => {
+                    app.error = Some(format!("settings: simple layout: {error}"));
+                    app.look.release_simple();
+                }
+            }
+        }
+        self.settle_look_writes(app);
+    }
+
+    fn settle_look_writes(&mut self, app: &mut TuiApp) {
+        let mut at = 0;
+        while at < self.look_writes.len() {
+            let (kind, update) = &mut self.look_writes[at];
+            let kind = *kind;
+            let settled = match update {
+                frontend_core::prefs::Update::Queued(queued) => queued.poll(),
+                frontend_core::prefs::Update::Durable => Some(Ok(())),
+            };
+            let Some(result) = settled else {
+                at += 1;
+                continue;
+            };
+            self.look_writes.swap_remove(at);
+            if let Err(error) = result {
+                app.error = Some(format!("settings: {error}"));
+                match kind {
+                    LookKind::Theme => app.look.release_theme(),
+                    LookKind::SimpleMode => app.look.release_simple(),
+                }
+            }
+        }
+    }
+
     /// The remembered terrain-bake choice, shared with the panel through
     /// the process service's preferences (`SetMapBakeChoice`).
     pub(super) fn persist_map_bake(&mut self, app: &mut TuiApp) {

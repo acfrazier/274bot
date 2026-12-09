@@ -8,6 +8,11 @@
 //! so a 1,000-profile fleet costs O(window) per frame and nothing at all
 //! while headless.
 
+mod header;
+
+pub use header::HeaderPart;
+use header::{wrap_header, Header, HeaderSegment};
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -35,193 +40,14 @@ pub enum FilterEdit {
     Clear,
 }
 
-/// Between header parts that share a row.
-const HEADER_SEP: &str = " · ";
-
-/// A clickable part of the fleet header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeaderPart {
-    /// `card: <card>`: a click opens the card picker.
-    Card,
-    /// `sort: <order>`: a click shows the next order.
-    Sort,
-}
-
-/// The header parts in display order. The marked count is not clickable.
-const PART_KINDS: [Option<HeaderPart>; 3] = [Some(HeaderPart::Card), Some(HeaderPart::Sort), None];
-
-/// Where one clickable header part sits, relative to the header's first
-/// cell. A part that wraps has one segment per header row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HeaderSegment {
-    part: HeaderPart,
-    line: u16,
-    x: u16,
-    width: u16,
-}
-
-/// The fleet header and what it was built from.
-#[derive(Debug, Default)]
-struct Header {
-    /// The wrapped rows.
-    lines: Vec<String>,
-    /// The cells of the clickable parts.
-    segments: Vec<HeaderSegment>,
-    card: String,
-    order: Option<FleetOrder>,
-    marked: usize,
-    width: usize,
-}
-
-/// Record that `part` covers `width` cells from column `x` of header row
-/// `line`. Pieces of one part on one row merge into one segment.
-fn note_segment(
-    segments: &mut Vec<HeaderSegment>,
-    part: Option<HeaderPart>,
-    line: usize,
-    x: usize,
-    width: usize,
-) {
-    let Some(part) = part else {
-        return;
-    };
-    if width == 0 {
-        return;
+/// The rows the bulk buttons act on, said before a key is pressed: the
+/// marked rows, else every loaded shown row (core's rule, asking first).
+pub fn scope_text(marked: usize, shown_loaded: usize) -> String {
+    if marked > 0 {
+        format!("scope: {marked} marked")
+    } else {
+        format!("scope: all {shown_loaded} shown")
     }
-    let (line, x, width) = (
-        u16::try_from(line).unwrap_or(u16::MAX),
-        u16::try_from(x).unwrap_or(u16::MAX),
-        u16::try_from(width).unwrap_or(u16::MAX),
-    );
-    if let Some(last) = segments.last_mut() {
-        if last.part == part && last.line == line {
-            last.width = (x + width).saturating_sub(last.x);
-            return;
-        }
-    }
-    segments.push(HeaderSegment {
-        part,
-        line,
-        x,
-        width,
-    });
-}
-
-/// The header row under construction: its text and the cells it uses.
-#[derive(Debug, Default)]
-struct HeaderRow {
-    text: String,
-    used: usize,
-}
-
-/// Lay the header `parts` out in rows of at most `width` cells: parts
-/// share a row while they fit and move whole to the next row when they do
-/// not; a part wider than a row wraps at its spaces (a word wider than a
-/// row is cut). `segments` receives the cells of the clickable parts.
-fn wrap_header(
-    parts: [String; 3],
-    width: usize,
-    lines: &mut Vec<String>,
-    segments: &mut Vec<HeaderSegment>,
-) {
-    lines.clear();
-    segments.clear();
-    let width = width.max(1);
-    let mut row = HeaderRow::default();
-    for (part, kind) in parts.iter().zip(PART_KINDS) {
-        wrap_part(part, kind, width, &mut row, lines, segments);
-    }
-    if row.used > 0 {
-        lines.push(row.text);
-    }
-}
-
-/// Put `part` on the row under construction: after the separator while it
-/// fits the current row, else on a fresh row. A part wider than a row
-/// wraps at its spaces.
-fn wrap_part(
-    part: &str,
-    kind: Option<HeaderPart>,
-    width: usize,
-    row: &mut HeaderRow,
-    lines: &mut Vec<String>,
-    segments: &mut Vec<HeaderSegment>,
-) {
-    let sep = HEADER_SEP.chars().count();
-    let part_width = part.chars().count();
-    if row.used > 0 && row.used + sep + part_width <= width {
-        note_segment(segments, kind, lines.len(), row.used + sep, part_width);
-        row.text.push_str(HEADER_SEP);
-        row.text.push_str(part);
-        row.used += sep + part_width;
-        return;
-    }
-    if row.used > 0 {
-        lines.push(std::mem::take(&mut row.text));
-        row.used = 0;
-    }
-    if part_width <= width {
-        note_segment(segments, kind, lines.len(), 0, part_width);
-        row.text.push_str(part);
-        row.used = part_width;
-        return;
-    }
-    for word in part.split(' ') {
-        wrap_word(word, kind, width, row, lines, segments);
-    }
-}
-
-/// Put one word of an oversized part on the row under construction: after
-/// a space while it fits, else on a fresh row. A word wider than a row is
-/// cut at row boundaries.
-fn wrap_word(
-    word: &str,
-    kind: Option<HeaderPart>,
-    width: usize,
-    row: &mut HeaderRow,
-    lines: &mut Vec<String>,
-    segments: &mut Vec<HeaderSegment>,
-) {
-    let word_width = word.chars().count();
-    if row.used > 0 && row.used + 1 + word_width <= width {
-        note_segment(segments, kind, lines.len(), row.used + 1, word_width);
-        row.text.push(' ');
-        row.text.push_str(word);
-        row.used += 1 + word_width;
-        return;
-    }
-    if row.used > 0 {
-        lines.push(std::mem::take(&mut row.text));
-        row.used = 0;
-    }
-    let rest = cut_word(word, width, kind, lines, segments);
-    let rest_width = rest.chars().count();
-    note_segment(segments, kind, lines.len(), 0, rest_width);
-    row.text.push_str(rest);
-    row.used = rest_width;
-}
-
-/// Cut `word` into rows of at most `width` chars: every full row is
-/// pushed and recorded, and the tail that stays on the row under
-/// construction is returned.
-fn cut_word<'a>(
-    word: &'a str,
-    width: usize,
-    kind: Option<HeaderPart>,
-    lines: &mut Vec<String>,
-    segments: &mut Vec<HeaderSegment>,
-) -> &'a str {
-    let mut rest = word;
-    while rest.chars().count() > width {
-        let cut = rest
-            .char_indices()
-            .nth(width)
-            .map_or(rest.len(), |(at, _)| at);
-        note_segment(segments, kind, lines.len(), 0, width);
-        lines.push(rest[..cut].to_owned());
-        rest = &rest[cut..];
-    }
-    rest
 }
 
 /// The order after `order` in the Sort choices, wrapping at the end.
@@ -253,13 +79,16 @@ pub struct FleetState {
 }
 
 impl FleetState {
-    /// The header lines: `card: <card> · sort: <order> · N marked`,
-    /// wrapped to `width` cells. They are rebuilt only when the card
-    /// label, the order, the marked count or the width changed since the
-    /// last draw, so a steady draw allocates nothing.
+    /// The header lines: `card: <card> · sort: <order> · scope: N marked`
+    /// (or `scope: all N shown` with no marks: the rows every bulk button
+    /// acts on), wrapped to `width` cells. They are rebuilt only when the
+    /// card label, the order, the scope or the width changed since the last
+    /// draw, so a steady draw allocates nothing.
     fn header(&mut self, model: &FleetModel, width: usize) -> &[String] {
         let order = model.order();
-        let marked = model.counts().marked();
+        let counts = model.counts();
+        let marked = counts.marked();
+        let shown_loaded = counts.shown_loaded();
         let card = match model.card_label() {
             "" => OWN_CARD_LABEL,
             label => label,
@@ -267,11 +96,13 @@ impl FleetState {
         let header = &mut self.header;
         if header.order != Some(order)
             || header.marked != marked
+            || header.shown_loaded != shown_loaded
             || header.width != width
             || header.card != card
         {
             header.order = Some(order);
             header.marked = marked;
+            header.shown_loaded = shown_loaded;
             header.width = width;
             header.card.clear();
             header.card.push_str(card);
@@ -279,7 +110,7 @@ impl FleetState {
                 [
                     format!("card: {card}"),
                     format!("sort: {}", order.label()),
-                    format!("{marked} marked"),
+                    scope_text(marked, shown_loaded),
                 ],
                 width,
                 &mut header.lines,
@@ -411,9 +242,18 @@ pub struct FleetTable<'a> {
 pub struct FleetHits {
     pub rows: Rect,
     pub first: usize,
+    /// Where the action bar goes: the rows the table left under its header.
+    pub bar: Rect,
 }
 
-/// Row prefix: `[x]` selection box, ` >` cursor, `*` selected bot.
+/// Rows under the table: the counts, then the legend.
+const COUNT_ROWS: u16 = 2;
+
+/// The three marks of a row, named once under the table.
+const LEGEND: &str = "[x] marked  > cursor  ▌ BOT";
+
+/// Row prefix: `[x]` mark box, ` >` cursor, `▌` the BOT (the bot the rest
+/// of the screen shows).
 pub const MARK_COLUMNS: u16 = 3;
 const PREFIX: u16 = 6;
 const WORLD: usize = 4;
@@ -466,9 +306,10 @@ struct RowFlags {
 impl FleetTable<'_> {
     /// Draw into `area` (the pane's inner rect): the card / sort / marks
     /// header, the filter line while a filter is set or edited, the column
-    /// header, the visible rows, then the count line. `reserve` rows at the
-    /// bottom stay free for the caller's buttons.
-    pub fn render(self, area: Rect, buf: &mut Buffer, reserve: u16) -> FleetHits {
+    /// header, the visible rows, then the count line and the legend.
+    /// `bar_rows` rows under the header stay free for the caller's action
+    /// bar ([`FleetHits::bar`]).
+    pub fn render(self, area: Rect, buf: &mut Buffer, bar_rows: u16) -> FleetHits {
         let Self {
             model,
             state,
@@ -492,11 +333,18 @@ impl FleetTable<'_> {
             cell: &mut cell,
         };
         let mut y = header_lines(state, model, &mut frame, header_parts);
+        let bar = Rect::new(
+            area.x,
+            y,
+            area.width,
+            bar_rows.min(frame.bottom.saturating_sub(y)),
+        );
+        y += bar.height;
         y = filter_line(state, model, &mut frame, y);
         let wide = class == SizeClass::Large;
         let name_w = name_width(usize::from(area.width), wide);
         y = column_header(&mut frame, y, wide, name_w);
-        let rows_h = frame.bottom.saturating_sub(y).saturating_sub(1 + reserve);
+        let rows_h = frame.bottom.saturating_sub(y).saturating_sub(COUNT_ROWS);
         state.scroll_into_view(usize::from(rows_h), model.shown().len());
         let rows = Rect::new(area.x, y, area.width, rows_h);
         empty_notice(&mut frame, model, rows);
@@ -509,9 +357,11 @@ impl FleetTable<'_> {
         };
         row_lines(model, state, &paint, &mut frame, rows);
         count_line(&mut frame, model, paint.selected, rows);
+        legend_line(&mut frame, rows);
         FleetHits {
             rows,
             first: state.scroll,
+            bar,
         }
     }
 }
@@ -614,7 +464,7 @@ fn empty_notice(frame: &mut FleetFrame<'_>, model: &FleetModel, rows: Rect) {
         return;
     }
     let text = if model.rows().is_empty() {
-        "no profiles: press N to add one"
+        "no profiles: use [+New N]"
     } else if model.shown().is_empty() {
         "no profile matches (Esc clears the filter)"
     } else {
@@ -688,11 +538,11 @@ fn row_style(paint: &RowDraw<'_>, flags: RowFlags) -> Style {
     style
 }
 
-/// The row's mark columns: `[x]` / `[ ]`, the cursor `>` and the `*`.
+/// The row's mark columns: `[x]` / `[ ]`, the cursor `>` and the BOT bar.
 fn row_marks(cell: &mut String, model: &FleetModel, index: usize, flags: RowFlags) {
     cell.push_str(if model.is_marked(index) { "[x]" } else { "[ ]" });
     cell.push_str(if flags.cursor { " >" } else { "  " });
-    cell.push(if flags.selected { '*' } else { ' ' });
+    cell.push(if flags.selected { '▌' } else { ' ' });
 }
 
 /// The row's name column, with the restart badge's `!` when needed.
@@ -744,6 +594,16 @@ fn row_queue(cell: &mut String, row: &FleetRow, loaded: bool) {
     });
 }
 
+/// The legend under the count line, when a row is left for it.
+fn legend_line(frame: &mut FleetFrame<'_>, rows: Rect) {
+    let y = rows.y + rows.height + 1;
+    if y >= frame.bottom {
+        return;
+    }
+    let mut x = frame.area.x;
+    put(frame.buf, &mut x, y, frame.right, LEGEND, frame.dim);
+}
+
 /// The count line under the rows: shown / total, marked and the focused
 /// bot's name when it fits.
 fn count_line(
@@ -760,7 +620,7 @@ fn count_line(
     let counts = model.counts();
     let _ = write!(
         frame.cell,
-        "{}/{} shown · marked {}",
+        "{}/{} shown · {} marked",
         counts.shown(),
         counts.rows(),
         counts.marked()

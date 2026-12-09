@@ -26,6 +26,15 @@ pub enum Command {
     SelectNextBot,
     SelectPrevBot,
     ToggleMouse,
+    /// Open the menu of the commands of the pane the keyboard points at:
+    /// what its action bar and keybar had no room for.
+    PaneMenu,
+    /// Show the next colour theme (amber, green, mono) and save it as the
+    /// TUI's own choice; the panel keeps its own.
+    CycleTheme,
+    /// Switch between the full layout and the simple one and save the
+    /// choice.
+    ToggleSimpleMode,
     ShowMessage,
     /// Show the whole park or wait reason the Status and Script panes cut
     /// to one line.
@@ -139,6 +148,8 @@ pub const FLEET_KEYS: &[(char, Command)] = &[
     ('U', Command::Fleet(FleetAction::Logout)),
     ('W', Command::PickWorld),
     ('N', Command::NewProfile),
+    ('T', Command::Fleet(FleetAction::Start)),
+    ('E', Command::Fleet(FleetAction::Stop)),
 ];
 
 /// Overview shortcuts: they act on the selected bot, shown in the pane.
@@ -227,6 +238,9 @@ fn script_key_for_command(command: Command) -> Option<char> {
 
 /// The pane key bound to `command`, for palette and button hints.
 pub fn shortcut(command: Command) -> Option<char> {
+    if command == Command::PaneMenu {
+        return Some('.');
+    }
     [FLEET_KEYS, OVERVIEW_KEYS, CHAT_KEYS, MAP_KEYS, LOG_KEYS]
         .into_iter()
         .find_map(|table| table_key(table, command))
@@ -246,6 +260,7 @@ impl Command {
         Command::Show(crate::layout::Screen::Logs),
         Command::FocusNext,
         Command::FocusPrev,
+        Command::PaneMenu,
         Command::SelectNextBot,
         Command::SelectPrevBot,
         Command::FilterFleet,
@@ -311,6 +326,8 @@ impl Command {
         Command::LogSessionFile,
         Command::ShowMessage,
         Command::ShowReason,
+        Command::CycleTheme,
+        Command::ToggleSimpleMode,
         Command::ToggleMouse,
         Command::Quit,
     ];
@@ -386,6 +403,9 @@ fn base_group(command: Command) -> Group {
         | Command::FocusNext
         | Command::FocusPrev
         | Command::ToggleMouse
+        | Command::PaneMenu
+        | Command::CycleTheme
+        | Command::ToggleSimpleMode
         | Command::ShowMessage
         | Command::ShowReason => Group::App,
         Command::SelectNextBot

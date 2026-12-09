@@ -84,15 +84,19 @@ impl TuiApp {
 
     fn fleet_card_click(
         &mut self,
-        picker: CardPicker,
+        mut picker: CardPicker,
         inside: bool,
         item: Option<usize>,
     ) -> (Option<Modal>, AppAction) {
         match item {
-            Some(index) => match picker.card_at(index) {
+            Some(index) if index == picker.cursor() => match picker.card_at(index) {
                 Some(card) => (None, AppAction::PickFleetCard(card)),
                 None => (Some(Modal::FleetCard(picker)), AppAction::None),
             },
+            Some(index) => {
+                picker.select(index);
+                (Some(Modal::FleetCard(picker)), AppAction::None)
+            }
             None if inside => (Some(Modal::FleetCard(picker)), AppAction::None),
             None => (None, AppAction::None),
         }
@@ -100,12 +104,16 @@ impl TuiApp {
 
     fn world_picker_click(
         &mut self,
-        picker: WorldPicker,
+        mut picker: WorldPicker,
         inside: bool,
         item: Option<usize>,
     ) -> (Option<Modal>, AppAction) {
         match item {
-            Some(index) => (None, picker.pick(index)),
+            Some(index) if index == picker.cursor() => (None, picker.pick(index)),
+            Some(index) => {
+                picker.put_on(index);
+                (Some(Modal::WorldPicker(picker)), AppAction::None)
+            }
             None if inside => (Some(Modal::WorldPicker(picker)), AppAction::None),
             None => (None, AppAction::None),
         }

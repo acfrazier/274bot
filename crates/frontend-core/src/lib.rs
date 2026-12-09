@@ -77,6 +77,8 @@ pub mod slot_view;
 pub mod surface;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+pub mod theme;
+pub mod tui_prefs;
 pub mod views;
 pub mod walk_map;
 pub mod walk_permissions;
@@ -136,6 +138,11 @@ pub use script::survival::{
     Decision as SurvivalDecision, Owner as SurvivalOwner, SurvivalReport,
 };
 pub use scripts::{Notice, Scripts};
+pub use theme::{Rgb, ThemePreset, ThemeTokens};
+pub use tui_prefs::{
+    load_tui_simple_mode, load_tui_theme, persist_tui_simple_mode, persist_tui_theme,
+    TUI_SIMPLE_MODE_KEY, TUI_THEME_KEY,
+};
 
 pub use selection::{
     marked_startable, profile_id_at, profile_id_for_name, stop_marked, BulkSkip, MarkedSelection,

@@ -128,7 +128,7 @@ impl TuiSession {
         self.rs2b0t_catalog_dir = Self::default_catalog_browse_dir();
         app.rs2b0t_catalog_open = true;
         app.rs2b0t_catalog_dir.clone_from(&self.rs2b0t_catalog_dir);
-        app.catalog_sel = 0;
+        app.catalog_list = crate::picker::ListCursor::default();
     }
 
     #[cfg(feature = "js")]

@@ -84,9 +84,13 @@ reason `this server has one world`.
 
 ## In the terminal app
 
-The terminal app shares the marks, filter and sort. Its Fleet pane holds
-the **Load+login** and **Log out** buttons. **Start fleet** and **Stop
-fleet** sit on the Script screen, with keys `T` and `E`.
+The terminal app shares the marks, filter and sort. Its Fleet pane says which
+rows the bulk buttons act on (`scope: 4 marked`, or `scope: all 20 shown`
+with no marks) and holds the **+New**, **Login**, **Logout**, **Start**,
+**Stop** and **World** buttons; **More** (`.`) opens the rest. `N` adds a
+profile, `T` starts and `E` stops the script of those rows, both from the
+Fleet pane as well as from the Script screen. A narrow pane keeps **+New**
+and **More** and leaves the other buttons to the menu and the key bar.
 
 The Fleet pane keys are `c` for the card, `s` for the sort, `a` to mark
 shown rows and `A` to unmark them. `m` logs in the marked bots, `U` logs them

@@ -190,6 +190,9 @@ pub struct Regions {
     /// overlay's own list).
     pub modal: Rect,
     pub modal_items: Vec<(Rect, usize)>,
+    /// The open Script popup's picker rows (Load, catalog folder) and their
+    /// row index.
+    pub picker: Vec<(Rect, usize)>,
 }
 
 impl Regions {
@@ -208,6 +211,7 @@ impl Regions {
         self.reasons.clear();
         self.modal = Rect::default();
         self.modal_items.clear();
+        self.picker.clear();
     }
 
     pub fn button_at(&self, col: u16, row: u16) -> Option<Command> {

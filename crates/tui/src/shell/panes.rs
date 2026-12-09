@@ -5,7 +5,7 @@ use ratatui::widgets::{Block, Borders, Widget};
 use ratatui::Frame;
 
 use crate::app::{MapMode, TuiApp};
-use crate::commands::{shortcut, Command};
+use crate::commands::Command;
 use crate::fleet::FleetTable;
 use crate::layout::{Pane, Screen, SizeClass};
 use crate::log_pane::{render_rows, LogPane};
@@ -19,8 +19,8 @@ impl TuiApp {
         let block = Block::default().borders(Borders::ALL).title(" FLEET ");
         let inner = block.inner(area);
         block.render(area, buf);
-        let rows = self
-            .button_rows(inner.width, &FLEET_BUTTONS)
+        let bar_rows = self
+            .bar_height(inner.width, &FLEET_BUTTONS)
             .min(inner.height);
         let selected = self.focused_identity();
         let hits = FleetTable {
@@ -32,47 +32,26 @@ impl TuiApp {
             class,
             header_parts: &mut self.regions.fleet_header,
         }
-        .render(inner, buf, rows);
+        .render(inner, buf, bar_rows);
         self.regions.fleet_rows = hits.rows;
         self.regions.fleet_first = hits.first;
-        let buttons = Rect::new(inner.x, inner.y + inner.height - rows, inner.width, rows);
-        self.draw_buttons(buf, buttons, &FLEET_BUTTONS);
+        self.draw_buttons(buf, hits.bar, &FLEET_BUTTONS);
         if keys {
             mark_focus(buf, area);
         }
     }
 
-    fn button_text(&self, command: Command) -> String {
-        let label = command.button(self);
-        match shortcut(command) {
-            Some(key) => format!("[{label} {key}]"),
-            None => format!("[{label}]"),
-        }
-    }
-
-    /// Rows `buttons` take when wrapped into `width` columns.
-    fn button_rows(&self, width: u16, buttons: &[Command]) -> u16 {
-        let mut rows = 1u16;
-        let mut used = 0u16;
-        for &command in buttons {
-            let w = self.button_text(command).chars().count() as u16;
-            if used > 0 && used + w > width {
-                rows += 1;
-                used = 0;
-            }
-            used += w + 1;
-        }
-        rows
-    }
-
-    /// Draw `[Label k]` buttons, wrapping inside `area`, and record them
-    /// for clicks. Unavailable buttons are dim; a click shows the reason.
+    /// Draw the fitted `[Label k]` buttons of `buttons` in at most two
+    /// rows of `area` (the last button, `[More .]`, is always kept) and
+    /// record them for clicks. Unavailable buttons are dim; a click shows
+    /// the reason.
     pub(super) fn draw_buttons(&mut self, buf: &mut Buffer, area: Rect, buttons: &[Command]) {
         let right = area.x + area.width;
         let bottom = area.y + area.height;
         let mut x = area.x;
         let mut y = area.y;
-        for &command in buttons {
+        let rows = area.height.min(crate::keybar::BAR_MAX_ROWS);
+        for command in self.fit_bar(area.width, buttons, rows) {
             let text = self.button_text(command);
             let w = text.chars().count() as u16;
             if x > area.x && x + w > right {
@@ -163,7 +142,7 @@ impl TuiApp {
     /// Returns the rect that shows keyboard focus.
     fn draw_overview(&mut self, frame: &mut Frame<'_>, area: Rect) -> Rect {
         let buttons = self.overview_buttons();
-        let rows = self.button_rows(area.width, &buttons).min(area.height);
+        let rows = self.bar_height(area.width, &buttons).min(area.height);
         let button_area = Rect::new(area.x, area.y, area.width, rows);
         self.draw_buttons(frame.buffer_mut(), button_area, &buttons);
         let rest = Rect::new(area.x, area.y + rows, area.width, area.height - rows);

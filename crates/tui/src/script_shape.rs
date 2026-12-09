@@ -17,7 +17,7 @@ mod pane_view;
 pub use cards::rs2b0t_root_has_index;
 pub use cards::{
     browse_lines, card_category, card_detail_lines, card_rows, card_selection, categories_present,
-    retain_matching, BrowseCard, BrowseLine, CardOrigin,
+    retain_matching, BrowseCard, BrowseLine, BrowseStop, CardOrigin, RowState,
 };
 pub use keys::{
     failures_label, kind_badge, pause_button_label, script_command_for_key, script_key,
@@ -72,6 +72,10 @@ pub struct ScriptPane<'a> {
     pub browse_filter: &'a str,
     /// The filter is being typed.
     pub browse_filter_editing: bool,
+    /// The Browse cursor, a stop separate from the pick.
+    pub browse_cursor: Option<BrowseStop>,
+    /// The first Browse list row drawn.
+    pub browse_scroll: u16,
 }
 
 pub(crate) fn wrapped_line_count(lines: &[Line<'_>], width: u16) -> usize {
@@ -129,6 +133,8 @@ impl<'a> ScriptPane<'a> {
             start_zone_scroll: 0,
             browse_filter: "",
             browse_filter_editing: false,
+            browse_cursor: None,
+            browse_scroll: 0,
         }
     }
 
@@ -175,6 +181,13 @@ impl<'a> ScriptPane<'a> {
     pub fn with_browse_filter(mut self, filter: &'a str, editing: bool) -> Self {
         self.browse_filter = filter;
         self.browse_filter_editing = editing;
+        self
+    }
+
+    /// Show the Browse cursor and the list's scroll offset.
+    pub fn with_browse_cursor(mut self, cursor: Option<BrowseStop>, scroll: u16) -> Self {
+        self.browse_cursor = cursor;
+        self.browse_scroll = scroll;
         self
     }
 
@@ -265,6 +278,19 @@ impl<'a> ScriptPane<'a> {
     fn card_selected(&self, card: &BrowseCard) -> bool {
         self.sel
             .is_some_and(|selection| card_selection(card).as_ref() == Some(selection))
+    }
+
+    /// Whether the cursor is on `card` (index `idx` of the cards).
+    fn card_cursor(&self, idx: usize) -> bool {
+        self.browse_cursor == Some(BrowseStop::Card(idx))
+    }
+
+    /// The cursor and pick marks of the card at `idx`.
+    fn row_state(&self, idx: usize, card: &BrowseCard) -> RowState {
+        RowState {
+            cursor: self.card_cursor(idx),
+            picked: self.card_selected(card),
+        }
     }
 
     /// What the state line names as the selection: the shown name of the

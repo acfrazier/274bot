@@ -10,8 +10,11 @@ mod chat;
 mod construct;
 mod draw;
 mod focus;
+mod look;
 mod map;
 mod map_catalog;
+#[cfg(all(test, feature = "js"))]
+mod picker_tests;
 mod prefs;
 mod script;
 mod script_browse;
@@ -19,6 +22,7 @@ mod types;
 mod walk;
 
 pub use draw::ServersOverlay;
+pub use look::Look;
 pub use types::{
     wasd_target, AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal,
     SettingFeedback, TuiApp, WalkSendMode, WalkSendRow, WalkSendState,

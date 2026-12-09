@@ -90,6 +90,7 @@ impl TuiApp {
             quester_paths_dirty: false,
             pause_script_on_manual_walk_abort_dirty: false,
             pvp_start_fights_request: None,
+            look: super::Look::default(),
             shared_preferences: None,
             setting_feedback: vec![],
             preferences_refused: None,
@@ -107,10 +108,20 @@ impl TuiApp {
             browse_filter_editing: false,
             script_category_order: vec![],
             script_browse_open: false,
+            browse_cursor: None,
+            browse_scroll: 0,
             #[cfg(feature = "js")]
             rs2b0t_catalog_open: false,
             #[cfg(feature = "js")]
-            catalog_sel: 0,
+            catalog_list: crate::picker::ListCursor::default(),
+            #[cfg(feature = "js")]
+            catalog_import: super::types::CatalogImport::Choosing,
+            #[cfg(feature = "js")]
+            catalog_error: None,
+            #[cfg(feature = "js")]
+            catalog_known: HashSet::new(),
+            #[cfg(feature = "js")]
+            browse_after_import: None,
             #[cfg(feature = "js")]
             catalog_import_deferred: false,
             #[cfg(feature = "js")]
@@ -124,7 +135,7 @@ impl TuiApp {
             #[cfg(any(feature = "js", feature = "luau"))]
             script_load_open: false,
             #[cfg(any(feature = "js", feature = "luau"))]
-            script_load_sel: 0,
+            load_list: crate::picker::ListCursor::default(),
             #[cfg(any(feature = "js", feature = "luau"))]
             script_load_last_dir: None,
             quester_start_zones: None,

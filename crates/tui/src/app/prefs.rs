@@ -94,6 +94,10 @@ impl TuiApp {
         if !(self.pending.all || self.pending.map_bake || self.map_bake_dirty) {
             self.map_bake = frontend_core::load_map_bake_choice(preferences);
         }
+        self.look.follow(
+            frontend_core::load_tui_theme(preferences),
+            frontend_core::load_tui_simple_mode(preferences),
+        );
         self.follow_luau_drafts(preferences);
         if !self.holds(NavPreference::ShowSpecialAreas) {
             self.map.restore_persisted_wilderness(preferences);

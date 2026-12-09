@@ -36,30 +36,6 @@ pub fn ellipsize(text: &str, max: usize) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// `text` cut to at most `max` display cells from the front, keeping the end
-/// and starting with `…` when it was cut: where two paths differ.
-pub fn tail_elide(text: &str, max: usize) -> String {
-    if cells(text) <= max {
-        return text.to_owned();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    let room = max - 1;
-    let mut used = 0;
-    let mut start = text.len();
-    let mut buf = [0u8; 4];
-    for (index, ch) in text.char_indices().rev() {
-        let width = cells(ch.encode_utf8(&mut buf));
-        if used + width > room {
-            break;
-        }
-        used += width;
-        start = index;
-    }
-    format!("…{}", &text[start..])
-}
-
 /// `text` wrapped to rows of at most `width` display cells. The first row
 /// starts with `first_indent`, every later row with `rest_indent`. Words
 /// break at spaces; a word longer than a row (a path) breaks between

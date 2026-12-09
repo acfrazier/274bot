@@ -40,6 +40,9 @@ fn dispatch_command(app: &mut TuiApp, command: Command) -> AppAction {
         | Command::SelectNextBot
         | Command::SelectPrevBot
         | Command::ToggleMouse => view_command(app, command),
+        Command::PaneMenu | Command::CycleTheme | Command::ToggleSimpleMode => {
+            pane_look_command(app, command)
+        }
         Command::PickFleetCard
         | Command::CycleFleetSort
         | Command::FilterFleet
@@ -162,6 +165,26 @@ fn view_command(app: &mut TuiApp, command: Command) -> AppAction {
         Command::ToggleMouse => {
             app.mouse_capture = !app.mouse_capture;
             AppAction::MouseCapture(app.mouse_capture)
+        }
+        _ => AppAction::None,
+    }
+}
+
+/// The pane menu and the saved look of the TUI.
+fn pane_look_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::PaneMenu => {
+            let menu = app.pane_menu();
+            app.open_modal(Modal::Context(menu));
+            AppAction::None
+        }
+        Command::CycleTheme => {
+            app.look.cycle_theme();
+            AppAction::None
+        }
+        Command::ToggleSimpleMode => {
+            app.look.toggle_simple_mode();
+            AppAction::None
         }
         _ => AppAction::None,
     }

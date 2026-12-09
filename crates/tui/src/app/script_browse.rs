@@ -1,17 +1,19 @@
+#[cfg(any(feature = "js", feature = "luau"))]
+use crate::picker::{ListCursor, Row};
 #[cfg(feature = "js")]
 use crossterm::event::KeyModifiers;
 #[cfg(any(feature = "js", feature = "luau"))]
 use crossterm::event::{KeyCode, KeyEvent};
 #[cfg(feature = "js")]
 use ratatui::layout::Rect;
-#[cfg(any(feature = "js", feature = "luau"))]
+#[cfg(feature = "js")]
 use ratatui::widgets::{Block, Borders};
 
 #[cfg(any(feature = "js", feature = "luau"))]
 use frontend_core::scripts::paths::{load_browse_entries, LoadBrowseEntry, LoadRuntimes};
 
 #[cfg(feature = "js")]
-use crate::script_shape::rs2b0t_root_has_index;
+use crate::script_shape::{rs2b0t_root_has_index, BrowseStop};
 
 #[cfg(any(feature = "js", feature = "luau"))]
 use super::construct::default_load_browse_dir;
@@ -39,25 +41,43 @@ impl TuiApp {
         load_browse_entries(&self.script_load_dir, runtimes)
     }
 
-    /// Activate the selected Load row of `entries` (the listing the caller
-    /// already read): descend, go up, pick a file, or close on `[Cancel]`.
+    /// The Load picker's rows: the entries, then `[Cancel]`.
+    #[cfg(any(feature = "js", feature = "luau"))]
+    pub(crate) fn load_rows(entries: &[LoadBrowseEntry]) -> Vec<Row> {
+        entries
+            .iter()
+            .map(|entry| {
+                Row::stop(match entry {
+                    LoadBrowseEntry::Up => "[Up]".to_owned(),
+                    LoadBrowseEntry::Subdir(name) => format!("{name}/"),
+                    LoadBrowseEntry::File(name) => name.clone(),
+                })
+            })
+            .chain(std::iter::once(Row::stop("[Cancel]")))
+            .collect()
+    }
+
+    /// Run the Load row under the cursor of `entries` (the listing the
+    /// caller already read): descend, go up, pick a file, or close on
+    /// `[Cancel]`.
     #[cfg(any(feature = "js", feature = "luau"))]
     fn load_enter(&mut self, entries: &[LoadBrowseEntry]) -> AppAction {
-        match entries.get(self.script_load_sel) {
-            None if self.script_load_sel == entries.len() => {
+        let cursor = self.load_list.cursor;
+        match entries.get(cursor) {
+            None if cursor == entries.len() => {
                 self.script_load_open = false;
                 AppAction::None
             }
             Some(LoadBrowseEntry::Up) => {
                 if let Some(parent) = self.script_load_dir.parent() {
                     self.script_load_dir = parent.to_path_buf();
-                    self.script_load_sel = 0;
+                    self.load_list = ListCursor::default();
                 }
                 AppAction::None
             }
             Some(LoadBrowseEntry::Subdir(name)) => {
                 self.script_load_dir.push(name.clone());
-                self.script_load_sel = 0;
+                self.load_list = ListCursor::default();
                 AppAction::None
             }
             Some(LoadBrowseEntry::File(name)) => {
@@ -72,25 +92,17 @@ impl TuiApp {
     #[cfg(any(feature = "js", feature = "luau"))]
     pub(crate) fn load_on_key(&mut self, key: KeyEvent) -> AppAction {
         let entries = self.load_entries();
+        let rows = Self::load_rows(&entries);
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => {
-                if self.script_load_sel > 0 {
-                    self.script_load_sel -= 1;
-                }
-                AppAction::None
-            }
-            KeyCode::Down | KeyCode::Char('j') => {
-                if self.script_load_sel < entries.len() {
-                    self.script_load_sel += 1;
-                }
-                AppAction::None
-            }
             KeyCode::Esc => {
                 self.script_load_open = false;
                 AppAction::None
             }
             KeyCode::Enter => self.load_enter(&entries),
-            _ => AppAction::None,
+            code => {
+                move_list(&mut self.load_list, &rows, code);
+                AppAction::None
+            }
         }
     }
 
@@ -191,59 +203,145 @@ impl TuiApp {
     #[cfg(any(feature = "js", feature = "luau"))]
     pub fn open_script_load_browser(&mut self, last_dir: Option<&std::path::Path>) {
         self.script_load_dir = default_load_browse_dir(last_dir);
-        self.script_load_sel = 0;
+        self.load_list = ListCursor::default();
         self.script_load_open = true;
     }
 
-    /// First-run catalog folder browser keys.
+    /// Whether the catalog import is running (the popup shows it, and
+    /// ignores Enter so a second press cannot stage a second import).
+    #[cfg(feature = "js")]
+    pub(crate) fn catalog_importing(&self) -> bool {
+        matches!(
+            self.catalog_import,
+            super::types::CatalogImport::Importing(_)
+        )
+    }
+
+    /// First-run catalog folder browser keys. While the import runs only
+    /// Esc is live: it hides the popup and the import continues.
     #[cfg(feature = "js")]
     pub(crate) fn catalog_on_key(&mut self, key: KeyEvent) -> AppAction {
+        if self.catalog_importing() {
+            return if key.code == KeyCode::Esc {
+                AppAction::ScriptHideCatalog
+            } else {
+                AppAction::None
+            };
+        }
         let entries = self.catalog_entries();
+        let rows = Self::catalog_rows(&entries);
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.catalog_move(-1, entries.len()),
-            KeyCode::Down | KeyCode::Char('j') => self.catalog_move(1, entries.len()),
-            KeyCode::Esc => return AppAction::ScriptDeferCatalog,
-            KeyCode::Enter => return self.catalog_activate(&entries),
-            _ => {}
-        }
-        AppAction::None
-    }
-
-    #[cfg(feature = "js")]
-    fn catalog_move(&mut self, delta: i32, len: usize) {
-        if delta < 0 {
-            if self.catalog_sel > 0 {
-                self.catalog_sel -= 1;
+            KeyCode::Esc => AppAction::ScriptDeferCatalog,
+            KeyCode::Enter => self.catalog_activate(&entries),
+            code => {
+                move_list(&mut self.catalog_list, &rows, code);
+                AppAction::None
             }
-        } else if (self.catalog_sel + 1) < len {
-            self.catalog_sel += 1;
         }
     }
 
+    /// The catalog picker's rows.
+    #[cfg(feature = "js")]
+    pub(crate) fn catalog_rows(entries: &[CatalogEntry]) -> Vec<Row> {
+        entries
+            .iter()
+            .map(|entry| {
+                Row::stop(match entry {
+                    CatalogEntry::Up => "[Up]".to_owned(),
+                    CatalogEntry::Subdir(name) => format!("{name}/"),
+                    CatalogEntry::UseFolder => "[Use this folder]".to_owned(),
+                    CatalogEntry::NotNow => "[Not now]".to_owned(),
+                })
+            })
+            .collect()
+    }
+
+    /// Run the catalog row under the cursor.
     #[cfg(feature = "js")]
     fn catalog_activate(&mut self, entries: &[CatalogEntry]) -> AppAction {
-        match entries.get(self.catalog_sel) {
+        match entries.get(self.catalog_list.cursor) {
             Some(CatalogEntry::Up) => {
                 if let Some(parent) = self.rs2b0t_catalog_dir.parent() {
                     self.rs2b0t_catalog_dir = parent.to_path_buf();
-                    self.catalog_sel = 0;
+                    self.catalog_list = ListCursor::default();
+                    self.catalog_error = None;
                 }
                 AppAction::None
             }
             Some(CatalogEntry::Subdir(name)) => {
                 self.rs2b0t_catalog_dir.push(name.clone());
-                self.catalog_sel = 0;
+                self.catalog_list = ListCursor::default();
+                self.catalog_error = None;
                 AppAction::None
             }
-            Some(CatalogEntry::UseFolder) => AppAction::ScriptUseCatalog,
+            Some(CatalogEntry::UseFolder) => self.begin_catalog_import(),
             Some(CatalogEntry::NotNow) => AppAction::ScriptDeferCatalog,
             None => AppAction::None,
         }
     }
 
+    /// `[Use this folder]`: the popup shows the import running from now on
+    /// (Enter is ignored), and the cards the library has now are
+    /// remembered, so the first new card can be found when it finishes.
+    #[cfg(feature = "js")]
+    fn begin_catalog_import(&mut self) -> AppAction {
+        self.catalog_import =
+            super::types::CatalogImport::Importing(self.rs2b0t_catalog_dir.clone());
+        self.catalog_error = None;
+        self.catalog_known = self
+            .script_cards
+            .iter()
+            .map(|card| card.identity().to_owned())
+            .collect();
+        AppAction::ScriptUseCatalog
+    }
+
+    /// The import could not start or failed: the popup shows the reason
+    /// and the folder list again.
+    #[cfg(feature = "js")]
+    pub(crate) fn catalog_import_failed(&mut self, reason: String) {
+        self.catalog_import = super::types::CatalogImport::Choosing;
+        self.catalog_error = Some(reason);
+    }
+
+    /// The import finished: the popup closes and, when it was showing,
+    /// Browse opens on the first new card once the cards are listed.
+    #[cfg(feature = "js")]
+    pub(crate) fn catalog_import_done(&mut self, popup_was_open: bool) {
+        self.catalog_import = super::types::CatalogImport::Choosing;
+        self.catalog_error = None;
+        let known = std::mem::take(&mut self.catalog_known);
+        self.browse_after_import = popup_was_open.then_some(known);
+    }
+
+    /// After an import, open Browse with the cursor on the first card that
+    /// was not listed before it; the cards are the freshly copied ones.
+    #[cfg(feature = "js")]
+    pub(crate) fn open_browse_after_import(&mut self) {
+        let Some(known) = self.browse_after_import.take() else {
+            return;
+        };
+        let first_new = self
+            .script_cards
+            .iter()
+            .position(|card| card.filter_match && !known.contains(card.identity()));
+        self.script_browse_open = true;
+        self.browse_cursor = first_new
+            .map(BrowseStop::Card)
+            .or_else(|| self.browse_start_cursor());
+        self.browse_scroll = 0;
+    }
+
+    /// The catalog rows in popup order: `[Use this folder]` first when the
+    /// index is found (the cursor starts on it), then `[Up]`, the
+    /// subfolders and `[Not now]`.
     #[cfg(feature = "js")]
     pub(crate) fn catalog_entries(&self) -> Vec<CatalogEntry> {
-        let mut out = vec![CatalogEntry::Up];
+        let mut out = Vec::new();
+        if rs2b0t_root_has_index(&self.rs2b0t_catalog_dir) {
+            out.push(CatalogEntry::UseFolder);
+        }
+        out.push(CatalogEntry::Up);
         if let Ok(read) = std::fs::read_dir(&self.rs2b0t_catalog_dir) {
             let mut subdirs: Vec<String> = read
                 .flatten()
@@ -256,52 +354,66 @@ impl TuiApp {
                 out.push(CatalogEntry::Subdir(name));
             }
         }
-        if rs2b0t_root_has_index(&self.rs2b0t_catalog_dir) {
-            out.push(CatalogEntry::UseFolder);
-        }
         out.push(CatalogEntry::NotNow);
         out
     }
 
+    /// The picker row under a cell of the last draw.
+    #[cfg(any(feature = "js", feature = "luau"))]
+    fn picker_row_at(&self, col: u16, row: u16) -> Option<usize> {
+        self.regions
+            .picker
+            .iter()
+            .find(|(rect, _)| crate::layout::contains(*rect, col, row))
+            .map(|(_, index)| *index)
+    }
+
+    /// A click on a Load row moves the cursor; a click on the cursor row
+    /// runs it.
     #[cfg(any(feature = "js", feature = "luau"))]
     pub(crate) fn load_click(&mut self, col: u16, row: u16) -> AppAction {
-        let inner = Block::default()
-            .borders(Borders::ALL)
-            .inner(self.script_area);
-        if row < inner.y + 2 {
+        let Some(index) = self.picker_row_at(col, row) else {
             return AppAction::None;
-        }
-        let line = row - (inner.y + 2);
-        let entries = self.load_entries();
-        if usize::from(line) == self.script_load_sel && self.script_load_sel <= entries.len() {
-            self.script_load_sel = usize::from(line);
+        };
+        if index == self.load_list.cursor {
+            let entries = self.load_entries();
             return self.load_enter(&entries);
         }
-        if usize::from(line) <= entries.len() {
-            self.script_load_sel = usize::from(line);
-        }
-        let _ = col;
+        let rows = Self::load_rows(&self.load_entries());
+        self.load_list.put_on(&rows, index);
         AppAction::None
     }
 
+    /// A click on a catalog row moves the cursor; a click on the cursor
+    /// row runs it.
     #[cfg(feature = "js")]
     pub(crate) fn catalog_click(&mut self, col: u16, row: u16) -> AppAction {
-        let inner = Block::default()
-            .borders(Borders::ALL)
-            .inner(self.script_area);
-        if row < inner.y + 2 {
+        let Some(index) = self.picker_row_at(col, row) else {
+            return AppAction::None;
+        };
+        if self.catalog_importing() {
             return AppAction::None;
         }
-        let line = row - (inner.y + 2);
-        let entries = self.catalog_entries();
-        if usize::from(line) == self.catalog_sel && entries.get(self.catalog_sel).is_some() {
-            self.catalog_sel = usize::from(line);
+        if index == self.catalog_list.cursor {
             return self.catalog_on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
         }
-        if usize::from(line) < entries.len() {
-            self.catalog_sel = usize::from(line);
-        }
-        let _ = col;
+        let rows = Self::catalog_rows(&self.catalog_entries());
+        self.catalog_list.put_on(&rows, index);
         AppAction::None
+    }
+}
+
+/// Move a picker's cursor for a navigation key: Up/Down (or `k`/`j`), a page,
+/// the ends. Other keys do nothing.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn move_list(list: &mut ListCursor, rows: &[Row], code: KeyCode) {
+    match code {
+        KeyCode::Up | KeyCode::Char('k') => list.step(rows, -1, false),
+        KeyCode::Down | KeyCode::Char('j') => list.step(rows, 1, false),
+        KeyCode::PageUp => list.step(rows, -10, false),
+        KeyCode::PageDown => list.step(rows, 10, false),
+        KeyCode::Home => list.jump(rows, false),
+        KeyCode::End => list.jump(rows, true),
+        _ => {}
     }
 }

@@ -5,6 +5,27 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ## [Unreleased]
 
+### Terminal app
+
+- The Fleet pane has an action bar (`[+New N] [Login m] [Logout U] [Start T]
+  [Stop E] [World W] [More .]`), a `scope:` line that names the rows the bulk
+  buttons act on, a legend for its three marks, and `T` / `E` keys. The key
+  bar is built from each pane's key list, drops pairs from the right with one
+  `…` and always ends in `? help`; `N` (New profile) shows on it at 80 columns.
+  The form that opens by itself for an empty vault says so.
+- Script Browse, the catalog folder, Load file, the fleet-card picker and the
+  world picker share one list picker: `>` is the cursor and `✓` the pick,
+  moving the cursor changes nothing, every actionable row (`[Import
+  catalog…]` included) is reachable with Up/Down and Enter, and lists scroll
+  with the cursor. The catalog folder popup lists `[Use this folder]` first,
+  shows the import running (a second Enter does nothing), closes itself on
+  success and opens Browse on the first new card, and shows the reason when
+  the import fails.
+- The terminal app has colour themes (`amber` by default, `green`, `mono`),
+  chosen with the palette command *Theme* and saved as `tui_theme`, and a
+  saved `tui_simple_mode` layout choice (palette command *Simple layout*).
+  Both are the terminal app's own and do not change the panel.
+
 ## [0.3.1] — 2026-12-08 — Beta 3
 
 ### Saved data and startup

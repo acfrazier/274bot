@@ -257,3 +257,46 @@ fn pane_context_menu(app: &mut TuiApp, col: u16, row: u16) -> Option<ContextMenu
         at: (col, row),
     })
 }
+
+impl TuiApp {
+    /// The menu of the pane the keyboard points at ([`Command::PaneMenu`]):
+    /// every command of its group. The Fleet menu also holds the card
+    /// assignment and copy actions its action bar has no room for.
+    pub(crate) fn pane_menu(&self) -> ContextMenu {
+        let rects = self.regions.rects;
+        let (title, group, rect) = match self.key_focus {
+            Pane::Fleet => ("Fleet", Group::Fleet, rects.fleet),
+            Pane::Drawer => ("Log", Group::Logs, rects.drawer),
+            Pane::Detail => (self.screen.label(), screen_group(self.screen), rects.detail),
+        };
+        let fleet = self.key_focus == Pane::Fleet;
+        let items = Command::ALL
+            .iter()
+            .filter(|command| {
+                command.group() == group || (fleet && is_fleet_script_action(**command))
+            })
+            .map(|command| ContextItem::Run(*command))
+            .collect();
+        ContextMenu {
+            title: title.to_string(),
+            items,
+            cursor: 0,
+            at: (rect.x + 1, rect.y + 1),
+        }
+    }
+}
+
+/// The fleet actions that live in the Script group but act on the fleet.
+fn is_fleet_script_action(command: Command) -> bool {
+    use frontend_core::FleetAction;
+    matches!(
+        command,
+        Command::Fleet(
+            FleetAction::Start
+                | FleetAction::Stop
+                | FleetAction::Assign
+                | FleetAction::AssignRestart
+                | FleetAction::CopySettings
+        )
+    )
+}

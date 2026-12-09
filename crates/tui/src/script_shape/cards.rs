@@ -162,6 +162,16 @@ pub fn categories_present(cards: &[BrowseCard]) -> Vec<String> {
     out
 }
 
+/// A Browse cursor stop: every row that can act. Headings are never stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrowseStop {
+    /// `[Import catalog…]`, listed while the catalog import is deferred.
+    #[cfg(feature = "js")]
+    Import,
+    /// The card at this index of the Browse cards.
+    Card(usize),
+}
+
 /// One logical line in the Browse list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BrowseLine {
@@ -249,11 +259,35 @@ fn card_style(_card: &BrowseCard) -> Style {
     Style::default()
 }
 
-fn card_title_line(card: &BrowseCard, selected: bool, style: Style) -> Line<'static> {
-    let mark = if selected { "> " } else { "  " };
+/// The cursor and pick marks that start a Browse row: `>` where the cursor
+/// is, `✓` on the current pick.
+pub const MARKS_CELLS: usize = 4;
+
+/// How a Browse row stands: under the cursor, and/or the current pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RowState {
+    pub cursor: bool,
+    pub picked: bool,
+}
+
+pub(super) fn row_marks(state: RowState) -> String {
+    format!(
+        "{}{}",
+        if state.cursor { "> " } else { "  " },
+        if state.picked { "✓ " } else { "  " }
+    )
+}
+
+fn card_title_line(card: &BrowseCard, state: RowState, style: Style) -> Line<'static> {
+    let style = if state.cursor {
+        style.add_modifier(ratatui::style::Modifier::REVERSED)
+    } else {
+        style
+    };
     Line::from(Span::styled(
         format!(
-            "{mark}{}  [{}] [{}]",
+            "{}{}  [{}] [{}]",
+            row_marks(state),
             card.name,
             kind_badge(card.kind),
             source_badge(card.source)
@@ -325,23 +359,24 @@ fn push_selection_lines(
 
 /// Logical rows for one card: its title line, then the description,
 /// category, tags and status. A card that shares its display name with
-/// another shows its provenance, so the pair can be told apart; the
-/// selected card shows every detail row (source, path, version, author, API
-/// family, declared capabilities). Rows are not wrapped here; see
+/// another shows its provenance, so the pair can be told apart; the card
+/// under the cursor shows every detail row (source, path, version, author,
+/// API family, declared capabilities). Rows are not wrapped here; see
 /// [`card_rows`].
-pub fn card_detail_lines(card: &BrowseCard, selected: bool) -> Vec<Line<'static>> {
+pub fn card_detail_lines(card: &BrowseCard, state: RowState) -> Vec<Line<'static>> {
     let style = card_style(card);
-    let mut out = vec![card_title_line(card, selected, style)];
+    let mut out = vec![card_title_line(card, state, style)];
     push_body_lines(card, &mut out, style);
     #[cfg(feature = "js")]
     push_status_line(card, &mut out);
-    push_selection_lines(card, selected, &mut out, style);
+    push_selection_lines(card, state.cursor, &mut out, style);
     out
 }
 
 /// One detail row wrapped to `width` cells: a row that fits stays as it
-/// is, a long one wraps under its mark or indent.
-fn wrapped_row(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+/// is, a long one wraps under its marks or indent. `title` is the card's
+/// first row, which starts with the cursor and pick marks.
+fn wrapped_row(line: Line<'static>, width: usize, title: bool) -> Vec<Line<'static>> {
     let text: String = line
         .spans
         .iter()
@@ -355,11 +390,15 @@ fn wrapped_row(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
         .first()
         .map(|span| span.style)
         .unwrap_or_default();
-    let marked = text.starts_with("> ");
-    let body = text.strip_prefix("> ").unwrap_or(&text).trim_start();
-    let indent = " ".repeat(text.len() - text.trim_start().len());
-    let first = if marked { "> " } else { indent.as_str() };
-    wrap_cells(body, first, "    ", width)
+    let (first, body) = if title {
+        let marks: String = text.chars().take(MARKS_CELLS).collect();
+        let body = text[marks.len()..].to_owned();
+        (marks, body)
+    } else {
+        let indent = " ".repeat(text.len() - text.trim_start().len());
+        (indent, text.trim_start().to_owned())
+    };
+    wrap_cells(&body, &first, "    ", width)
         .into_iter()
         .map(|row| Line::from(Span::styled(row, style)))
         .collect()
@@ -369,11 +408,11 @@ fn wrapped_row(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
 /// as wide as the pane and the row count is exact: the paint, the click
 /// map and the scroll bounds agree. A long description, tag list or path
 /// wraps under a four-cell indent; nothing is cut.
-pub fn card_rows(card: &BrowseCard, selected: bool, width: u16) -> Vec<Line<'static>> {
+pub fn card_rows(card: &BrowseCard, state: RowState, width: u16) -> Vec<Line<'static>> {
     let width = usize::from(width);
     let mut rows = Vec::new();
-    for line in card_detail_lines(card, selected) {
-        rows.extend(wrapped_row(line, width));
+    for (index, line) in card_detail_lines(card, state).into_iter().enumerate() {
+        rows.extend(wrapped_row(line, width, index == 0));
     }
     rows
 }

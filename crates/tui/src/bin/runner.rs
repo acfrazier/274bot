@@ -41,9 +41,10 @@ fn interactive_landing(session: &mut TuiSession, args: &Args) -> Result<TuiApp, 
     app.names = session.names.clone();
     app.focused = focused_position(&session.names, focus.as_deref());
     if session.names.is_empty() {
-        app.open_modal(Modal::NewProfile(
-            crate::new_profile::NewProfileView::default(),
-        ));
+        app.open_modal(Modal::NewProfile(crate::new_profile::NewProfileView {
+            first_run: true,
+            ..Default::default()
+        }));
         session.open_new_profile(&mut app);
     }
     Ok(app)
@@ -58,8 +59,8 @@ fn unknown_profile_error(name: &str) -> String {
     format!(
         "no profile named {name} in the vault: --user only selects existing \
          profiles and creates none (start tui-play without --user and add \
-         it with New profile: press N in the Fleet pane, then type its \
-         username and password)"
+         it with New profile: press N or click [+New N] in the Fleet pane, \
+         then type its username and password)"
     )
 }
 

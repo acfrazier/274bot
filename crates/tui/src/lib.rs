@@ -26,6 +26,7 @@ pub mod fleet_card;
 mod frame_watch;
 pub mod help;
 pub mod input;
+pub mod keybar;
 pub mod layout;
 pub mod loadouts;
 pub mod log_pane;
@@ -33,6 +34,7 @@ pub mod map;
 pub mod new_profile;
 pub mod overlay;
 pub mod palette;
+pub mod picker;
 #[cfg(feature = "js")]
 pub mod profile_import;
 #[cfg(feature = "js")]
@@ -45,6 +47,7 @@ pub mod shell;
 pub mod status;
 pub(crate) mod stderr_capture;
 pub(crate) mod text;
+pub mod theme;
 pub mod vector;
 pub mod world_picker;
 

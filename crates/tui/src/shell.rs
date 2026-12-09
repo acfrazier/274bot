@@ -20,8 +20,10 @@ use crate::text::put;
 
 mod header;
 mod panes;
+#[cfg(test)]
+mod tests;
 
-const OVERVIEW_BUTTONS: [Command; 8] = [
+const OVERVIEW_BUTTONS: [Command; 9] = [
     Command::Login,
     Command::Logout,
     Command::Remove,
@@ -30,17 +32,26 @@ const OVERVIEW_BUTTONS: [Command; 8] = [
     Command::ManualWalk,
     Command::DismissNotice,
     Command::SkipTutorial,
+    Command::PaneMenu,
 ];
-const FLEET_BUTTONS: [Command; 2] = [
+/// The Fleet action bar, in priority order: the last (`[More .]`) is always
+/// kept; what does not fit ahead of it is left to its menu and the keybar.
+const FLEET_BUTTONS: [Command; 7] = [
+    Command::NewProfile,
     Command::Fleet(frontend_core::FleetAction::Login),
     Command::Fleet(frontend_core::FleetAction::Logout),
+    Command::Fleet(frontend_core::FleetAction::Start),
+    Command::Fleet(frontend_core::FleetAction::Stop),
+    Command::PickWorld,
+    Command::PaneMenu,
 ];
-const MAP_BUTTONS: [Command; 5] = [
+const MAP_BUTTONS: [Command; 6] = [
     Command::MapWalk,
     Command::MapTeleport,
     Command::MapGroup,
     Command::MapSearch,
     Command::MapWilderness,
+    Command::PaneMenu,
 ];
 
 fn dim() -> Style {
@@ -165,7 +176,7 @@ impl TuiApp {
             self.draw_side(frame, rects.side);
         }
         self.draw_drawer(frame.buffer_mut(), rects.drawer, class);
-        self.draw_footer(frame.buffer_mut(), rects.footer);
+        self.draw_keybar(frame.buffer_mut(), rects.footer);
     }
 
     fn draw_settings_pane(&mut self, frame: &mut Frame<'_>, area: Rect) {
@@ -253,43 +264,6 @@ impl TuiApp {
             });
         }
         line
-    }
-
-    fn draw_footer(&mut self, buf: &mut Buffer, area: Rect) {
-        if area.height == 0 {
-            return;
-        }
-        let right = area.x + area.width;
-        let mut x = area.x;
-        let scope = format!("KEYS {} ▸ ", self.key_scope());
-        put(
-            buf,
-            &mut x,
-            area.y,
-            right,
-            &scope,
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        );
-        let mouse = if self.mouse_capture { "on" } else { "off" };
-        let tail = if area.width >= 100 {
-            format!(" │ Tab pane · ^P cmd · ? help · mouse {mouse}")
-        } else {
-            format!(" │ ? help · mouse {mouse}")
-        };
-        let tail_w = tail.chars().count() as u16;
-        let hints_right = right.saturating_sub(tail_w).max(x);
-        put(
-            buf,
-            &mut x,
-            area.y,
-            hints_right,
-            self.key_hints(),
-            Style::default(),
-        );
-        let mut tx = hints_right.max(x);
-        put(buf, &mut tx, area.y, right, &tail, dim());
     }
 
     /// Map buttons over the map info rows (the second, explicit step after

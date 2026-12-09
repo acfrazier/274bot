@@ -93,6 +93,7 @@ impl TuiSession {
             shown_result: None,
             copied_capacity: None,
             persist_ui: true,
+            look_writes: Vec::new(),
             shown_order_failure: None,
             shown_wait: None,
             session_file_shown: SessionFileShown::default(),

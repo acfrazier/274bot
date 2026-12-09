@@ -58,9 +58,18 @@ const FLEET_NAV: &[(&str, &str)] = &[
         "filter: name, wN or world:N, state (ready, queued, error…)",
     ),
     (
+        "N",
+        "New profile: add an account to the vault (the [+New N] button)",
+    ),
+    (
         "m U",
         "log in / log out the marked rows, else the loaded shown rows; asks first when nothing is marked",
     ),
+    (
+        "T E",
+        "start / stop the script of the marked rows, else the loaded shown rows",
+    ),
+    (".", "the pane's menu: every command the bar had no room for"),
     (
         "Alt-Up Alt-Down",
         "move the cursor's profile up / down the saved Load order (Load order only)",
@@ -93,14 +102,17 @@ const MAP_NAV: &[(&str, &str)] = &[
 
 #[cfg(feature = "js")]
 const SCRIPT_NAV: &[(&str, &str)] = &[
-    ("Up Down j k", "move the Browse / Load / catalog list"),
+    (
+        "Up Down j k",
+        "move the cursor (>) of the Browse / Load / catalog list; the pick (✓) does not change",
+    ),
     (
         "Enter",
-        "close Browse (the pick stays) or open the highlighted entry",
+        "run the cursor row: pick a card, open a folder, [Import catalog…], [Use this folder]",
     ),
     (
         "Esc",
-        "close Browse / Load; the catalog prompt means Not now",
+        "close Browse / Load (the pick stays); the catalog prompt means Not now, or hides the running import",
     ),
     (
         "other keys",
@@ -110,8 +122,9 @@ const SCRIPT_NAV: &[(&str, &str)] = &[
 
 #[cfg(not(feature = "js"))]
 const SCRIPT_NAV: &[(&str, &str)] = &[
-    ("Up Down j k", "move the Browse list"),
-    ("Enter / Esc", "close Browse; the pick stays"),
+    ("Up Down j k", "move the cursor (>) of the Browse list"),
+    ("Enter", "pick the cursor card and close Browse"),
+    ("Esc", "close Browse; the pick stays"),
     ("other keys", "ignored while Browse is open"),
 ];
 

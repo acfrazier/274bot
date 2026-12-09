@@ -12,6 +12,8 @@ use frontend_core::scripts::QuesterStartZoneScope;
 use frontend_core::views::{script_status_label, script_status_reason, script_status_rows};
 
 use super::cards::{card_rows, BrowseLine};
+#[cfg(feature = "js")]
+use super::cards::{BrowseStop, RowState};
 use super::keys::{failures_label, push_button};
 use super::{wrapped_line_count, ScriptPane};
 
@@ -137,29 +139,112 @@ impl<'a> ScriptPane<'a> {
         }
     }
 
-    /// The pane's content: the prefix lines, then the start-zone rows or
-    /// the Browse picker rows.
+    /// The pane's content: the prefix lines, then the start-zone rows. (An
+    /// open Browse draws its list apart, [`Self::browse_list_lines`], so it
+    /// can scroll under the prefix.)
     pub(super) fn content_lines(&self, width: u16) -> Vec<Line<'a>> {
         let mut lines = self.prefix_lines(width);
         if self.start_zone_disclosure_shown() {
             lines.extend(self.start_zone_lines());
-        } else if self.browse_open {
-            self.push_browse_lines(&mut lines, width);
         }
         lines
     }
 
-    fn push_browse_lines(&self, lines: &mut Vec<Line<'a>>, width: u16) {
+    /// Rows the prefix takes above an open Browse list.
+    pub(super) fn browse_prefix_height(&self, inner: Rect) -> u16 {
+        let lines = self.prefix_lines(inner.width);
+        wrapped_line_count(&lines, inner.width).min(usize::from(inner.height)) as u16
+    }
+
+    /// The Browse list's rows, each card wrapped to `width`.
+    pub(super) fn browse_list_lines(&self, width: u16) -> Vec<Line<'a>> {
+        let mut lines = Vec::new();
         for line in self.browse_lines() {
-            self.push_browse_line(lines, line, width);
+            self.push_browse_line(&mut lines, line, width);
         }
+        lines
+    }
+
+    /// The first list row to draw so the cursor card (with its heading
+    /// above it) stays inside `list_h` rows, starting from the current
+    /// offset.
+    pub fn browse_scroll_for(&self, area: Rect) -> u16 {
+        let inner = Block::default().borders(Borders::ALL).inner(area);
+        let list_h = inner
+            .height
+            .saturating_sub(self.browse_prefix_height(inner));
+        let (start, end, total) = self.browse_cursor_block(inner.width);
+        let list_h = usize::from(list_h);
+        let mut scroll = usize::from(self.browse_scroll);
+        if list_h == 0 {
+            return 0;
+        }
+        if start < scroll {
+            scroll = start;
+        } else if end > scroll + list_h {
+            scroll = (end - list_h).min(start);
+        }
+        scroll.min(total.saturating_sub(list_h)) as u16
+    }
+
+    /// The cursor stop's first row, one past its last row and the list's
+    /// row count. A card's heading above it counts as part of its block
+    /// when the card is the first of its category.
+    fn browse_cursor_block(&self, width: u16) -> (usize, usize, usize) {
+        let mut y = 0usize;
+        let mut block = (0, 0);
+        let mut heading_at = None;
+        for line in self.browse_lines() {
+            let rows = match &line {
+                #[cfg(feature = "js")]
+                BrowseLine::ImportCatalog => {
+                    if self.browse_cursor == Some(BrowseStop::Import) {
+                        block = (y, y + 1);
+                    }
+                    1
+                }
+                BrowseLine::Category(_) => {
+                    heading_at = Some(y);
+                    1
+                }
+                BrowseLine::Empty | BrowseLine::NoMatch => 1,
+                BrowseLine::Card(idx) => {
+                    let Some(card) = self.cards.get(*idx) else {
+                        continue;
+                    };
+                    let rows = card_rows(card, self.row_state(*idx, card), width).len();
+                    if self.card_cursor(*idx) {
+                        block = (heading_at.take().unwrap_or(y), y + rows);
+                    }
+                    heading_at = None;
+                    rows
+                }
+            };
+            y += rows;
+        }
+        (block.0, block.1, y)
     }
 
     fn push_browse_line(&self, lines: &mut Vec<Line<'a>>, line: BrowseLine, width: u16) {
         match line {
             #[cfg(feature = "js")]
             BrowseLine::ImportCatalog => {
-                lines.push(Line::from("[Import catalog…]"));
+                let cursor = self.browse_cursor == Some(BrowseStop::Import);
+                let style = if cursor {
+                    Style::default().add_modifier(ratatui::style::Modifier::REVERSED)
+                } else {
+                    Style::default()
+                };
+                lines.push(Line::styled(
+                    format!(
+                        "{}[Import catalog…]",
+                        super::cards::row_marks(RowState {
+                            cursor,
+                            picked: false
+                        })
+                    ),
+                    style,
+                ));
             }
             #[cfg(feature = "js")]
             BrowseLine::Empty => {
@@ -178,9 +263,8 @@ impl<'a> ScriptPane<'a> {
                 lines.push(Line::from(format!("— {cat} —")));
             }
             BrowseLine::Card(idx) => {
-                let selected = self.cards.get(idx).is_some_and(|c| self.card_selected(c));
                 if let Some(card) = self.cards.get(idx) {
-                    lines.extend(card_rows(card, selected, width));
+                    lines.extend(card_rows(card, self.row_state(idx, card), width));
                 }
             }
         }

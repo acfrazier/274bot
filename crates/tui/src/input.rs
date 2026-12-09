@@ -72,6 +72,7 @@ fn text_chord(key: &KeyEvent) -> Option<Command> {
     match key.code {
         KeyCode::Char('?') => Some(Command::Help),
         KeyCode::Char(':') => Some(Command::Palette),
+        KeyCode::Char('.') => Some(Command::PaneMenu),
         KeyCode::Char('q') => Some(Command::Quit),
         _ => None,
     }

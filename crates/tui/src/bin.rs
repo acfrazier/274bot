@@ -61,6 +61,13 @@ pub use crate::script_shape::rs2b0t_root_has_index;
 pub use crate::script_shape::{card_selection, categories_present, BrowseCard};
 pub use crate::servers::ServersIntent;
 
+/// Which member of the TUI's look a pending save writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LookKind {
+    Theme,
+    SimpleMode,
+}
+
 mod action_dispatch;
 mod args;
 mod duel_arena;
@@ -232,6 +239,9 @@ pub struct TuiSession {
     /// text, so a result is copied there only when it changed.
     shown_result: Option<(Option<api::identity::RequestId>, String)>,
     persist_ui: bool,
+    /// Saves of the TUI's look (theme, simple layout) the process writer
+    /// has accepted and not yet settled.
+    look_writes: Vec<(LookKind, frontend_core::prefs::Update)>,
     /// The Load-order failure last put on the message line.
     shown_order_failure: Option<String>,
     /// The preference wait cause last put on the message line (a reader

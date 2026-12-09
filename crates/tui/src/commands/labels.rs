@@ -14,6 +14,7 @@ const STATIC_LABELS: &[(Command, &str)] = &[
     (Command::Palette, "Command palette"),
     (Command::Quit, "Quit"),
     (Command::ShowFleet, "Fleet"),
+    (Command::PaneMenu, "More commands of this pane…"),
     (Command::FocusNext, "Next pane"),
     (Command::FocusPrev, "Previous pane"),
     (Command::SelectNextBot, "Select next bot"),
@@ -59,8 +60,13 @@ const STATIC_LABELS: &[(Command, &str)] = &[
 /// The short button labels (the visible `[Label k]` buttons); every other
 /// command's button falls back to its palette label.
 const SHORT_BUTTONS: &[(Command, &str)] = &[
-    (Command::Fleet(FleetAction::Login), "Load+login"),
-    (Command::Fleet(FleetAction::Logout), "Log out"),
+    (Command::Fleet(FleetAction::Login), "Login"),
+    (Command::Fleet(FleetAction::Logout), "Logout"),
+    (Command::Fleet(FleetAction::Start), "Start"),
+    (Command::Fleet(FleetAction::Stop), "Stop"),
+    (Command::NewProfile, "+New"),
+    (Command::PickWorld, "World"),
+    (Command::PaneMenu, "More"),
     (Command::Remove, "Remove"),
     (Command::ManualWalk, "Manual walk"),
     (Command::DismissNotice, "Got it"),
@@ -137,6 +143,11 @@ impl Command {
 /// state and the reload confirmation.
 fn state_label(command: Command, app: &TuiApp) -> Option<&'static str> {
     match command {
+        Command::CycleTheme => Some(theme_label(app.look.theme)),
+        Command::ToggleSimpleMode if app.look.simple_mode => {
+            Some("Simple layout: on (switch to the full layout)")
+        }
+        Command::ToggleSimpleMode => Some("Simple layout: off (switch to the simple layout)"),
         Command::ToggleMouse if app.mouse_capture => Some("Mouse capture off (terminal copy)"),
         Command::ToggleMouse => Some("Mouse capture on"),
         Command::ScriptPause if app.script_state == ScriptRunState::Paused => Some("Resume script"),
@@ -146,6 +157,16 @@ fn state_label(command: Command, app: &TuiApp) -> Option<&'static str> {
         #[cfg(feature = "js")]
         Command::ScriptReload => Some("Reload script"),
         _ => None,
+    }
+}
+
+/// The theme command's label: the theme in use and the one it shows next.
+fn theme_label(theme: frontend_core::ThemePreset) -> &'static str {
+    use frontend_core::ThemePreset;
+    match theme {
+        ThemePreset::Amber => "Theme: amber (next: green)",
+        ThemePreset::Green => "Theme: green (next: mono)",
+        ThemePreset::Mono => "Theme: mono (next: amber)",
     }
 }
 
@@ -215,6 +236,7 @@ fn fleet_scope_text(command: Command, app: &TuiApp) -> Option<String> {
         }
         Command::Fleet(_) => Some(fleet_scope(app)),
         Command::PickFleetCard => Some("fleet card".into()),
+        Command::CycleTheme | Command::ToggleSimpleMode => Some("TUI look".into()),
         Command::CycleFleetSort => Some("fleet order".into()),
         Command::PickWorld => Some(app.cursor_profile().map_or_else(
             || "no row under the cursor".to_string(),

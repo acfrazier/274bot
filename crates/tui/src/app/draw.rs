@@ -8,8 +8,6 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::Frame;
 
-#[cfg(any(feature = "js", feature = "luau"))]
-use frontend_core::scripts::paths::LoadBrowseEntry;
 use frontend_core::scripts::{LoadoutForm, Loadouts};
 use frontend_core::walk_map::{walk_towns_unavailable, WALK_TOWNS_TITLE};
 
@@ -186,22 +184,12 @@ impl TuiApp {
             draw_script_catalog(self, frame, area);
             return;
         }
-        let reason = {
-            let native = self
-                .focused_detail()
-                .and_then(|detail| detail.native_status());
-            self.script_pane()
-                .with_native_status(native)
-                .reason_hit(area)
-        };
+        let reason = self.script_pane().reason_hit(area);
         self.regions.reasons.extend(reason);
-        let native = self
-            .focused_detail()
-            .and_then(|detail| detail.native_status());
-        let pane = self
-            .script_pane()
-            .with_native_status(native)
-            .with_walk_risk(self.focused_detail().and_then(|detail| detail.walk_risk()));
+        if self.script_browse_open {
+            self.browse_scroll = self.script_pane().browse_scroll_for(area);
+        }
+        let pane = self.script_pane();
         frame.render_widget(pane, area);
     }
 }
@@ -574,29 +562,26 @@ fn draw_script_failures(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
-fn draw_script_load(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
+fn draw_script_load(app: &mut TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title("load script");
     let inner = block.inner(area);
     block.render(area, frame.buffer_mut());
     let luau_enabled = cfg!(feature = "luau") && app.luau_setting.enabled();
-    let mut lines = vec![
+    let header = Rect::new(inner.x, inner.y, inner.width, inner.height.min(2));
+    Paragraph::new(vec![
         Line::from(load_help(luau_enabled)),
         Line::from(app.script_load_dir.to_string_lossy().to_string()),
-    ];
-    let entries = app.load_entries();
-    for i in 0..=entries.len() {
-        let mark = if i == app.script_load_sel { "> " } else { "  " };
-        let label = match entries.get(i) {
-            Some(LoadBrowseEntry::Up) => "[Up]".into(),
-            Some(LoadBrowseEntry::Subdir(name)) => format!("{name}/"),
-            Some(LoadBrowseEntry::File(name)) => name.clone(),
-            None => "[Cancel]".into(),
-        };
-        lines.push(Line::from(format!("{mark}{label}")));
-    }
-    Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .render(inner, frame.buffer_mut());
+    ])
+    .render(header, frame.buffer_mut());
+    let rows = TuiApp::load_rows(&app.load_entries());
+    let list = Rect::new(
+        inner.x,
+        inner.y + header.height,
+        inner.width,
+        inner.height - header.height,
+    );
+    app.load_list
+        .draw(&rows, list, frame.buffer_mut(), &mut app.regions.picker);
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -609,33 +594,103 @@ fn load_help(luau_enabled: bool) -> &'static str {
     }
 }
 
+/// The catalog popup's status rows under the folder line: the import
+/// running, why the last one failed, or whether the index is here.
 #[cfg(feature = "js")]
-fn draw_script_catalog(app: &TuiApp, frame: &mut Frame<'_>, area: Rect) {
+fn catalog_status_rows(app: &TuiApp, width: usize) -> Vec<String> {
+    use super::types::CatalogImport;
+    match &app.catalog_import {
+        CatalogImport::Importing(root) => {
+            let known = &app.catalog_known;
+            let new = app
+                .script_cards
+                .iter()
+                .filter(|card| !known.contains(card.identity()))
+                .count();
+            vec![
+                format!("Importing rs2b0t catalog from {}", root.display()),
+                format!("{new} new cards so far · Esc hides this, the import continues"),
+            ]
+        }
+        CatalogImport::Choosing => {
+            if let Some(reason) = &app.catalog_error {
+                let mut rows =
+                    crate::text::wrap_cells(&format!("Import failed: {reason}"), "", "  ", width);
+                rows.truncate(3);
+                return rows;
+            }
+            vec![if rs2b0t_root_has_index(&app.rs2b0t_catalog_dir) {
+                "catalog index found".to_owned()
+            } else {
+                "no src/bot/scripts/index.ts here".to_owned()
+            }]
+        }
+    }
+}
+
+/// What the catalog row under the cursor does.
+#[cfg(feature = "js")]
+fn catalog_row_note(app: &TuiApp, entry: Option<&CatalogEntry>) -> String {
+    match entry {
+        Some(CatalogEntry::UseFolder) => "Import the catalog from this folder.".to_owned(),
+        Some(CatalogEntry::Up) => match app.rs2b0t_catalog_dir.parent() {
+            Some(parent) => format!("Go up to {}", parent.display()),
+            None => "This is the top folder.".to_owned(),
+        },
+        Some(CatalogEntry::Subdir(name)) => {
+            format!("Open {}", app.rs2b0t_catalog_dir.join(name).display())
+        }
+        Some(CatalogEntry::NotNow) => {
+            "Skip the catalog; Browse offers [Import catalog…] later.".to_owned()
+        }
+        None => String::new(),
+    }
+}
+
+#[cfg(feature = "js")]
+fn draw_script_catalog(app: &mut TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let block = Block::default()
         .borders(Borders::ALL)
         .title("import rs2b0t catalog");
     let inner = block.inner(area);
     block.render(area, frame.buffer_mut());
-    let mut lines = vec![
-        Line::from("Choose clone root (src/bot/scripts/index.ts):"),
-        Line::from(app.rs2b0t_catalog_dir.to_string_lossy().to_string()),
+    let mut header = vec![
+        "Choose clone root (src/bot/scripts/index.ts):".to_owned(),
+        app.rs2b0t_catalog_dir.to_string_lossy().to_string(),
     ];
-    if rs2b0t_root_has_index(&app.rs2b0t_catalog_dir) {
-        lines.push(Line::from("catalog index found"));
-    } else {
-        lines.push(Line::from("no src/bot/scripts/index.ts here"));
+    header.extend(catalog_status_rows(app, usize::from(inner.width)));
+    let header_h = (header.len() as u16).min(inner.height);
+    Paragraph::new(header.into_iter().map(Line::from).collect::<Vec<_>>()).render(
+        Rect::new(inner.x, inner.y, inner.width, header_h),
+        frame.buffer_mut(),
+    );
+    if app.catalog_importing() || inner.height <= header_h + 1 {
+        return;
     }
-    for (i, entry) in app.catalog_entries().iter().enumerate() {
-        let mark = if i == app.catalog_sel { "> " } else { "  " };
-        let label = match entry {
-            CatalogEntry::Up => "[Up]".into(),
-            CatalogEntry::Subdir(name) => format!("{name}/"),
-            CatalogEntry::UseFolder => "[Use this folder]".into(),
-            CatalogEntry::NotNow => "[Not now]".into(),
-        };
-        lines.push(Line::from(format!("{mark}{label}")));
-    }
-    Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .render(inner, frame.buffer_mut());
+    let entries = app.catalog_entries();
+    let rows = TuiApp::catalog_rows(&entries);
+    let list = Rect::new(
+        inner.x,
+        inner.y + header_h,
+        inner.width,
+        inner.height - header_h - 1,
+    );
+    app.catalog_list
+        .draw(&rows, list, frame.buffer_mut(), &mut app.regions.picker);
+    let note = catalog_row_note(app, entries.get(app.catalog_list.cursor));
+    draw_picker_note(frame.buffer_mut(), inner, &note);
+}
+
+#[cfg(feature = "js")]
+/// The dim line on the last row of a picker popup that says what the
+/// cursor row does.
+fn draw_picker_note(buf: &mut ratatui::buffer::Buffer, inner: Rect, note: &str) {
+    let dim = Style::default().add_modifier(ratatui::style::Modifier::DIM);
+    buf.set_stringn(
+        inner.x,
+        inner.y + inner.height - 1,
+        note,
+        usize::from(inner.width),
+        dim,
+    );
 }

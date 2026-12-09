@@ -27,6 +27,7 @@ impl TuiSession {
             self.persist_map_bake(app);
             app.map_bake_dirty = false;
         }
+        self.persist_look(app);
     }
 
     fn pump_startup(&mut self, app: &mut TuiApp) {
@@ -259,6 +260,7 @@ impl TuiSession {
         #[cfg(feature = "js")]
         {
             app.catalog_import_deferred = self.scripts.catalog_import_deferred().unwrap_or(false);
+            app.open_browse_after_import();
         }
     }
 

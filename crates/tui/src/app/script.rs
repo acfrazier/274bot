@@ -7,7 +7,7 @@ use frontend_core::OperatorCommand;
 
 use crate::commands::{script_command, Command, Unavailable};
 use crate::script_params::{ParamsCommit, ParamsKey, ParamsPane, ParamsState};
-use crate::script_shape::{card_selection, ScriptClick, ScriptPane};
+use crate::script_shape::{card_selection, BrowseLine, BrowseStop, ScriptClick, ScriptPane};
 
 use super::types::{AppAction, Refusal, TuiApp, ZoneScroll};
 
@@ -72,8 +72,9 @@ impl TuiApp {
         };
     }
 
-    /// Move the Browse selection `step` cards through the list (wrapping).
-    fn move_script_sel(&mut self, step: i32) {
+    /// The Browse cursor stops in list order: `[Import catalog…]` while the
+    /// import is deferred, then every card the filter keeps.
+    pub(crate) fn browse_stops(&self) -> Vec<BrowseStop> {
         let lines = {
             #[cfg(feature = "js")]
             {
@@ -88,37 +89,94 @@ impl TuiApp {
                 crate::script_shape::browse_lines(&self.script_cards, &self.script_category_order)
             }
         };
-        let card_indices: Vec<usize> = lines
+        lines
             .into_iter()
             .filter_map(|line| match line {
-                crate::script_shape::BrowseLine::Card(index)
-                    if self.script_cards[index].filter_match =>
-                {
-                    Some(index)
+                #[cfg(feature = "js")]
+                BrowseLine::ImportCatalog => Some(BrowseStop::Import),
+                BrowseLine::Card(index) if self.script_cards[index].filter_match => {
+                    Some(BrowseStop::Card(index))
                 }
                 _ => None,
             })
-            .collect();
-        if card_indices.is_empty() {
+            .collect()
+    }
+
+    /// Whether `stop` is the card the pick names.
+    fn stop_is_pick(&self, stop: BrowseStop) -> bool {
+        match (stop, self.script_sel.as_ref()) {
+            (BrowseStop::Card(index), Some(sel)) => {
+                card_selection(&self.script_cards[index]).as_ref() == Some(sel)
+            }
+            _ => false,
+        }
+    }
+
+    /// Where the cursor starts when Browse opens: on the picked card, else
+    /// on the first stop.
+    pub(crate) fn browse_start_cursor(&self) -> Option<BrowseStop> {
+        let stops = self.browse_stops();
+        let picked = stops.iter().copied().find(|stop| self.stop_is_pick(*stop));
+        picked.or_else(|| stops.first().copied())
+    }
+
+    /// The Browse cursor, or the first stop when it is on a card the
+    /// filter now hides.
+    pub(crate) fn browse_cursor_stop(&self) -> Option<BrowseStop> {
+        let stops = self.browse_stops();
+        self.browse_cursor
+            .filter(|cursor| stops.contains(cursor))
+            .or_else(|| stops.first().copied())
+    }
+
+    /// Move the Browse cursor `step` stops (the ends meet, so every row,
+    /// `[Import catalog…]` included, is reachable with Up or Down). The pick
+    /// does not change.
+    fn move_browse_cursor(&mut self, step: isize) {
+        let stops = self.browse_stops();
+        if stops.is_empty() {
             return;
         }
-        let mut pos = 0;
-        if let Some(sel) = self.script_sel.as_ref() {
-            let card_idx = self
-                .script_cards
-                .iter()
-                .position(|card| card_selection(card).as_ref() == Some(sel));
-            if let Some(card_idx) = card_idx {
-                pos = card_indices
-                    .iter()
-                    .position(|&i| i == card_idx)
-                    .unwrap_or(0);
+        let cursor = self.browse_cursor_stop();
+        let at = stops
+            .iter()
+            .position(|stop| Some(*stop) == cursor)
+            .unwrap_or(0);
+        let next = (at as isize + step).rem_euclid(stops.len() as isize) as usize;
+        self.browse_cursor = Some(stops[next]);
+    }
+
+    /// Put the Browse cursor on the first or the last stop.
+    fn jump_browse_cursor(&mut self, last: bool) {
+        let stops = self.browse_stops();
+        self.browse_cursor = if last { stops.last() } else { stops.first() }.copied();
+    }
+
+    /// Enter on the Browse cursor row: pick the card and close, or run
+    /// `[Import catalog…]`.
+    fn browse_run_cursor(&mut self) -> AppAction {
+        match self.browse_cursor_stop() {
+            Some(BrowseStop::Card(index)) => {
+                self.pick_script_card(index);
+                AppAction::None
+            }
+            #[cfg(feature = "js")]
+            Some(BrowseStop::Import) => self.run_command(Command::ImportCatalog),
+            None => {
+                self.script_browse_open = false;
+                AppAction::None
             }
         }
-        let next = (pos as i32 + step).rem_euclid(card_indices.len() as i32) as usize;
-        let card = &self.script_cards[card_indices[next]];
-        self.script_sel = card_selection(card);
-        self.browse_changed = true;
+    }
+
+    /// A click on a Browse row: the first click moves the cursor there, a
+    /// click on the cursor row runs it.
+    fn browse_click_stop(&mut self, stop: BrowseStop) -> AppAction {
+        if self.browse_cursor_stop() == Some(stop) {
+            return self.browse_run_cursor();
+        }
+        self.browse_cursor = Some(stop);
+        AppAction::None
     }
 
     /// Whether the script popup is open.
@@ -163,10 +221,10 @@ impl TuiApp {
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
         if self.browse_filter_editing {
             self.browse_filter_key(key, text);
+            Some(AppAction::None)
         } else {
-            self.browse_nav_key(key, text);
+            Some(self.browse_nav_key(key, text))
         }
-        Some(AppAction::None)
     }
 
     fn browse_filter_key(&mut self, key: KeyEvent, text: bool) {
@@ -184,16 +242,33 @@ impl TuiApp {
         }
     }
 
-    fn browse_nav_key(&mut self, key: KeyEvent, text: bool) {
+    /// A cursor-moving key of the open Browse; `false` for any other key.
+    fn browse_move_key(&mut self, key: KeyEvent, text: bool) -> bool {
         match key.code {
-            KeyCode::Up => self.move_script_sel(-1),
-            KeyCode::Char('k') if text => self.move_script_sel(-1),
-            KeyCode::Down => self.move_script_sel(1),
-            KeyCode::Char('j') if text => self.move_script_sel(1),
+            KeyCode::Up => self.move_browse_cursor(-1),
+            KeyCode::Char('k') if text => self.move_browse_cursor(-1),
+            KeyCode::Down => self.move_browse_cursor(1),
+            KeyCode::Char('j') if text => self.move_browse_cursor(1),
+            KeyCode::PageUp => self.move_browse_cursor(-5),
+            KeyCode::PageDown => self.move_browse_cursor(5),
+            KeyCode::Home => self.jump_browse_cursor(false),
+            KeyCode::End => self.jump_browse_cursor(true),
+            _ => return false,
+        }
+        true
+    }
+
+    fn browse_nav_key(&mut self, key: KeyEvent, text: bool) -> AppAction {
+        if self.browse_move_key(key, text) {
+            return AppAction::None;
+        }
+        match key.code {
             KeyCode::Char('/') if text => self.browse_filter_editing = true,
-            KeyCode::Enter | KeyCode::Esc => self.script_browse_open = false,
+            KeyCode::Enter => return self.browse_run_cursor(),
+            KeyCode::Esc => self.script_browse_open = false,
             _ => {}
         }
+        AppAction::None
     }
 
     /// Handle clicks while a Script popup is open.
@@ -221,26 +296,25 @@ impl TuiApp {
     pub(crate) fn script_popup_scroll(&mut self, delta: isize) {
         #[cfg(any(feature = "js", feature = "luau"))]
         if self.script_load_open {
-            let last = self.load_entries().len();
-            self.script_load_sel = self.script_load_sel.saturating_add_signed(delta).min(last);
+            let rows = Self::load_rows(&self.load_entries());
+            self.load_list.step(&rows, delta, false);
             return;
         }
         #[cfg(feature = "js")]
         if self.rs2b0t_catalog_open {
-            let last = self.catalog_entries().len().saturating_sub(1);
-            self.catalog_sel = self.catalog_sel.saturating_add_signed(delta).min(last);
-        } else if self.script_failures_open {
+            if !self.catalog_importing() {
+                let rows = Self::catalog_rows(&self.catalog_entries());
+                self.catalog_list.step(&rows, delta, false);
+            }
+            return;
+        }
+        #[cfg(feature = "js")]
+        if self.script_failures_open {
             self.step_failure(delta);
-        } else if self.script_browse_open {
-            self.move_script_sel(delta as i32);
+            return;
         }
-        #[cfg(all(feature = "luau", not(feature = "js")))]
         if self.script_browse_open {
-            self.move_script_sel(delta as i32);
-        }
-        #[cfg(not(any(feature = "js", feature = "luau")))]
-        if self.script_browse_open {
-            self.move_script_sel(delta as i32);
+            self.move_browse_cursor(delta);
         }
     }
 
@@ -253,7 +327,12 @@ impl TuiApp {
             &self.script_category_order,
             self.script_browse_open,
         )
-        .with_params_available(!self.params_schema.as_ref().is_empty());
+        .with_params_available(!self.params_schema.as_ref().is_empty())
+        .with_native_status(
+            self.focused_detail()
+                .and_then(|detail| detail.native_status()),
+        )
+        .with_walk_risk(self.focused_detail().and_then(|detail| detail.walk_risk()));
         #[cfg(any(feature = "js", feature = "luau"))]
         let pane = pane.with_load_open(self.script_load_open);
         #[cfg(feature = "js")]
@@ -268,6 +347,7 @@ impl TuiApp {
         });
         pane.with_start_zone_view(view, self.quester_start_zone_scroll)
             .with_browse_filter(&self.browse_filter, self.browse_filter_editing)
+            .with_browse_cursor(self.browse_cursor_stop(), self.browse_scroll)
     }
 
     pub(crate) fn set_quester_start_zone_view(
@@ -341,11 +421,8 @@ impl TuiApp {
             ScriptClick::Failures => AppAction::None,
             ScriptClick::Reason => self.run_command(Command::ShowReason),
             #[cfg(feature = "js")]
-            ScriptClick::ImportCatalog => self.run_command(Command::ImportCatalog),
-            ScriptClick::Pick(idx) => {
-                self.pick_script_card(idx);
-                AppAction::None
-            }
+            ScriptClick::ImportCatalog => self.browse_click_stop(BrowseStop::Import),
+            ScriptClick::Pick(idx) => self.browse_click_stop(BrowseStop::Card(idx)),
             ScriptClick::None => AppAction::None,
         }
     }
@@ -374,6 +451,8 @@ impl TuiApp {
         let opening = !self.script_browse_open;
         self.script_browse_open = opening;
         if opening {
+            self.browse_cursor = self.browse_start_cursor();
+            self.browse_scroll = 0;
             AppAction::ScriptBrowse
         } else {
             AppAction::None

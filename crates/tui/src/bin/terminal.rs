@@ -72,6 +72,11 @@ fn headed_frame<B: ratatui::backend::Backend>(
             app.draw_loadouts_overlay(frame, &session.loadouts);
             draw_servers_overlay(frame, app, session);
             app.draw_params_overlay(frame, session.loadouts.store(), params_data.as_deref());
+            crate::theme::apply(
+                frame.buffer_mut(),
+                app.look.theme,
+                crate::theme::Depth::detect(),
+            );
         })
         .map_err(|e| e.to_string())?;
     Ok(None)

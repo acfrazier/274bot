@@ -1,4 +1,4 @@
-use frontend_core::{FleetOrder, MemoryNotice};
+use frontend_core::MemoryNotice;
 
 use crate::app::TuiApp;
 use crate::commands::Group;
@@ -38,7 +38,14 @@ impl TuiApp {
         pane_scope(self)
     }
 
-    /// The keys of [`Self::key_scope`], for the footer.
+    /// Whether a popup, overlay or settings pane owns the keyboard (its own
+    /// hint text names the keys; a pane's keys come from the keybar's list).
+    pub(crate) fn key_scope_is_popup(&self) -> bool {
+        popup_scope(self).is_some()
+    }
+
+    /// The hint text of [`Self::key_scope`] when it is not a pane's keybar
+    /// list: a popup, an overlay or a text field.
     pub fn key_hints(&self) -> &'static str {
         if let Some(hints) = popup_hints(self) {
             return hints;
@@ -144,35 +151,17 @@ fn scope_hints(app: &TuiApp) -> &'static str {
     script_scope_hint(scope)
 }
 
-fn fleet_log_hints(app: &TuiApp, scope: &str) -> Option<&'static str> {
+fn fleet_log_hints(_app: &TuiApp, scope: &str) -> Option<&'static str> {
     match scope {
         "Fleet filter" => Some("type: name, wN, state · Up/Down move · Enter keep · Esc clear"),
-        "Fleet" if app.fleet_model.order() == FleetOrder::LoadOrder => {
-            Some("Up/Down move · Alt-Up/Down reorder · Enter select · Space select row · / filter · s sort · m log in · U log out (marked, else loaded shown; asks first) · W world · N new profile")
-        }
-        "Fleet" => Some("Up/Down move · Enter select · Space select row · / filter · s sort · m log in · U log out (marked, else loaded shown; asks first) · W world · N new profile"),
         "Log search" => Some("type to search · Enter done · Esc done"),
-        "Log drawer" | "Logs" => {
-            Some("/ search · v level · s source · b scope · f follow · Up/Down scroll · w save")
-        }
         _ => None,
     }
 }
 
-fn detail_hints(app: &TuiApp, scope: &str) -> Option<&'static str> {
+fn detail_hints(_app: &TuiApp, scope: &str) -> Option<&'static str> {
     match scope {
         "Map search" => Some("name or x,z,plane · Up/Down results · Enter jump · Esc close"),
-        "Overview" if app.memory.is_some_and(MemoryNotice::can_relog) => {
-            Some("i log in · u log out · r Relog now · x remove · o settings · l loadouts · w manual walk")
-        }
-        "Overview" => Some("i log in · u log out · x remove · o settings · l loadouts · w manual walk"),
-        "Map" => {
-            Some("arrows pan · +/- zoom · v radar · Enter select/walk · / search · g group · t teleport · Esc back")
-        }
-        "Chat" if app.chat_data.is_modal_open() => {
-            Some("Up/Down choose · Space/Enter answer · p paint/chat")
-        }
-        "Chat" => Some("p paint/chat · 1-9 paint buttons · Up/Down/Enter paint button"),
         _ => None,
     }
 }
@@ -180,19 +169,13 @@ fn detail_hints(app: &TuiApp, scope: &str) -> Option<&'static str> {
 fn script_scope_hint(scope: &str) -> &'static str {
     match scope {
         #[cfg(any(feature = "js", feature = "luau"))]
-        "Script: load file" => "Up/Down · Enter open · Esc close",
+        "Script: load file" => "Up/Down · Enter run the row · Esc close",
         #[cfg(feature = "js")]
         "Script: load failures" => "Up/Down pick · PgUp/PgDn text · Esc or Enter close",
-        "Script: catalog folder" => "Up/Down · Enter open · Esc not now",
-        "Script: Browse" => "Up/Down pick · Enter or Esc closes, the pick stays",
-        #[cfg(feature = "js")]
-        "Script" => {
-            "b browse · t start · P pause · e stop · f load · v params · R reload · T/E all"
+        "Script: catalog folder" => "Up/Down · Enter run the row · Esc not now",
+        "Script: Browse" => {
+            "Up/Down cursor · Enter pick or run the row · / filter · Esc close, the pick stays"
         }
-        #[cfg(all(feature = "luau", not(feature = "js")))]
-        "Script" => "b browse · t start · P pause · e stop · f load · v params · T/E all",
-        #[cfg(not(any(feature = "js", feature = "luau")))]
-        "Script" => "b browse · t start · P pause · e stop · v params · T/E all",
         _ => "",
     }
 }

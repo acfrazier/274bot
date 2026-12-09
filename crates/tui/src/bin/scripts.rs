@@ -85,20 +85,34 @@ impl TuiSession {
         self.sync_restart_prompt(app);
     }
 
+    /// Fold a finished catalog import into the app: on success the popup
+    /// closes, the message line says what was imported and Browse opens on
+    /// the first new card; on failure the popup stays open and shows why.
     #[cfg(feature = "js")]
     fn poll_catalog_import_update(&mut self, app: &mut TuiApp) {
         let Some((root, result)) = self.scripts.take_catalog_import_update() else {
             return;
         };
-        if result.is_err() {
-            return;
+        let popup_was_open = self.rs2b0t_catalog_open;
+        match result {
+            Err(reason) => {
+                if popup_was_open {
+                    app.catalog_import_failed(reason);
+                } else {
+                    app.catalog_import_failed(reason.clone());
+                    app.error = Some(format!("Catalog import failed: {reason}"));
+                }
+            }
+            Ok(count) => {
+                app.catalog_import_deferred = false;
+                self.rs2b0t_catalog_dir.clone_from(&root);
+                app.rs2b0t_catalog_dir.clone_from(&root);
+                self.rs2b0t_catalog_open = false;
+                app.rs2b0t_catalog_open = false;
+                app.catalog_import_done(popup_was_open);
+                app.error = Some(format!("Imported {count} cards from {}", root.display()));
+            }
         }
-        app.catalog_import_deferred = false;
-        self.rs2b0t_catalog_dir.clone_from(&root);
-        app.rs2b0t_catalog_dir = root;
-        self.rs2b0t_catalog_open = false;
-        app.rs2b0t_catalog_open = false;
-        app.error = None;
     }
 
     #[cfg(feature = "js")]

@@ -159,15 +159,19 @@ fn dispatch_scripts2(session: &mut TuiSession, app: &mut TuiApp, action: &AppAct
             session.rs2b0t_catalog_open = true;
             session.rs2b0t_catalog_dir = app.rs2b0t_catalog_dir.clone();
             app.rs2b0t_catalog_open = true;
-            app.catalog_sel = 0;
+            app.catalog_list = crate::picker::ListCursor::default();
+        }
+        AppAction::ScriptHideCatalog => {
+            session.rs2b0t_catalog_open = false;
+            app.rs2b0t_catalog_open = false;
         }
         AppAction::ScriptUseCatalog => {
             let root = app.rs2b0t_catalog_dir.clone();
             session.rs2b0t_catalog_dir.clone_from(&root);
-            app.error = match session.import_rs2b0t_catalog(app, &root) {
-                Ok(_) => session.scripts.publish_load_failures(),
-                Err(error) => Some(error),
-            };
+            match session.import_rs2b0t_catalog(app, &root) {
+                Ok(_) => app.error = session.scripts.publish_load_failures(),
+                Err(error) => app.catalog_import_failed(error),
+            }
         }
         _ => {}
     }

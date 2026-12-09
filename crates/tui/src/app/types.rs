@@ -312,6 +312,9 @@ pub enum AppAction {
     /// Open the first-run rs2b0t catalog folder browser.
     #[cfg(feature = "js")]
     ScriptImportCatalog,
+    /// Hide the catalog popup; a running import continues.
+    #[cfg(feature = "js")]
+    ScriptHideCatalog,
     /// Defer the rs2b0t catalog import (Not now).
     #[cfg(feature = "js")]
     ScriptDeferCatalog,
@@ -377,12 +380,24 @@ pub(crate) fn parse_coordinate(value: &str) -> Option<Tile> {
     Some(Tile { x, z, level })
 }
 
+/// A catalog folder row, in popup order.
 #[cfg(feature = "js")]
 pub(crate) enum CatalogEntry {
+    UseFolder,
     Up,
     Subdir(String),
-    UseFolder,
     NotNow,
+}
+
+/// The first-run catalog import.
+#[cfg(feature = "js")]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CatalogImport {
+    /// Choosing a clone root.
+    #[default]
+    Choosing,
+    /// Importing from this root: the popup says so and ignores Enter.
+    Importing(std::path::PathBuf),
 }
 
 /// Adjacent world tile for a WASD step from `here`. +z is north on the
@@ -603,6 +618,8 @@ pub struct TuiApp {
     pub pvp_start_fights_request: Option<bool>,
     /// Durable experimental Luau preference and first-run acknowledgement.
     pub luau_setting: frontend_core::luau_prefs::LuauSettingView,
+    /// The TUI's saved look: colour theme and simple-layout choice.
+    pub look: super::Look,
     pub(crate) shared_preferences: Option<frontend_core::UiPreferences>,
     /// Which saved settings have a write the core still holds pending
     /// (copied from the core each pump): their drafts stay the operator's.
@@ -649,6 +666,10 @@ pub struct TuiApp {
     pub script_category_order: Vec<String>,
     /// The Browse picker is open.
     pub script_browse_open: bool,
+    /// The Browse cursor: the row Enter runs. The pick is `script_sel`.
+    pub browse_cursor: Option<crate::script_shape::BrowseStop>,
+    /// The first Browse list row drawn (kept so the cursor stays in view).
+    pub browse_scroll: u16,
     /// First-run rs2b0t clone-root folder browser.
     #[cfg(feature = "js")]
     pub rs2b0t_catalog_open: bool,
@@ -656,9 +677,21 @@ pub struct TuiApp {
     pub rs2b0t_catalog_dir: std::path::PathBuf,
     #[cfg(feature = "js")]
     pub catalog_import_deferred: bool,
-    /// Highlight row in the catalog folder browser.
+    /// Cursor and scroll of the catalog folder picker.
     #[cfg(feature = "js")]
-    pub catalog_sel: usize,
+    pub catalog_list: crate::picker::ListCursor,
+    /// The catalog import: choosing a folder, or running from one.
+    #[cfg(feature = "js")]
+    pub catalog_import: CatalogImport,
+    /// Why the last import could not start or failed; shown in the popup.
+    #[cfg(feature = "js")]
+    pub catalog_error: Option<String>,
+    /// The cards listed when the import started.
+    #[cfg(feature = "js")]
+    pub catalog_known: HashSet<String>,
+    /// Open Browse on the first new card once the cards are listed.
+    #[cfg(feature = "js")]
+    pub browse_after_import: Option<HashSet<String>>,
     /// The load-failure list is open (the Script tab's fourth popup).
     #[cfg(feature = "js")]
     pub script_failures_open: bool,
@@ -677,7 +710,7 @@ pub struct TuiApp {
     #[cfg(any(feature = "js", feature = "luau"))]
     pub script_load_dir: std::path::PathBuf,
     #[cfg(any(feature = "js", feature = "luau"))]
-    pub script_load_sel: usize,
+    pub load_list: crate::picker::ListCursor,
     #[cfg(any(feature = "js", feature = "luau"))]
     pub script_load_last_dir: Option<std::path::PathBuf>,
     /// Selected card's settings schema (refreshed each pump from the library).

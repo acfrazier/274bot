@@ -89,12 +89,12 @@ impl<'a> ScriptPane<'a> {
     }
 
     /// The Browse picker's click: the row a list line covers, by the
-    /// wrapped height of its card.
+    /// wrapped height of its card and the list's scroll offset.
     fn browse_click(&self, inner: Rect, row: u16) -> Option<ScriptClick> {
-        let list_row = row - (inner.y + 2);
-        let lines = self.browse_lines();
-        let mut y = 0u16;
-        for line in &lines {
+        let top = inner.y + self.browse_prefix_height(inner);
+        let list_row = usize::from(row.checked_sub(top)?) + usize::from(self.browse_scroll);
+        let mut y = 0usize;
+        for line in &self.browse_lines() {
             match line {
                 #[cfg(feature = "js")]
                 BrowseLine::ImportCatalog => {
@@ -106,7 +106,7 @@ impl<'a> ScriptPane<'a> {
                 BrowseLine::Category(_) | BrowseLine::Empty | BrowseLine::NoMatch => y += 1,
                 BrowseLine::Card(idx) => {
                     let card = &self.cards[*idx];
-                    let h = card_rows(card, self.card_selected(card), inner.width).len() as u16;
+                    let h = card_rows(card, self.row_state(*idx, card), inner.width).len();
                     if list_row >= y && list_row < y + h {
                         return Some(ScriptClick::Pick(*idx));
                     }
@@ -162,6 +162,27 @@ impl<'a> ScriptPane<'a> {
     }
 }
 
+impl ScriptPane<'_> {
+    /// The open Browse: the prefix rows, then the card list scrolled under
+    /// them so the cursor stays on screen.
+    fn render_browse(&self, inner: Rect, buf: &mut Buffer) {
+        let prefix_h = self.browse_prefix_height(inner);
+        Paragraph::new(self.prefix_lines(inner.width))
+            .wrap(Wrap { trim: false })
+            .render(Rect::new(inner.x, inner.y, inner.width, prefix_h), buf);
+        let list = Rect::new(
+            inner.x,
+            inner.y + prefix_h,
+            inner.width,
+            inner.height - prefix_h,
+        );
+        Paragraph::new(self.browse_list_lines(inner.width))
+            .wrap(Wrap { trim: false })
+            .scroll((self.browse_scroll, 0))
+            .render(list, buf);
+    }
+}
+
 impl Widget for ScriptPane<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = self.title();
@@ -170,6 +191,8 @@ impl Widget for ScriptPane<'_> {
         block.render(area, buf);
         if self.start_zone_disclosure_shown() {
             self.render_start_zone(inner, area, buf);
+        } else if self.browse_open {
+            self.render_browse(inner, buf);
         } else {
             Paragraph::new(self.content_lines(inner.width))
                 .wrap(Wrap { trim: false })

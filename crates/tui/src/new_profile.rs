@@ -47,6 +47,10 @@ pub struct NewProfileView {
     pub error: Option<String>,
     /// The form's save is still being written.
     pub saving: bool,
+    /// The form opened by itself because the vault has no profile yet (not
+    /// from a key): it says so, so the first keys typed are understood to
+    /// go into it.
+    pub first_run: bool,
 }
 
 impl NewProfileView {
@@ -109,8 +113,13 @@ impl NewProfileView {
             password = tail(&password, field_width + 1);
         }
         let bold = Style::default().add_modifier(Modifier::BOLD);
+        let intro = if self.first_run {
+            "No profiles yet: add your first account."
+        } else {
+            "Add a game account to the vault."
+        };
         let mut lines = vec![
-            Line::from("Add a game account to the vault."),
+            Line::from(intro),
             Line::from("Type the account's own username and password."),
             Line::from(""),
             field_line(

@@ -1,9 +1,10 @@
 //! The world picker: the bound server's public worlds, one row each, with
-//! the bot's own world ticked. `Enter` (or a click) picks a world and the
-//! dispatcher asks core for a Switch world plan, which the confirm overlay
-//! then shows. `Esc` (or a click outside) leaves everything as it was.
-//! Picking the world the bot is already on closes the picker and does
-//! nothing: no plan, no write, no relog.
+//! the bot's own world marked `✓`. `Enter` (or a click on the cursor row)
+//! picks a world and the dispatcher asks core for a Switch world plan,
+//! which the confirm overlay then shows. `Esc` (or a click outside) leaves
+//! everything as it was. Picking the world the bot is already on closes the
+//! picker and does nothing: no plan, no write, no relog. It is one of the
+//! list pickers ([`crate::picker`]): the cursor `>` moves without picking.
 //!
 //! The rows are built once when the picker opens, from the core's cached
 //! world list (nothing is fetched or read from disk), so drawing it
@@ -15,26 +16,20 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Clear, Widget};
 
 use crate::app::AppAction;
+use crate::picker::{ListCursor, Row, MARK_CELLS};
 
-/// One world of the picker: its number and its row text (`[x] World 2`).
-#[derive(Debug, PartialEq, Eq)]
-struct Entry {
-    world: u16,
-    label: String,
-}
-
-/// The picker overlay: its rows, the highlighted row and the first drawn
-/// row.
+/// The picker overlay: its rows, the cursor and the first drawn row.
 #[derive(Debug, PartialEq, Eq)]
 pub struct WorldPicker {
     /// The profile it moves (the fleet row under the cursor); `None` for
     /// the marked rows, or the loaded shown rows when none is marked.
     profile: Option<String>,
-    /// The world the profile is on now, if it has one: the ticked row.
+    /// The world the profile is on now, if it has one: the `✓` row.
     current: Option<u16>,
-    entries: Vec<Entry>,
-    cursor: usize,
-    scroll: usize,
+    /// The world of each row.
+    worlds: Vec<u16>,
+    rows: Vec<Row>,
+    list: ListCursor,
     /// The box title, built when the picker opens.
     title: String,
     /// The line under the title.
@@ -52,76 +47,73 @@ impl WorldPicker {
         worlds: impl Iterator<Item = u16>,
     ) -> Self {
         use std::fmt::Write as _;
-        let entries: Vec<Entry> = worlds
-            .map(|world| {
+        let worlds: Vec<u16> = worlds.collect();
+        let rows: Vec<Row> = worlds
+            .iter()
+            .map(|&world| {
                 let mut label = String::new();
-                let tick = if current == Some(world) { 'x' } else { ' ' };
-                let _ = write!(label, "[{tick}] World {world}");
-                Entry { world, label }
+                let _ = write!(label, "World {world}");
+                Row::stop(label).picked(current == Some(world))
             })
             .collect();
-        let cursor = entries
-            .iter()
-            .position(|entry| current == Some(entry.world))
-            .unwrap_or(0);
+        let list = ListCursor::on_pick(&rows);
         let mut title = String::new();
         let note = match profile.as_deref() {
             Some(name) => {
                 let _ = write!(title, " Switch world of {name} · Enter pick · Esc cancel ");
-                "The ticked world is its own. It moves after you confirm."
+                "✓ is its own world. It moves after you confirm."
             }
             None => {
                 title.push_str(" Switch world of marked · Enter pick · Esc cancel ");
                 "The marked bots, else the loaded shown bots, move after you confirm."
             }
         };
-        let rows = entries
-            .iter()
-            .map(|entry| entry.label.chars().count() + 4)
-            .max()
-            .unwrap_or(0);
         let wanted = rows
+            .iter()
+            .map(|row| row.text.chars().count() + MARK_CELLS)
+            .max()
+            .unwrap_or(0)
             .max(title.chars().count())
             .max(note.chars().count() + 2);
         Self {
             profile,
             current,
-            entries,
-            cursor,
-            scroll: 0,
+            worlds,
+            rows,
+            list,
             title,
             note,
             wanted,
         }
     }
 
-    /// Move the highlight `delta` rows (the ends stop it).
+    /// Move the cursor `delta` rows (the ends stop it).
     pub fn step(&mut self, delta: isize) {
-        let last = self.entries.len().saturating_sub(1);
-        self.cursor = self.cursor.saturating_add_signed(delta).min(last);
+        self.list.step(&self.rows, delta, false);
     }
 
-    /// Highlight the first or the last world.
+    /// Put the cursor on the first or the last world.
     pub fn jump(&mut self, last: bool) {
-        self.cursor = if last {
-            self.entries.len().saturating_sub(1)
-        } else {
-            0
-        };
+        self.list.jump(&self.rows, last);
     }
 
-    /// The highlighted row.
+    /// The row under the cursor.
     pub fn cursor(&self) -> usize {
-        self.cursor
+        self.list.cursor
+    }
+
+    /// Put the cursor on row `index`.
+    pub fn put_on(&mut self, index: usize) {
+        self.list.put_on(&self.rows, index);
     }
 
     /// What picking row `index` asks for: a Switch world plan for another
     /// world, nothing for the world the bot is on (or a row that is not
     /// there).
     pub fn pick(&self, index: usize) -> AppAction {
-        match self.entries.get(index) {
-            Some(entry) if self.current != Some(entry.world) => {
-                AppAction::PlanSwitchWorld(self.profile.clone(), entry.world)
+        match self.worlds.get(index) {
+            Some(&world) if self.current != Some(world) => {
+                AppAction::PlanSwitchWorld(self.profile.clone(), world)
             }
             _ => AppAction::None,
         }
@@ -130,7 +122,7 @@ impl WorldPicker {
     /// Draw the picker over `area`; the clickable rows (their rectangle and
     /// row index) are pushed onto `hits`. Returns the picker's rectangle.
     pub fn render(&mut self, area: Rect, buf: &mut Buffer, hits: &mut Vec<(Rect, usize)>) -> Rect {
-        let popup = picker_rect(area, self.wanted, self.entries.len());
+        let popup = picker_rect(area, self.wanted, self.rows.len());
         Clear.render(popup, buf);
         let block = Block::default().borders(Borders::ALL);
         let inner = block.inner(popup);
@@ -150,55 +142,9 @@ impl WorldPicker {
         }
         let dim = Style::default().add_modifier(Modifier::DIM);
         buf.set_stringn(inner.x, inner.y, self.note, usize::from(inner.width), dim);
-        let rows_h = usize::from(inner.height - 1);
-        if self.cursor < self.scroll {
-            self.scroll = self.cursor;
-        } else if self.cursor >= self.scroll + rows_h {
-            self.scroll = self.cursor + 1 - rows_h;
-        }
-        for line in 0..rows_h {
-            let index = self.scroll + line;
-            let Some(entry) = self.entries.get(index) else {
-                break;
-            };
-            self.draw_row(buf, inner, inner.y + 1 + line as u16, index, entry, hits);
-        }
+        let list = Rect::new(inner.x, inner.y + 1, inner.width, inner.height - 1);
+        self.list.draw(&self.rows, list, buf, hits);
         popup
-    }
-
-    /// Draw one picker row: the cursor marker, the label and its hit rect.
-    fn draw_row(
-        &self,
-        buf: &mut Buffer,
-        inner: Rect,
-        y: u16,
-        index: usize,
-        entry: &Entry,
-        hits: &mut Vec<(Rect, usize)>,
-    ) {
-        let at = index == self.cursor;
-        let style = if at {
-            Style::default().add_modifier(Modifier::REVERSED)
-        } else {
-            Style::default()
-        };
-        let row = Rect::new(inner.x, y, inner.width, 1);
-        buf.set_style(row, style);
-        let (x, _) = buf.set_stringn(
-            inner.x,
-            y,
-            if at { "> " } else { "  " },
-            usize::from(inner.width),
-            style,
-        );
-        buf.set_stringn(
-            x,
-            y,
-            &entry.label,
-            usize::from(inner.x + inner.width - x),
-            style,
-        );
-        hits.push((row, index));
     }
 }
 
