@@ -17,7 +17,10 @@ pub fn walk_request(
         loc_id,
         radius,
         arrival: nav_planner::contract::ArrivalKind::Reach,
-        options: crate::native::WalkOptions::default(),
+        options: crate::native::WalkOptions {
+            allow_bank_fetch: crate::native::WalkBit::Allow,
+            ..crate::native::WalkOptions::default()
+        },
         required_after,
         evidence: None,
         cross: Vec::new().into_boxed_slice(),

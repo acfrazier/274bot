@@ -308,6 +308,7 @@ pub(super) fn manual_outer_walk(
             options: script::native::WalkOptions {
                 allow_teleports: permission(find.allow_teleports),
                 allow_wilderness: permission(find.allow_wilderness),
+                allow_bank_fetch: permission(find.allow_bank_fetch),
                 allow_danger_zones: permission(decision.policy == RiskPolicy::Proceed),
                 allow_prereq_dialogue: script::native::WalkBit::Inherit,
                 allow_quest_start: script::native::WalkBit::Inherit,

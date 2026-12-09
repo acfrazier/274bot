@@ -259,7 +259,10 @@ impl WalkGlobals {
                 global: self.allow_wilderness,
                 script: script.allow_wilderness,
             }),
-            allow_bank_fetch: false,
+            allow_bank_fetch: walk.allow_bank_fetch.resolve(BitGrants {
+                global: self.allow_bank_fetch,
+                script: script.allow_bank_fetch,
+            }),
             zones: decision.zones(),
             ..FindOptions::default()
         }
@@ -425,6 +428,7 @@ fn resolve_compiled_options(
     let walk = WalkOptions {
         allow_teleports: bit(opts.allow_teleports),
         allow_wilderness: bit(opts.allow_wilderness),
+        allow_bank_fetch: bit(opts.allow_bank_fetch),
         allow_danger_zones: bit(opts.zones != ZoneExempt::NONE),
         allow_prereq_dialogue: WalkBit::Inherit,
         allow_quest_start: WalkBit::Inherit,
@@ -448,7 +452,7 @@ fn resolve_compiled_options(
             zones: resolved.zones,
             allow_teleports: resolved.allow_teleports,
             allow_wilderness: resolved.allow_wilderness,
-            allow_bank_fetch: false,
+            allow_bank_fetch: resolved.allow_bank_fetch,
             ..opts
         },
         decision,

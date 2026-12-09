@@ -63,7 +63,11 @@ pub(crate) fn step_bank_fetch_on_bot<D: Driver>(
                     .bank_fetch
                     .as_mut()
                     .expect("the session holds the front step");
-                step_bank_action(driver, snapshot, pending, &step, here, world)
+                let result = step_bank_action(driver, snapshot, pending, &step, here, world);
+                if result.0 || !matches!(result.1, StepEnd::Waiting) {
+                    bot.bank_fetch_clock_progress = Some(BANK_STEP_ATTEMPTS);
+                }
+                result
             }
         };
         match end {
@@ -191,7 +195,7 @@ pub(super) fn resume_final_route(
                     pending.dest
                 )
             });
-            bot.clear_route();
+            abort_bank_fetch(bot, "no route from the bank to the destination");
         }
     }
     bot.map_route_generation = crate::walk_map::next_map_route_generation();
@@ -209,6 +213,16 @@ pub(super) fn abort_bank_fetch(bot: &mut NavBot, why: &str) {
                 pending.steps.len()
             )
         });
+    }
+    let request_id = bot.walk_request_id;
+    bot.end_native_walk(script::native::WalkEnd::NoPath);
+    if bot
+        .native_end
+        .as_ref()
+        .is_some_and(|(owner, _)| owner.request_id().get() == request_id)
+    {
+        bot.walk_outcome_request_id = request_id;
+        bot.walk_outcome_detail = Some(Arc::from(why));
     }
     bot.clear_route();
 }

@@ -56,6 +56,7 @@ impl WalkArgs {
         WalkOptions {
             allow_teleports: self.allow_teleports.into(),
             allow_wilderness: self.allow_wilderness.into(),
+            allow_bank_fetch: crate::native::WalkBit::Allow,
             allow_prereq_dialogue: self.allow_prereq_dialogue.into(),
             allow_quest_start: self.allow_quest_start.into(),
             ..WalkOptions::default()

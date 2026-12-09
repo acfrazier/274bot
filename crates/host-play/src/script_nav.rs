@@ -191,6 +191,8 @@ pub(crate) struct NavBot {
     /// end owned by the armed walk may settle its wait.
     pub(crate) route_request_id: u64,
     pub(crate) bank_fetch: Option<PendingBankFetch>,
+    /// Native walk clock progress posted by non-walk bank-fetch steps while follow is frozen.
+    pub(crate) bank_fetch_clock_progress: Option<u32>,
     /// The clue duel partner this slot's accept gate validated on the offer
     /// screen: its confirm accepts only that partner, in this session.
     pub(crate) duel_offer_partner: Option<String>,

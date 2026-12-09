@@ -298,7 +298,14 @@ fn finish_native_approach(
 /// Post the enforced clock a route follower started: progress for the walk the
 /// host is routing, moving the owner's deadline to this tick.
 fn post_native_clock_progress(slot: &mut script::SlotScript, bot: &mut NavBot, tick: u64) {
-    if let Some(clock) = bot.traveller.take_clock_progress() {
+    let clock = match (
+        bot.traveller.take_clock_progress(),
+        bot.bank_fetch_clock_progress.take(),
+    ) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    if let Some(clock) = clock {
         if let Some(owner) = bot
             .native_walk
             .as_ref()

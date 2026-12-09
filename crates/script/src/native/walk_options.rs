@@ -67,11 +67,12 @@ pub enum RiskPolicy {
     Avoid,
 }
 
-/// Native navigation permissions for one request; native fetch is intentionally absent.
+/// Native navigation permissions for one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WalkOptions {
     pub allow_teleports: WalkBit,
     pub allow_wilderness: WalkBit,
+    pub allow_bank_fetch: WalkBit,
     pub allow_danger_zones: WalkBit,
     pub allow_prereq_dialogue: WalkBit,
     pub allow_quest_start: WalkBit,
@@ -100,6 +101,7 @@ impl PrereqOptions {
 pub struct WalkPermissions {
     pub allow_teleports: bool,
     pub allow_wilderness: bool,
+    pub allow_bank_fetch: bool,
     pub allow_danger_zones: bool,
     pub allow_prereq_dialogue: bool,
     pub allow_quest_start: bool,
@@ -193,10 +195,10 @@ impl WalkDangerQuery for AllowWalkDanger {
 
 impl WalkPermissions {
     pub(super) fn from_bag(card: CompiledId, bag: &SettingsBag) -> Self {
-        let (teleports, wilderness, danger_zones) = if card == CompiledId("Gatherer") {
-            ("allowTeleports", "allowWilderness", "allowDangerZones")
+        let (teleports, wilderness, bank_fetch, danger_zones) = if card == CompiledId("Gatherer") {
+            ("allowTeleports", "allowWilderness", "allowBankFetch", "allowDangerZones")
         } else {
-            ("allow_teleports", "allow_wilderness", "allow_danger_zones")
+            ("allow_teleports", "allow_wilderness", "allow_bank_fetch", "allow_danger_zones")
         };
         let read = |key| {
             bag.get(key)
@@ -206,6 +208,7 @@ impl WalkPermissions {
         Self {
             allow_teleports: read(teleports),
             allow_wilderness: read(wilderness),
+            allow_bank_fetch: read(bank_fetch),
             allow_danger_zones: read(danger_zones),
             allow_prereq_dialogue: read("allow_prereq_dialogue")
                 || (card == CompiledId("Gatherer") && read("allowPrereqDialogue")),
