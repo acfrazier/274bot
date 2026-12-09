@@ -192,6 +192,20 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "enter-oziach-yard",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [3070, 3516, 0],
+                "radius": 1,
+                "source": "content/maps/m47_54.jm2:6447 (door 1530 at 3070,3515 angle 3); content/maps/m47_54.jm2:7551 (oziach 747 at 3069,3517)"
+              },
+              "skip_if": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3070, 3516, 0], "radius": 1 } } },
+              "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3070, 3516, 0], "radius": 1 } } },
+              "comment": "The yard door must be crossed before the talk. The talk approach's Area arrival (leash 10 around the anchor (3069,3517)) is satisfied one tile south of the closed door at (3070,3514), so its walk ends there with the route's door transport leg armed but never dispatched (runs/dragon/run.log tick 216) and the dialogue click then fails behind the closed door. A walk step keeps ArrivalKind::Reach, so the route's door transport leg fires and crosses (navpack edges #827/#828 at (3070,3515); the same door family crossed clean at tick 113 of the same log for the Champions' Guild)."
+            },
+            {
               "id": "meet-oziach",
               "kind": "talk",
               "version": 1,

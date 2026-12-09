@@ -494,17 +494,12 @@
                 "anchor": { "tile": [2766, 3288, 1], "source": "A defs/seaslug/areas.ts:37" },
                 "radius": 4
               },
-              "skip_if": { "Any": [] },
-              "settle": {
-                "Any": [
-                  {
-                    "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "seaslug", "any": ["seaslug:10"] } }
-                  },
-                  {
-                    "Fact": { "kind": "message", "version": 1, "args": { "any": ["you kick the loose panel"] } }
-                  }
-                ]
-              }
+              "skip_if": { "Any": [ { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["the wood is rotten and crumbles away", "but nothing interesting happens"], "clear": [] } } } ] },
+              "settle": { "Any": [
+                  { "Fact": { "kind": "message", "version": 1, "args": { "any": ["the wood is rotten and crumbles away"] } } },
+                  { "Fact": { "kind": "message", "version": 1, "args": { "any": ["but nothing interesting happens"] } } }
+              ] },
+              "comment": "content/scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:81-94: every kick prints 'You kick the loose panel.'; only a kick while %seaslugquest = ^seaslug_kennith_need_escape also prints 'The wood is rotten and crumbles away...' and sets ^seaslug_panel_opened, while any later kick prints only 'But nothing interesting happens.'. The journal merges stages 8 and 9 into one rule (seaslug_journal.rs2:64-72), so the crumble still reads as stage 8 and a settle on the kick line loops without progress. Settle on the crumble (or the nothing-interesting line, for a session restored already at 9), and skip once either line is in the session message state. Kennith's wall call ([oploc1,kennithwall], quest_seaslug.rs2:119-121 -> kennith.rs2 case ^seaslug_panel_opened) then advances 9 to 10."
             },
             {
               "id": "call-after-panel",

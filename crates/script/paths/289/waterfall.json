@@ -52,6 +52,12 @@
           "skip_if": { "Any": [] }, "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "waterfall", "any": ["waterfall:2"] } } } }
       ] },
       { "stage": "waterfall:2", "required": [], "terminal": false, "recovery_entry": null, "steps": [
+        { "id": "swim-to-riverside", "kind": "interact", "version": 1, "advances": false,
+          "args": { "target": { "loc": "crossing_rock_waterfall_quest" }, "op": "Swim to", "anchor": { "tile": [2512, 3468, 0], "source": "C:pack/loc.pack:1996" }, "radius": 2 },
+          "comment": "C:scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:186-210: op1 'Swim to' refuses from the south bank (coordz <= the rock), but from the island (inzone 0_39_54_14_20..18_25 = x 2510..2514, z 3476..3481) it swims out, drowns, prints 'You are washed downstream but feel lucky to be alive.' and teleports to ^waterfall_fail_coord = 0_39_53_31_21 = (2527,3413). The island has no walk route to the west bank, so find-book is unreachable until this swim lands the player riverside.",
+          "skip_if": { "Any": [ { "Not": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2512, 3478, 0], "radius": 4 } } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "baxtorian_book_waterfall_quest" } } } ] },
+          "settle": { "Any": [ { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2527, 3413, 0], "radius": 6 } } }, { "Fact": { "kind": "message", "version": 1, "args": { "any": ["you are washed downstream but feel lucky to be alive"] } } } ] }
+        },
         { "id": "find-book", "kind": "interact", "version": 1, "advances": false,
           "args": { "target": { "loc": "bookcase_waterfall_quest" }, "op": "Search", "anchor": { "tile": [2520, 3426, 1], "source": "C:maps/m39_53.jm2:6259; C:pack/loc.pack:1990" }, "radius": 2 },
           "comment": "C:scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:299-311 gives the book after Hudon.",
