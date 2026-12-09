@@ -177,6 +177,11 @@ impl TuiApp {
         else {
             return AppAction::None;
         };
+        self.pick_target(target)
+    }
+
+    /// `target` was clicked: WATCH selects it, CONTROL runs its first action.
+    pub(crate) fn pick_target(&mut self, target: Target) -> AppAction {
         match self.interact.mode {
             Control::Watch => {
                 self.interact.selected = Some(target);

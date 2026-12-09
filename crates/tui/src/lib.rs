@@ -48,6 +48,7 @@ pub mod settings;
 pub mod shell;
 pub mod status;
 pub(crate) mod stderr_capture;
+pub mod tern;
 pub(crate) mod text;
 pub mod theme;
 pub mod vector;

@@ -121,9 +121,14 @@ impl TuiApp {
     /// The hover's first row as the client words it: `Talk-to Hans / 2 more
     /// options`.
     pub fn hover_line(&self) -> String {
-        let Some(target) = self.interact.hover else {
-            return String::new();
-        };
+        self.interact
+            .hover
+            .map_or_else(String::new, |target| self.target_line(target))
+    }
+
+    /// `target`'s first row as the client words it, with how many more
+    /// options its menu has.
+    pub fn target_line(&self, target: Target) -> String {
         let rows = self.menu_rows(target);
         let more = rows.len().saturating_sub(1);
         let first = rows.first().map_or("", |row| row.label.as_str());

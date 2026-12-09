@@ -71,6 +71,25 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   client refuses, is refused on the message line with its reason. `.` is the
   pane menu everywhere except the 3D View pane (use `:` there).
 
+### Added
+
+- Experimental `tui-play --tern`: the cockpit over the Tern Surface Protocol.
+  Inside Tern it opens a native screen (Fleet table, a draggable View pane and
+  the Inspector tabs Bot, Script, Map, Chat, Config and Log, with a dock for
+  the message line, confirmations and the key legend). The 3D viewport is a
+  crisp SVG scope in the theme's phosphor colours, drawn from the same scene,
+  camera, depth removal, x-ray and picking as the terminal viewport, with
+  clickable target chips and native right-click menus carrying each target's
+  own actions; the inventory is a grid of SVG item thumbnails, each sent once
+  per session. Keys and pointer actions run the app's own paths, so a WATCH
+  bot still sends nothing to the game until the take-control prompt is
+  confirmed. `tui-play --tern --vector-demo` shows the demo scenes in Tern
+  without a login. Outside Tern the flag prints one line and starts the
+  terminal app. It is built with the `tern` cargo feature, which needs Rust
+  1.99 or newer (the `tern-sdk` client uses library features stable from
+  1.99, so the pinned 1.98.1 cannot build it); a build without it says so
+  and starts the terminal app.
+
 ## [0.3.1] — 2026-12-08 — Beta 3
 
 ### Saved data and startup

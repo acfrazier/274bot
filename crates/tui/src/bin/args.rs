@@ -46,6 +46,9 @@ pub struct Args {
     /// `--glyphs braille|quad|ascii`: the glyph set the 3D viewport and the
     /// inventory grid draw with, instead of the one the terminal suggests.
     pub glyphs: Option<crate::vector::widget::Glyphs>,
+    /// `--tern` (experimental): draw the cockpit over the Tern Surface
+    /// Protocol when Tern answers, else the Ratatui terminal app.
+    pub tern: bool,
 }
 
 const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|289] \
@@ -54,6 +57,7 @@ const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|2
          [--content DIR] [--catalog DIR] [--cache-manifest DIR] [--vault-pass-stdin] \
          [--world N] [--live script_<name> [--catalog-core | --pair-core] | --live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--user USER]... \
          [--vector-demo [--vector-scene 1-4] | --vector-models] [--glyphs braille|quad|ascii] \
+         [--tern (experimental: Tern Surface Protocol cockpit; works with --vector-demo)] \
          (default user: first profile in saved order)\n\
          release packaging: tui-play --map-bundle OUT --revision 274|289 --cache JAG_DIR \
          --unpack SNAPSHOT_ROOT (bakes the shipped WalkTo map bundle into OUT/map/<revision>)";
@@ -139,6 +143,7 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
         vector_scene: None,
         vector_models: false,
         glyphs: None,
+        tern: false,
     };
     let mut core_flags: Option<(bool, bool)> = None;
     let mut it = rest.into_iter();
@@ -212,6 +217,7 @@ fn apply_flag(
             apply_vector_flag(arg, parsed, it)?
         }
         "--catalog-core" | "--pair-core" => apply_core_flag(arg, core_flags),
+        "--tern" => parsed.tern = true,
         "--help" | "-h" => return Err("usage".into()),
         other => return Err(format!("tui-play: unknown {other}")),
     }
@@ -265,6 +271,7 @@ fn validate_args(parsed: &Args) -> Result<(), String> {
         );
     }
     validate_vector_conflicts(parsed)?;
+    validate_tern_conflicts(parsed)?;
     if parsed.map_bundle.is_some()
         && (!parsed.profile.has_revision()
             || !parsed.profile.has_cache_dir()
@@ -302,6 +309,20 @@ fn validate_vector_conflicts(parsed: &Args) -> Result<(), String> {
     }
     if parsed.vector_models && parsed.vector_scene.is_some() {
         return Err("tui-play: --vector-scene picks a demo scene, not a model".into());
+    }
+    Ok(())
+}
+
+fn validate_tern_conflicts(parsed: &Args) -> Result<(), String> {
+    #[cfg(feature = "scenario-luau")]
+    let file = parsed.file.is_some();
+    #[cfg(not(feature = "scenario-luau"))]
+    let file = false;
+    if parsed.tern && (parsed.live.is_some() || file || parsed.map_bundle.is_some()) {
+        return Err(
+            "tui-play: --tern draws the interactive cockpit or --vector-demo, not --live, --live-file or --map-bundle"
+                .into(),
+        );
     }
     Ok(())
 }

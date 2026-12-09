@@ -33,10 +33,10 @@ const MAX_ACROSS: u16 = 4;
 /// Characters of an item's name shown beside its thumbnail.
 const NAME_CHARS: usize = 4;
 /// The fixed view every thumbnail is drawn from (radians).
-const YAW: f32 = 0.6;
-const PITCH: f32 = 0.45;
+pub const YAW: f32 = 0.6;
+pub const PITCH: f32 = 0.45;
 /// A thumbnail's stroke energy.
-const THUMB_ENERGY: f32 = 0.8;
+pub const THUMB_ENERGY: f32 = 0.8;
 
 /// One occupied slot.
 #[derive(Clone, Copy, Debug)]

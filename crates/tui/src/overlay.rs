@@ -173,7 +173,7 @@ pub enum ContextItem {
 }
 
 impl ContextItem {
-    fn label(&self, app: &TuiApp) -> String {
+    pub(crate) fn label(&self, app: &TuiApp) -> String {
         match self {
             ContextItem::Select(name) => format!("Select {name}"),
             ContextItem::Mark(name) if app.is_marked_name(name) => {
@@ -232,7 +232,7 @@ fn wrapped_rows(line: &str, width: usize) -> usize {
 }
 
 impl Confirm {
-    fn title(&self) -> &'static str {
+    pub(crate) fn title(&self) -> &'static str {
         match &self.kind {
             ConfirmKind::Remove(_) => "Remove from fleet",
             ConfirmKind::Quit => "Quit tui-play",
@@ -344,7 +344,7 @@ impl Confirm {
         lines
     }
 
-    fn yes(&self) -> &'static str {
+    pub(crate) fn yes(&self) -> &'static str {
         match &self.kind {
             ConfirmKind::Remove(_) => "[Remove y]",
             ConfirmKind::Quit => "[Quit y]",
@@ -359,7 +359,7 @@ impl Confirm {
         }
     }
 
-    fn no(&self) -> &'static str {
+    pub(crate) fn no(&self) -> &'static str {
         match &self.kind {
             ConfirmKind::RestartSettings { .. } => "[Later n]",
             ConfirmKind::Luau(_) if self.luau_setting_waiting => "[Wait]",

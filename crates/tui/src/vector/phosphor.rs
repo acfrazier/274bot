@@ -19,6 +19,8 @@
 //! bloom is a 3×3 box of `cols·rows` cell means; raster is a one-dot DDA
 //! along each segment.
 
+use super::grid::{dwell_energy, DotGrid};
+
 /// Default persistence time-constant (seconds). P31-green ballpark.
 pub const DEFAULT_TAU: f32 = 0.08;
 /// Intensities below this are snapped to 0 so a dark screen is truly empty.
@@ -227,10 +229,7 @@ impl Phosphor {
 
     /// Uniform NDC fit: scale = ½ min(dot_w−1, dot_h−1), origin at buffer centre.
     fn map_params(&self) -> (f32, f32, f32) {
-        let dw = self.dot_w.saturating_sub(1) as f32;
-        let dh = self.dot_h.saturating_sub(1) as f32;
-        let scale = dw.min(dh) * 0.5;
-        (dw * 0.5, dh * 0.5, scale)
+        DotGrid::new(self.dot_w, self.dot_h).map_params()
     }
 
     /// NDC → fractional dot coordinates (y-down in the buffer, uniform scale).
@@ -283,7 +282,7 @@ impl Phosphor {
             return;
         }
         let energy = if dwell {
-            brightness * (REF_SEGMENT_LEN / len.max(MIN_SEGMENT_LEN)).powf(SEGMENT_LEN_EXP)
+            dwell_energy(brightness, len)
         } else {
             brightness
         };

@@ -21,7 +21,7 @@ pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
     if catalog.loaded.is_empty() {
         return Err(empty_catalog_error(&catalog, &cache_dir, &unpack_dir));
     }
-    crate::vector::run_model_demo(catalog.loaded)
+    play_demo(args, crate::vector::DemoShow::models(catalog.loaded)?)
 }
 
 /// The operator profile's cache and unpack directories, with the instance

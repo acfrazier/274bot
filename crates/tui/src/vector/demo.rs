@@ -314,7 +314,8 @@ fn flag01(v: bool) -> u8 {
     u8::from(v)
 }
 
-enum DemoShow {
+/// What a demo shows: one of the scenes, or a catalog of NPC wireframes.
+pub enum DemoShow {
     Scene(Scene),
     Models {
         items: Vec<NamedWireframe>,
@@ -323,7 +324,21 @@ enum DemoShow {
 }
 
 impl DemoShow {
-    fn step_next(&mut self) {
+    /// The scenes, starting at `--vector-scene N` (1-4).
+    pub fn scenes(start: Option<u8>) -> Self {
+        let scene = start.and_then(Scene::from_number).unwrap_or(Scene::Cube);
+        Self::Scene(scene)
+    }
+
+    /// The NPC wireframes; an empty catalog is an error.
+    pub fn models(items: Vec<NamedWireframe>) -> Result<Self, String> {
+        if items.is_empty() {
+            return Err("no NPC wireframes to display".into());
+        }
+        Ok(Self::Models { items, index: 0 })
+    }
+
+    pub(crate) fn step_next(&mut self) {
         match self {
             Self::Scene(scene) => *scene = scene.next(),
             Self::Models { items, index } => {
@@ -334,7 +349,7 @@ impl DemoShow {
         }
     }
 
-    fn step_prev(&mut self) {
+    pub(crate) fn step_prev(&mut self) {
         match self {
             Self::Scene(scene) => *scene = scene.prev(),
             Self::Models { items, index } => {
@@ -345,7 +360,7 @@ impl DemoShow {
         }
     }
 
-    fn apply_digit(&mut self, d: char) {
+    pub(crate) fn apply_digit(&mut self, d: char) {
         if let Self::Scene(scene) = self {
             if let Some(s) = Scene::from_digit(d) {
                 *scene = s;
@@ -353,7 +368,7 @@ impl DemoShow {
         }
     }
 
-    fn paint(&mut self, t: f32, beam: &mut impl Beam) {
+    pub(crate) fn paint(&mut self, t: f32, beam: &mut impl Beam) {
         match self {
             Self::Scene(scene) => draw_scene(*scene, t, beam),
             Self::Models { items, index } => {
@@ -364,7 +379,7 @@ impl DemoShow {
         }
     }
 
-    fn write_label(&self, out: &mut String) {
+    pub(crate) fn write_label(&self, out: &mut String) {
         match self {
             Self::Scene(scene) => out.push_str(scene.name()),
             Self::Models { items, index } => match items.get(*index) {
@@ -389,22 +404,13 @@ impl DemoShow {
 /// `start_scene` is `--vector-scene N` (1–4). Attract mode auto-advances every
 /// [`ATTRACT_SECS`] until the first keypress.
 pub fn run_demo(start_scene: Option<u8>) -> Result<(), String> {
-    let scene = start_scene
-        .and_then(Scene::from_number)
-        .unwrap_or(Scene::Cube);
-    run_headed(DemoShow::Scene(scene))
+    run(DemoShow::scenes(start_scene))
 }
 
 /// Headed NPC wireframe demo. Attract mode cycles models every
 /// [`ATTRACT_SECS`] until the first keypress.
 pub fn run_model_demo(models: Vec<NamedWireframe>) -> Result<(), String> {
-    if models.is_empty() {
-        return Err("no NPC wireframes to display".into());
-    }
-    run_headed(DemoShow::Models {
-        items: models,
-        index: 0,
-    })
+    run(DemoShow::models(models)?)
 }
 
 /// The demo's terminal: a crossterm-backed ratatui terminal.
@@ -421,7 +427,8 @@ struct DemoState {
     guard: TerminalGuard,
 }
 
-fn run_headed(mut show: DemoShow) -> Result<(), String> {
+/// Run `show` headed in this terminal until it quits.
+pub fn run(mut show: DemoShow) -> Result<(), String> {
     let DemoState {
         mut terminal,
         mut phosphor,

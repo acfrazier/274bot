@@ -427,7 +427,7 @@ impl TuiApp {
         }
     }
 
-    fn pick_script_card(&mut self, idx: usize) {
+    pub(crate) fn pick_script_card(&mut self, idx: usize) {
         if let Some(card) = self.script_cards.get(idx) {
             self.script_sel = card_selection(card);
             self.browse_changed = true;

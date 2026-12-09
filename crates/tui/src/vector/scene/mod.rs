@@ -41,6 +41,7 @@ pub mod models;
 mod occluders;
 pub mod pick;
 mod project;
+pub mod svg;
 
 pub use camera::{Angles, CameraSync};
 pub use draw::{draw_scene, draw_scene_with, SceneFrame};
@@ -242,9 +243,7 @@ impl SceneState {
         view: &mut SceneView<'_>,
         now: Instant,
     ) {
-        let dt = self.last_stroke.replace(now).map_or(0.0, |last| {
-            now.saturating_duration_since(last).as_secs_f32()
-        });
+        let dt = self.tick(now);
         self.clear_on_new_scene(phosphor);
         let angles = self.camera.angles();
         let turning = angles != std::mem::replace(&mut self.last_angles, angles);
@@ -254,6 +253,48 @@ impl SceneState {
             SCENE_TAU
         };
         phosphor.decay(dt);
+        self.advance(dt, view, now);
+        let dots = (phosphor.dot_width(), phosphor.dot_height());
+        depth.clear();
+        let mut beam = Occluding {
+            phosphor,
+            depth,
+            xray: self.xray,
+        };
+        let (frame, scratch) = self.frame_parts(dots, view.world.is_some());
+        draw_scene_with(&frame, &mut beam, scratch);
+        let rose = marks(&frame, phosphor);
+        self.marks = rose;
+    }
+
+    /// The seconds since the last fresh frame.
+    fn tick(&mut self, now: Instant) -> f32 {
+        self.last_stroke.replace(now).map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32()
+        })
+    }
+
+    /// Whether a new plane or scene base snapped the view.
+    fn new_scene(&mut self) -> bool {
+        let key = (self.input.level, self.input.base);
+        let fresh = self.scene_key.replace(key) != Some(key);
+        if fresh {
+            self.focus = None;
+            self.look = None;
+        }
+        fresh
+    }
+
+    /// A new plane or scene base clears the old strokes and snaps the view.
+    fn clear_on_new_scene(&mut self, phosphor: &mut Phosphor) {
+        if self.new_scene() {
+            phosphor.clear();
+        }
+    }
+
+    /// Ease the follow, refresh the overlays and place the models a fresh
+    /// frame draws.
+    fn advance(&mut self, dt: f32, view: &mut SceneView<'_>, now: Instant) {
         self.ease_focus(dt);
         self.sync_overlays(view);
         let focus = self.focus_point();
@@ -261,39 +302,28 @@ impl SceneState {
             Some(feed) => self.models.resolve(&self.input, focus, feed, now),
             None => self.models.clear(),
         }
+    }
+
+    /// The frame over a `dots` grid, with the scratch the strokes record
+    /// their picking shapes into.
+    fn frame_parts(
+        &mut self,
+        dots: (usize, usize),
+        world: bool,
+    ) -> (SceneFrame<'_>, &mut WireScratch) {
+        let (angles, focus, look) = (self.camera.angles(), self.focus_point(), self.look_point());
         let frame = SceneFrame {
             input: &self.input,
-            outlines: if view.world.is_some() {
-                self.outlines.segments()
-            } else {
-                &[]
-            },
+            outlines: if world { self.outlines.segments() } else { &[] },
             route: &self.route,
             focus,
             angles,
             zoom: self.camera.zoom(),
-            dots: (phosphor.dot_width(), phosphor.dot_height()),
+            dots,
             models: &self.models,
-            look: self.look_point(),
+            look,
         };
-        depth.clear();
-        let mut beam = Occluding {
-            phosphor,
-            depth,
-            xray: self.xray,
-        };
-        draw_scene_with(&frame, &mut beam, &mut self.wire_scratch);
-        self.marks = marks(&frame, phosphor);
-    }
-
-    /// A new plane or scene base clears the old strokes and snaps the view.
-    fn clear_on_new_scene(&mut self, phosphor: &mut Phosphor) {
-        let key = (self.input.level, self.input.base);
-        if self.scene_key.replace(key) != Some(key) {
-            phosphor.clear();
-            self.focus = None;
-            self.look = None;
-        }
+        (frame, &mut self.wire_scratch)
     }
 
     /// Ease the followed point towards the player's tile centre, and the

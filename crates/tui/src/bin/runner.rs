@@ -326,7 +326,7 @@ fn run_interactive(session: TuiSession, args: &Args) -> Result<i32, String> {
         .map_err(|error| format!("vault {}: {error}", vault_path.display()))?;
     drop(pass);
     let app = interactive_landing(&mut session, args)?;
-    run_loop(session, app)
+    run_interactive_loop(session, app, args)
 }
 
 impl TuiSession {

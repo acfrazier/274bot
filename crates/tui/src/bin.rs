@@ -92,6 +92,9 @@ mod settings_persist;
 mod startup;
 mod surface;
 pub(crate) mod terminal;
+#[cfg(feature = "tern")]
+#[path = "tern/loop_run.rs"]
+mod tern_loop;
 mod vector_models;
 use self::action_dispatch::*;
 pub use self::args::*;
@@ -415,7 +418,7 @@ fn vector_demo_exit(args: &Args) -> ExitCode {
     let result = if args.vector_models {
         run_vector_models(args)
     } else {
-        crate::vector::run_demo(args.vector_scene)
+        play_demo(args, crate::vector::DemoShow::scenes(args.vector_scene))
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -424,6 +427,63 @@ fn vector_demo_exit(args: &Args) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The notice before the terminal app starts when `--tern` finds no Tern.
+#[cfg(feature = "tern")]
+const TERN_FALLBACK: &str = "tui-play: --tern: Tern did not answer (this terminal is not Tern, or its shell integration is off); starting the terminal app";
+
+/// Run a vector demo: in Tern with `--tern` when Tern answers, else headed
+/// in this terminal.
+fn play_demo(args: &Args, show: crate::vector::DemoShow) -> Result<(), String> {
+    if args.tern {
+        return tern_demo(show);
+    }
+    crate::vector::demo::run(show)
+}
+
+#[cfg(feature = "tern")]
+fn tern_demo(show: crate::vector::DemoShow) -> Result<(), String> {
+    match crate::tern::demo::connect() {
+        Ok(Some(session)) => crate::tern::demo::run(session, show),
+        Ok(None) => {
+            eprintln!("{TERN_FALLBACK}");
+            crate::vector::demo::run(show)
+        }
+        Err(error) => {
+            eprintln!("{TERN_FALLBACK} ({error})");
+            crate::vector::demo::run(show)
+        }
+    }
+}
+
+#[cfg(not(feature = "tern"))]
+fn tern_demo(show: crate::vector::DemoShow) -> Result<(), String> {
+    eprintln!("{TERN_UNBUILT}");
+    crate::vector::demo::run(show)
+}
+
+/// The notice when `--tern` is asked of a build without the `tern` feature.
+#[cfg(not(feature = "tern"))]
+const TERN_UNBUILT: &str = "tui-play: --tern: this build has no Tern support (build with `--features tern` on Rust 1.99 or newer); starting the terminal app";
+
+/// The interactive loop: the Tern cockpit with `--tern`, else Ratatui.
+fn run_interactive_loop(session: TuiSession, app: TuiApp, args: &Args) -> Result<i32, String> {
+    if !args.tern {
+        return run_loop(session, app);
+    }
+    run_tern_cockpit(session, app)
+}
+
+#[cfg(feature = "tern")]
+fn run_tern_cockpit(session: TuiSession, app: TuiApp) -> Result<i32, String> {
+    tern_loop::run_tern(session, app)
+}
+
+#[cfg(not(feature = "tern"))]
+fn run_tern_cockpit(session: TuiSession, app: TuiApp) -> Result<i32, String> {
+    eprintln!("{TERN_UNBUILT}");
+    run_loop(session, app)
 }
 
 fn run_exit(args: &Args, mode: RunMode) -> ExitCode {

@@ -11,9 +11,14 @@ use frontend_core::OpRef;
 
 use super::book::{Book, Entry, LocBox};
 use super::camera::Angles;
+use super::draw::{draw_scene, SceneFrame};
+use super::ground::Ground;
+use super::input::tile_centre;
 use super::input::{Pawn, PawnKind, SceneInput, Shot, Vitals};
 use super::locs::{HullBox, LocRef, WallSeg};
-use super::project::TILE;
+use super::models::ModelSet;
+use super::project::{Pt, TILE};
+use super::svg::SvgBeam;
 use crate::vector::radar::WorldSeg;
 
 /// The world tile of scene tile `(0, 0)`.
@@ -234,4 +239,28 @@ pub fn npc(index: i32) -> OpRef {
         index,
         type_id: Some(index),
     }
+}
+
+/// The Lumbridge frame as strokes over a `dots` grid, within `budget` bytes
+/// of path data; `xray` keeps what a wall covers as hidden strokes.
+pub fn strokes(dots: (usize, usize), xray: bool, budget: usize) -> SvgBeam {
+    let input = lumbridge();
+    let (outlines, route) = (outlines(), route());
+    let ground = Ground::of(&input.heights, &input.heights_above, &input.link_below);
+    let (x, z) = tile_centre(BASE, HERE.x, HERE.z);
+    let models = ModelSet::default();
+    let frame = SceneFrame {
+        input: &input,
+        outlines: &outlines,
+        route: &route,
+        focus: Pt::new(x, ground.height(x, z), z),
+        angles: ANGLES,
+        zoom: 1.0,
+        dots,
+        models: &models,
+        look: None,
+    };
+    let mut beam = SvgBeam::new(dots, xray, budget);
+    draw_scene(&frame, &mut beam);
+    beam
 }

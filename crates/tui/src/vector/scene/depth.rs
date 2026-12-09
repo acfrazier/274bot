@@ -27,7 +27,12 @@ impl DepthGrid {
     /// Match `phosphor`'s dot grid. A same-size call keeps the allocation
     /// and the contents.
     pub fn resize_to(&mut self, phosphor: &Phosphor) {
-        let (width, height) = (phosphor.dot_width(), phosphor.dot_height());
+        self.resize(phosphor.dot_width(), phosphor.dot_height());
+    }
+
+    /// A `width` by `height` dot grid. A same-size call keeps the allocation
+    /// and the contents.
+    pub fn resize(&mut self, width: usize, height: usize) {
         if (width, height) == (self.width, self.height) {
             return;
         }
@@ -69,6 +74,34 @@ impl DepthGrid {
     pub fn hides(&self, x: i32, y: i32, inverse: f32) -> bool {
         inverse * BIAS < self.at(x, y)
     }
+
+    /// Fill the triangle `a`, `b`, `c` (dot x, dot y, `1 / z`) keeping the
+    /// nearer depth.
+    pub fn fill_triangle(&mut self, a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32)) {
+        let area = edge(a, b, (c.0, c.1));
+        if area.abs() < 1.0e-6 {
+            return;
+        }
+        let (width, height) = (self.width as f32, self.height as f32);
+        let low = |u: f32, v: f32, w: f32| u.min(v).min(w).floor().max(0.0);
+        let high = |u: f32, v: f32, w: f32, limit: f32| u.max(v).max(w).ceil().min(limit - 1.0);
+        let (x0, x1) = (low(a.0, b.0, c.0) as usize, high(a.0, b.0, c.0, width));
+        let (y0, y1) = (low(a.1, b.1, c.1) as usize, high(a.1, b.1, c.1, height));
+        if x1 < x0 as f32 || y1 < y0 as f32 {
+            return;
+        }
+        for y in y0..=y1 as usize {
+            for x in x0..=x1 as usize {
+                let p = (x as f32, y as f32);
+                let w0 = edge(b, c, p) / area;
+                let w1 = edge(c, a, p) / area;
+                let w2 = edge(a, b, p) / area;
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    self.keep_nearer(x, y, w0 * a.2 + w1 * b.2 + w2 * c.2);
+                }
+            }
+        }
+    }
 }
 
 /// The phosphor and its depth grid as one beam.
@@ -93,32 +126,6 @@ impl Occluding<'_> {
             phosphor.plot_dot(x, y, energy);
         } else if hidden == Hidden::Dotted && (x + y) & 1 == 0 {
             phosphor.plot_dot(x, y, energy * DOTTED_ENERGY);
-        }
-    }
-
-    fn fill_triangle(&mut self, a: (f32, f32, f32), b: (f32, f32, f32), c: (f32, f32, f32)) {
-        let area = edge(a, b, (c.0, c.1));
-        if area.abs() < 1.0e-6 {
-            return;
-        }
-        let (width, height) = (self.depth.width as f32, self.depth.height as f32);
-        let low = |u: f32, v: f32, w: f32| u.min(v).min(w).floor().max(0.0);
-        let high = |u: f32, v: f32, w: f32, limit: f32| u.max(v).max(w).ceil().min(limit - 1.0);
-        let (x0, x1) = (low(a.0, b.0, c.0) as usize, high(a.0, b.0, c.0, width));
-        let (y0, y1) = (low(a.1, b.1, c.1) as usize, high(a.1, b.1, c.1, height));
-        if x1 < x0 as f32 || y1 < y0 as f32 {
-            return;
-        }
-        for y in y0..=y1 as usize {
-            for x in x0..=x1 as usize {
-                let p = (x as f32, y as f32);
-                let w0 = edge(b, c, p) / area;
-                let w1 = edge(c, a, p) / area;
-                let w2 = edge(a, b, p) / area;
-                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                    self.depth.keep_nearer(x, y, w0 * a.2 + w1 * b.2 + w2 * c.2);
-                }
-            }
         }
     }
 }
@@ -180,7 +187,7 @@ impl Beam for Occluding<'_> {
         let anchor = dot(first, self.phosphor);
         for pair in corners[1..].windows(2) {
             let (b, c) = (dot(&pair[0], self.phosphor), dot(&pair[1], self.phosphor));
-            self.fill_triangle(anchor, b, c);
+            self.depth.fill_triangle(anchor, b, c);
         }
     }
 }

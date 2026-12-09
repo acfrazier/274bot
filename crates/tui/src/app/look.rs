@@ -26,6 +26,15 @@ impl Look {
         self.theme_held = true;
     }
 
+    /// Show `theme`; it is saved on the next pump when it changed.
+    pub fn set_theme(&mut self, theme: ThemePreset) {
+        if self.theme != theme {
+            self.theme = theme;
+            self.theme_write = Some(theme);
+            self.theme_held = true;
+        }
+    }
+
     /// Switch the layout choice; it is saved on the next pump.
     pub fn toggle_simple_mode(&mut self) {
         self.simple_mode = !self.simple_mode;
