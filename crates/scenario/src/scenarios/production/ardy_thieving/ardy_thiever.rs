@@ -4,6 +4,7 @@ struct ArdyThieverSpec {
     name: &'static str,
     inject: &'static [ScriptSettingInject],
     thieving: i32,
+    deadline: Duration,
 }
 
 pub(crate) fn ardy_thiever_scenario() -> Scenario {
@@ -11,6 +12,7 @@ pub(crate) fn ardy_thiever_scenario() -> Scenario {
         name: "ardy_thiever",
         inject: ARDY_THIEVER_INJECT,
         thieving: 40,
+        deadline: SCRIPT_GOLD_DEADLINE,
     })
 }
 
@@ -19,6 +21,8 @@ pub(crate) fn ardy_thiever_knight_scenario() -> Scenario {
         name: "ardy_thiever_knight",
         inject: ARDY_THIEVER_KNIGHT_INJECT,
         thieving: 55,
+        // MEASURED: knight pass runs 169-184 s wall (180 s gold cap ended one at 184.8 s); 240 s matches the guard fight cell.
+        deadline: ARDY_THIEVER_FIGHT_DEADLINE,
     })
 }
 
@@ -315,6 +319,7 @@ fn ardy_thiever_variant(spec: ArdyThieverSpec) -> Scenario {
         name,
         inject,
         thieving,
+        deadline,
     } = spec;
     let stand = ARDOUGNE_GUARD;
     let first_xp = Proof::StatXpGain {
@@ -426,7 +431,7 @@ fn ardy_thiever_variant(spec: ArdyThieverSpec) -> Scenario {
         settings: ScenarioSettings {
             full_rate: true,
             require_mainland_base: true,
-            deadline: SCRIPT_GOLD_DEADLINE,
+            deadline,
             start_script: Some("ArdyThiever"),
             script_settings_inject: Some(inject),
             terminal_shot: Some(name),
