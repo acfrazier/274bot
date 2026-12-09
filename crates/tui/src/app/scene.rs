@@ -6,11 +6,13 @@
 //! with View set to Map or Off, with no bot selected, or in a pane too small
 //! to draw it, nothing is asked and nothing is allocated.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use ratatui::layout::Rect;
 
 use crate::arrange::ViewMode;
+use crate::vector::scene::models::{ConfigSource, WireSource};
 
 use super::types::{AppAction, TuiApp};
 
@@ -25,6 +27,16 @@ impl TuiApp {
     /// Whether the View pane is the 3D viewport: the full layout, mode 3D.
     pub(crate) fn view_shows_scene(&self) -> bool {
         !self.look.simple_mode && self.arrange.view_mode == ViewMode::ThreeD
+    }
+
+    /// Where model wireframes come from: the process-wide config cache, once
+    /// a client has published it.
+    pub(crate) fn wire_source(&self) -> Option<Arc<dyn WireSource>> {
+        #[cfg(test)]
+        if let Some(source) = &self.model_source {
+            return Some(Arc::clone(source));
+        }
+        ConfigSource::current().map(|source| Arc::new(source) as Arc<dyn WireSource>)
     }
 
     /// Whether the viewport is on screen for a selected bot: it then wants

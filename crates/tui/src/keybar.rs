@@ -107,6 +107,7 @@ const VIEW_3D: &[Item] = &[
     pair("0", "reset", None),
     pair("v", "view mode", Some(Command::CycleView)),
     pair("M", "minimap", Some(Command::ToggleMinimap)),
+    pair("x", "x-ray", None),
     pair("F3", "zoom pane", None),
     pair("[ ]", "side panes", None),
     pair(".", "more", Some(Command::PaneMenu)),

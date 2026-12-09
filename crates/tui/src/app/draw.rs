@@ -168,22 +168,85 @@ impl TuiApp {
         frame.render_widget(pane, area);
     }
 
-    /// inv / stats / locs pane: the focused snapshot's inventory item
-    /// names, used skill rows, and nearest named locs (name + Chebyshev).
+    /// inv / stats / locs pane: the focused snapshot's inventory (a grid of
+    /// vector thumbnails when the item models are available and the layout is
+    /// not simple, else the item-name line), used skill rows, and nearest
+    /// named locs (name + Chebyshev).
     pub(crate) fn draw_inv_locs(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let block = Block::default()
             .borders(Borders::ALL)
             .title("inv/stats/locs");
         let inner = block.inner(area);
         block.render(area, frame.buffer_mut());
-        let mut lines = vec![inv_line(self)];
+        let mut lines = Vec::new();
+        let mut text_area = inner;
+        match self.paint_inventory_grid(frame.buffer_mut(), inner) {
+            Some(rows) => {
+                text_area = Rect::new(inner.x, inner.y + rows, inner.width, inner.height - rows);
+            }
+            None => lines.push(inv_line(self)),
+        }
         if let Some(line) = stats_line(self) {
             lines.push(line);
         }
         lines.push(locs_line(self));
         Paragraph::new(lines)
             .wrap(Wrap { trim: false })
-            .render(inner, frame.buffer_mut());
+            .render(text_area, frame.buffer_mut());
+    }
+
+    /// Whether the inventory is drawn as vector thumbnails when it can be:
+    /// the full layout, with something in the inventory.
+    pub(crate) fn vector_inventory_wanted(&self) -> bool {
+        !self.look.simple_mode && !self.inv_objs.is_empty()
+    }
+
+    /// Rows the Bot tab's inventory pane wants in `width` cells: the grid
+    /// plus the stats and locs lines and the border, or `0` for the text
+    /// layout.
+    pub(crate) fn inventory_pane_rows(&self, width: u16) -> u16 {
+        if !self.vector_inventory_wanted() {
+            return 0;
+        }
+        let grid =
+            crate::vector::inventory::rows_needed(width.saturating_sub(2), self.inv_objs.len());
+        if grid == 0 {
+            0
+        } else {
+            grid + 2 + 2
+        }
+    }
+
+    /// Draw the inventory grid into `inner`; the rows used, or `None` when
+    /// the text line is to be shown instead.
+    fn paint_inventory_grid(
+        &mut self,
+        buf: &mut ratatui::buffer::Buffer,
+        inner: Rect,
+    ) -> Option<u16> {
+        if !self.vector_inventory_wanted() {
+            return None;
+        }
+        let source = self.wire_source()?;
+        let slots: Vec<_> = self
+            .inv_objs
+            .iter()
+            .zip(&self.inv_items)
+            .map(|(&(obj, count), (name, _))| crate::vector::inventory::Slot { obj, count, name })
+            .collect();
+        let style = crate::vector::inventory::GridStyle {
+            ramp: crate::vector::ramp::Ramp::for_theme(
+                self.look.theme,
+                crate::theme::Depth::detect(),
+            ),
+            glyphs: self.scene.glyphs,
+        };
+        let mut feed = crate::vector::scene::models::ModelFeed {
+            cache: &mut self.wires,
+            source: source.as_ref(),
+        };
+        self.inventory_grid
+            .paint(buf, inner, &slots, style, &mut feed)
     }
 
     pub(crate) fn draw_script(&mut self, frame: &mut Frame<'_>, area: Rect) {

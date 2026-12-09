@@ -100,11 +100,101 @@ fn chan_dist(a: u8, b: u8) -> i32 {
     (i32::from(a) - i32::from(b)).pow(2)
 }
 
+/// The glyphs a cell's dots are drawn with. The dot grid is the same for all
+/// three (2x4 to a cell); Quadrant and ASCII fold it down at the widget.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Glyphs {
+    /// Unicode braille, 2x4 dots a cell.
+    #[default]
+    Braille,
+    /// Block quadrants, 2x2 a cell: terminals and fonts without braille.
+    Quadrant,
+    /// Plain ASCII density, `.-:+*#`, for a locale that is not UTF-8.
+    Ascii,
+}
+
+/// ASCII density characters, sparse to dense.
+const ASCII_DENSITY: [char; 6] = ['.', '-', ':', '+', '*', '#'];
+/// Quadrant glyphs by bits: top-left 1, top-right 2, bottom-left 4,
+/// bottom-right 8.
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+impl Glyphs {
+    /// The saved or flag spelling: `braille`, `quad` or `ascii`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "braille" => Some(Self::Braille),
+            "quad" => Some(Self::Quadrant),
+            "ascii" => Some(Self::Ascii),
+            _ => None,
+        }
+    }
+
+    /// What the terminal can draw: braille, unless the locale is not UTF-8
+    /// (ASCII) or the terminal is the Linux console (quadrants). Read once
+    /// per process.
+    pub fn detect() -> Self {
+        static DETECTED: LazyLock<Glyphs> = LazyLock::new(Glyphs::from_environment);
+        *DETECTED
+    }
+
+    fn from_environment() -> Self {
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().find_map(env_var);
+        Self::from_terminal(env_var("TERM").as_deref(), locale.as_deref())
+    }
+
+    /// The glyph set for a terminal type and the locale in effect (`None`
+    /// when none is set, which reads as UTF-8).
+    pub fn from_terminal(term: Option<&str>, locale: Option<&str>) -> Self {
+        let utf8 = locale.is_none_or(|locale| {
+            let locale = locale.to_ascii_lowercase();
+            locale.contains("utf-8") || locale.contains("utf8")
+        });
+        if !utf8 {
+            Self::Ascii
+        } else if term == Some("linux") {
+            Self::Quadrant
+        } else {
+            Self::Braille
+        }
+    }
+
+    /// The glyph for a cell whose lit dots are `bits` (braille bit order).
+    fn glyph(self, bits: u8) -> char {
+        match self {
+            Self::Braille => braille_char(bits),
+            Self::Quadrant => QUADRANTS[usize::from(quadrant_bits(bits))],
+            Self::Ascii => ASCII_DENSITY[ascii_step(bits)],
+        }
+    }
+}
+
+/// An environment variable, `None` when unset or empty.
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Fold braille's 2x4 dots into 2x2 quadrants: a quadrant is lit when either
+/// of its two dots is.
+fn quadrant_bits(bits: u8) -> u8 {
+    let lit = |mask: u8| u8::from(bits & mask != 0);
+    // Braille: left column 0x01 0x02 0x04 0x40, right column 0x08 0x10 0x20 0x80.
+    lit(0x01 | 0x02) | lit(0x08 | 0x10) << 1 | lit(0x04 | 0x40) << 2 | lit(0x20 | 0x80) << 3
+}
+
+/// The density step (0-5) of a cell with some dots lit.
+fn ascii_step(bits: u8) -> usize {
+    (bits.count_ones().saturating_sub(1) as usize * 6 / 8).min(5)
+}
+
 /// Borrowed view of a [`Phosphor`] buffer.
 pub struct VectorWidget<'a> {
     phosphor: &'a Phosphor,
     palette: Palette,
     ramp: Ramp,
+    glyphs: Glyphs,
 }
 
 impl<'a> VectorWidget<'a> {
@@ -113,6 +203,7 @@ impl<'a> VectorWidget<'a> {
             phosphor,
             palette: Palette::detect(),
             ramp: Ramp::default(),
+            glyphs: Glyphs::Braille,
         }
     }
 
@@ -124,6 +215,12 @@ impl<'a> VectorWidget<'a> {
     /// Colour the cells with `ramp` instead of the green phosphor.
     pub fn ramp(mut self, ramp: Ramp) -> Self {
         self.ramp = ramp;
+        self
+    }
+
+    /// Draw the cells with `glyphs` instead of braille.
+    pub fn glyphs(mut self, glyphs: Glyphs) -> Self {
+        self.glyphs = glyphs;
         self
     }
 }
@@ -160,7 +257,7 @@ impl Widget for VectorWidget<'_> {
 
                 let cell = &mut buf[(area.x + cx as u16, area.y + cy as u16)];
                 if bits != 0 {
-                    cell.set_char(braille_char(bits));
+                    cell.set_char(self.glyphs.glyph(bits));
                     self.ramp.paint(cell, self.palette, lit_tone);
                 }
                 if bloom_t >= BLOOM_BG_FLOOR {
@@ -210,3 +307,7 @@ fn cell_paint(
     };
     (bits, lit_tone, bloom_t)
 }
+
+#[cfg(test)]
+#[path = "widget_tests.rs"]
+mod tests;

@@ -37,6 +37,21 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   drawn in the View pane with its controls in the Inspector. The simple
   layout (`L` on the Config tab, or the palette) shows only the Fleet and the
   active tab, with no View pane and no minimap.
+- The 3D viewport removes hidden lines: a depth value per braille dot, filled
+  from wall slabs, blocking scenery and the terrain before the lines are drawn,
+  hides what a nearer surface covers. `x` on the View pane shows it dotted and
+  dimmer (the mode line says `x-ray on` / `x-ray off`); the bot and the armed
+  route always show through. Near NPCs and scenery are drawn from feature-edge
+  wireframes of their cache models (read from the clients' shared config
+  cache, kept in an 8 MiB least-recently-used cache); locs on the floor above
+  the bot's stand at that floor's real height. `--glyphs braille|quad|ascii`
+  picks the glyphs (quadrants for the Linux console, ASCII for a locale that
+  is not UTF-8, chosen automatically), and the amber theme has its own
+  256-colour steps for terminals without truecolor.
+- The Bot tab's inventory is a grid of vector thumbnails of each item's model
+  with its stack count and name, in the full layout once the item models are
+  available; the simple layout, a narrow pane and an inventory whose models
+  are not loaded keep the text line.
 
 ## [0.3.1] — 2026-12-08 — Beta 3
 

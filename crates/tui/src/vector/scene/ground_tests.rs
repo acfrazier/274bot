@@ -38,3 +38,20 @@ fn a_link_below_tile_reads_the_plane_above() {
     assert_eq!(ground.height(TILE * 2.0, TILE * 2.0), -300.0);
     assert_eq!(ground.height(TILE * 5.0, TILE * 5.0), 50.0);
 }
+
+#[test]
+fn the_plane_above_has_its_own_height_and_the_top_plane_has_none() {
+    let heights = ramp();
+    let above: Arc<[i32]> = vec![-300; CORNERS * CORNERS].into();
+    let link: Arc<[u8]> = Arc::from([]);
+    let ground = Ground::of(&heights, &above, &link);
+    assert_eq!(ground.height_above(TILE * 5.0, TILE * 5.0), Some(-300.0));
+    assert_eq!(
+        ground.height(TILE * 5.0, TILE * 5.0),
+        50.0,
+        "the bot's plane is untouched"
+    );
+    let none: Arc<[i32]> = Arc::from([]);
+    let top = Ground::of(&heights, &none, &link);
+    assert_eq!(top.height_above(TILE * 5.0, TILE * 5.0), None);
+}

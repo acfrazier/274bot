@@ -70,6 +70,9 @@ pub(super) fn projection_loc_view(source: ProjectionLocSource<'_>) -> Projection
         half_width,
         half_length,
         top_height,
+        shape: source.word.info & 0x1f,
+        angle: (source.word.info >> 6) & 0x3,
+        blocks: def.is_some_and(|loc| loc.blockwalk || loc.blockrange),
     }
 }
 

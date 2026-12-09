@@ -27,6 +27,8 @@ pub enum PawnKind {
 pub struct Pawn {
     pub kind: PawnKind,
     pub index: usize,
+    /// An NPC's config type, for its cache model.
+    pub npc_type: Option<usize>,
     pub x: f32,
     pub z: f32,
     /// The client's 2048-circle orientation (0 south, 512 west).
@@ -105,7 +107,7 @@ impl SceneInput {
         self.heights = Arc::clone(&scene.heights);
         self.heights_above = Arc::clone(&scene.heights_above);
         self.link_below = Arc::clone(&scene.link_below);
-        self.shapes.sync(&scene.locs, snapshot.locs());
+        self.shapes.sync(&scene.locs, scene.level);
         let tile = local.player.actor.tile;
         self.here = Some(tile);
         self.here_yaw = local.player.actor.orientation;
@@ -176,6 +178,7 @@ fn npc_pawn(npc: &NpcView) -> Pawn {
     Pawn {
         kind: PawnKind::Npc,
         index: npc.index,
+        npc_type: npc.r#type,
         x: npc.x as f32,
         z: npc.z as f32,
         yaw: npc.orientation,
@@ -188,6 +191,7 @@ fn player_pawn(base: (i32, i32), player: &PlayerView) -> Pawn {
     Pawn {
         kind: PawnKind::Player,
         index: player.index,
+        npc_type: None,
         x,
         z,
         yaw: player.actor.orientation,

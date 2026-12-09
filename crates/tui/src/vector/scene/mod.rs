@@ -4,9 +4,10 @@
 //!
 //! The camera is the client's (see [`camera`]); the frame rate is governed
 //! (see [`governor`]); the projection scene is demanded from the core only
-//! while the pane is on screen (the core's scene demand gate). Depth-only
-//! hidden-line removal, wireframes from the cache models and the multi-plane
-//! static export are stage 2.
+//! while the pane is on screen (the core's scene demand gate). Stage 2 adds
+//! depth-only hidden-line removal with an x-ray toggle (see [`depth`]),
+//! wireframes of the cache models for near NPCs and scenery (see
+//! [`models`]), and locs on the plane above the bot's.
 
 use std::time::{Duration, Instant};
 
@@ -20,10 +21,13 @@ use ratatui::widgets::Widget;
 use super::phosphor::{Phosphor, TAU_MIN};
 use super::radar::{fill_remaining_route, OutlineCache};
 use super::ramp::Ramp;
-use super::widget::VectorWidget;
+use super::widget::{Glyphs, VectorWidget};
+use depth::{DepthGrid, Occluding};
+use models::{ModelFeed, ModelSet, WireScratch};
 
 mod actors;
 pub mod camera;
+pub mod depth;
 mod draw;
 pub mod governor;
 mod ground;
@@ -31,10 +35,12 @@ mod hud;
 pub mod input;
 mod layers;
 mod locs;
+pub mod models;
+mod occluders;
 mod project;
 
 pub use camera::{Angles, CameraSync};
-pub use draw::{draw_scene, SceneFrame};
+pub use draw::{draw_scene, draw_scene_with, SceneFrame};
 pub use governor::FrameGovernor;
 pub use ground::Ground;
 pub use hud::{draw_rose, draw_text, HudText, Marks};
@@ -61,6 +67,9 @@ pub struct SceneView<'a> {
     pub world: Option<&'a NavWorld>,
     pub route: Option<&'a Route>,
     pub ramp: Ramp,
+    /// Where cache-model wireframes come from; `None` draws the stage 1
+    /// pawns and hull boxes only.
+    pub models: Option<ModelFeed<'a>>,
 }
 
 /// The viewport's retained state. The phosphor is allocated on the first
@@ -71,6 +80,13 @@ pub struct SceneState {
     pub camera: CameraSync,
     pub governor: FrameGovernor,
     phosphor: Option<Phosphor>,
+    depth: Option<DepthGrid>,
+    /// Draw what a nearer surface hides dotted instead of dropping it.
+    xray: bool,
+    /// The glyphs the cells are drawn with.
+    pub glyphs: Glyphs,
+    models: ModelSet,
+    wire_scratch: WireScratch,
     outlines: OutlineCache,
     route: Vec<WorldTile>,
     /// The eased scene position the camera and the local pawn follow.
@@ -106,6 +122,9 @@ impl SceneState {
         }
         self.input.release();
         self.phosphor = None;
+        self.depth = None;
+        self.models = ModelSet::default();
+        self.wire_scratch = WireScratch::default();
         self.outlines = OutlineCache::default();
         self.route = Vec::new();
         self.focus = None;
@@ -127,6 +146,15 @@ impl SceneState {
         }
     }
 
+    /// Show what a nearer surface hides (`x`), dotted; or hide it.
+    pub fn toggle_xray(&mut self) {
+        self.xray = !self.xray;
+    }
+
+    pub fn xray(&self) -> bool {
+        self.xray
+    }
+
     /// The viewport's mode line.
     pub fn mode_label(&self) -> String {
         let camera = if self.camera.follows() {
@@ -134,22 +162,29 @@ impl SceneState {
         } else {
             "orbit"
         };
-        format!("3D · {camera} · zoom {:.1}×", self.camera.zoom())
+        let xray = if self.xray { "on" } else { "off" };
+        format!(
+            "3D · {camera} · zoom {:.1}× · x-ray {xray}",
+            self.camera.zoom()
+        )
     }
 
     /// Paint the scene into `area`: a fresh frame when the governor says
     /// one is due, the last frame again otherwise; then the text.
-    pub fn paint(&mut self, buf: &mut Buffer, area: Rect, view: SceneView<'_>) {
+    pub fn paint(&mut self, buf: &mut Buffer, area: Rect, mut view: SceneView<'_>) {
         let mut phosphor = self.phosphor.take().unwrap_or_else(scene_phosphor);
         phosphor.resize(area.width, area.height);
+        let mut depth = self.depth.take().unwrap_or_default();
+        depth.resize_to(&phosphor);
         let now = Instant::now();
         if self.governor.due(now) {
-            self.stroke(&mut phosphor, &view, now);
+            self.stroke(&mut phosphor, &mut depth, &mut view, now);
             self.governor.painted(now);
             self.timing = true;
         }
         VectorWidget::new(&phosphor)
             .ramp(view.ramp)
+            .glyphs(self.glyphs)
             .render(area, buf);
         let text = HudText {
             mode: &self.mode_label(),
@@ -160,10 +195,17 @@ impl SceneState {
         };
         draw_text(buf, area, &text, self.marks);
         self.phosphor = Some(phosphor);
+        self.depth = Some(depth);
     }
 
     /// One fresh frame into `phosphor`.
-    fn stroke(&mut self, phosphor: &mut Phosphor, view: &SceneView<'_>, now: Instant) {
+    fn stroke(
+        &mut self,
+        phosphor: &mut Phosphor,
+        depth: &mut DepthGrid,
+        view: &mut SceneView<'_>,
+        now: Instant,
+    ) {
         let dt = self.last_stroke.replace(now).map_or(0.0, |last| {
             now.saturating_duration_since(last).as_secs_f32()
         });
@@ -179,6 +221,10 @@ impl SceneState {
         self.ease_focus(dt);
         self.sync_overlays(view);
         let focus = self.focus_point();
+        match view.models.as_mut() {
+            Some(feed) => self.models.resolve(&self.input, focus, feed, now),
+            None => self.models.clear(),
+        }
         let frame = SceneFrame {
             input: &self.input,
             outlines: if view.world.is_some() {
@@ -191,8 +237,15 @@ impl SceneState {
             angles,
             zoom: self.camera.zoom(),
             dots: (phosphor.dot_width(), phosphor.dot_height()),
+            models: &self.models,
         };
-        draw_scene(&frame, phosphor);
+        depth.clear();
+        let mut beam = Occluding {
+            phosphor,
+            depth,
+            xray: self.xray,
+        };
+        draw_scene_with(&frame, &mut beam, &mut self.wire_scratch);
         self.marks = marks(&frame, phosphor);
     }
 

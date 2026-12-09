@@ -135,15 +135,16 @@ impl ClientAdapterCache {
 /// a per-thread handle so parallel tests cannot replace one another's cache.
 #[doc(hidden)]
 pub fn client_adapter_cache() -> Option<ClientAdapterCache> {
+    shared_cache().map(ClientAdapterCache)
+}
+
+/// The selected cache handle itself, for the read-only config accessors.
+pub(super) fn shared_cache() -> Option<Arc<Cache>> {
     #[cfg(feature = "test-support")]
     if let Some(cache) = with_test_cache(|current| current.as_ref().and_then(Weak::upgrade)) {
-        return cache.map(ClientAdapterCache);
+        return cache;
     }
-    CLIENT_CACHE
-        .read()
-        .as_ref()
-        .and_then(Weak::upgrade)
-        .map(ClientAdapterCache)
+    CLIENT_CACHE.read().as_ref().and_then(Weak::upgrade)
 }
 
 fn cached_item_sprite(id: i32) -> Option<Arc<Pix32>> {

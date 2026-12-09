@@ -293,3 +293,120 @@ fn zoom_keys_change_the_viewports_own_zoom_and_write_nothing() {
     assert_eq!(key(&mut app, '-'), AppAction::None);
     assert!(app.scene.camera.zoom() < 1.0);
 }
+
+#[test]
+fn x_toggles_the_x_ray_on_the_view_pane_and_the_hud_says_which() {
+    let mut app = with_view_focus(scene_app());
+    let screen = screen_text(&draw(&mut app, 120, 40));
+    assert!(screen.contains("x-ray off"), "{screen}");
+    assert_eq!(press(&mut app, KeyCode::Char('x')), AppAction::None);
+    assert!(app.scene.xray());
+    let screen = screen_text(&draw(&mut app, 120, 40));
+    assert!(screen.contains("x-ray on"), "{screen}");
+    press(&mut app, KeyCode::Char('x'));
+    assert!(!app.scene.xray());
+    assert!(screen_text(&draw(&mut app, 120, 40)).contains("x-ray off"));
+}
+
+#[test]
+fn x_is_not_the_view_panes_outside_the_viewport() {
+    let mut app = with_view_focus(scene_app());
+    press(&mut app, KeyCode::Char('v'));
+    assert_eq!(app.arrange.view_mode, ViewMode::Map);
+    press(&mut app, KeyCode::Char('x'));
+    assert!(!app.scene.xray(), "the map has its own keys");
+}
+
+mod inventory {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::vector::test_meshes::FakeSource;
+
+    fn braille_cells(screen: &str) -> usize {
+        screen
+            .chars()
+            .filter(|ch| ('\u{2801}'..='\u{28ff}').contains(ch))
+            .count()
+    }
+
+    /// The Bot tab with an inventory of coins, an axe and a lobster, and
+    /// no View pane (so the only braille on screen is the inventory's).
+    fn bot_tab(source: Option<FakeSource>) -> TuiApp {
+        let mut app = scene_app();
+        app.arrange.view_mode = ViewMode::Off;
+        app.inv_items = vec![
+            ("Coins".to_owned(), 12_500),
+            ("Bronze axe".to_owned(), 1),
+            ("Lobster".to_owned(), 3),
+        ];
+        app.inv_objs = vec![(995, 12_500), (1351, 1), (379, 3)];
+        app.model_source = source.map(|source| Arc::new(source) as _);
+        app
+    }
+
+    fn models(missing: &[i32]) -> FakeSource {
+        let mut source = FakeSource::new(1.0);
+        source.objs = vec![(995, 10), (1351, 11), (379, 12)];
+        source.missing = missing.to_vec();
+        source
+    }
+
+    fn bot_screen(app: &mut TuiApp) -> String {
+        press(app, KeyCode::F(4));
+        screen_text(&draw(app, 120, 40))
+    }
+
+    #[test]
+    fn the_full_layout_draws_the_vector_grid_in_place_of_the_text_line() {
+        let mut app = bot_tab(Some(models(&[])));
+        let screen = bot_screen(&mut app);
+        assert!(screen.contains("inv/stats/locs"), "{screen}");
+        assert!(
+            braille_cells(&screen) > 10,
+            "thumbnails are drawn:\n{screen}"
+        );
+        assert!(
+            screen.contains("12k") && screen.contains("Coin"),
+            "{screen}"
+        );
+        assert!(
+            !screen.contains("inv: "),
+            "the text line is the fallback:\n{screen}"
+        );
+    }
+
+    #[test]
+    fn the_simple_layout_keeps_the_crisp_text_inventory() {
+        let mut app = bot_tab(Some(models(&[])));
+        app.run_command(Command::ToggleSimpleMode);
+        let screen = bot_screen(&mut app);
+        assert!(screen.contains("inv: Coins x12500"), "{screen}");
+        assert_eq!(braille_cells(&screen), 0, "{screen}");
+    }
+
+    #[test]
+    fn with_no_models_in_the_cache_the_text_inventory_shows() {
+        let mut app = bot_tab(None);
+        let screen = bot_screen(&mut app);
+        assert!(screen.contains("inv: Coins x12500"), "{screen}");
+        assert_eq!(braille_cells(&screen), 0);
+        let mut app = bot_tab(Some(models(&[10, 11, 12])));
+        let screen = bot_screen(&mut app);
+        assert!(
+            screen.contains("inv: Coins x12500"),
+            "every model missing: {screen}"
+        );
+        assert_eq!(braille_cells(&screen), 0);
+    }
+
+    #[test]
+    fn an_empty_inventory_shows_the_text_line() {
+        let mut app = bot_tab(Some(models(&[])));
+        app.inv_items.clear();
+        app.inv_objs.clear();
+        let screen = bot_screen(&mut app);
+        assert!(screen.contains("inv: —"), "{screen}");
+        assert_eq!(braille_cells(&screen), 0);
+    }
+}

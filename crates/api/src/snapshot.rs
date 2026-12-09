@@ -20,6 +20,8 @@ pub use client_adapter_cache::{
 };
 #[doc(hidden)]
 pub use client_adapter_cache::{client_adapter_cache, ClientAdapterCache, ItemIconPixels};
+mod config_models;
+pub use config_models::{config_models, ConfigModels};
 mod native;
 pub use native::{
     chat_page_fingerprint, chat_page_matches, ChatLines, ChatModalView, CombatView,

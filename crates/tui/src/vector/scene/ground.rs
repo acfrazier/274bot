@@ -71,10 +71,21 @@ impl<'a> Ground<'a> {
         if !self.available() {
             return 0.0;
         }
+        let (tx, tz) = ((x / TILE).floor() as i32, (z / TILE).floor() as i32);
+        Self::bilinear(self.tile_plane(tx, tz), x, z)
+    }
+
+    /// The ground height of the plane above the bot's at `(x, z)`: where an
+    /// upper floor's walls and furniture stand. `None` on the top plane (the
+    /// snapshot carries no grid above it) or before the scene has built.
+    pub fn height_above(&self, x: f32, z: f32) -> Option<f32> {
+        (self.above.len() >= CORNERS * CORNERS).then(|| Self::bilinear(self.above, x, z))
+    }
+
+    fn bilinear(plane: &[i32], x: f32, z: f32) -> f32 {
         let (tx, tz) = ((x / TILE).floor(), (z / TILE).floor());
         let (fx, fz) = (x / TILE - tx, z / TILE - tz);
         let (tx, tz) = (tx as i32, tz as i32);
-        let plane = self.tile_plane(tx, tz);
         let (y00, y10) = (Self::at(plane, tx, tz), Self::at(plane, tx + 1, tz));
         let (y01, y11) = (Self::at(plane, tx, tz + 1), Self::at(plane, tx + 1, tz + 1));
         let near = y00 + (y10 - y00) * fx;

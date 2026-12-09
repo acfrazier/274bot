@@ -9,7 +9,7 @@
 
 use std::f32::consts::TAU;
 
-use crate::vector::phosphor::Beam;
+use crate::vector::phosphor::{Beam, Deep, Hidden};
 
 /// Scene units to a tile.
 pub const TILE: f32 = 128.0;
@@ -51,12 +51,11 @@ impl Pt {
 }
 
 /// A projected point: NDC and the depth it was divided by.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ndc {
-    pub x: f32,
-    pub y: f32,
-    pub depth: f32,
-}
+pub type Ndc = Deep;
+
+/// Corners a polygon clipped to the near plane can have, at most (a quad
+/// gains one).
+pub const MAX_CORNERS: usize = 8;
 
 /// `sin` and `cos` of a client angle (2048 to the circle).
 fn trig(angle: i32) -> (f32, f32) {
@@ -138,6 +137,29 @@ impl Projector {
         (right, ahead)
     }
 
+    /// The convex polygon `corners` (at most four) clipped to the near
+    /// plane, projected. The result holds `count` corners in `out`.
+    pub fn polygon(&self, corners: &[Pt], out: &mut [Ndc; MAX_CORNERS]) -> usize {
+        let mut count = 0;
+        let mut last = corners.last().map(|&p| self.camera_space(p));
+        for &p in corners {
+            let here = self.camera_space(p);
+            let Some(before) = last.replace(here) else {
+                continue;
+            };
+            let (before_in, here_in) = (before.2 >= NEAR, here.2 >= NEAR);
+            if before_in != here_in && count < MAX_CORNERS {
+                out[count] = self.ndc(cut_between(before, here));
+                count += 1;
+            }
+            if here_in && count < MAX_CORNERS {
+                out[count] = self.ndc(here);
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// The segment `a`-`b` clipped to the near plane, in NDC with the
     /// nearer end's depth first.
     pub fn clip(&self, a: Pt, b: Pt) -> Option<(Ndc, Ndc)> {
@@ -164,15 +186,31 @@ fn cut(behind: (f32, f32, f32), ahead: (f32, f32, f32)) -> (f32, f32, f32) {
     )
 }
 
+/// The point where the segment `a`-`b` crosses the near plane.
+fn cut_between(a: (f32, f32, f32), b: (f32, f32, f32)) -> (f32, f32, f32) {
+    if a.2 < NEAR {
+        cut(a, b)
+    } else {
+        cut(b, a)
+    }
+}
+
 /// The share of its energy a stroke at `depth` keeps.
 pub fn fade(depth: f32) -> f32 {
     (1.32 - depth / FADE_FAR).clamp(FADE_FLOOR, 1.0)
 }
 
-/// Strokes with the near plane clipped and the depth cue applied.
-pub fn stroke(beam: &mut impl Beam, projector: &Projector, a: Pt, b: Pt, energy: f32) {
+/// Strokes with the near plane clipped and the depth cue applied; `hidden`
+/// is what a depth-testing beam does where a nearer surface covers it.
+pub fn stroke(
+    beam: &mut impl Beam,
+    projector: &Projector,
+    (a, b): (Pt, Pt),
+    energy: f32,
+    hidden: Hidden,
+) {
     if let Some((from, to)) = projector.clip(a, b) {
         let energy = energy * fade((from.depth + to.depth) * 0.5);
-        beam.trace(from.x, from.y, to.x, to.y, energy);
+        beam.trace_deep(from, to, energy, hidden);
     }
 }

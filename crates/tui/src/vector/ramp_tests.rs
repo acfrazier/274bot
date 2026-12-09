@@ -26,3 +26,31 @@ fn themes_give_their_ramp_and_mono_gives_none() {
     );
     assert_ne!(amber, Ramp::for_theme(ThemePreset::Green, Depth::TrueColor));
 }
+
+#[test]
+fn amber_on_a_256_colour_terminal_uses_the_hand_picked_table() {
+    let ramp = Ramp::for_theme(ThemePreset::Amber, Depth::Indexed);
+    let Ramp::Steps(steps) = ramp else {
+        panic!("a stepped ramp");
+    };
+    assert_eq!(steps, AMBER_256.map(Color::Indexed));
+    let distinct: std::collections::HashSet<_> = steps.iter().collect();
+    assert_eq!(distinct.len(), 7, "seven different steps");
+    assert_eq!(
+        steps[4],
+        Color::Indexed(214),
+        "#FFB000 is xterm 214 (#ffaf00)"
+    );
+    // The colour cube's nearest match for `#7A5212` is xterm 100, an olive
+    // green; the table's brown is 94.
+    let cube = |rgb: frontend_core::Rgb| crate::theme::color(rgb, Depth::Indexed);
+    let tokens = ThemePreset::Amber.tokens().expect("amber has tokens");
+    assert_eq!(cube(tokens.ramp[1]), Color::Indexed(100));
+    assert_eq!(steps[1], Color::Indexed(94));
+    // Green and Mono are untouched by the table.
+    assert_ne!(Ramp::for_theme(ThemePreset::Green, Depth::Indexed), ramp);
+    assert_eq!(
+        Ramp::for_theme(ThemePreset::Mono, Depth::Indexed),
+        Ramp::Mono
+    );
+}

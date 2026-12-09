@@ -18,6 +18,11 @@ pub const STEP_LIMITS: [f32; 6] = [0.20, 0.40, 0.60, 0.80, 0.93, 0.985];
 const MONO_DIM: f32 = 0.4;
 const MONO_BOLD: f32 = 0.8;
 
+/// The amber steps for a 256-colour terminal, dim to hot: xterm indices
+/// picked by eye against `#4A3109 .. #FFF1C0` (the 6x6x6 cube's nearest
+/// match for the dark steps is olive, not amber).
+pub const AMBER_256: [u8; 7] = [58, 94, 136, 172, 214, 221, 230];
+
 /// A cell's colouring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Ramp {
@@ -33,9 +38,12 @@ pub enum Ramp {
 impl Ramp {
     /// The ramp of `preset` at `depth`.
     pub fn for_theme(preset: ThemePreset, depth: Depth) -> Self {
-        match preset.tokens() {
-            Some(tokens) => Self::Steps(tokens.ramp.map(|rgb| color(rgb, depth))),
-            None => Self::Mono,
+        match (preset, depth) {
+            (ThemePreset::Amber, Depth::Indexed) => Self::Steps(AMBER_256.map(Color::Indexed)),
+            _ => match preset.tokens() {
+                Some(tokens) => Self::Steps(tokens.ramp.map(|rgb| color(rgb, depth))),
+                None => Self::Mono,
+            },
         }
     }
 

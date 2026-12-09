@@ -96,14 +96,31 @@ enum LoadFailure {
 }
 
 /// Compact triangle-mesh wireframe.
+#[derive(Clone)]
 pub struct Wireframe {
     vertices: Vec<[f32; 3]>,
     faces: Vec<[u32; 3]>,
     edges: Vec<Edge>,
-    projected: Vec<[f32; 2]>,
-    face_front: Vec<u8>,
+    /// The model's bounding-sphere radius before it was normalised, in the
+    /// model's own units (scene units for a cache model).
+    radius: f32,
+    /// Where the model's lowest and highest points sit in the normalised
+    /// vertex `y`.
+    foot: f32,
+    top: f32,
+    scratch: Scratch,
 }
 
+/// The per-view working buffers of a wireframe: projected vertices and
+/// per-face facing flags. They belong to whoever draws, so a wireframe
+/// shared between draws (the cache's) stays immutable.
+#[derive(Clone, Default)]
+pub struct Scratch {
+    pub(crate) projected: Vec<[f32; 2]>,
+    pub(crate) front: Vec<u8>,
+}
+
+#[derive(Clone)]
 struct Edge {
     a: u32,
     b: u32,
@@ -128,7 +145,67 @@ impl Wireframe {
 
     /// Last projected NDC positions; filled by [`draw_wireframe`].
     pub fn projected(&self) -> &[[f32; 2]] {
-        &self.projected
+        &self.scratch.projected
+    }
+
+    /// The vertices in the unit sphere, `y` up.
+    pub fn vertices(&self) -> &[[f32; 3]] {
+        &self.vertices
+    }
+
+    /// The bounding-sphere radius the vertices were divided by.
+    pub fn radius(&self) -> f32 {
+        self.radius
+    }
+
+    /// The normalised `y` of the model's lowest vertex.
+    pub fn foot(&self) -> f32 {
+        self.foot
+    }
+
+    /// The model's height in its own units.
+    pub fn height(&self) -> f32 {
+        (self.top - self.foot) * self.radius
+    }
+
+    /// Bytes this wireframe holds on the heap, for a cache's byte cap.
+    pub fn heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.vertices.capacity() * size_of::<[f32; 3]>()
+            + self.faces.capacity() * size_of::<[u32; 3]>()
+            + self.edges.capacity() * size_of::<Edge>()
+            + self.scratch.projected.capacity() * size_of::<[f32; 2]>()
+            + self.scratch.front.capacity()
+    }
+
+    /// Build from a triangle list in the unit-free model space (`y` up):
+    /// edges are deduped, vertices normalised. Empty or degenerate input
+    /// yields an empty wireframe.
+    pub fn from_triangles(vertices: Vec<[f32; 3]>, faces: Vec<[u32; 3]>) -> Self {
+        build_wireframe(vertices, faces)
+    }
+
+    /// Mark each face front-facing (`1`) or not (`0`) from `projected`; a
+    /// vertex that could not be projected is NaN and marks its faces `0`.
+    pub fn mark_front(&self, projected: &[[f32; 2]], front: &mut Vec<u8>) {
+        front.resize(self.faces.len(), 0);
+        for (face, flag) in self.faces.iter().zip(front.iter_mut()) {
+            let a = projected[face[0] as usize];
+            let b = projected[face[1] as usize];
+            let c = projected[face[2] as usize];
+            let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            *flag = u8::from(cross > 0.0);
+        }
+    }
+
+    /// The feature edges `front` shows: each is a crease, boundary or
+    /// silhouette with a front-facing face beside it, as vertex indices.
+    pub fn visible_edges<'a>(&'a self, front: &'a [u8]) -> impl Iterator<Item = (u32, u32)> + 'a {
+        self.edges.iter().filter_map(move |edge| {
+            let (f0, f1) = (towards(front, edge.faces[0]), towards(front, edge.faces[1]));
+            let silhouette = edge.faces[1] != NO_FACE && f0 != f1;
+            ((f0 || f1) && (edge.feature || silhouette)).then_some((edge.a, edge.b))
+        })
     }
 
     /// Build from one decoded [`Model`]. Degenerate / empty input yields an
@@ -254,28 +331,38 @@ impl CatalogLoad {
 /// `model`; this does not allocate when the wireframe was built by
 /// [`Wireframe::from_model`].
 pub fn draw_wireframe(model: &mut Wireframe, yaw: f32, pitch: f32, beam: &mut impl Beam) {
-    let n = model.vertices.len();
-    if model.projected.len() != n {
-        model.projected.resize(n, [0.0; 2]);
-    }
-    let nf = model.faces.len();
-    if model.face_front.len() != nf {
-        model.face_front.resize(nf, 0);
-    }
-    if n == 0 {
+    let mut scratch = std::mem::take(&mut model.scratch);
+    draw_wireframe_in(model, &mut scratch, yaw, pitch, beam);
+    model.scratch = scratch;
+}
+
+/// [`draw_wireframe`] with the working buffers owned by the caller, so a
+/// wireframe shared by reference count can be drawn from several places.
+pub fn draw_wireframe_in(
+    model: &Wireframe,
+    scratch: &mut Scratch,
+    yaw: f32,
+    pitch: f32,
+    beam: &mut impl Beam,
+) {
+    if model.vertices.is_empty() {
         return;
     }
-    project_vertices(model, yaw, pitch);
-    mark_front_faces(model);
-    stroke_edges(model, beam);
+    project_vertices(model, scratch, yaw, pitch);
+    model.mark_front(&scratch.projected, &mut scratch.front);
+    for (a, b) in model.visible_edges(&scratch.front) {
+        let (pa, pb) = (scratch.projected[a as usize], scratch.projected[b as usize]);
+        beam.segment(pa[0], pa[1], pb[0], pb[1], WIRE_BRIGHTNESS);
+    }
 }
 
 /// Rotate every vertex by `yaw` then `pitch` and project it into
-/// `model.projected`.
-fn project_vertices(model: &mut Wireframe, yaw: f32, pitch: f32) {
+/// `scratch.projected`.
+fn project_vertices(model: &Wireframe, scratch: &mut Scratch, yaw: f32, pitch: f32) {
+    scratch.projected.resize(model.vertices.len(), [0.0; 2]);
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
-    for (src, dst) in model.vertices.iter().zip(model.projected.iter_mut()) {
+    for (src, dst) in model.vertices.iter().zip(scratch.projected.iter_mut()) {
         let x0 = src[0];
         let y0 = src[1];
         let z0 = src[2];
@@ -286,39 +373,6 @@ fn project_vertices(model: &mut Wireframe, yaw: f32, pitch: f32) {
         let pz = (z2 + EYE).max(NEAR);
         let s = FOCAL / pz;
         *dst = [x1 * s, y2 * s];
-    }
-}
-
-/// Mark each face front-facing when its projected winding is counter-
-/// clockwise.
-fn mark_front_faces(model: &mut Wireframe) {
-    for (face, flag) in model.faces.iter().zip(model.face_front.iter_mut()) {
-        let a = model.projected[face[0] as usize];
-        let b = model.projected[face[1] as usize];
-        let c = model.projected[face[2] as usize];
-        let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-        *flag = u8::from(cross > 0.0);
-    }
-}
-
-/// Stroke the edges whose faces are visible or that sit on the
-/// silhouette.
-fn stroke_edges(model: &Wireframe, beam: &mut impl Beam) {
-    for edge in &model.edges {
-        let front =
-            |f: u32| f != NO_FACE && model.face_front.get(f as usize).copied().unwrap_or(0) != 0;
-        let (f0, f1) = (front(edge.faces[0]), front(edge.faces[1]));
-        let silhouette = edge.faces[1] != NO_FACE && f0 != f1;
-        if !(f0 || f1) || !(edge.feature || silhouette) {
-            continue;
-        }
-        let Some(&pa) = model.projected.get(edge.a as usize) else {
-            continue;
-        };
-        let Some(&pb) = model.projected.get(edge.b as usize) else {
-            continue;
-        };
-        beam.segment(pa[0], pa[1], pb[0], pb[1], WIRE_BRIGHTNESS);
     }
 }
 
@@ -407,6 +461,29 @@ fn wireframe_from_npc_with(
     })
 }
 
+/// Whether `face` exists and `front` marks it front-facing.
+fn towards(front: &[u8], face: u32) -> bool {
+    face != NO_FACE && front.get(face as usize).copied().unwrap_or(0) != 0
+}
+
+/// `Model::load`, with a panicking decoder contained as an unavailable model.
+fn load_contained(id: i32) -> Option<Model> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Model::load(id)))
+        .ok()
+        .flatten()
+}
+
+/// The wireframe of the cache models `ids`, parts concatenated; `None` while
+/// no part is available (a model the client has not fetched yet) or when
+/// decoding one fails. A panicking decoder is contained here without
+/// touching the process's panic hook, which a live TUI shares with its
+/// worker threads.
+pub fn wireframe_of_models(ids: &[i32]) -> Option<Wireframe> {
+    let parts: Vec<Model> = ids.iter().filter_map(|&id| load_contained(id)).collect();
+    let wire = Wireframe::from_models(&parts);
+    (wire.vertex_count() > 0 && wire.face_count() > 0).then_some(wire)
+}
+
 fn append_model(model: &Model, vertices: &mut Vec<[f32; 3]>, faces: &mut Vec<[u32; 3]>) {
     let n = model.num_points.max(0) as usize;
     let nf = model.num_faces.max(0) as usize;
@@ -455,9 +532,10 @@ fn append_model(model: &Model, vertices: &mut Vec<[f32; 3]>, faces: &mut Vec<[u3
     }
 }
 
-fn build_wireframe(mut vertices: Vec<[f32; 3]>, faces: Vec<[u32; 3]>) -> Wireframe {
-    normalise_unit_sphere(&mut vertices);
-    let normals: Vec<[f32; 3]> = faces.iter().map(|f| face_normal(&vertices, f)).collect();
+/// The deduped edge list of `faces`: each edge with its first two adjacent
+/// faces, and whether it is a crease, boundary or non-manifold edge.
+fn build_edges(vertices: &[[f32; 3]], faces: &[[u32; 3]]) -> Vec<Edge> {
+    let normals: Vec<[f32; 3]> = faces.iter().map(|f| face_normal(vertices, f)).collect();
     let crease_cos = CREASE_DEG.to_radians().cos();
 
     let mut raw: Vec<(u64, u32)> = Vec::with_capacity(faces.len().saturating_mul(3));
@@ -489,15 +567,26 @@ fn build_wireframe(mut vertices: Vec<[f32; 3]>, faces: Vec<[u32; 3]>) -> Wirefra
             feature,
         });
     }
+    edges
+}
 
-    let n = vertices.len();
-    let nf = faces.len();
+fn build_wireframe(mut vertices: Vec<[f32; 3]>, faces: Vec<[u32; 3]>) -> Wireframe {
+    let radius = normalise_unit_sphere(&mut vertices);
+    let edges = build_edges(&vertices, &faces);
+    let (foot, top) = vertices
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), v| {
+            (low.min(v[1]), high.max(v[1]))
+        });
+    let (foot, top) = if foot > top { (0.0, 0.0) } else { (foot, top) };
     Wireframe {
         vertices,
         faces,
         edges,
-        projected: vec![[0.0; 2]; n],
-        face_front: vec![0; nf],
+        radius,
+        foot,
+        top,
+        scratch: Scratch::default(),
     }
 }
 
@@ -527,9 +616,11 @@ fn edge_key(a: u32, b: u32) -> u64 {
     ((lo as u64) << 32) | hi as u64
 }
 
-fn normalise_unit_sphere(vertices: &mut [[f32; 3]]) {
+/// Centre `vertices` and scale them into the unit sphere; the radius they
+/// were divided by (1 for an empty or single-point model).
+fn normalise_unit_sphere(vertices: &mut [[f32; 3]]) -> f32 {
     if vertices.is_empty() {
-        return;
+        return 1.0;
     }
     let mut min = [f32::MAX; 3];
     let mut max = [f32::MIN; 3];
@@ -550,11 +641,14 @@ fn normalise_unit_sphere(vertices: &mut [[f32; 3]]) {
         r2 = r2.max(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     }
     if r2 > 0.0 {
-        let s = 1.0 / r2.sqrt();
+        let radius = r2.sqrt();
+        let s = 1.0 / radius;
         for v in vertices.iter_mut() {
             v[0] *= s;
             v[1] *= s;
             v[2] *= s;
         }
+        return radius;
     }
+    1.0
 }

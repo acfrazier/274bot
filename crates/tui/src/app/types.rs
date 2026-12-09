@@ -523,6 +523,16 @@ pub struct TuiApp {
     pub chat_data: ChatData,
     /// The focused slot's inventory (name, count), from the snapshot.
     pub inv_items: Vec<(String, i32)>,
+    /// The same slots' item ids and counts, for the vector grid.
+    pub inv_objs: Vec<(i32, i32)>,
+    /// The model wireframes the viewport and the inventory grid share,
+    /// capped at 8 MiB; empty until one is first drawn.
+    pub wires: crate::vector::wire_cache::WireCache,
+    /// The inventory grid's retained buffers.
+    pub inventory_grid: crate::vector::inventory::InventoryGrid,
+    /// A model source standing in for the process-wide config cache.
+    #[cfg(test)]
+    pub(crate) model_source: Option<std::sync::Arc<dyn crate::vector::scene::models::WireSource>>,
     /// The focused slot's used skill rows (name, level).
     pub stats_rows: Vec<(String, i32)>,
     /// The nearest named locs (Chebyshev from here, name).

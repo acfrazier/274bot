@@ -6,15 +6,20 @@
 //! faintest, then ground outlines, scenery hulls and walls, then actors and
 //! items, with the local player, projectiles and the armed route brightest.
 //! A hard cap on strokes drops layers from the bottom of that order first.
+//!
+//! A beam that keeps a depth per dot (see [`super::depth`]) first gets the
+//! frame's occluders, so lines behind walls, blocking scenery and hills are
+//! hidden (or dotted, with x-ray on).
 
 use api::snapshot::WorldTile;
 
-use crate::vector::phosphor::Beam;
+use crate::vector::phosphor::{Beam, Hidden};
 use crate::vector::radar::WorldSeg;
 
 use super::camera::Angles;
 use super::ground::Ground;
 use super::input::SceneInput;
+use super::models::{ModelSet, WireScratch, MODEL_BUDGET};
 use super::project::{orbit_eye, stroke, Projector, Pt, TILE};
 
 /// Strokes a frame may spend, highest layers first.
@@ -42,6 +47,8 @@ pub const PAWN: f32 = 1.0;
 pub const LOCAL: f32 = 1.7;
 pub const SHOT: f32 = 2.4;
 pub const ROUTE: f32 = 2.2;
+/// A scenery model's stroke energy.
+pub const SCENERY: f32 = 0.7;
 /// Features projected under this many dots tall are not stroked.
 pub const MIN_DOTS: f32 = 3.0;
 
@@ -58,6 +65,8 @@ pub struct SceneFrame<'a> {
     pub zoom: f32,
     /// The pane's dot grid: width and height.
     pub dots: (usize, usize),
+    /// The cache-model wireframes this frame draws from.
+    pub models: &'a ModelSet,
 }
 
 impl SceneFrame<'_> {
@@ -93,13 +102,27 @@ pub(super) struct Painter<'a, B: Beam> {
     pub(super) focus: Pt,
     /// Strokes left in the frame's cap.
     pub(super) budget: usize,
-    /// Dots to one NDC unit.
+    /// Dots to one NDC unit, both ways: the beam maps NDC uniformly, fitted
+    /// to the shorter side of the dot grid, so a pane taller than it is wide
+    /// has fewer dots to the unit than its height suggests.
     pub(super) scale: f32,
     pub(super) stride: i32,
+    pub(super) models: &'a ModelSet,
+    pub(super) scratch: &'a mut WireScratch,
+    /// Strokes left for cache models.
+    pub(super) budget_models: usize,
+    /// What a stroke a nearer surface covers does.
+    pub(super) hidden: Hidden,
+    /// Occluder polygons left in the frame's cap.
+    pub(super) occluders_left: usize,
 }
 
 impl<'a, B: Beam> Painter<'a, B> {
-    fn new(frame: &SceneFrame<'a>, beam: &'a mut B) -> Self {
+    pub(super) fn new(
+        frame: &SceneFrame<'a>,
+        beam: &'a mut B,
+        scratch: &'a mut WireScratch,
+    ) -> Self {
         let input = frame.input;
         let (width, height) = frame.dots;
         Self {
@@ -115,6 +138,11 @@ impl<'a, B: Beam> Painter<'a, B> {
             } else {
                 MESH_STRIDE
             },
+            models: frame.models,
+            scratch,
+            budget_models: MODEL_BUDGET,
+            hidden: Hidden::Drop,
+            occluders_left: super::occluders::OCCLUDER_CAP,
         }
     }
 
@@ -124,12 +152,23 @@ impl<'a, B: Beam> Painter<'a, B> {
             return;
         }
         self.budget -= 1;
-        stroke(self.beam, &self.proj, a, b, energy);
+        stroke(self.beam, &self.proj, (a, b), energy, self.hidden);
     }
 
     /// The ground at scene position `(x, z)`.
     pub(super) fn on_ground(&self, x: f32, z: f32) -> Pt {
         Pt::new(x, self.ground.height(x, z), z)
+    }
+
+    /// The ground at `(x, z)` of the bot's plane, or of the plane above for
+    /// an `upper` loc. The top plane has no plane above: such a loc stands
+    /// on the bot's ground.
+    pub(super) fn on_plane(&self, upper: bool, x: f32, z: f32) -> Pt {
+        let height = upper
+            .then(|| self.ground.height_above(x, z))
+            .flatten()
+            .unwrap_or_else(|| self.ground.height(x, z));
+        Pt::new(x, height, z)
     }
 
     /// Whether `(x, z)` is within `tiles` tiles of the player.
@@ -168,7 +207,14 @@ impl<'a, B: Beam> Painter<'a, B> {
 
 /// Stroke one frame into `beam`.
 pub fn draw_scene(frame: &SceneFrame<'_>, beam: &mut impl Beam) {
-    let mut painter = Painter::new(frame, beam);
+    draw_scene_with(frame, beam, &mut WireScratch::default());
+}
+
+/// [`draw_scene`] with the working buffers for placing models kept by the
+/// caller from frame to frame.
+pub fn draw_scene_with(frame: &SceneFrame<'_>, beam: &mut impl Beam, scratch: &mut WireScratch) {
+    let mut painter = Painter::new(frame, beam, scratch);
+    painter.occluders();
     painter.route(frame.route);
     painter.shots();
     painter.pawns(frame);

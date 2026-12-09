@@ -158,7 +158,12 @@ impl TuiApp {
             self.draw_inv_locs(frame, inventory);
             status
         } else {
-            let inventory_h = 5.min(rest.height / 3);
+            let wanted = self.inventory_pane_rows(rest.width);
+            let inventory_h = if wanted > 0 {
+                wanted.min(rest.height / 2)
+            } else {
+                5.min(rest.height / 3)
+            };
             let [status, inventory] =
                 Layout::vertical([Constraint::Min(0), Constraint::Length(inventory_h)]).areas(rest);
             self.draw_status(frame, status);

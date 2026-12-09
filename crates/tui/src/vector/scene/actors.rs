@@ -48,12 +48,17 @@ impl<B: Beam> Painter<'_, B> {
     /// A bright point; projected, unclipped by the pane edges.
     fn dot(&mut self, at: Pt, energy: f32) {
         if let Some(ndc) = self.proj.project(at) {
-            self.beam.point(ndc.x, ndc.y, energy);
+            self.beam.point_deep(ndc, energy, self.hidden);
         }
     }
 
-    /// The armed route as dashes along the ground.
+    /// The armed route as dashes along the ground. It shows through walls,
+    /// dotted, so a destination behind one is still found.
     pub(super) fn route(&mut self, route: &[WorldTile]) {
+        self.dotted(|painter| painter.route_dashes(route));
+    }
+
+    fn route_dashes(&mut self, route: &[WorldTile]) {
         let base = self.input.base;
         for pair in route.windows(2) {
             let from = tile_centre(base, pair[0].x, pair[0].z);
@@ -111,24 +116,36 @@ impl<B: Beam> Painter<'_, B> {
         }
     }
 
-    /// The other actors and, brightest, the local player with its ring.
+    /// The other actors and, brightest, the local player with its ring. The
+    /// local player shows through walls, dotted; a near NPC with a cache model
+    /// is drawn from it.
     pub(super) fn pawns(&mut self, frame: &SceneFrame<'_>) {
         let input = self.input;
-        for pawn in &input.pawns {
-            if self.within(pawn.x, pawn.z, MESH_RADIUS) {
-                self.pawn(pawn, PAWN);
+        let models = self.models;
+        for (index, pawn) in input.pawns.iter().enumerate() {
+            if !self.within(pawn.x, pawn.z, MESH_RADIUS) {
+                continue;
             }
+            if let Some(placed) = models.npc(index) {
+                if self.wire(placed, PAWN) {
+                    continue;
+                }
+            }
+            self.pawn(pawn, PAWN);
         }
         let local = Pawn {
             kind: PawnKind::Player,
             index: 0,
+            npc_type: None,
             x: frame.focus.x,
             z: frame.focus.z,
             yaw: input.here_yaw,
             size: 1,
         };
-        self.pawn(&local, LOCAL);
-        self.ring(self.on_ground(local.x, local.z));
+        self.dotted(|painter| {
+            painter.pawn(&local, LOCAL);
+            painter.ring(painter.on_ground(local.x, local.z));
+        });
     }
 
     /// A stem with a head diamond and a heading tick; players have arms.

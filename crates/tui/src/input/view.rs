@@ -39,6 +39,10 @@ impl TuiApp {
             KeyCode::Up => self.orbit_view(0, PITCH_STEP),
             KeyCode::Down => self.orbit_view(0, -PITCH_STEP),
             KeyCode::Char('0') => self.reset_view(),
+            KeyCode::Char('x') => {
+                self.scene.toggle_xray();
+                AppAction::None
+            }
             KeyCode::Char('+' | '=') => self.zoom_view(1),
             KeyCode::Char('-' | '_') => self.zoom_view(-1),
             _ => AppAction::None,

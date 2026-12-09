@@ -18,6 +18,7 @@ pub(super) fn chat_data_from(s: &api::snapshot::GameSnapshot) -> ChatData {
 fn new_app(title: impl Into<String>, preferences: &UiPreferences) -> TuiApp {
     let mut app = TuiApp::new(title);
     app.restore_preferences(preferences.share());
+    app.scene.glyphs = crate::vector::widget::Glyphs::detect();
     app
 }
 
@@ -40,6 +41,9 @@ fn interactive_landing(session: &mut TuiSession, args: &Args) -> Result<TuiApp, 
     );
     app.names = session.names.clone();
     app.focused = focused_position(&session.names, focus.as_deref());
+    if let Some(glyphs) = args.glyphs {
+        app.scene.glyphs = glyphs;
+    }
     if session.names.is_empty() {
         app.open_modal(Modal::NewProfile(crate::new_profile::NewProfileView {
             first_run: true,

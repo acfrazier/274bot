@@ -10,6 +10,7 @@ use crate::layout::Pane;
 use crate::theme::Depth;
 use crate::vector::radar::{view_centre, RadarView};
 use crate::vector::ramp::Ramp;
+use crate::vector::scene::models::ModelFeed;
 use crate::vector::scene::SceneView;
 
 use crate::app::{draw_map_inactive, map_info_lines, render_info};
@@ -48,10 +49,15 @@ impl TuiApp {
                 .render(inner, frame.buffer_mut());
             return;
         }
+        let source = self.wire_source();
         let view = SceneView {
             world: self.world.as_deref(),
             route: self.route.as_deref(),
             ramp: Ramp::for_theme(self.look.theme, Depth::detect()),
+            models: source.as_deref().map(|source| ModelFeed {
+                cache: &mut self.wires,
+                source,
+            }),
         };
         self.scene.paint(frame.buffer_mut(), inner, view);
     }

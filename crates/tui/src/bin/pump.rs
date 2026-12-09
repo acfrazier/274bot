@@ -373,6 +373,7 @@ impl TuiSession {
         app.chat_data = chat_data_from(s);
         app.chat_data.show_game_chat = show_game_chat;
         app.inv_items = inventory_rows(s);
+        app.inv_objs = inventory_objs(s);
         app.stats_rows = stat_rows(s);
         let here = app.here;
         app.locs_near = near_locations(s, here);
@@ -483,6 +484,14 @@ fn inventory_rows(snapshot: &api::snapshot::GameSnapshot) -> Vec<(String, i32)> 
         .collect()
 }
 
+fn inventory_objs(snapshot: &api::snapshot::GameSnapshot) -> Vec<(i32, i32)> {
+    snapshot
+        .inventory()
+        .iter()
+        .map(|item| (item.def.id, item.count))
+        .collect()
+}
+
 fn stat_rows(snapshot: &api::snapshot::GameSnapshot) -> Vec<(String, i32)> {
     snapshot
         .stats()
@@ -520,6 +529,7 @@ fn clear_slot_projection(app: &mut TuiApp, show_game_chat: bool) {
     app.chat_data = ChatData::default();
     app.chat_data.show_game_chat = show_game_chat;
     app.inv_items.clear();
+    app.inv_objs.clear();
     app.stats_rows.clear();
     app.locs_near.clear();
     app.map_observed.clear();

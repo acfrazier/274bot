@@ -43,6 +43,9 @@ pub struct Args {
     pub vector_scene: Option<u8>,
     /// `--vector-models`: NPC cache-model wireframes (implies the demo).
     pub vector_models: bool,
+    /// `--glyphs braille|quad|ascii`: the glyph set the 3D viewport and the
+    /// inventory grid draw with, instead of the one the terminal suggests.
+    pub glyphs: Option<crate::vector::widget::Glyphs>,
 }
 
 const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|289] \
@@ -50,7 +53,7 @@ const USAGE: &str = "usage: tui-play [--profile NAME|--rs2b2t] [--revision 274|2
          [--engine DIR] [--cache DIR] [--unpack DIR] [--nav-pack PATH] [--nav-flags PATH] \
          [--content DIR] [--catalog DIR] [--cache-manifest DIR] [--vault-pass-stdin] \
          [--world N] [--live script_<name> [--catalog-core | --pair-core] | --live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--user USER]... \
-         [--vector-demo [--vector-scene 1-4] | --vector-models] \
+         [--vector-demo [--vector-scene 1-4] | --vector-models] [--glyphs braille|quad|ascii] \
          (default user: first profile in saved order)\n\
          release packaging: tui-play --map-bundle OUT --revision 274|289 --cache JAG_DIR \
          --unpack SNAPSHOT_ROOT (bakes the shipped WalkTo map bundle into OUT/map/<revision>)";
@@ -135,6 +138,7 @@ pub fn parse_args_from(args: impl IntoIterator<Item = impl AsRef<str>>) -> Resul
         vector_demo: false,
         vector_scene: None,
         vector_models: false,
+        glyphs: None,
     };
     let mut core_flags: Option<(bool, bool)> = None;
     let mut it = rest.into_iter();
@@ -180,6 +184,11 @@ fn parse_world(value: String) -> Result<u16, String> {
         .ok_or_else(|| "tui-play: --world needs a positive world number".to_string())
 }
 
+fn parse_glyphs(value: &str) -> Result<crate::vector::widget::Glyphs, String> {
+    crate::vector::widget::Glyphs::parse(value)
+        .ok_or_else(|| "tui-play: --glyphs needs braille, quad or ascii".to_string())
+}
+
 fn parse_vector_scene(value: String) -> Result<u8, String> {
     value
         .parse::<u8>()
@@ -196,7 +205,9 @@ fn apply_flag(
 ) -> Result<(), String> {
     match arg {
         "--vault-pass-stdin" => parsed.pass_stdin = true,
-        "--user" | "--world" | "--live" | "--map-bundle" => apply_value_flag(arg, parsed, it)?,
+        "--user" | "--world" | "--live" | "--map-bundle" | "--glyphs" => {
+            apply_value_flag(arg, parsed, it)?
+        }
         "--vector-demo" | "--vector-models" | "--vector-scene" => {
             apply_vector_flag(arg, parsed, it)?
         }
@@ -216,6 +227,7 @@ fn apply_value_flag(
         "--user" => parsed.users.push(need_value(it, "--user")?),
         "--world" => parsed.world = Some(parse_world(need_value(it, "--world")?)?),
         "--live" => parsed.live = Some(need_value(it, "--live")?),
+        "--glyphs" => parsed.glyphs = Some(parse_glyphs(&need_value(it, "--glyphs")?)?),
         _ => parsed.map_bundle = Some(PathBuf::from(need_value(it, "--map-bundle")?)),
     }
     Ok(())
@@ -305,3 +317,7 @@ pub fn live_scenario(name: &str) -> Result<frontend_core::live::Scenario, String
         .map_err(|error| format!("tui-play: --live {name}: {error}"))?
         .ok_or_else(|| format!("tui-play: --live {name}: unknown scenario"))
 }
+
+#[cfg(test)]
+#[path = "args_tests.rs"]
+mod tests;

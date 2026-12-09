@@ -10,7 +10,7 @@ use api::snapshot::WorldTile;
 
 use super::camera::Angles;
 use super::input::{Pawn, PawnKind, SceneInput, Shot, Vitals};
-use super::locs::{HullBox, WallSeg};
+use super::locs::{HullBox, LocRef, WallSeg};
 use super::project::TILE;
 use crate::vector::radar::WorldSeg;
 
@@ -53,6 +53,7 @@ fn wall(from: (i32, i32), to: (i32, i32), height: f32) -> WallSeg {
         from: tile(from.0, from.1),
         to: tile(to.0, to.1),
         height,
+        upper: false,
     }
 }
 
@@ -80,6 +81,13 @@ fn hulls() -> Vec<HullBox> {
         half_x: half * TILE,
         half_z: half * TILE,
         height,
+        upper: false,
+        blocks: true,
+        loc: LocRef {
+            id: 0,
+            shape: 10,
+            angle: 0,
+        },
     };
     vec![
         hull(45.0, 59.0, 3.0, 620.0),
@@ -95,6 +103,7 @@ fn pawns() -> Vec<Pawn> {
     let pawn = |kind, index, x: f32, z: f32, yaw| Pawn {
         kind,
         index,
+        npc_type: (kind == PawnKind::Npc).then_some(index),
         x: x * TILE + TILE / 2.0,
         z: z * TILE + TILE / 2.0,
         yaw,

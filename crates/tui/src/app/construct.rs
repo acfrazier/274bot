@@ -64,6 +64,11 @@ impl TuiApp {
             restart_badge_generation: 0,
             detail: None,
             inv_items: vec![],
+            inv_objs: vec![],
+            wires: Default::default(),
+            inventory_grid: Default::default(),
+            #[cfg(test)]
+            model_source: None,
             stats_rows: vec![],
             locs_near: vec![],
             world: None,

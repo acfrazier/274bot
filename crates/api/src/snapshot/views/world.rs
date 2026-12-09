@@ -160,7 +160,10 @@ pub struct ProjectionSceneView {
     pub heights_above: std::sync::Arc<[i32]>,
     /// LinkBelow flags for tiles, flattened as `x * 104 + z`.
     pub link_below: std::sync::Arc<[u8]>,
-    /// Geometry paired by index with the scene's `LocView` rows.
+    /// Static geometry of every loc on all four planes, one row each, built
+    /// once per scene while the projection is wanted. Rows carry their own
+    /// `level`, `shape` and `angle`, so a reader needs no `LocView` pairing
+    /// (the `LocView` rows cover the bot's plane only).
     pub locs: std::sync::Arc<[ProjectionLocView]>,
 }
 
@@ -181,6 +184,12 @@ pub struct ProjectionLocView {
     pub half_width: i32,
     pub half_length: i32,
     pub top_height: i32,
+    /// The loc's shape (0 straight wall, 10 centrepiece, ...), as `LocView.shape`.
+    pub shape: i32,
+    /// The loc's quarter-turn angle (0-3), as `LocView.angle`.
+    pub angle: i32,
+    /// Whether the definition blocks walking or shooting.
+    pub blocks: bool,
 }
 
 /// The client's world scalars (the m8aq `WorldStateSnapshot`).

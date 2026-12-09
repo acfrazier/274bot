@@ -541,6 +541,7 @@ fn reader_catalog() -> &'static Value {
             half_width: 64,
             half_length: 64,
             top_height: 128,
+            ..api::snapshot::ProjectionLocView::default()
         }];
         let projection = api::snapshot::ProjectionSceneView {
             available: true,

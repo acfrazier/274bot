@@ -4,7 +4,7 @@ use crate::vector::phosphor::Beam;
 use crate::vector::radar::WorldSeg;
 
 use super::draw::{
-    Painter, HULL, LOC_RADIUS, MESH_RADIUS, MIN_DOTS, OUTLINE, TERRAIN, WALL, ZONE_EDGE,
+    Painter, HULL, LOC_RADIUS, MESH_RADIUS, MIN_DOTS, OUTLINE, SCENERY, TERRAIN, WALL, ZONE_EDGE,
 };
 use super::locs::{HullBox, WallSeg};
 use super::project::{Pt, TILE};
@@ -45,7 +45,7 @@ impl<B: Beam> Painter<'_, B> {
         }
     }
 
-    fn vertex(&self, tx: i32, tz: i32) -> Pt {
+    pub(super) fn vertex(&self, tx: i32, tz: i32) -> Pt {
         Pt::new(
             tx as f32 * TILE,
             self.ground.corner(tx, tz),
@@ -77,8 +77,8 @@ impl<B: Beam> Painter<'_, B> {
     }
 
     fn wall(&mut self, wall: &WallSeg) {
-        let low_from = self.on_ground(wall.from.0, wall.from.1);
-        let low_to = self.on_ground(wall.to.0, wall.to.1);
+        let low_from = self.on_plane(wall.upper, wall.from.0, wall.from.1);
+        let low_to = self.on_plane(wall.upper, wall.to.0, wall.to.1);
         if self.dots_tall(low_from, wall.height) < MIN_DOTS {
             return;
         }
@@ -88,18 +88,26 @@ impl<B: Beam> Painter<'_, B> {
         self.line(low_to, low_to.up(wall.height), WALL);
     }
 
-    /// Scenery: a hull box near the player, a tick far from it.
+    /// Scenery: the cache model of a near loc, else a hull box near the
+    /// player, a tick far from it.
     pub(super) fn hulls(&mut self) {
         let input = self.input;
-        for hull in &input.shapes.hulls {
-            if self.within(hull.x, hull.z, LOC_RADIUS) {
-                self.hull(hull);
+        let models = self.models;
+        for (index, hull) in input.shapes.hulls.iter().enumerate() {
+            if !self.within(hull.x, hull.z, LOC_RADIUS) {
+                continue;
             }
+            if let Some(placed) = models.loc(index) {
+                if self.wire(placed, SCENERY) {
+                    continue;
+                }
+            }
+            self.hull(hull);
         }
     }
 
     fn hull(&mut self, hull: &HullBox) {
-        let centre = self.on_ground(hull.x, hull.z);
+        let centre = self.on_plane(hull.upper, hull.x, hull.z);
         if self.dots_tall(centre, hull.height) < MIN_DOTS {
             return;
         }
@@ -107,8 +115,13 @@ impl<B: Beam> Painter<'_, B> {
             self.line(centre, centre.up(hull.height * TICK_SHARE), HULL);
             return;
         }
-        let corner =
-            |sx: f32, sz: f32| self.on_ground(hull.x + sx * hull.half_x, hull.z + sz * hull.half_z);
+        let corner = |sx: f32, sz: f32| {
+            self.on_plane(
+                hull.upper,
+                hull.x + sx * hull.half_x,
+                hull.z + sz * hull.half_z,
+            )
+        };
         let low = [
             corner(-1.0, -1.0),
             corner(1.0, -1.0),

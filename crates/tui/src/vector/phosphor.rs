@@ -56,6 +56,23 @@ pub const TAU_MAX: f32 = 2.0;
 /// Tau step for `+`/`-`.
 pub const TAU_STEP: f32 = 0.02;
 
+/// A projected point: NDC and the camera depth it was divided by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Deep {
+    pub x: f32,
+    pub y: f32,
+    pub depth: f32,
+}
+
+/// What a beam does with a stroke that a nearer surface covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hidden {
+    /// The covered dots are not drawn.
+    Drop,
+    /// The covered dots are drawn dim, on every other dot.
+    Dotted,
+}
+
 /// Sink for deterministic scene geometry (`draw_scene(scene, t, beam)`).
 pub trait Beam {
     /// Vector-generator stroke: shorter vectors burn brighter per dot.
@@ -63,6 +80,24 @@ pub trait Beam {
     /// Constant-energy stroke: every dot gets `brightness`.
     fn trace(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, brightness: f32);
     fn point(&mut self, x: f32, y: f32, brightness: f32);
+
+    /// Whether this beam keeps a depth per dot: a scene then fills its
+    /// occluders before it strokes.
+    fn occluding(&self) -> bool {
+        false
+    }
+    /// A constant-energy stroke between two points with their depths. A beam
+    /// without a depth grid draws it whole.
+    fn trace_deep(&mut self, a: Deep, b: Deep, brightness: f32, _hidden: Hidden) {
+        self.trace(a.x, a.y, b.x, b.y, brightness);
+    }
+    /// A point with its depth.
+    fn point_deep(&mut self, at: Deep, brightness: f32, _hidden: Hidden) {
+        self.point(at.x, at.y, brightness);
+    }
+    /// Fill the convex polygon `corners` (already clipped to the near plane)
+    /// into the depth grid. Nothing is drawn.
+    fn occlude(&mut self, _corners: &[Deep]) {}
 }
 
 /// Intensity buffer + bloom scratch. No terminal I/O.
@@ -288,36 +323,48 @@ impl Phosphor {
     /// One-dot-thick DDA in dot space, full `energy` on every plotted dot.
     /// Braille dots are on/off, so anti-aliasing coverage would only thicken
     /// the stroke; brightness is carried by the cell colour instead.
-    fn line(&mut self, mut x0: f32, mut y0: f32, mut x1: f32, mut y1: f32, energy: f32) {
-        let steep = (y1 - y0).abs() > (x1 - x0).abs();
-        if steep {
-            core::mem::swap(&mut x0, &mut y0);
-            core::mem::swap(&mut x1, &mut y1);
-        }
-        if x0 > x1 {
-            core::mem::swap(&mut x0, &mut x1);
-            core::mem::swap(&mut y0, &mut y1);
-        }
-        let dx = x1 - x0;
-        let gradient = if dx < f32::EPSILON {
-            0.0
-        } else {
-            (y1 - y0) / dx
-        };
-        let span = if steep { self.dot_h } else { self.dot_w } as f32;
-        let lo = x0.round().max(0.0);
-        let hi = x1.round().min(span - 1.0);
-        if lo > hi {
+    fn line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, energy: f32) {
+        let (width, height) = (self.dot_w, self.dot_h);
+        walk_line((x0, y0), (x1, y1), (width, height), |x, y, _| {
+            self.add(x, y, energy)
+        });
+    }
+
+    /// The dots a constant-energy stroke covers, one `visit(self, x, y, t)`
+    /// each, `t` being how far along `a` to `b` the dot lies (0 to 1). The
+    /// dots are exactly those [`Self::trace`] plots, jitter included; the
+    /// caller decides what each one gets.
+    pub fn trace_walk(
+        &mut self,
+        (x0, y0): (f32, f32),
+        (x1, y1): (f32, f32),
+        mut visit: impl FnMut(&mut Self, i32, i32, f32),
+    ) {
+        if self.dot_w == 0 || self.dot_h == 0 {
             return;
         }
-        for x in lo as i32..=hi as i32 {
-            let y = (y0 + gradient * (x as f32 - x0)).round() as i32;
-            if steep {
-                self.add(y, x, energy);
-            } else {
-                self.add(x, y, energy);
-            }
+        let (mut ax, mut ay, mut bx, mut by) = (x0, y0, x1, y1);
+        if self.jitter {
+            let (jx, jy) = jitter_offset(self.jitter_seed, ax, ay, bx, by);
+            ax += jx;
+            ay += jy;
+            bx += jx;
+            by += jy;
         }
+        let (dx0, dy0) = self.ndc_to_dot(ax, ay);
+        let (dx1, dy1) = self.ndc_to_dot(bx, by);
+        if (bx - ax).hypot(by - ay) < 1.0e-6 {
+            visit(self, dx0.round() as i32, dy0.round() as i32, 0.0);
+            return;
+        }
+        let size = (self.dot_w, self.dot_h);
+        walk_line((dx0, dy0), (dx1, dy1), size, |x, y, t| visit(self, x, y, t));
+    }
+
+    /// Deposit `amount` on the dot `(x, y)` by the `max` rule; outside the
+    /// grid it is dropped.
+    pub fn plot_dot(&mut self, x: i32, y: i32, amount: f32) {
+        self.add(x, y, amount);
     }
 
     fn add(&mut self, x: i32, y: i32, amount: f32) {
@@ -399,6 +446,52 @@ impl Beam for Phosphor {
 
     fn point(&mut self, x: f32, y: f32, brightness: f32) {
         self.plot(x, y, brightness);
+    }
+}
+
+/// Visit every dot of a one-dot-thick DDA from `a` to `b` inside a grid of
+/// `size` dots, as `(x, y, t)` with `t` the share of the way from `a`.
+fn walk_line(
+    (mut x0, mut y0): (f32, f32),
+    (mut x1, mut y1): (f32, f32),
+    (width, height): (usize, usize),
+    mut visit: impl FnMut(i32, i32, f32),
+) {
+    let steep = (y1 - y0).abs() > (x1 - x0).abs();
+    if steep {
+        core::mem::swap(&mut x0, &mut y0);
+        core::mem::swap(&mut x1, &mut y1);
+    }
+    let flipped = x0 > x1;
+    if flipped {
+        core::mem::swap(&mut x0, &mut x1);
+        core::mem::swap(&mut y0, &mut y1);
+    }
+    let dx = x1 - x0;
+    let gradient = if dx < f32::EPSILON {
+        0.0
+    } else {
+        (y1 - y0) / dx
+    };
+    let span = if steep { height } else { width } as f32;
+    let lo = x0.round().max(0.0);
+    let hi = x1.round().min(span - 1.0);
+    if lo > hi {
+        return;
+    }
+    for x in lo as i32..=hi as i32 {
+        let y = (y0 + gradient * (x as f32 - x0)).round() as i32;
+        let along = if dx < f32::EPSILON {
+            0.0
+        } else {
+            ((x as f32 - x0) / dx).clamp(0.0, 1.0)
+        };
+        let t = if flipped { 1.0 - along } else { along };
+        if steep {
+            visit(y, x, t);
+        } else {
+            visit(x, y, t);
+        }
     }
 }
 
