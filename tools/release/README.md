@@ -572,3 +572,29 @@ read both its profile setting and its scoped raw runtime value on Start. The too
 also checks the compiled settings and requires each compiled script to reach
 working or waiting. The candidate receives no setting edits. Missing data or a
 missing observation fails the gate.
+
+### Automated live gate
+
+`upgrade_test.py auto` runs the live 0.3.0 → candidate upgrade with no manual
+steps. It drives the shipped TUI (verified by `--shipped-sha256`) and then the
+candidate through tmux against a local revision-289 engine. It creates two
+disposable accounts from `--account-prefix` (default random), skips the tutorial
+and teleports with the TUI's built-in commands, and runs a temporary native
+`BankTouch.luau` for a real bank visit. It seeds `UpgradeProbe.ts`, configures
+the four native cards, imports `upgrade-catalog` in the shipped TUI, and then
+checks the candidate's v8 → v9 data byte for byte.
+
+```sh
+ENGINE_DIR=/path/to/lostcity-289/engine python3 upgrade_test.py auto \
+  --shipped "$OLD_TUI" --shipped-sha256 "$OLD_TUI_SHA" --candidate "$NEW_TUI" \
+  --cache "$ENGINE_DIR/data/pack/client" --work "$NEW_DIR" [--account-prefix u1a2b3c]
+```
+
+Requirements: tmux, an engine listening on the revision-289 roster endpoint
+(`127.0.0.1:44594` by default), `ENGINE_DIR` set to the engine directory, and
+`RS2B0T` unset. The work directory must be new and private; it keeps the
+encrypted test vault and session logs. Auto mode does not set the shared-card
+override used by `live`, and its accounts remain on the engine afterwards.
+
+The expected raw sentinel is the `SENTINEL` constant in `UpgradeProbe.ts`; the
+gate reads it, so change it there when the expected value changes.
