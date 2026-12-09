@@ -1,14 +1,16 @@
 //! BotTest soak regressions (session-20261209-073353) against the real 289
-//! navpack: a `Never` walk that danger zones wall refuses with the honest
-//! `DangerZonesBlocked` refusal naming those zones — never a zero-search
-//! bound claim, never a boat fare — while `Always` walks the same Karamja
-//! foot route on foot, and a genuine unpaid fare still reports its items.
+//! navpack: a `Never` walk that danger zones wall refuses with
+//! `BlockedByZones` naming those zones and the operator's way out — never a
+//! zero-search bound claim, never a boat fare — while `Always` walks the
+//! same Karamja foot route on foot, and a genuine unpaid fare still reports
+//! its items.
 use std::path::PathBuf;
 
 use api::snapshot::WorldTile;
-use host_play::admission::{Admission, RiskInput, WalkRefusal};
+use host_play::admission::{Admission, RiskInput};
 use host_play::walk_map::{
-    ActionError, ActionKind, FocusToken, MapCommand, MapContext, MapModel, WalkOnFacts,
+    ActionError, ActionKind, BlockedZones, FocusToken, MapCommand, MapContext, MapModel,
+    WalkOnFacts,
 };
 use host_play::{SlotArm, WalkArms, WalkGlobals, WalkRoute};
 use nav_planner::bank_fetch::BankRows;
@@ -117,25 +119,23 @@ fn run_walk(
     )
 }
 
-/// The checks every zone-walled soak route shares, and the refusal's detail.
-fn danger_zones_blocked(error: &ActionError) -> &str {
-    let ActionError::RiskRefused { refusal, detail } = error else {
-        panic!("a zone-walled walk refuses as a risk refusal, not {error:?}");
+/// The checks every zone-walled soak route shares, and the blocking zones.
+fn blocked_by_zones(error: &ActionError) -> &BlockedZones {
+    let ActionError::BlockedByZones { zones: Some(zones) } = error else {
+        panic!("a zone-walled walk refuses with its blocking zones, not {error:?}");
     };
-    assert_eq!(refusal, &WalkRefusal::DangerZonesBlocked);
-    assert_eq!(
-        refusal.to_string(),
-        "no route without crossing a danger zone"
+    let whole = error.to_string();
+    assert!(
+        whole.contains("blocked by danger zones")
+            && whole.contains("tick \"Route through danger zones\" to walk anyway"),
+        "the refusal names the zones and the way out: {whole}"
     );
     assert!(
-        !detail.contains("search attempts") && !detail.contains("within bounds"),
-        "the refusal must not read as a survivability search: {detail}"
+        !whole.contains("search attempts") && !whole.contains("within bounds"),
+        "the refusal must not read as a survivability search: {whole}"
     );
-    assert!(
-        detail.contains("blocked by danger zones"),
-        "the detail names the zones that walled the search: {detail}"
-    );
-    detail
+    println!("blocked by {} zone(s): {:?}", zones.count(), zones.items());
+    zones
 }
 
 fn describe(route: &Route) {
@@ -164,11 +164,15 @@ fn never_draynor_to_catherby_names_white_wolf_mountain() {
     let (command, context) =
         walk_command(&world, tile(3092, 3243), tile(2844, 3434), never_globals());
     let error = run_walk(&world, command, &context, never_globals()).expect_err("walled");
-    let detail = danger_zones_blocked(&error);
-    println!("detail: {detail}");
+    let zones = blocked_by_zones(&error);
+    assert_eq!(zones.count(), 1);
     assert!(
-        detail.contains("white-wolf-mountain"),
-        "names the blocking zone: {detail}"
+        zones
+            .items()
+            .iter()
+            .any(|item| item.contains("white-wolf-mountain")),
+        "names the blocking zone: {:?}",
+        zones.items()
     );
 }
 
@@ -180,19 +184,15 @@ fn never_musa_point_to_brimhaven_never_blames_the_boat_fare() {
         walk_command(&world, tile(2956, 3146), tile(2772, 3220), never_globals());
     let options = command.options();
     let error = run_walk(&world, command, &context, never_globals()).expect_err("walled");
-    let detail = danger_zones_blocked(&error);
-    println!("detail: {detail}");
+    let zones = blocked_by_zones(&error);
     assert!(
-        detail.contains("Scorpion"),
-        "names the Karamja zones that walled the search: {detail}"
-    );
-    assert!(
-        !detail.to_lowercase().contains("coins"),
-        "an on-foot route's danger refusal never blames a fare: {detail}"
+        zones.items().iter().any(|item| item.contains("Scorpion")),
+        "names the Karamja zones that walled the search: {:?}",
+        zones.items()
     );
     // The 60-coin two-boat detour around the Karamja zones exists, so the
-    // old fare diagnosis would have refused this walk as `InsufficientItems`;
-    // the danger refusal must win it back.
+    // old fare-first diagnosis would have refused this walk as
+    // `InsufficientItems`; the zone wall must win it back.
     assert_eq!(
         nav_planner::router::find_missing_item_reqs(
             &world.collision,

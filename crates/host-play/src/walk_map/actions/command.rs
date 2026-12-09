@@ -183,6 +183,18 @@ impl MapCommand {
             result => result,
         };
         if result.is_err() {
+            // The zone wall outranks a fare: a Never-walled walk reports the
+            // blocking zones, never the coins a detour around them would cost.
+            let slot = WalkSlotRequest {
+                name,
+                state,
+                snapshot: None,
+                bank,
+                risk_input: admission.input,
+            };
+            if let Some(err) = self.blocked_zones_error(world, &slot, arms) {
+                return Err(err);
+            }
             if let Some(err) = self.unpaid_fare_error(world, state) {
                 return Err(err);
             }
@@ -193,16 +205,6 @@ impl MapCommand {
             }) = result
             {
                 return Err(risk_refused(detail, refusal));
-            }
-            let slot = WalkSlotRequest {
-                name,
-                state,
-                snapshot: None,
-                bank,
-                risk_input: admission.input,
-            };
-            if let Some(err) = self.blocked_zones_error(world, &slot, arms) {
-                return Err(err);
             }
         }
         match result {

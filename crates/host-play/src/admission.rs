@@ -138,7 +138,7 @@ pub(crate) fn route(
         crate::RouteOutcome::IncompleteSearch { .. } | crate::RouteOutcome::NoPath => None,
     };
     let assessment = route.map(|route| assess(route, world, admission));
-    let refusal = search_refusal(&outcome, route, world, admission, &assessment, &blocked);
+    let refusal = search_refusal(&outcome, route, world, admission, &assessment);
     let blocked = if blocked.is_empty() && refusal.is_some() {
         assessment
             .as_ref()
@@ -156,16 +156,16 @@ pub(crate) fn route(
 }
 
 /// The refusal for one search outcome: an incomplete search reports its
-/// settled budget; a routed search refuses when the assessment disallows
-/// the route; a search walled behind the danger-routing level reports the
-/// zones that blocked it, never a survivability claim.
+/// settled budget, and a routed search refuses when the assessment
+/// disallows the route. A search that found no route keeps no refusal —
+/// the zones or supplies the caller's own diagnosis names are the report,
+/// never a survivability claim over a search that never ran.
 fn search_refusal(
     outcome: &crate::RouteOutcome,
     route: Option<&Route>,
     world: &NavWorld,
     admission: &Admission,
     assessment: &Option<Arc<RouteAssessment>>,
-    blocked: &[ZoneKey],
 ) -> Option<WalkRefusal> {
     match outcome {
         crate::RouteOutcome::IncompleteSearch { search_result } => {
@@ -179,7 +179,6 @@ fn search_refusal(
             Some((route, assessment)) if !permits(route, world, admission, assessment) => {
                 Some(verdict_refusal(assessment.verdict))
             }
-            None if !blocked.is_empty() => Some(WalkRefusal::DangerZonesBlocked),
             _ => None,
         },
     }
