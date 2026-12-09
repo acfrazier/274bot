@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import stat
 import sys
@@ -110,11 +111,11 @@ class CarryAndBankFormats(ScopedWriterState):
 
     def test_writer_gate_passes_on_the_sqlite_close_receipt(self):
         self.log.write_text(OPENED + SQLITE_RECEIPT)
-        self.assertEqual(upgrade.check_writer(self.state, 'local-289', 'alice', 100),
+        self.assertEqual(upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=8),
                          'bank hints: loaded rows=1 observed_at_unix=101')
         self.log.write_text(OPENED)
         with self.assertRaisesRegex(upgrade.Failure, 'durable close observation'):
-            upgrade.check_writer(self.state, 'local-289', 'alice', 100)
+            upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=8)
 
 
 class ProbeSentinel(unittest.TestCase):
@@ -147,9 +148,10 @@ class ProbeSentinel(unittest.TestCase):
 class AutoArguments(unittest.TestCase):
     BASE = ['auto', '--shipped', 'old-tui', '--candidate', 'new-tui', '--shipped-sha256', 'a' * 64,
             '--cache', 'cache', '--work', 'work']
+    VERSIONS = ['--writer-version', '0.3.0', '--reader-version', '0.3.1']
 
     def test_auto_needs_no_accounts_panel_or_engine_path_on_the_command_line(self):
-        args = upgrade.parser().parse_args(self.BASE)
+        args = upgrade.parser().parse_args([*self.BASE, *self.VERSIONS])
         self.assertEqual(args.mode, 'auto')
         self.assertIsNone(args.account_prefix)
         self.assertEqual(args.shipped, Path('old-tui'))
@@ -157,7 +159,8 @@ class AutoArguments(unittest.TestCase):
 
     def test_auto_requires_the_shipped_checksum(self):
         with contextlib.redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit):
-            upgrade.parser().parse_args([arg for arg in self.BASE if arg not in ('--shipped-sha256', 'a' * 64)])
+            upgrade.parser().parse_args([arg for arg in [*self.BASE, *self.VERSIONS]
+                                         if arg not in ('--shipped-sha256', 'a' * 64)])
         self.assertIn('--shipped-sha256', stderr.getvalue())
 
     def test_control_and_live_keep_their_arguments(self):
@@ -166,8 +169,82 @@ class AutoArguments(unittest.TestCase):
         self.assertEqual((control.mode, control.account), ('control', 'alice'))
         live = upgrade.parser().parse_args([
             'live', '--shipped', 'o', '--shipped-panel', 'p', '--candidate', 'n', '--shipped-sha256', 'x',
+            '--writer-version', '0.3.0', '--reader-version', '0.3.1',
             '--panel-sha256', 'y', '--account', 'a', '--shared-account', 'b', '--cache', 'k', '--work', 'w'])
         self.assertEqual((live.mode, live.shared_account), ('live', 'b'))
+
+
+class RecordingPane(upgrade.AutoPane):
+    """An AutoPane that records keys instead of driving tmux."""
+
+    def __init__(self, release):
+        self.keys = release.keys
+        self.sent = []
+
+    def key(self, *keys):
+        self.sent.extend(keys)
+
+    def until(self, *unused):
+        return ''
+
+    def screen(self):
+        return ''
+
+    def type_text(self, text):
+        self.sent.append(text)
+
+
+def sweep(pane):
+    return [key for key in pane.sent if re.fullmatch(r'F\d', key)]
+
+
+class ReleaseKeys(unittest.TestCase):
+    PAIRS = (('0.3.0', '0.3.1'), ('0.3.1', '0.3.2'))
+
+    def parse(self, writer, reader):
+        return upgrade.parser().parse_args([*AutoArguments.BASE, '--writer-version', writer,
+                                            '--reader-version', reader])
+
+    def test_a_pane_presses_the_keys_its_release_binds(self):
+        for version, bot, map_ in (('0.3.1', 'F3', 'F4'), ('0.3.2', 'F4', 'F6')):
+            with self.subTest(version=version), mock.patch.object(upgrade.time, 'sleep'):
+                pane = RecordingPane(upgrade.RELEASES[version])
+                upgrade.auto_teleport(pane)
+                self.assertEqual(sweep(pane), [bot, map_, bot])
+                pane = RecordingPane(upgrade.RELEASES[version])
+                pane.saved_ui('Lobster:7')
+                pane.script_pane()
+                pane.create_profile('alice', 'pw')
+                self.assertEqual(sweep(pane), [bot, 'F5', 'F2'])
+
+    def test_writer_and_reader_panes_take_their_own_release_and_the_writer_schema(self):
+        for writer, reader in self.PAIRS:
+            with self.subTest(writer=writer, reader=reader):
+                args = self.parse(writer, reader)
+                args.shared_account, args.account = 'bob', 'alice'
+                with mock.patch.multiple(upgrade, Pane=mock.DEFAULT, check_preserved=mock.DEFAULT,
+                                         saved_snapshot=mock.DEFAULT, check_writer=mock.DEFAULT) as fake, \
+                        mock.patch.object(upgrade.subprocess, 'run'):
+                    upgrade.writer_phase('sock', args, Path('state'), Path('work'), b'pw', 0)
+                    self.assertEqual(fake['Pane'].call_args.kwargs['release'], upgrade.RELEASES[writer])
+                    self.assertEqual(fake['check_writer'].call_args.kwargs['schema'], upgrade.RELEASES[writer].schema)
+                    upgrade.reader_phase('sock', args, Path('state'), Path('work'), b'pw', hint='h', label='l')
+                    self.assertEqual(fake['Pane'].call_args.kwargs['release'], upgrade.RELEASES[reader])
+                    self.assertEqual(fake['saved_snapshot'].call_args.args,
+                                     (Path('state'), upgrade.RELEASES[writer].schema))
+
+    def test_the_upgrade_from_0_3_1_drives_the_writer_and_the_reader_with_different_sweeps(self):
+        args = self.parse('0.3.1', '0.3.2')
+        self.assertNotEqual(args.writer.keys, args.reader.keys)
+        self.assertEqual((args.writer.keys.bot, args.reader.keys.bot), ('F3', 'F4'))
+        self.assertEqual(args.writer.schema, args.reader.schema)
+
+    def test_an_unknown_or_missing_release_is_refused(self):
+        for extra in (['--writer-version', '0.2.9', '--reader-version', '0.3.2'], ['--writer-version', '0.3.1']):
+            with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    upgrade.parser().parse_args([*AutoArguments.BASE, *extra])
+                self.assertRegex(stderr.getvalue(), r'unknown release 0\.2\.9|--reader-version')
 
 
 class ProducerAndEnvironment(unittest.TestCase):

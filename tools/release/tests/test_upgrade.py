@@ -65,7 +65,7 @@ class UpgradeEvidence(unittest.TestCase):
         self.log.write_text(self.opened + self.closed)
 
     def check_writer(self):
-        return upgrade.check_writer(self.state, 'local-289', 'alice', 100)
+        return upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=8)
 
     def test_writer_requires_scoped_rows_and_bank_observations(self):
         self.assertEqual(self.check_writer(), 'bank hints: loaded rows=1 observed_at_unix=101')

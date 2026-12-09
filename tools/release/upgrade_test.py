@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple
 
 
 class Failure(Exception):
@@ -215,6 +216,33 @@ PROBE = CATALOG / 'src/bot/scripts/UpgradeProbe.ts'
 PROFILE = 'upgrade-289'
 
 
+class Keys(NamedTuple):
+    """The F-key that opens each pane in one TUI release."""
+    fleet: str
+    bot: str
+    map: str
+    script: str
+    chat: str
+    log: str
+
+
+class Release(NamedTuple):
+    """What the gate must know about a release: the saved-data schema it writes and its pane keys."""
+    schema: int
+    keys: Keys
+
+
+SWEEP_030 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
+SWEEP_032 = Keys(fleet='F2', bot='F4', map='F6', script='F5', chat='F7', log='F9')
+RELEASES = {'0.3.0': Release(8, SWEEP_030), '0.3.1': Release(9, SWEEP_030), '0.3.2': Release(9, SWEEP_032)}
+
+
+def release_for(version):
+    if version not in RELEASES:
+        raise argparse.ArgumentTypeError(f'unknown release {version}; the gate knows {", ".join(RELEASES)}')
+    return RELEASES[version]
+
+
 def probe_sentinel(path):
     # The probe seeds and reports this one literal, so the gate reads it rather than keeping a copy.
     found = re.findall(r"^export const SENTINEL = '([^']*)';$", path.read_text(), re.M)
@@ -274,8 +302,8 @@ def bank_receipts(lines, profile, account):
     return opened, closed
 
 
-def check_writer(state, profile, account, since, *, shared_card=True):
-    saved_snapshot(state, 8)
+def check_writer(state, profile, account, since, *, schema, shared_card=True):
+    saved_snapshot(state, schema)
     rows, stamp = check_database(state, profile, account, since, shared_card=shared_card)
     opened, closed = bank_receipts(session_lines(state), profile, account)
     require(opened and closed, 'missing live bank open or durable close observation')
@@ -284,9 +312,10 @@ def check_writer(state, profile, account, since, *, shared_card=True):
 
 class Pane:
     def __init__(self, socket, state, binary, profile, account, password, work, phase, cache,
-                 archive_port=None, *, new_vault=False, cwd=None):
+                 archive_port=None, *, release, new_vault=False, cwd=None):
         self.tmux = ['tmux', '-u', '-f', '/dev/null', '-S', str(socket)]
         self.phase = phase
+        self.keys = release.keys
         self.status = work / (phase + '.exit')
         self.logs = state / 'logs'
         self.previous_logs = set(self.logs.glob('session-*.log*'))
@@ -348,7 +377,7 @@ class Pane:
         raise Failure(f'{self.phase}: no cursor row {row}')
 
     def script_pane(self):
-        self.key('F5')
+        self.key(self.keys.script)
         self.until(lambda s: 'script: idle' in s, 'script pane not idle')
 
     def select(self, card, badges='[Compiled] [Builtin]'):
@@ -388,7 +417,7 @@ class Pane:
             self.until(idle.search, f'{card}: stop did not settle')
 
     def saved_ui(self, carry, unassigned=None):
-        self.key('F3', 'l')
+        self.key(self.keys.bot, 'l')
         self.until(lambda s: 'selected: upgrade' in s and f'carry item:qty: {carry}' in s
                    and (not unassigned or f'unassigned: {unassigned}' in s), 'loadout not restored')
         self.key('Escape')
@@ -438,7 +467,7 @@ class AutoPane(Pane):
         self.call('send-keys', '-t', self.phase, '-l', text)
 
     def create_profile(self, username, password):
-        self.key('F2')
+        self.key(self.keys.fleet)
         time.sleep(0.15)
         self.key('N')
         self.until(lambda s: 'New profile' in s, f'New profile modal did not open for {username}')
@@ -448,7 +477,7 @@ class AutoPane(Pane):
                    f'profile {username} did not appear in Fleet', 30)
 
     def focus_profile(self, username):
-        self.key('F2')
+        self.key(self.keys.fleet)
         time.sleep(0.15)
         pattern = re.compile(r'>[\s*]*' + re.escape(username) + r'\b')
         for direction in ('Up', 'Down'):
@@ -577,24 +606,25 @@ def configure_panel(args, state, password, profile):
 
 
 def writer_phase(sock, args, state, work, password, since):
-    writer = Pane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache)
+    writer = Pane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache,
+                  release=args.writer)
     print('Configure the writer as described in README.md. Detach without quitting.', flush=True)
     subprocess.run([*writer.tmux, 'attach-session', '-t', 'writer'], check=True, timeout=1800)
     writer.probe('profile', json.dumps(RAW))
     writer.cards()
     writer.quit()
-    return check_writer(state, PROFILE, args.account, since)
+    return check_writer(state, PROFILE, args.account, since, schema=args.writer.schema)
 
 
 def deferred_phase(sock, args, state, work, password, *, shared_probe=False):
     # Import and defer are mutually exclusive. Exercise the real pre-import HOME on a copy.
-    before = saved_snapshot(state, 8)
+    before = saved_snapshot(state, args.writer.schema)
     deferred_dir = work/'deferred'
     deferred_dir.mkdir()
     deferred = fresh_home(deferred_dir)
     copy_stores(state, deferred)
     pane = Pane(sock, deferred, args.candidate, PROFILE, args.shared_account, password,
-                work, 'deferred', args.cache)
+                work, 'deferred', args.cache, release=args.reader)
     pane.script_pane()
     pane.key('b')
     pane.until(lambda s: '[Import catalog…]' in s, 'catalog defer was lost')
@@ -607,8 +637,9 @@ def deferred_phase(sock, args, state, work, password, *, shared_probe=False):
 
 
 def reader_phase(sock, args, state, work, password, *, hint, label):
-    before = saved_snapshot(state, 8)
-    reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache)
+    before = saved_snapshot(state, args.writer.schema)
+    reader = Pane(sock, state, args.candidate, PROFILE, args.account, password, work, 'candidate', args.cache,
+                  release=args.reader)
     reader.until(lambda s: label in s, 'custom server name and endpoint not restored')
     reader.logged(hint)
     reader.saved_ui('Lobster:7')
@@ -645,7 +676,7 @@ def live(args, work):
 
 def auto_settings(p):
     # Options the bank and probe steps depend on: no pause on manual movement, and the Luau runtime.
-    p.key('F3')
+    p.key(p.keys.bot)
     time.sleep(0.15)
     p.key('o')
     p.until(lambda s: 'random events:' in s, 'settings did not open')
@@ -682,12 +713,12 @@ def auto_loadout(p):
 
 def auto_teleport(p):
     # SkipTutorial, then MapTeleport to Lumbridge Kitchen: both are built-in TUI commands.
-    p.key('F3')
+    p.key(p.keys.bot)
     time.sleep(0.2)
     p.key('k')
     p.until(lambda s: 'tutorial skip held: the engine reads tutorial 1000' in s,
-            'SkipTutorial (F3 -> k) did not settle', 30)
-    p.key('F4')
+            f'SkipTutorial ({p.keys.bot} -> k) did not settle', 30)
+    p.key(p.keys.map)
     time.sleep(0.3)
     p.key('/')
     time.sleep(0.2)
@@ -699,9 +730,9 @@ def auto_teleport(p):
     time.sleep(0.3)
     if 'Teleport' in p.screen() or 'Enter' in p.screen():
         p.key('Enter')
-    p.key('F3')
+    p.key(p.keys.bot)
     p.until(lambda s: re.search(r'tile: 320\d 321\d', s) is not None,
-            'MapTeleport (F4 -> / Cook\'s Assistant -> t) did not land in Lumbridge Kitchen', 20)
+            f'MapTeleport ({p.keys.map} -> / Cook\'s Assistant -> t) did not land in Lumbridge Kitchen', 20)
 
 
 def auto_relog(p):
@@ -719,10 +750,10 @@ def auto_relog(p):
 def auto_writer(args, state, work, password, sock, since):
     scripts = state.parent / 'upgrade-catalog/src/bot/scripts'
     p = AutoPane(sock, state, args.shipped, PROFILE, None, password, work, 'writer', args.cache,
-                 new_vault=True, cwd=scripts)
+                 new_vault=True, cwd=scripts, release=args.writer)
     p.create_profile(args.account, 'testpass')
     p.until(lambda s: 'ingame scene 2' in s, f'{args.account} did not reach ingame scene 2', 60)
-    p.key('F7')
+    p.key(p.keys.log)
     time.sleep(0.15)
     p.key('F')
     time.sleep(0.3)
@@ -762,19 +793,19 @@ def auto_writer(args, state, work, password, sock, since):
     p.cards()
     p.create_profile(args.shared_account, 'testpass')
     p.focus_profile(args.account)
-    p.key('F3')
+    p.key(p.keys.bot)
     p.key('u')
     p.until(logged_out, 'final writer logout did not settle', 30)
     p.quit()
     # Auto mode never sets the global shared card; only the operator-driven live gate does.
-    return check_writer(state, PROFILE, args.account, since, shared_card=False)
+    return check_writer(state, PROFILE, args.account, since, schema=args.writer.schema, shared_card=False)
 
 
 def import_catalog(args, state, work, password, sock):
     # Shipped 0.3.0 imports the catalog through the command palette. The shared
     # account stays logged in, so the primary account remains logged out for the reader.
     p = AutoPane(sock, state, args.shipped, PROFILE, args.shared_account, password, work, 'importer',
-                 args.cache, cwd=state.parent)
+                 args.cache, cwd=state.parent, release=args.writer)
     p.key(':')
     p.until(lambda s: 'command' in s.lower() or 'palette' in s.lower() or 'Import rs2b0t catalog' in s,
             'command palette did not open')
@@ -797,7 +828,7 @@ def import_catalog(args, state, work, password, sock):
         defer = db.execute('SELECT body FROM catalogue_piece WHERE component=2 AND position=0').fetchone()
     require(path and b'upgrade-catalog' in path[0], 'catalog root not persisted in 0.3.0 catalogue_piece')
     require(defer and defer[0] == b'\x00', 'catalog defer flag not cleared in 0.3.0')
-    print('[importer] upgrade-catalog imported in shipped 0.3.0', flush=True)
+    print('[importer] upgrade-catalog imported in the shipped writer', flush=True)
 
 
 def auto(args, work):
@@ -841,11 +872,19 @@ def parser():
     gate.add_argument('--panel-sha256', required=True)
     gate.add_argument('--shared-account', required=True)
     gate.add_argument('--account', required=True)
+    gate.add_argument('--writer-version', dest='writer', type=release_for, required=True,
+                      help='release of --shipped; its saved-data schema and F-keys')
+    gate.add_argument('--reader-version', dest='reader', type=release_for, required=True,
+                      help='release of --candidate; its F-keys')
     automated = modes.add_parser('auto', help='fully automated live upgrade; creates its own accounts')
     for arg in ('shipped', 'candidate'):
         automated.add_argument('--'+arg, type=Path, required=True)
     automated.add_argument('--shipped-sha256', required=True)
     automated.add_argument('--account-prefix', help='lowercase letters and digits; default is random')
+    automated.add_argument('--writer-version', dest='writer', type=release_for, required=True,
+                           help='release of --shipped; its saved-data schema and F-keys')
+    automated.add_argument('--reader-version', dest='reader', type=release_for, required=True,
+                           help='release of --candidate; its F-keys')
     for mode in (historical, gate, automated):
         mode.add_argument('--cache', required=True, type=Path, help='local revision-289 client cache')
         mode.add_argument('--work', required=True, type=Path, help='new private directory')

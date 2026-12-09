@@ -524,7 +524,7 @@ The control compares the v8 and v9 data, including reassembled profile settings,
 seen presets, and the original sealed vault bytes. A mismatch or an inconclusive
 startup fails the gate. This control does not qualify a live login or bank visit.
 
-For the live gate, use the **full shipped 0.3.0 package**, not a source
+For the live gate, use the **full shipped release package** (0.3.0 or 0.3.1), not a source
 build. Verify the package against its published checksum. Obtain both
 executable checksums from that verified package. Start from an interactive
 terminal outside tmux. The tool requires tmux, a display, and the release
@@ -535,8 +535,17 @@ the work directory private. It contains an encrypted test vault and session logs
 python3 upgrade_test.py live --shipped "$OLD_TUI" --shipped-panel "$OLD_PANEL" \
   --shipped-sha256 "$OLD_TUI_SHA" --panel-sha256 "$OLD_PANEL_SHA" \
   --candidate "$NEW_TUI" --account "$TEST_ACCOUNT" --shared-account "$SECOND_ACCOUNT" \
+  --writer-version "$OLD_VERSION" --reader-version "$NEW_VERSION" \
   --cache "$CACHE" --work "$NEW_DIR"
 ```
+
+`--writer-version` names the release of `--shipped` and `--reader-version` the
+release of `--candidate`; both are required. The gate takes each binary's pane
+F-keys and the saved-data schema its writer writes from these (`0.3.0` and
+`0.3.1` share the F2–F7 sweep; `0.3.2` moved to F2 Fleet, F3 View, F4 Bot,
+F5 Script, F6 Map, F7 Chat, F8 Config, F9 Log). A release the gate does not
+list is refused. The writer keeps its own sweep, so `0.3.0 → 0.3.1` and
+`0.3.1 → 0.3.2` both run.
 
 1. The tool renames the shipped loopback entry to `upgrade-289` with the
    shipped version's `state servers edit` command before that entry binds a vault.
@@ -575,18 +584,19 @@ missing observation fails the gate.
 
 ### Automated live gate
 
-`upgrade_test.py auto` runs the live 0.3.0 → candidate upgrade with no manual
+`upgrade_test.py auto` runs the live shipped → candidate upgrade with no manual
 steps. It drives the shipped TUI (verified by `--shipped-sha256`) and then the
 candidate through tmux against a local revision-289 engine. It creates two
 disposable accounts from `--account-prefix` (default random), skips the tutorial
 and teleports with the TUI's built-in commands, and runs a temporary native
 `BankTouch.luau` for a real bank visit. It seeds `UpgradeProbe.ts`, configures
 the four native cards, imports `upgrade-catalog` in the shipped TUI, and then
-checks the candidate's v8 → v9 data byte for byte.
+checks the candidate's saved data byte for byte (v8 → v9 from a 0.3.0 writer, v9 → v9 from 0.3.1).
 
 ```sh
 ENGINE_DIR=/path/to/lostcity-289/engine python3 upgrade_test.py auto \
   --shipped "$OLD_TUI" --shipped-sha256 "$OLD_TUI_SHA" --candidate "$NEW_TUI" \
+  --writer-version "$OLD_VERSION" --reader-version "$NEW_VERSION" \
   --cache "$ENGINE_DIR/data/pack/client" --work "$NEW_DIR" [--account-prefix u1a2b3c]
 ```
 
