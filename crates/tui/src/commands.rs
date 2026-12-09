@@ -20,12 +20,22 @@ pub enum Command {
     Palette,
     Quit,
     ShowFleet,
+    /// Focus the View pane (the full layout's centre pane).
+    ShowView,
     Show(Screen),
     FocusNext,
     FocusPrev,
     SelectNextBot,
     SelectPrevBot,
     ToggleMouse,
+    /// `v` in the View pane: show the next View mode (Off, Map).
+    CycleView,
+    /// `M`: the Large layout's minimap above the Inspector tab.
+    ToggleMinimap,
+    /// `[`: hide or show the Fleet column.
+    ToggleFleetPane,
+    /// `]`: hide or show the Inspector.
+    ToggleInspector,
     /// Open the menu of the commands of the pane the keyboard points at:
     /// what its action bar and keybar had no room for.
     PaneMenu,
@@ -121,6 +131,8 @@ pub enum Group {
     Chat,
     Map,
     Logs,
+    View,
+    Config,
 }
 
 impl Group {
@@ -133,6 +145,8 @@ impl Group {
             Group::Chat => "chat",
             Group::Map => "map",
             Group::Logs => "logs",
+            Group::View => "view",
+            Group::Config => "config",
         }
     }
 }
@@ -152,8 +166,8 @@ pub const FLEET_KEYS: &[(char, Command)] = &[
     ('E', Command::Fleet(FleetAction::Stop)),
 ];
 
-/// Overview shortcuts: they act on the selected bot, shown in the pane.
-pub const OVERVIEW_KEYS: &[(char, Command)] = &[
+/// Bot-tab shortcuts: they act on the selected bot, shown in the pane.
+pub const BOT_KEYS: &[(char, Command)] = &[
     ('i', Command::Login),
     ('u', Command::Logout),
     ('x', Command::Remove),
@@ -163,6 +177,22 @@ pub const OVERVIEW_KEYS: &[(char, Command)] = &[
     ('w', Command::ManualWalk),
     ('n', Command::DismissNotice),
     ('k', Command::SkipTutorial),
+];
+
+/// View pane shortcuts.
+pub const VIEW_KEYS: &[(char, Command)] =
+    &[('v', Command::CycleView), ('M', Command::ToggleMinimap)];
+
+/// Keys the Inspector takes on every tab.
+pub const INSPECTOR_KEYS: &[(char, Command)] = &[('M', Command::ToggleMinimap)];
+
+/// Config tab shortcuts: the popups, the layout and the colours.
+pub const CONFIG_KEYS: &[(char, Command)] = &[
+    ('o', Command::Settings),
+    ('l', Command::Loadouts),
+    ('S', Command::Servers),
+    ('L', Command::ToggleSimpleMode),
+    ('c', Command::CycleTheme),
 ];
 
 pub const CHAT_KEYS: &[(char, Command)] = &[('p', Command::ToggleGameChat)];
@@ -241,10 +271,18 @@ pub fn shortcut(command: Command) -> Option<char> {
     if command == Command::PaneMenu {
         return Some('.');
     }
-    [FLEET_KEYS, OVERVIEW_KEYS, CHAT_KEYS, MAP_KEYS, LOG_KEYS]
-        .into_iter()
-        .find_map(|table| table_key(table, command))
-        .or_else(|| script_key_for_command(command))
+    [
+        FLEET_KEYS,
+        BOT_KEYS,
+        CONFIG_KEYS,
+        VIEW_KEYS,
+        CHAT_KEYS,
+        MAP_KEYS,
+        LOG_KEYS,
+    ]
+    .into_iter()
+    .find_map(|table| table_key(table, command))
+    .or_else(|| script_key_for_command(command))
 }
 
 impl Command {
@@ -253,11 +291,17 @@ impl Command {
         Command::Help,
         Command::Palette,
         Command::ShowFleet,
-        Command::Show(crate::layout::Screen::Overview),
-        Command::Show(crate::layout::Screen::Map),
+        Command::ShowView,
+        Command::Show(crate::layout::Screen::Bot),
         Command::Show(crate::layout::Screen::Script),
+        Command::Show(crate::layout::Screen::Map),
         Command::Show(crate::layout::Screen::Chat),
+        Command::Show(crate::layout::Screen::Config),
         Command::Show(crate::layout::Screen::Logs),
+        Command::CycleView,
+        Command::ToggleMinimap,
+        Command::ToggleFleetPane,
+        Command::ToggleInspector,
         Command::FocusNext,
         Command::FocusPrev,
         Command::PaneMenu,
@@ -399,15 +443,18 @@ fn base_group(command: Command) -> Group {
         | Command::Palette
         | Command::Quit
         | Command::ShowFleet
+        | Command::ShowView
         | Command::Show(_)
         | Command::FocusNext
         | Command::FocusPrev
         | Command::ToggleMouse
+        | Command::ToggleFleetPane
+        | Command::ToggleInspector
         | Command::PaneMenu
-        | Command::CycleTheme
-        | Command::ToggleSimpleMode
         | Command::ShowMessage
         | Command::ShowReason => Group::App,
+        Command::CycleView | Command::ToggleMinimap => Group::View,
+        Command::CycleTheme | Command::ToggleSimpleMode => Group::Config,
         Command::SelectNextBot
         | Command::SelectPrevBot
         | Command::FilterFleet
@@ -503,6 +550,12 @@ pub enum Unavailable {
     NoTile,
     /// The map's group walk has no checked bot (`TuiApp::map_enter`).
     NoCheckedBots,
+    /// The simple layout has no View pane, minimap or Inspector column.
+    SimpleLayout,
+    /// Compact shows one pane; there are no side panes to hide.
+    CompactLayout,
+    /// The minimap needs the Large layout.
+    NotLargeLayout,
     /// The core refuses the tutorial skip for this reason
     /// ([`frontend_core::OperatorSession::tutorial_skip`]).
     TutorialSkip(frontend_core::TutorialSkipRefusal),

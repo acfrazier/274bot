@@ -9,6 +9,36 @@ use crate::text::put;
 
 use super::dim;
 
+/// Between the tab bar's segments.
+const TAB_SEP: &str = " │ ";
+/// Columns the header buttons need (`[: cmd] [? help]`).
+const BUTTONS_W: u16 = 16;
+/// Narrowest BOT line worth drawing beside the buttons.
+const BOT_LINE_MIN: u16 = 24;
+
+/// Every tab segment, left to right; the View segment is left out of the
+/// simple layout.
+const TABS: [Tab; 8] = [
+    Tab::Fleet,
+    Tab::View,
+    Tab::Screen(Screen::Bot),
+    Tab::Screen(Screen::Script),
+    Tab::Screen(Screen::Map),
+    Tab::Screen(Screen::Chat),
+    Tab::Screen(Screen::Config),
+    Tab::Screen(Screen::Logs),
+];
+
+/// How one tab segment is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabState {
+    /// The pane has the keys: reversed.
+    Keys,
+    /// The Inspector's current tab while the keys are elsewhere: underlined.
+    Current,
+    Idle,
+}
+
 impl TuiApp {
     pub(super) fn draw_header(&mut self, buf: &mut Buffer, area: Rect, class: SizeClass) {
         if area.height == 0 {
@@ -21,14 +51,10 @@ impl TuiApp {
             return;
         }
         let y = area.y + 1;
-        let mut x = area.x;
-        if compact {
-            let bold = Style::default().add_modifier(Modifier::BOLD);
-            put(buf, &mut x, y, right, &self.bot_line(true), bold);
-            put(buf, &mut x, y, right, " │", dim());
+        let x = self.draw_tabs(buf, y, right, area.x);
+        if !compact {
+            self.draw_bot_and_buttons(buf, y, right, x);
         }
-        x = self.draw_tabs(buf, y, right, x, compact);
-        self.draw_header_buttons(buf, y, right, x);
     }
 
     fn draw_title_row(&mut self, buf: &mut Buffer, area: Rect, right: u16, compact: bool) {
@@ -52,6 +78,8 @@ impl TuiApp {
         put(buf, &mut x, area.y, right, &tail, Style::default());
     }
 
+    /// The counts after the title. Compact also names the selected bot (its
+    /// row 2 is the tab bar); the others show the BOT line beside the tabs.
     fn header_tail(&self, counts: frontend_core::FleetCounts, compact: bool) -> String {
         if compact {
             format!(
@@ -60,7 +88,7 @@ impl TuiApp {
                 counts.loaded,
                 counts.queued,
                 counts.failed,
-                self.resources.brief()
+                self.bot_line(true)
             )
         } else {
             format!(
@@ -74,45 +102,55 @@ impl TuiApp {
         }
     }
 
-    fn tab_info(&self, tab: Tab, fleet_shown: bool) -> (&'static str, &'static str, bool) {
-        match tab {
-            Tab::Fleet => ("Fleet", "F2", fleet_shown),
-            Tab::Screen(screen) => {
-                let label = if screen == Screen::Chat && self.chat_data.is_modal_open() {
-                    "Chat!"
-                } else {
-                    screen.label()
-                };
-                (label, screen.key(), !fleet_shown && self.screen == screen)
-            }
+    fn tab_state(&self, tab: Tab) -> TabState {
+        let (keys, current) = match tab {
+            Tab::Fleet => (self.key_focus == Pane::Fleet, false),
+            Tab::View => (self.key_focus == Pane::View, false),
+            Tab::Screen(screen) => (
+                (self.key_focus == Pane::Detail && self.screen == screen)
+                    || (self.key_focus == Pane::Drawer && screen == Screen::Logs),
+                self.screen == screen,
+            ),
+        };
+        match (keys, current) {
+            (true, _) => TabState::Keys,
+            (false, true) => TabState::Current,
+            (false, false) => TabState::Idle,
         }
     }
 
-    fn draw_tabs(
-        &mut self,
-        buf: &mut Buffer,
-        y: u16,
-        right: u16,
-        mut x: u16,
-        compact: bool,
-    ) -> u16 {
-        let fleet_shown = compact && self.key_focus == Pane::Fleet;
-        let tabs = std::iter::once(Tab::Fleet).chain(Screen::ALL.iter().map(|s| Tab::Screen(*s)));
-        for tab in tabs {
-            let (label, key, active) = self.tab_info(tab, fleet_shown);
-            let text = match (active, compact) {
-                (true, true) => format!("[{label}]"),
-                (false, true) => format!(" {label} "),
-                (true, false) => format!("[{label} {key}]"),
-                (false, false) => format!(" {label} {key} "),
-            };
-            let style = if active {
-                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-            } else {
-                Style::default()
+    fn tab_label(&self, tab: Tab) -> (&'static str, &'static str) {
+        match tab {
+            Tab::Fleet => ("Fleet", "F2"),
+            Tab::View => ("View", "F3"),
+            Tab::Screen(Screen::Chat) if self.chat_data.is_modal_open() => ("Chat!", "F7"),
+            Tab::Screen(screen) => (screen.label(), screen.key()),
+        }
+    }
+
+    /// The one tab bar, at every size: `F2 Fleet │ F3 View │ … │ F9 Log`,
+    /// each segment clickable. Returns the column after it.
+    fn draw_tabs(&mut self, buf: &mut Buffer, y: u16, right: u16, mut x: u16) -> u16 {
+        let simple = self.look.simple_mode;
+        let mut first = true;
+        for tab in TABS {
+            if simple && tab == Tab::View {
+                continue;
+            }
+            if !first {
+                put(buf, &mut x, y, right, TAB_SEP, dim());
+            }
+            first = false;
+            let (label, key) = self.tab_label(tab);
+            let style = match self.tab_state(tab) {
+                TabState::Keys => {
+                    Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+                }
+                TabState::Current => Style::default().add_modifier(Modifier::UNDERLINED),
+                TabState::Idle => Style::default(),
             };
             let start = x;
-            put(buf, &mut x, y, right, &text, style);
+            put(buf, &mut x, y, right, &format!("{key} {label}"), style);
             if x > start {
                 self.regions
                     .tabs
@@ -122,23 +160,36 @@ impl TuiApp {
         x
     }
 
-    fn draw_header_buttons(&mut self, buf: &mut Buffer, y: u16, right: u16, x: u16) {
+    /// Standard and Large: the BOT line after the tabs, and `[: cmd]
+    /// [? help]` at the right end while both fit.
+    fn draw_bot_and_buttons(&mut self, buf: &mut Buffer, y: u16, right: u16, mut x: u16) {
+        let room = right.saturating_sub(x);
+        let buttons = room >= BUTTONS_W + TAB_SEP.chars().count() as u16 + BOT_LINE_MIN;
+        let line_right = if buttons { right - BUTTONS_W } else { right };
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        put(buf, &mut x, y, line_right, TAB_SEP, dim());
+        let bot = self.bot_line(false);
+        let line = crate::text::ellipsize(&bot, usize::from(line_right.saturating_sub(x)));
+        put(buf, &mut x, y, line_right, &line, bold);
+        if buttons {
+            self.draw_header_buttons(buf, y, right);
+        }
+    }
+
+    fn draw_header_buttons(&mut self, buf: &mut Buffer, y: u16, right: u16) {
         let help = "[? help]";
         let palette = "[: cmd]";
-        let needed = (help.len() + palette.len() + 1) as u16;
-        if x + needed < right {
-            let mut bx = right - needed;
-            let start = bx;
-            put(buf, &mut bx, y, right, palette, Style::default());
-            self.regions
-                .buttons
-                .push((Rect::new(start, y, bx - start, 1), Command::Palette));
-            bx += 1;
-            let start = bx;
-            put(buf, &mut bx, y, right, help, Style::default());
-            self.regions
-                .buttons
-                .push((Rect::new(start, y, bx - start, 1), Command::Help));
-        }
+        let mut bx = right - BUTTONS_W;
+        let start = bx;
+        put(buf, &mut bx, y, right, palette, Style::default());
+        self.regions
+            .buttons
+            .push((Rect::new(start, y, bx - start, 1), Command::Palette));
+        bx += 1;
+        let start = bx;
+        put(buf, &mut bx, y, right, help, Style::default());
+        self.regions
+            .buttons
+            .push((Rect::new(start, y, bx - start, 1), Command::Help));
     }
 }

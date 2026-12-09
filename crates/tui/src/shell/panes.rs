@@ -1,21 +1,28 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Style;
 use ratatui::widgets::{Block, Borders, Widget};
 use ratatui::Frame;
 
-use crate::app::{MapMode, TuiApp};
+use crate::app::TuiApp;
 use crate::commands::Command;
 use crate::fleet::FleetTable;
-use crate::layout::{Pane, Screen, SizeClass};
+use crate::layout::{Pane, Screen, SizeClass, Zoom};
 use crate::log_pane::{render_rows, LogPane};
 use crate::text::put;
 
-use super::{dim, mark_focus, FLEET_BUTTONS, OVERVIEW_BUTTONS};
+use super::{dim, mark_focus, BOT_BUTTONS, FLEET_BUTTONS};
 
 impl TuiApp {
-    pub(super) fn draw_fleet(&mut self, buf: &mut Buffer, area: Rect, class: SizeClass) {
+    /// The Fleet pane: the compact list, or with the pane zoomed the full
+    /// table (queue and script columns).
+    pub(super) fn draw_fleet(&mut self, buf: &mut Buffer, area: Rect) {
         let keys = self.key_focus == Pane::Fleet;
+        let class = if self.arrange.zoom == Some(Zoom::Fleet) {
+            SizeClass::Large
+        } else {
+            SizeClass::Standard
+        };
         let block = Block::default().borders(Borders::ALL).title(" FLEET ");
         let inner = block.inner(area);
         block.render(area, buf);
@@ -77,25 +84,30 @@ impl TuiApp {
         }
     }
 
-    pub(super) fn draw_detail(&mut self, frame: &mut Frame<'_>, area: Rect, class: SizeClass) {
+    /// The Inspector: the active tab.
+    pub(super) fn draw_detail(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let keys = self.key_focus == Pane::Detail;
-        let body = self.draw_bot_line_row(frame, area, class, keys);
         let primary = match self.screen {
-            Screen::Overview => self.draw_overview(frame, body),
+            Screen::Bot => self.draw_bot_tab(frame, area),
+            Screen::Map if self.map_split() => {
+                self.draw_map_controls(frame, area);
+                area
+            }
             Screen::Map => {
-                self.draw_map(frame, body);
-                body
+                self.draw_map(frame, area);
+                area
             }
             Screen::Script => {
-                self.script_area = body;
-                self.draw_script(frame, body);
-                body
+                self.script_area = area;
+                self.draw_script(frame, area);
+                area
             }
             Screen::Chat => {
-                self.chat_area = body;
-                self.draw_chat(frame, body);
-                body
+                self.chat_area = area;
+                self.draw_chat(frame, area);
+                area
             }
+            Screen::Config => self.draw_config(frame, area),
             Screen::Logs => {
                 let focused = self.focused_name();
                 frame.render_widget(
@@ -103,10 +115,10 @@ impl TuiApp {
                         state: &self.log,
                         focused: focused.as_deref(),
                     },
-                    body,
+                    area,
                 );
-                self.regions.log_rows = LogPane::rows_area(body);
-                body
+                self.regions.log_rows = LogPane::rows_area(area);
+                area
             }
         };
         if keys {
@@ -114,34 +126,10 @@ impl TuiApp {
         }
     }
 
-    fn draw_bot_line_row(
-        &mut self,
-        frame: &mut Frame<'_>,
-        area: Rect,
-        class: SizeClass,
-        keys: bool,
-    ) -> Rect {
-        if class == SizeClass::Compact || area.height <= 1 {
-            return area;
-        }
-        let buf = frame.buffer_mut();
-        let right = area.x + area.width;
-        let mut x = area.x;
-        let style = if keys {
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().add_modifier(Modifier::BOLD)
-        };
-        put(buf, &mut x, area.y, right, &self.bot_line(false), style);
-        Rect::new(area.x, area.y + 1, area.width, area.height - 1)
-    }
-
-    /// Overview: the selected bot's buttons, status rows and inventory.
+    /// Bot: the selected bot's buttons, status rows and inventory.
     /// Returns the rect that shows keyboard focus.
-    fn draw_overview(&mut self, frame: &mut Frame<'_>, area: Rect) -> Rect {
-        let buttons = self.overview_buttons();
+    fn draw_bot_tab(&mut self, frame: &mut Frame<'_>, area: Rect) -> Rect {
+        let buttons = self.bot_buttons();
         let rows = self.bar_height(area.width, &buttons).min(area.height);
         let button_area = Rect::new(area.x, area.y, area.width, rows);
         self.draw_buttons(frame.buffer_mut(), button_area, &buttons);
@@ -149,12 +137,12 @@ impl TuiApp {
         self.draw_status_inventory(frame, rest)
     }
 
-    fn overview_buttons(&self) -> Vec<Command> {
+    fn bot_buttons(&self) -> Vec<Command> {
         let skip_shown = self
             .tutorial_skip
             .err()
             .is_none_or(frontend_core::TutorialSkipRefusal::shows_control);
-        OVERVIEW_BUTTONS
+        BOT_BUTTONS
             .into_iter()
             .filter(|c| *c != Command::DismissNotice || self.background_notice.is_some())
             .filter(|c| *c != Command::SkipTutorial || skip_shown)
@@ -178,37 +166,6 @@ impl TuiApp {
                 self.draw_inv_locs(frame, inventory);
             }
             status
-        }
-    }
-
-    /// Large: the selected bot's status and chat beside the detail tab
-    /// (whichever the tab itself is not showing).
-    pub(super) fn draw_side(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        if self.screen == Screen::Map && self.map_mode == MapMode::RadarFull {
-            self.chat_area = area;
-            self.draw_chat(frame, area);
-            return;
-        }
-        match self.screen {
-            Screen::Overview => {
-                self.chat_area = area;
-                self.draw_chat(frame, area);
-            }
-            Screen::Chat => self.draw_status(frame, area),
-            _ => {
-                let chat_h = self
-                    .chat_data
-                    .view()
-                    .preferred_height()
-                    .min(area.height.saturating_sub(8));
-                let [status, chat] =
-                    Layout::vertical([Constraint::Min(0), Constraint::Length(chat_h)]).areas(area);
-                self.draw_status(frame, status);
-                if chat.height >= 3 {
-                    self.chat_area = chat;
-                    self.draw_chat(frame, chat);
-                }
-            }
         }
     }
 
@@ -283,7 +240,7 @@ impl TuiApp {
             let y = area.y + 2;
             let (unread, loud) = self.log.unread();
             let text = format!(
-                "logs: {unread} new, {loud} warn/error · F7 opens Logs · {}",
+                "logs: {unread} new, {loud} warn/error · F9 opens Log · {}",
                 self.log.header(self.focused_name().as_deref())
             );
             let mut x = area.x;

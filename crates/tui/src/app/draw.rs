@@ -134,6 +134,24 @@ impl TuiApp {
         render_info(frame, info_area, map_info_lines(self));
     }
 
+    /// The map's body alone (cells or radar) in the View pane; its controls
+    /// are in the Inspector tab ([`Self::draw_map_controls`]).
+    pub(crate) fn draw_map_view(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        self.refresh_walk_permissions();
+        self.sync_walk_label();
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .title(map_title(self));
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        self.regions.map = if self.map_mode.is_radar() {
+            Rect::default()
+        } else {
+            inner
+        };
+        draw_map_body(self, frame, inner);
+    }
+
     pub(crate) fn draw_status(&mut self, frame: &mut Frame<'_>, area: Rect) {
         let walk = self
             .walk_dest
@@ -195,15 +213,15 @@ impl TuiApp {
 }
 
 /// The closed-map placeholder: the pane exists, the catalogue does not
-/// demand terrain until F4 opens it.
-fn draw_map_inactive(frame: &mut Frame<'_>, area: Rect) {
+/// demand terrain until F6 opens it.
+pub(crate) fn draw_map_inactive(frame: &mut Frame<'_>, area: Rect) {
     let block = Block::default()
         .borders(Borders::ALL)
-        .title("Map (F4 opens it; no catalogue demand until then)");
+        .title("Map (F6 opens it; no catalogue demand until then)");
     frame.render_widget(block, area);
 }
 
-fn render_info(frame: &mut Frame<'_>, area: Rect, lines: Vec<Line<'static>>) {
+pub(crate) fn render_info(frame: &mut Frame<'_>, area: Rect, lines: Vec<Line<'static>>) {
     Paragraph::new(lines)
         .wrap(Wrap { trim: true })
         .render(area, frame.buffer_mut());
@@ -226,7 +244,7 @@ fn map_title(app: &TuiApp) -> String {
         MapMode::RadarFull => "radar full",
     };
     format!(
-        "Map · plane {} · {:?} · {} · {} · arrows/hjkl pan · +/- zoom · v view",
+        "Map · plane {} · {:?} · {} · {} · arrows/hjkl pan · +/- zoom",
         app.map.plane,
         app.map_catalogue_status,
         app.walk_send.walk_label(),
@@ -428,7 +446,7 @@ fn observed_line(app: &TuiApp) -> Line<'static> {
     Line::from(format!("observed: {rows}"))
 }
 
-fn map_info_lines(app: &TuiApp) -> Vec<Line<'static>> {
+pub(crate) fn map_info_lines(app: &TuiApp) -> Vec<Line<'static>> {
     let poi_count = app
         .map_catalogue
         .as_ref()

@@ -3,8 +3,9 @@
 //! loadouts, settings, then help/palette/confirm/menu/message/manual walk,
 //! then the Script tab's Load, catalog and Browse popups; it takes every
 //! key); the focused pane's text field (fleet filter, map search, log
-//! search: typing wins); the global chords (F1-F7, Ctrl-P, Tab/Shift-Tab
-//! and, outside text, `?`, `:`, `q`); then the focused pane's own keys. No
+//! search: typing wins); the global chords (F1-F9, Ctrl-P, Tab/Shift-Tab
+//! and, outside text, `?`, `:`, `q`, `[`, `]`); Esc going back out of a zoom
+//! or a peeked Inspector; then the focused pane's own keys. No
 //! letter is global: each pane's shortcuts live in `commands` and act only
 //! while that pane has keyboard focus. The mouse hit-tests the regions of
 //! the last draw: an overlay or Script popup first (it swallows clicks and
@@ -16,6 +17,7 @@ mod dispatch;
 mod mouse;
 mod panes;
 mod scope;
+mod view;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -46,10 +48,11 @@ fn table_command(table: &[(char, Command)], key: &KeyEvent) -> Option<Command> {
 /// The command group a detail tab's context menu and palette favour.
 fn screen_group(screen: Screen) -> Group {
     match screen {
-        Screen::Overview => Group::Bot,
+        Screen::Bot => Group::Bot,
         Screen::Map => Group::Map,
         Screen::Script => Group::Script,
         Screen::Chat => Group::Chat,
+        Screen::Config => Group::Config,
         Screen::Logs => Group::Logs,
     }
 }
@@ -74,6 +77,8 @@ fn text_chord(key: &KeyEvent) -> Option<Command> {
         KeyCode::Char(':') => Some(Command::Palette),
         KeyCode::Char('.') => Some(Command::PaneMenu),
         KeyCode::Char('q') => Some(Command::Quit),
+        KeyCode::Char('[') => Some(Command::ToggleFleetPane),
+        KeyCode::Char(']') => Some(Command::ToggleInspector),
         _ => None,
     }
 }
@@ -93,11 +98,13 @@ fn screen_number_command(n: u8) -> Option<Command> {
     match n {
         1 => Some(Command::Help),
         2 => Some(Command::ShowFleet),
-        3 => Some(Command::Show(Screen::Overview)),
-        4 => Some(Command::Show(Screen::Map)),
+        3 => Some(Command::ShowView),
+        4 => Some(Command::Show(Screen::Bot)),
         5 => Some(Command::Show(Screen::Script)),
-        6 => Some(Command::Show(Screen::Chat)),
-        7 => Some(Command::Show(Screen::Logs)),
+        6 => Some(Command::Show(Screen::Map)),
+        7 => Some(Command::Show(Screen::Chat)),
+        8 => Some(Command::Show(Screen::Config)),
+        9 => Some(Command::Show(Screen::Logs)),
         _ => None,
     }
 }
@@ -117,8 +124,12 @@ impl TuiApp {
         if let Some(action) = self.inline_action(key) {
             return action;
         }
+        if self.esc_home(&key) {
+            return AppAction::None;
+        }
         match self.key_focus {
             Pane::Fleet => self.fleet_key(key),
+            Pane::View => self.view_key(key),
             Pane::Detail => self.detail_key(key),
             Pane::Drawer => self.drawer_key(key),
         }
@@ -186,16 +197,24 @@ impl TuiApp {
         self.select_bot(&name)
     }
 
-    /// Show a detail tab and give it keyboard focus. Leaving the Map
+    /// Show an Inspector tab and give it keyboard focus. Leaving the Map
     /// releases it (`MapClose`); entering asks for its catalogue
-    /// (`MapOpen`). Switching tabs never runs anything else.
+    /// (`MapOpen`) and lets the View pane host the map. Switching tabs
+    /// never runs anything else.
     pub fn show_screen(&mut self, screen: Screen) -> AppAction {
         let leaving_map = self.screen == Screen::Map && screen != Screen::Map;
+        let entering_map = self.screen != Screen::Map && screen == Screen::Map;
         self.screen = screen;
-        self.key_focus = Pane::Detail;
-        self.table.editing = false;
+        self.peek_inspector();
+        self.focus_pane(Pane::Detail);
         if screen == Screen::Logs {
             self.log.mark_seen();
+        }
+        if leaving_map {
+            self.arrange.map_left();
+        }
+        if entering_map && !self.look.simple_mode {
+            self.arrange.map_entered();
         }
         if leaving_map && self.map_active {
             return self.map_close();
@@ -211,23 +230,41 @@ impl TuiApp {
     }
 
     /// Point the keyboard at `pane` (a pane that is not on screen is
-    /// skipped: the drawer at 80x24).
+    /// skipped: the drawer at 80x24, the View pane in the simple layout).
     pub fn focus_pane(&mut self, pane: Pane) {
         if pane == Pane::Drawer && !self.drawer_focusable() {
             return;
         }
+        if pane == Pane::View && self.look.simple_mode {
+            return;
+        }
         if pane != Pane::Fleet {
             self.table.editing = false;
+        } else {
+            self.arrange.fleet_hidden = false;
         }
+        self.arrange.focus_changed(pane);
         self.key_focus = pane;
     }
 
-    pub(crate) fn cycle_focus(&mut self, forward: bool) {
-        let order: &[Pane] = if self.drawer_focusable() {
-            &[Pane::Fleet, Pane::Detail, Pane::Drawer]
+    /// Compact: the pane the Fleet drawer leaves to (the main pane).
+    pub(crate) fn focus_main(&mut self) {
+        let pane = if self.arrange.main_view && !self.look.simple_mode {
+            Pane::View
         } else {
-            &[Pane::Fleet, Pane::Detail]
+            Pane::Detail
         };
+        self.focus_pane(pane);
+    }
+
+    pub(crate) fn cycle_focus(&mut self, forward: bool) {
+        let order: Vec<Pane> = [Pane::Fleet, Pane::View, Pane::Detail, Pane::Drawer]
+            .into_iter()
+            .filter(|pane| self.pane_on_screen(*pane))
+            .collect();
+        if order.is_empty() {
+            return;
+        }
         let at = order
             .iter()
             .position(|pane| *pane == self.key_focus)

@@ -1,6 +1,7 @@
-//! Shell drawing: the two header rows (title, fleet counts, resources; the
-//! selected bot and the tabs), the fleet and detail panes, the log drawer,
-//! the footer that always names the keyboard scope, then the open overlay.
+//! Shell drawing: the two header rows (title and counts; the tab bar and
+//! the selected bot), the Fleet, View and Inspector panes (the simple
+//! layout has no View pane), the log drawer, the footer that always names
+//! the keyboard scope, then the open overlay.
 //! Every draw records the hit regions the router reads, so a resize never
 //! leaves a stale click target.
 
@@ -19,11 +20,14 @@ use crate::settings::SettingsPane;
 use crate::text::put;
 
 mod header;
+#[cfg(test)]
+mod layout_tests;
 mod panes;
 #[cfg(test)]
 mod tests;
+mod view;
 
-const OVERVIEW_BUTTONS: [Command; 9] = [
+const BOT_BUTTONS: [Command; 9] = [
     Command::Login,
     Command::Logout,
     Command::Remove,
@@ -43,6 +47,15 @@ const FLEET_BUTTONS: [Command; 7] = [
     Command::Fleet(frontend_core::FleetAction::Start),
     Command::Fleet(frontend_core::FleetAction::Stop),
     Command::PickWorld,
+    Command::PaneMenu,
+];
+/// The Config tab: the popups, the layout and the colours.
+const CONFIG_BUTTONS: [Command; 6] = [
+    Command::Settings,
+    Command::Loadouts,
+    Command::Servers,
+    Command::ToggleSimpleMode,
+    Command::CycleTheme,
     Command::PaneMenu,
 ];
 const MAP_BUTTONS: [Command; 6] = [
@@ -116,6 +129,7 @@ impl TuiApp {
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
         let full = frame.area();
         self.radar.scope = Rect::default();
+        self.minimap_radar.scope = Rect::default();
         let banner_h = self.capacity_banner_height(full.width, full.height);
         let area = Rect::new(
             full.x,
@@ -133,10 +147,9 @@ impl TuiApp {
         if self.key_focus == Pane::Drawer
             && (class == SizeClass::Compact || self.screen == Screen::Logs)
         {
-            self.key_focus = Pane::Detail;
+            self.focus_main();
         }
-        let fleet_main = class == SizeClass::Compact && self.key_focus == Pane::Fleet;
-        let rects = shell_rects(area, class, fleet_main, self.screen);
+        let rects = self.settled_rects(area, class);
         self.prepare_regions(area, class, rects);
         self.draw_header(frame.buffer_mut(), rects.header, class);
         self.draw_panes(frame, rects, class);
@@ -144,6 +157,16 @@ impl TuiApp {
             self.draw_settings_pane(frame, area);
         }
         self.draw_modal(frame);
+    }
+
+    /// The rectangles for `area`, with the keyboard moved onto a pane that
+    /// is on screen (laid out again once when it had to move).
+    fn settled_rects(&mut self, area: Rect, class: SizeClass) -> ShellRects {
+        let rects = shell_rects(area, class, &self.layout_spec(class));
+        if !self.settle_focus(&rects) {
+            return rects;
+        }
+        shell_rects(area, class, &self.layout_spec(class))
     }
 
     fn capacity_banner_height(&self, width: u16, height: u16) -> u16 {
@@ -167,13 +190,16 @@ impl TuiApp {
 
     fn draw_panes(&mut self, frame: &mut Frame<'_>, rects: ShellRects, class: SizeClass) {
         if !rects.fleet.is_empty() {
-            self.draw_fleet(frame.buffer_mut(), rects.fleet, class);
+            self.draw_fleet(frame.buffer_mut(), rects.fleet);
+        }
+        if !rects.view.is_empty() {
+            self.draw_view(frame, rects.view);
         }
         if !rects.detail.is_empty() {
-            self.draw_detail(frame, rects.detail, class);
+            self.draw_detail(frame, rects.detail);
         }
-        if !rects.side.is_empty() {
-            self.draw_side(frame, rects.side);
+        if !rects.minimap.is_empty() {
+            self.draw_minimap(frame, rects.minimap);
         }
         self.draw_drawer(frame.buffer_mut(), rects.drawer, class);
         self.draw_keybar(frame.buffer_mut(), rects.footer);

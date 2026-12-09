@@ -374,13 +374,18 @@ impl TuiSession {
         app.stats_rows = stat_rows(s);
         let here = app.here;
         app.locs_near = near_locations(s, here);
-        if app.radar_visible() {
+        if app.map_radar_visible() {
             app.radar.copy_actors(
                 s.npcs(),
                 s.players(),
                 s.local_player(),
                 Some(i32::from(app.map.plane)),
             );
+        }
+        if app.minimap_visible() {
+            let level = app.here.map_or(i32::from(app.map.plane), |here| here.level);
+            app.minimap_radar
+                .copy_actors(s.npcs(), s.players(), s.local_player(), Some(level));
         }
         if app.map_active {
             if let Some(context) = self.map_context(app) {
@@ -512,6 +517,7 @@ fn clear_slot_projection(app: &mut TuiApp, show_game_chat: bool) {
     app.locs_near.clear();
     app.map_observed.clear();
     app.radar.clear_actors();
+    app.minimap_radar.clear_actors();
 }
 
 fn clear_unfocused(app: &mut TuiApp) {
@@ -520,4 +526,5 @@ fn clear_unfocused(app: &mut TuiApp) {
         app.map_observed.clear();
     }
     app.radar.clear_actors();
+    app.minimap_radar.clear_actors();
 }

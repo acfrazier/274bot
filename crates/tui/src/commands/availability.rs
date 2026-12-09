@@ -83,7 +83,7 @@ fn reorder_preconditions(command: Command) -> Option<&'static [Unavailable]> {
     }
 }
 
-/// The missing preconditions of the session and overview commands.
+/// The missing preconditions of the session and Bot-tab commands.
 fn session_preconditions(command: Command) -> Option<&'static [Unavailable]> {
     use Unavailable::*;
     match command {
@@ -131,6 +131,18 @@ fn map_preconditions(command: Command) -> Option<&'static [Unavailable]> {
             Some(&[MapClosed])
         }
         Command::MapWalk | Command::MapTeleport => Some(&[MapClosed, NoTile]),
+        _ => layout_preconditions(command),
+    }
+}
+
+/// The missing preconditions of the pane layout commands.
+fn layout_preconditions(command: Command) -> Option<&'static [Unavailable]> {
+    use Unavailable::*;
+    match command {
+        Command::ShowView | Command::CycleView => Some(&[SimpleLayout]),
+        Command::ToggleInspector => Some(&[SimpleLayout, CompactLayout]),
+        Command::ToggleFleetPane => Some(&[CompactLayout]),
+        Command::ToggleMinimap => Some(&[SimpleLayout, NotLargeLayout]),
         _ => None,
     }
 }
@@ -161,7 +173,7 @@ fn reorder_operator_command(command: Command, app: &TuiApp) -> Option<OperatorCo
     }
 }
 
-/// The operator commands of the session and overview commands.
+/// The operator commands of the session and Bot-tab commands.
 fn session_operator_command(command: Command) -> Option<OperatorCommand> {
     Some(match command {
         Command::Login => OperatorCommand::Login,
@@ -255,9 +267,21 @@ const UNAVAILABLE_TEXT: &[(Unavailable, &str)] = &[
         "no reload awaiting confirmation",
     ),
     (Unavailable::NoScriptPaint, "no script paint to toggle"),
-    (Unavailable::MapClosed, "open the Map first (F4)"),
+    (Unavailable::MapClosed, "open the Map first (F6)"),
     (Unavailable::NoTile, "select a tile first (Enter or click)"),
     (Unavailable::NoCheckedBots, "no bots selected"),
+    (
+        Unavailable::SimpleLayout,
+        "the simple layout has no View pane (Config: L switches layout)",
+    ),
+    (
+        Unavailable::CompactLayout,
+        "this terminal shows one pane (F2 opens the Fleet drawer)",
+    ),
+    (
+        Unavailable::NotLargeLayout,
+        "the minimap needs a Large terminal (160x45)",
+    ),
 ];
 
 impl Unavailable {
@@ -379,6 +403,17 @@ fn map_missing(reason: Unavailable, app: &TuiApp) -> Option<bool> {
     }
 }
 
+/// Whether a layout gate is still missing.
+fn layout_missing(reason: Unavailable, app: &TuiApp) -> Option<bool> {
+    use crate::layout::SizeClass;
+    match reason {
+        Unavailable::SimpleLayout => Some(app.look.simple_mode),
+        Unavailable::CompactLayout => Some(app.regions.class == SizeClass::Compact),
+        Unavailable::NotLargeLayout => Some(app.regions.class != SizeClass::Large),
+        _ => None,
+    }
+}
+
 /// The still-missing check of every gate the domain helpers do not claim.
 fn missing_reason(reason: Unavailable, app: &TuiApp) -> bool {
     fleet_missing(reason, app)
@@ -387,5 +422,6 @@ fn missing_reason(reason: Unavailable, app: &TuiApp) -> bool {
         .or_else(|| script_missing(reason, app))
         .or_else(|| reload_missing(reason, app))
         .or_else(|| map_missing(reason, app))
+        .or_else(|| layout_missing(reason, app))
         .unwrap_or(false)
 }

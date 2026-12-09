@@ -124,6 +124,7 @@ fn click_tab(app: &mut TuiApp, col: u16, row: u16) -> Option<AppAction> {
     if let Some(tab) = app.regions.tab_at(col, row) {
         return Some(match tab {
             Tab::Fleet => app.run_command(Command::ShowFleet),
+            Tab::View => app.run_command(Command::ShowView),
             Tab::Screen(screen) => app.run_command(Command::Show(screen)),
         });
     }
@@ -134,8 +135,10 @@ fn focus_click_panes(app: &mut TuiApp, col: u16, row: u16) {
     let rects = app.regions.rects;
     if contains(rects.fleet, col, row) {
         app.focus_pane(Pane::Fleet);
-    } else if contains(rects.detail, col, row) || contains(rects.side, col, row) {
+    } else if contains(rects.detail, col, row) || contains(rects.minimap, col, row) {
         app.focus_pane(Pane::Detail);
+    } else if contains(rects.view, col, row) {
+        app.focus_pane(Pane::View);
     } else if contains(rects.drawer, col, row) && app.drawer_focusable() {
         app.focus_pane(Pane::Drawer);
     }
@@ -223,6 +226,7 @@ fn fleet_context_menu(app: &mut TuiApp, col: u16, row: u16) -> Option<ContextMen
         items.extend(
             Screen::ALL
                 .iter()
+                .filter(|screen| **screen != Screen::Config)
                 .map(|screen| ContextItem::Open(name.clone(), *screen)),
         );
     }
@@ -240,6 +244,8 @@ fn pane_context_menu(app: &mut TuiApp, col: u16, row: u16) -> Option<ContextMenu
         ("Fleet".to_string(), Group::Fleet)
     } else if contains(rects.detail, col, row) {
         (app.screen.label().to_string(), screen_group(app.screen))
+    } else if contains(rects.view, col, row) {
+        ("View".to_string(), Group::View)
     } else if contains(rects.drawer, col, row) {
         ("Log".to_string(), Group::Logs)
     } else {
@@ -267,13 +273,17 @@ impl TuiApp {
         let (title, group, rect) = match self.key_focus {
             Pane::Fleet => ("Fleet", Group::Fleet, rects.fleet),
             Pane::Drawer => ("Log", Group::Logs, rects.drawer),
+            Pane::View => ("View", Group::View, rects.view),
             Pane::Detail => (self.screen.label(), screen_group(self.screen), rects.detail),
         };
         let fleet = self.key_focus == Pane::Fleet;
+        let config = self.key_focus == Pane::Detail && self.screen == Screen::Config;
         let items = Command::ALL
             .iter()
             .filter(|command| {
-                command.group() == group || (fleet && is_fleet_script_action(**command))
+                command.group() == group
+                    || (fleet && is_fleet_script_action(**command))
+                    || (config && is_config_popup(**command))
             })
             .map(|command| ContextItem::Run(*command))
             .collect();
@@ -284,6 +294,14 @@ impl TuiApp {
             at: (rect.x + 1, rect.y + 1),
         }
     }
+}
+
+/// The popups the Config tab opens (they live in the Bot group).
+fn is_config_popup(command: Command) -> bool {
+    matches!(
+        command,
+        Command::Settings | Command::Loadouts | Command::Servers
+    )
 }
 
 /// The fleet actions that live in the Script group but act on the fleet.

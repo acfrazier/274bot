@@ -1,12 +1,22 @@
 //! Responsive shell geometry: the size class, the pane rectangles for one
-//! terminal size, and the hit regions the last draw recorded. Pure layout;
-//! no app state and no drawing. Mouse routing reads [`Regions`] only, so a
-//! resize takes effect with the next draw and never reuses stale rects.
+//! terminal size ([`geometry`]), and the hit regions the last draw
+//! recorded. Pure layout; no app state and no drawing. Mouse routing reads
+//! [`Regions`] only, so a resize takes effect with the next draw and never
+//! reuses stale rects.
 
 use ratatui::layout::{Position, Rect};
 
 use crate::commands::Command;
 use crate::fleet::HeaderPart;
+
+mod geometry;
+#[cfg(test)]
+mod geometry_tests;
+
+pub use geometry::{
+    fleet_width, inspector_default, inspector_width, shell_rects, LayoutSpec, ShellRects, Zoom,
+    FLEET_DRAWER_W, MINIMAP_H,
+};
 
 /// Terminal size class. Compact below 100x30 (80x24 is the floor the shell
 /// is designed for), Standard from 100x30 (120x40 is the reference), Large
@@ -31,44 +41,48 @@ impl SizeClass {
     }
 }
 
-/// The selected bot's detail tabs.
+/// The Inspector tabs of the selected bot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Screen {
     #[default]
-    Overview,
-    Map,
+    Bot,
     Script,
+    Map,
     Chat,
+    Config,
     Logs,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 5] = [
-        Screen::Overview,
-        Screen::Map,
+    pub const ALL: [Screen; 6] = [
+        Screen::Bot,
         Screen::Script,
+        Screen::Map,
         Screen::Chat,
+        Screen::Config,
         Screen::Logs,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
-            Screen::Overview => "Overview",
-            Screen::Map => "Map",
+            Screen::Bot => "Bot",
             Screen::Script => "Script",
+            Screen::Map => "Map",
             Screen::Chat => "Chat",
-            Screen::Logs => "Logs",
+            Screen::Config => "Config",
+            Screen::Logs => "Log",
         }
     }
 
     /// The function key that shows this tab.
     pub fn key(self) -> &'static str {
         match self {
-            Screen::Overview => "F3",
-            Screen::Map => "F4",
+            Screen::Bot => "F4",
             Screen::Script => "F5",
-            Screen::Chat => "F6",
-            Screen::Logs => "F7",
+            Screen::Map => "F6",
+            Screen::Chat => "F7",
+            Screen::Config => "F8",
+            Screen::Logs => "F9",
         }
     }
 }
@@ -78,86 +92,21 @@ impl Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pane {
     Fleet,
+    /// The View pane in the centre (full layout only).
+    View,
+    /// The Inspector: the active tab.
     #[default]
     Detail,
     /// The log drawer under the panes (Standard and Large only).
     Drawer,
 }
 
-/// A header tab: the fleet or one detail screen.
+/// A header tab: the fleet, the view or one Inspector tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Fleet,
+    View,
     Screen(Screen),
-}
-
-/// The pane rectangles for one frame. Empty rects are hidden panes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ShellRects {
-    /// Two header rows: title/counts/resources, then BOT and tabs.
-    pub header: Rect,
-    pub fleet: Rect,
-    pub detail: Rect,
-    /// Large only: status and chat beside the detail tab.
-    pub side: Rect,
-    /// Message line plus log rows (Compact: three plain rows).
-    pub drawer: Rect,
-    /// One row: keyboard scope and its keys.
-    pub footer: Rect,
-}
-
-/// Lay the shell out for `area`. At Compact one main pane holds either the
-/// fleet (`fleet_main`, the fleet drawer) or the detail tab. The drawer
-/// shrinks to its message line while the Logs tab already shows the log.
-pub fn shell_rects(area: Rect, class: SizeClass, fleet_main: bool, screen: Screen) -> ShellRects {
-    let header_h = area.height.min(2);
-    let footer_h = u16::from(area.height > header_h);
-    let logs_shown = screen == Screen::Logs;
-    let drawer_want = match class {
-        SizeClass::Compact if logs_shown => 1,
-        SizeClass::Compact => 3,
-        SizeClass::Standard if logs_shown => 1,
-        SizeClass::Standard => 7,
-        SizeClass::Large if logs_shown => 1,
-        SizeClass::Large => 10,
-    };
-    let free = area.height.saturating_sub(header_h + footer_h);
-    let drawer_h = drawer_want.min(free / 2);
-    let body_h = free - drawer_h;
-    let header = Rect::new(area.x, area.y, area.width, header_h);
-    let body = Rect::new(area.x, area.y + header_h, area.width, body_h);
-    let drawer = Rect::new(area.x, body.y + body_h, area.width, drawer_h);
-    let footer = Rect::new(area.x, drawer.y + drawer_h, area.width, footer_h);
-    let (fleet, detail, side) = match class {
-        SizeClass::Compact if fleet_main => (body, Rect::default(), Rect::default()),
-        SizeClass::Compact => (Rect::default(), body, Rect::default()),
-        SizeClass::Standard => {
-            let fleet_w = (body.width * 3 / 10).clamp(30, 40).min(body.width);
-            split_columns(body, fleet_w, 0)
-        }
-        SizeClass::Large => split_columns(body, 64.min(body.width), 46),
-    };
-    ShellRects {
-        header,
-        fleet,
-        detail,
-        side,
-        drawer,
-        footer,
-    }
-}
-
-fn split_columns(body: Rect, fleet_w: u16, side_w: u16) -> (Rect, Rect, Rect) {
-    let fleet = Rect::new(body.x, body.y, fleet_w, body.height);
-    let rest = body.width - fleet_w;
-    let side_w = if rest >= side_w + 40 { side_w } else { 0 };
-    let detail = Rect::new(body.x + fleet_w, body.y, rest - side_w, body.height);
-    let side = if side_w == 0 {
-        Rect::default()
-    } else {
-        Rect::new(detail.x + detail.width, body.y, side_w, body.height)
-    };
-    (fleet, detail, side)
 }
 
 /// Clickable targets recorded by the last draw. Every draw starts from
@@ -169,7 +118,7 @@ pub struct Regions {
     pub class: SizeClass,
     pub rects: ShellRects,
     pub tabs: Vec<(Rect, Tab)>,
-    /// Command buttons drawn this frame (header, fleet, overview, map, drawer).
+    /// Command buttons drawn this frame (header, fleet, bot, map, drawer).
     pub buttons: Vec<(Rect, Command)>,
     /// Fleet body rows and the member index shown on its first row.
     pub fleet_rows: Rect,

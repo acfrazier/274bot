@@ -78,18 +78,43 @@ receipt and totals) as JSON and exits.
 
 ## Layout
 
-The shell adapts to the terminal size:
+The shell adapts to the terminal size. One tab bar on the second header row
+names every pane and its key at every size: `F2 Fleet │ F3 View │ F4 Bot │
+F5 Script │ F6 Map │ F7 Chat │ F8 Config │ F9 Log` (the pane that has the
+keys is reversed; the Inspector's current tab is underlined). The selected
+bot's `BOT <name> │ world │ state │ script` line follows it.
 
-- **80×24 (compact, below 100×30):** two header rows (title, fleet counts
-  and resources; then `BOT <name> @world state` and the tabs), one main
-  pane, a three-row drawer (last message, newest log line, unread counter)
-  and the footer. The main pane shows the selected bot's tab, or the fleet
-  table while the fleet has keyboard focus (**F2**, the "fleet drawer").
-- **120×40 (standard, from 100×30):** the fleet table on the left, the
-  selected bot's tab on the right under a `BOT <name> │ world │ state │
-  script` line, the log drawer (message line plus log rows) and the footer.
-- **Large (from 160×45):** as standard, with queue and tile columns in the
-  fleet table and the selected bot's status and chat beside the tab.
+- **Full layout, standard (from 100×30, 120×40 is the reference):** the Fleet
+  column on the left (30–36 columns), the **View** pane in the centre and the
+  **Inspector** on the right (36 columns, shown from 120 columns; below that
+  `]` shows it and an F4–F9 key opens it over the right of the View until the
+  keys leave it). The log drawer is seven rows under the three columns.
+- **Full layout, large (from 160×45):** Fleet 40–48 columns, the View pane,
+  and the Inspector (40–46 columns) with the **minimap** (the 0.3.1 radar,
+  16 rows) above the tab; `M` hides it. The log drawer is ten rows.
+- **Compact (80×24, below 100×30):** one main pane, the View pane or the
+  Inspector tab. **F2** slides the Fleet drawer in on the left (42 columns;
+  the main pane keeps the rest); `Enter` on a row shows that bot and closes
+  it, `Esc` closes it. A three-row drawer sits under the pane (last message,
+  newest log line, unread counter).
+- **Simple layout** (palette **Simple layout**, or `L` on the Config tab;
+  saved as `tui_simple_mode`, default off): the Fleet on the left and the
+  active tab on the right, with no View pane, no minimap and no render
+  demand. Everything else (the Fleet action bar, the key bar, the pickers,
+  the theme) is the same. There is no `F3` and no `]` in it.
+
+The View pane has two modes (`v` cycles them): **Off** (the default: a quiet
+placeholder; nothing is drawn or requested) and **Map**. Showing the Map tab
+(`F6`) puts the View pane in Map mode: the map (cells or radar) is in the View
+pane and the Map tab beside it holds the search, the Walk / Teleport / Group
+buttons and the selection rows. Leaving the tab gives the View pane back.
+Where there is no View pane beside it (80×24, the simple layout, `v` to Off)
+the Map tab shows the whole map as before.
+
+The focused pane's own F-key again **zooms** it to the whole body (the
+Fleet becomes the full table with its queue and script columns); `Esc` goes
+back. `[` hides or shows the Fleet column and `]` the Inspector. `Tab`
+moves the keyboard between the panes that are on screen.
 
 The footer always starts with `KEYS <scope> ▸`: the pane, text field,
 popup or overlay that receives keys. The focused pane also has a `[keys]`
@@ -98,12 +123,12 @@ label in its border. Everything is plain text as well as colour.
 | Pane | What it shows |
 | --- | --- |
 | Fleet | every profile in the saved Load order, loaded or not (a profile that is not loaded is dim, state `not loaded`): a header line `card: <card> · sort: <order> · scope: N marked` (`scope: all N shown` with no marks), the `[+New N] [Login m] [Logout U] [Start T] [Stop E] [World W] [More .]` action bar (two rows at most; `[More .]` is always kept), then `[x]` row mark, `>` cursor, `▌` the BOT (legend under the rows), world, lifecycle state; `/` filter; `N/M shown · K marked (H not shown)`. A click on the header's `card: …` part opens the card picker and a click on its `sort: …` part shows the next sort (the same as `c` and `s`). The panel's Fleet window, rail and Grid read the same rows, filter, order, marks and fleet card |
-| Overview | the selected bot's buttons (Log in, Log out, Remove, Settings, Loadouts, Manual walk), status rows (same `SlotStatus` + `RandomStatus` as the panel, including active world), the status pane's script, phase and reason rows (the same rows as the panel's Status card) and inventory / stats / nearest locs |
+| Bot | the selected bot's buttons (Log in, Log out, Remove, Settings, Loadouts, Manual walk), status rows (same `SlotStatus` + `RandomStatus` as the panel, including active world), the status pane's script, phase and reason rows (the same rows as the panel's Status card) and inventory / stats / nearest locs |
 | Map | packed collision dots, POIs, `@` here, remaining-walk `*`; Walk-confirm is `host_play::arm_walk_on`; Walk / Teleport / Group / Search buttons. Its info line shows `zones: avoided` or `zones: crossing (z)`. The catalogue is requested only while this tab is open. `v` cycles cells → radar → full-body radar → cells. |
 | Radar | phosphor PPI scope over the same collision: terrain traced faintly, the 3 s sweep lights terrain and NPC / player echoes that fade behind it, remaining route bright, the bot's blip with a heading tick at the centre. Pan and zoom keys are the map's. Braille dots; truecolor when `COLORTERM` is `truecolor` or `24bit`, else xterm-256 greens. The loop polls every 20 ms (the game's 50 fps cycle) only while the radar is visible. |
  | Script | Browse/Start/Pause/Stop/Load, Parameters, Reload, Start fleet / Stop fleet over the compiled native cards (Gatherer, Grinch, Quester, plus Sherlock in builds with the JS runtime) plus the same JS library as the panel; `$RS2B0T` / `--catalog` cards included ([script.md](script.md)). Sherlock is available only in builds with the JS runtime because only those builds link the `script-js` installer; the card and its clue machine are native code in `script` (`script::clue`). Sherlock itself never creates a V8 isolate. |
 | Chat | game chat ring and NPC dialogue Continue / Answer; a recording script's paint shows here instead (`p` toggles back), with its buttons as `[N] label` rows. A script that uses the standard paint-controls helper shows working **Pause** (reads **Resume** while paused) and **Stop** rows; they act on the bot whose paint is shown and are dimmed when the run cannot take them ([script.md](script.md)). An open dialogue marks the tab `Chat!` and the BOT line `DIALOGUE`. |
-| Logs | the shared structured log (same filters, search, follow, Save and session file as the panel); stderr holds 256 lines of at most 1 KiB (262,400 bytes in all, reserved before an entry is allocated); a longer entry becomes numbered `[i/n]` lines and is kept or dropped whole. A full or closed queue, sender-lock contention, writer startup failure, a write error or an entry still pending, or reserved later, when the 250 ms exit wait ends drops an entry, counted in the header shown in the header |
+| Log | the shared structured log (same filters, search, follow, Save and session file as the panel); stderr holds 256 lines of at most 1 KiB (262,400 bytes in all, reserved before an entry is allocated); a longer entry becomes numbered `[i/n]` lines and is kept or dropped whole. A full or closed queue, sender-lock contention, writer startup failure, a write error or an entry still pending, or reserved later, when the 250 ms exit wait ends drops an entry, counted in the header shown in the header |
 | Settings | popup: `random_events`, `lamp_skill`, `lamp_auto`, `allow teleports` / `allow wilderness` / `allow bank fetch` / **Danger routing** (Never or Always; Always is the default; the line under it is the shared `danger_routing_tooltip`), **Allow dialogue steps on walks** / **Allow starting quests on walks** (both default on), **Pause script on manual movement**, **map bake** `ask`/`always` (`map_bake` in `panel-ui.json`), **memory** `lowmem` / `highmem` (persisted on the profile), Quester paths gate + folder + reload. A memory switch queues the entire mode for the **next login after a clean logout**: live textures, tabs, music and sound stay unchanged. A socket reconnect, automatic or explicit **Log in** after a dirty drop, keeps the applied mode and leaves the change queued. Settings and Overview show the applied and queued modes; logged-in slots offer **r Relog now** through the ordinary login queue only while a different mode is queued and no relog is in flight. After a clean logout, the notice says it applies at the next **Log in**, without a Relog now offer. Parked after a dirty drop, it instead explains that **Log in** keeps the current mode; reconnect before using **Relog now**. The TUI map is catalogue-only, so it never bakes terrain or asks. |
 
 The Settings border shows **Saving preferences…** while a shared save is
@@ -168,9 +193,10 @@ is global, and moving the fleet cursor never changes the selected bot.
 | --- | --- |
 | `F1` / `?` | help: the focused pane's keys first, type to search |
 | `Ctrl-P` / `:` | command palette: every command with its target and, when it cannot run, why (reaches every screen when the terminal swallows function keys) |
-| `F2` | Fleet; `F3` Overview, `F4` Map, `F5` Script, `F6` Chat, `F7` Logs (switching never starts anything) |
-| `Tab` / `Shift-Tab` | keyboard focus between fleet, tab and log drawer |
-| `Esc` | close or go back one level (never runs a command) |
+| `F2` | Fleet; `F3` the View pane; `F4` Bot, `F5` Script, `F6` Map, `F7` Chat, `F8` Config, `F9` Log (switching never starts anything; the focused pane's key again zooms it) |
+| `[` / `]` | hide or show the Fleet column / the Inspector |
+| `Tab` / `Shift-Tab` | keyboard focus between the panes on screen: fleet, view, tab and log drawer |
+| `Esc` | close or go back one level: a zoom, the Fleet drawer, a peeked Inspector (never runs a command) |
 | `q` / `Ctrl-Q` | quit; asks first while bots are loaded (they log out) |
 
 | Pane | Keys |
@@ -178,11 +204,13 @@ is global, and moving the fleet cursor never changes the selected bot.
 | Fleet | arrows / `j` `k` / PgUp PgDn Home End move the cursor; `Enter` selects that bot (a profile that is not loaded is not selected: mark it and press `m`); `Space` marks the row for group actions, loaded or not; `a` marks the shown rows, `A` unmarks them (hidden marks stay); `c` picks the fleet card; `s` shows the next fleet order (Load order, Name, Status, then Load order again; palette: **Cycle fleet sort**), and the cursor stays on its profile; `m` Load + log in and `U` Log out (a fleet plan over the marked rows, else over the loaded shown rows, and it asks first when nothing is marked); `W` opens the world picker for the cursor row's profile (palette: **Switch world of marked…** for the marked rows); `N` opens the New profile form (palette: **New profile**); `/` filters by name, `wN` / `world:N` or state (`not loaded` included); `Alt+Up` / `Alt+Down` move the cursor's profile one shown row up or down in the saved Load order (palette: **Move profile up**, **Move profile down**, and **Move marked to top**, which keeps the marked profiles' order); a profile hidden by the filter keeps its place |
 | rs2b0t import (palette **Import rs2b0t profiles…**) | type the path of rs2b0t's `rs2b0t-profiles.json`, `Enter` previews; in the preview `o` switches Skip/Overwrite for existing profiles, `u` (when the file has accounts the 289 client cannot log in with) imports those too or leaves them out, `Enter`/`y` imports, `Esc` goes back; in the report `d` asks to delete the export file (`y` deletes, `n` keeps; offered only once every chosen account is confirmed saved), `Esc` closes. See [vault.md](vault.md#importing-profiles-from-rs2b0t) |
 | New profile (`N` in the Fleet pane, palette **New profile**, or an empty vault at start) | type the username, `Tab` (or `Enter`) moves to the password, type the account's own password (shown only as a mask), `Enter` saves the profile and loads, logs in and focuses it; a refusal or a failed write shows in the form and keeps the typed draft; `Esc` closes without saving (it waits while a save is being written) |
-| Overview | `i` Log in, `u` Log out, `x` Remove…, `o` settings, `l` loadouts, `w` Manual walk, `n` Got it (background-bots notice) |
+| Bot | `i` Log in, `u` Log out, `x` Remove…, `o` settings, `l` loadouts, `w` Manual walk, `n` Got it (background-bots notice) |
 | Map | arrows / `hjkl` pan, `+` `-` zoom, `v` cells / radar / full radar, `Enter` select centre then Walk, `/` search (name or `x,z,plane`; with no text it lists the map's towns, the same place labels and order as the panel's **Towns**, Up/Down and `Enter` pick one), PgUp PgDn `0`-`3` plane, `d` `c` `r` dots / collision / reach layers, `w` wilderness overlay (persisted as `nav.show_special_areas` in the shared panel UI settings), `z` route through danger zones for this Map open (superseded while Danger routing is Always), `g` group send, `Space` select the selected bot for the group, `t` teleport (local), `R` recenter, `Esc` clear selection, then back |
 | Script | `b` Browse, `t` Start, `P` Pause/Resume, `e` Stop, `f` Load, `v` Parameters, `R` Reload/Confirm, `C` Cancel, `T` Start fleet (the fleet plan), `E` Stop fleet; in Browse, Up/Down pick and `Enter` or `Esc` close it (the pick stays for `t`); in Parameters, `Space` steps through an option's choices and `Enter` opens its choice list (searchable past 16 options) |
+| View | `v` View mode (Off, Map), `M` minimap (Large); in Map mode the Map tab's keys, with `V` for the cells / radar style |
+| Config | `o` Settings, `l` Loadouts, `S` Servers, `L` full / simple layout, `c` colour theme |
 | Chat | arrows / `j` `k` choose, `Space` / `Enter` continue or answer, `1`-`9` script paint buttons, `p` paint / game chat |
-| Logs, log drawer | `/` search, `v` level, `s` source, `b` scope, `f` follow, arrows PgUp PgDn Home End scroll, `w` save, `F` session file |
+| Log, log drawer | `/` search, `v` level, `s` source, `b` scope, `f` follow, arrows PgUp PgDn Home End scroll, `w` save, `F` session file |
 | Manual walk | `W` `A` `S` `D` / arrows walk one tile; `Esc` disarms |
 
 Commands ending in `…` confirm first: Remove names the bot it will remove
@@ -306,7 +334,7 @@ catalog prompt stays (dismissing it means Not now).
 ### Changed keys (earlier layouts)
 
 The old strip layout had global letters that also fired from popups.
-They now live in their pane: `i` / `u` / `x` / `o` / `l` on the Overview,
+They now live in their pane: `i` / `u` / `x` / `o` / `l` on the Bot tab,
 `m` / `U` in the Fleet, the script letters in the Script tab and `p` in
 Chat. `Tab` moves keyboard focus instead of cycling the bot (select bots in
 the Fleet with `Enter`, a click, or the palette's Select next / previous
@@ -314,7 +342,7 @@ bot). WASD walks only in the armed Manual walk box. `q` asks before
 quitting while bots are loaded. `x` and the fleet actions that ask (see
 Fleet actions above) confirm first.
 Esc no longer dismisses the background-bots notice (use `n` or its **Got
-it** button). A dialogue is answered from the Chat tab (`F6`). The map
+it** button). A dialogue is answered from the Chat tab (`F7`). The map
 group checklist is the fleet's row selection.
 
 ## Limits

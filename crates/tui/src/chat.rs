@@ -97,34 +97,6 @@ impl<'a> ChatView<'a> {
     fn paint_buttons(&self) -> impl Iterator<Item = PaintButtonView<'a>> + 'a {
         self.script_paint.into_iter().flat_map(|p| p.buttons())
     }
-
-    /// Preferred outer height for the ordinary app layout. Paint buttons
-    /// get their advertised rows instead of competing with the historic
-    /// six-row chat allocation; the cap keeps the rest of the TUI useful.
-    pub(crate) fn preferred_height(&self) -> u16 {
-        const DEFAULT_HEIGHT: u16 = 6;
-        const MAX_PAINT_HEIGHT: u16 = 14;
-
-        if chat_modal_open(self) || !self.paint_showing() {
-            return DEFAULT_HEIGHT;
-        }
-        let paint = self.script_paint.expect("paint_showing requires paint");
-        let chrome_rows = paint_chrome_rows(paint).len();
-        if chrome_rows == 0 && self.paint_button_count() == 0 {
-            return DEFAULT_HEIGHT;
-        }
-        let content_rows = usize::from(paint.title().is_some()) + paint.lines().len();
-        let footer_rows = usize::from(paint.footer().is_some());
-        let rows = 2usize
-            .saturating_add(chrome_rows)
-            .saturating_add(content_rows)
-            .saturating_add(footer_rows)
-            .saturating_add(1)
-            .saturating_add(paint.buttons().len());
-        u16::try_from(rows)
-            .unwrap_or(u16::MAX)
-            .clamp(DEFAULT_HEIGHT, MAX_PAINT_HEIGHT)
-    }
 }
 
 /// The chat pane widget. Cheap to rebuild each frame (borrows only); the

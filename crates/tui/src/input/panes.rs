@@ -3,7 +3,7 @@ use frontend_core::{MemoryNotice, NavPreference, OperatorCommand};
 
 use crate::app::{AppAction, ErrorNeed, Refusal, TuiApp, ZoneScroll};
 use crate::commands::{
-    script_key_command, Command, CHAT_KEYS, FLEET_KEYS, MAP_KEYS, OVERVIEW_KEYS,
+    script_key_command, Command, BOT_KEYS, CHAT_KEYS, CONFIG_KEYS, FLEET_KEYS, MAP_KEYS,
 };
 use crate::fleet::{toggled_mark, FilterEdit};
 use crate::layout::{Pane, Screen, SizeClass};
@@ -19,7 +19,7 @@ impl TuiApp {
     pub(crate) fn text_entry_key(&mut self, key: KeyEvent) -> Option<AppAction> {
         match self.key_focus {
             Pane::Fleet if self.table.editing => self.fleet_filter_key(key),
-            Pane::Detail if self.screen == Screen::Map && self.map_search_open => {
+            Pane::Detail | Pane::View if self.screen == Screen::Map && self.map_search_open => {
                 let search_key = matches!(
                     key.code,
                     KeyCode::Esc
@@ -110,7 +110,7 @@ impl TuiApp {
         let name = row.name().to_owned();
         let action = self.select_bot(&name);
         if self.regions.class == SizeClass::Compact {
-            self.key_focus = Pane::Detail;
+            self.focus_main();
         }
         action
     }
@@ -129,19 +129,23 @@ impl TuiApp {
     }
 
     pub(crate) fn detail_key(&mut self, key: KeyEvent) -> AppAction {
+        if let Some(action) = self.inspector_key(&key) {
+            return action;
+        }
         match self.screen {
-            Screen::Overview
+            Screen::Bot
                 if key.code == KeyCode::Char('r')
                     && self.memory.is_some_and(MemoryNotice::can_relog) =>
             {
                 self.focused_name()
                     .map_or(AppAction::None, AppAction::MemoryRelog)
             }
-            Screen::Overview => table_command(OVERVIEW_KEYS, &key)
+            Screen::Bot => table_command(BOT_KEYS, &key)
                 .map_or(AppAction::None, |command| self.run_command(command)),
             Screen::Map => detail_map_key(self, key),
             Screen::Script => self.script_pane_key(key),
             Screen::Chat => detail_chat_key(self, key),
+            Screen::Config => detail_config_key(self, key),
             Screen::Logs => detail_logs_key(self, key),
         }
     }
@@ -178,7 +182,7 @@ impl TuiApp {
             Some(action) => action,
             None => {
                 if key.code == KeyCode::Esc {
-                    self.key_focus = Pane::Detail;
+                    self.focus_main();
                 }
                 AppAction::None
             }
@@ -280,7 +284,7 @@ fn fleet_esc_key(app: &mut TuiApp) -> AppAction {
         return AppAction::FleetFilter(FilterEdit::Clear);
     }
     if app.regions.class == SizeClass::Compact {
-        app.key_focus = Pane::Detail;
+        app.focus_main();
     }
     AppAction::None
 }
@@ -297,7 +301,7 @@ fn detail_map_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
         return app.run_command(command);
     }
     if key.code == KeyCode::Esc && app.map.selection.is_none() {
-        return app.show_screen(Screen::Overview);
+        return app.show_screen(Screen::Bot);
     }
     app.map_pane_key(key)
 }
@@ -309,10 +313,20 @@ fn detail_chat_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     }
 }
 
+fn detail_config_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
+    if let Some(command) = table_command(CONFIG_KEYS, &key) {
+        return app.run_command(command);
+    }
+    if key.code == KeyCode::Esc {
+        return app.show_screen(Screen::Bot);
+    }
+    AppAction::None
+}
+
 fn detail_logs_key(app: &mut TuiApp, key: KeyEvent) -> AppAction {
     match app.log_action(key) {
         Some(action) => action,
-        None if key.code == KeyCode::Esc => app.show_screen(Screen::Overview),
+        None if key.code == KeyCode::Esc => app.show_screen(Screen::Bot),
         None => AppAction::None,
     }
 }

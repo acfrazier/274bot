@@ -188,6 +188,7 @@ fn read_app_event(app: &mut TuiApp) -> Result<AppAction, String> {
         Event::Mouse(m) => app.on_mouse(m),
         Event::Resize(_, _) => {
             app.radar.scope = Default::default();
+            app.minimap_radar.scope = Default::default();
             AppAction::None
         }
         _ => AppAction::None,

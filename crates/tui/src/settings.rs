@@ -1,5 +1,5 @@
 //! Settings popup (spec `2026-09-01-headless-tui-design.md`): an overlay
-//! (`o` on the Overview, or the palette) with the selected profile's
+//! (`o` on the Bot tab, or the palette) with the selected profile's
 //! random-event toggle, per-event Guardian policy, and lamp reward settings,
 //! plus durable global walk grants (teleports / wilderness / danger zones),
 //! manual WalkTo bank fetch, and the remembered terrain-bake choice shared

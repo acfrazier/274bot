@@ -371,7 +371,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
         }
     }
 
-    app.show_screen(crate::Screen::Overview);
+    app.show_screen(crate::Screen::Bot);
     let open_manual = app.on_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
     dispatch(&mut session, &mut app, open_manual);
     let step = app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
@@ -467,7 +467,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
     dispatch(&mut session, &mut app, open_settings);
     assert!(
         app.settings_state.open,
-        "the real Overview settings key opens the popup"
+        "the real Bot-tab settings key opens the popup"
     );
     for _ in 0..6 {
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));

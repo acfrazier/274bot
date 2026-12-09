@@ -6,7 +6,6 @@ use nav_planner::map::poi::PoiKind;
 use nav_planner::tile::Tile;
 
 use crate::commands::Unavailable;
-use crate::layout::{Pane, Screen, SizeClass};
 use crate::map::{Map, MapAction, ZOOMS};
 
 use super::types::{
@@ -280,19 +279,22 @@ impl TuiApp {
         AppAction::MapClose
     }
 
-    /// Whether the animated radar is actually on screen. Toggling `v` in
-    /// the Map pane keeps its mode when another tab is selected, but the
-    /// hidden scope must cost nothing. A zero-sized pane or a missing
-    /// collision world has no scope, so it does not poll or copy actors.
+    /// Whether an animated radar (the Map pane's or the Large minimap) was
+    /// painted by the last draw. A hidden scope has an empty rect, so it
+    /// costs nothing: no polling and no actor copy. A missing collision
+    /// world has no scope either.
     pub fn radar_visible(&self) -> bool {
-        let compact_fleet =
-            self.regions.class == SizeClass::Compact && self.key_focus == Pane::Fleet;
-        self.map_active
-            && self.screen == Screen::Map
-            && self.map_mode.is_radar()
-            && !compact_fleet
-            && self.world.is_some()
-            && !self.radar.scope.is_empty()
+        self.world.is_some() && (self.map_radar_visible() || self.minimap_visible())
+    }
+
+    /// The radar of the Map pane (or the View pane hosting it) is on screen.
+    pub fn map_radar_visible(&self) -> bool {
+        self.world.is_some() && !self.radar.scope.is_empty()
+    }
+
+    /// The Large minimap is on screen.
+    pub fn minimap_visible(&self) -> bool {
+        self.world.is_some() && !self.minimap_radar.scope.is_empty()
     }
 
     /// The Map tab's own keys (after the router tried the `MAP_KEYS`

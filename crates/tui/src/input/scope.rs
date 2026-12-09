@@ -15,7 +15,8 @@ impl TuiApp {
         }
         match self.key_focus {
             Pane::Fleet => "Fleet",
-            Pane::Drawer => "Logs",
+            Pane::Drawer => "Log",
+            Pane::View => "View",
             Pane::Detail => self.screen.label(),
         }
     }
@@ -25,6 +26,7 @@ impl TuiApp {
         match self.key_focus {
             Pane::Fleet => Group::Fleet,
             Pane::Drawer => Group::Logs,
+            Pane::View => Group::View,
             Pane::Detail => screen_group(self.screen),
         }
     }
@@ -106,6 +108,8 @@ fn pane_scope(app: &TuiApp) -> &'static str {
         Pane::Fleet => "Fleet",
         Pane::Drawer if app.log.editing => "Log search",
         Pane::Drawer => "Log drawer",
+        Pane::View if app.map_search_open => "Map search",
+        Pane::View => "View",
         Pane::Detail => match app.screen {
             Screen::Map if app.map_search_open => "Map search",
             Screen::Logs if app.log.editing => "Log search",

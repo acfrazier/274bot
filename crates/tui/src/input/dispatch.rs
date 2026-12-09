@@ -34,8 +34,13 @@ fn dispatch_command(app: &mut TuiApp, command: Command) -> AppAction {
         | Command::ManualWalk
         | Command::NewProfile => modal_command(app, command),
         Command::ShowFleet
+        | Command::ShowView
         | Command::Show(_)
-        | Command::FocusNext
+        | Command::CycleView
+        | Command::ToggleMinimap
+        | Command::ToggleFleetPane
+        | Command::ToggleInspector => layout_command(app, command),
+        Command::FocusNext
         | Command::FocusPrev
         | Command::SelectNextBot
         | Command::SelectPrevBot
@@ -145,13 +150,24 @@ fn modal_command(app: &mut TuiApp, command: Command) -> AppAction {
     }
 }
 
+/// The pane commands: which pane has the keys, the View mode, the side
+/// panes and the minimap.
+fn layout_command(app: &mut TuiApp, command: Command) -> AppAction {
+    match command {
+        Command::ShowFleet => app.show_fleet_pane(),
+        Command::ShowView => app.show_view_pane(),
+        Command::Show(screen) => return app.show_tab(screen),
+        Command::CycleView => return app.cycle_view(),
+        Command::ToggleMinimap => app.arrange.minimap = !app.arrange.minimap,
+        Command::ToggleFleetPane => app.toggle_fleet_pane(),
+        Command::ToggleInspector => app.toggle_inspector(),
+        _ => {}
+    }
+    AppAction::None
+}
+
 fn view_command(app: &mut TuiApp, command: Command) -> AppAction {
     match command {
-        Command::ShowFleet => {
-            app.focus_pane(Pane::Fleet);
-            AppAction::None
-        }
-        Command::Show(screen) => app.show_screen(screen),
         Command::FocusNext => {
             app.cycle_focus(true);
             AppAction::None

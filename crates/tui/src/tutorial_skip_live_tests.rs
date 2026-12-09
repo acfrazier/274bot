@@ -327,7 +327,7 @@ fn run_tutorial_skip() -> Result<(), String> {
     }
     session.focus(&name);
     let mut app = TuiApp::new("tutorial-skip live");
-    app.show_screen(crate::Screen::Overview);
+    app.show_screen(crate::Screen::Bot);
     app.key_focus = crate::layout::Pane::Detail;
 
     let mut trail = Trail::default();
@@ -352,7 +352,7 @@ fn run_tutorial_skip() -> Result<(), String> {
     let refusals = session.core.refusals();
     let action = app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::NONE));
     if action != super::AppAction::SkipTutorial {
-        return Err(format!("the Overview key did not skip: {action:?}"));
+        return Err(format!("the Bot key did not skip: {action:?}"));
     }
     let skip_at = trail.0.len();
     dispatch(&mut session, &mut app, action);
@@ -447,7 +447,7 @@ fn run_tutorial_skip() -> Result<(), String> {
     }
     restarted.focus(&name);
     let mut app = TuiApp::new("tutorial-skip live (restarted)");
-    app.show_screen(crate::Screen::Overview);
+    app.show_screen(crate::Screen::Bot);
     app.key_focus = crate::layout::Pane::Detail;
     let mut trail = Trail::default();
     pump_until(

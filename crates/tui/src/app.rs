@@ -6,6 +6,7 @@
 //! draws the responsive layout, `overlay` owns help, the palette and
 //! confirmations, and CI renders the panes with `TestBackend`.
 
+mod arrange;
 mod chat;
 mod construct;
 mod draw;
@@ -22,6 +23,7 @@ mod types;
 mod walk;
 
 pub use draw::ServersOverlay;
+pub(crate) use draw::{draw_map_inactive, map_info_lines, render_info};
 pub use look::Look;
 pub use types::{
     wasd_target, AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal,

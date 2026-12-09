@@ -13,37 +13,37 @@ use frontend_core::{FleetAction, Phase};
 use crate::app::{AppAction, TuiApp};
 use crate::commands::Command;
 use crate::keybar::pane_items;
-use crate::layout::{Pane, Screen, SizeClass};
+use crate::layout::{Pane, Screen};
 use crate::overlay::Modal;
 
 use super::FLEET_BUTTONS;
 
 const SIZES: [(u16, u16); 4] = [(80, 24), (100, 30), (120, 40), (160, 45)];
 
-fn draw(app: &mut TuiApp, width: u16, height: u16) -> Buffer {
+pub(super) fn draw(app: &mut TuiApp, width: u16, height: u16) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
     terminal.draw(|frame| app.draw(frame)).expect("draw");
     terminal.backend().buffer().clone()
 }
 
-fn row_text(buf: &Buffer, y: u16) -> String {
+pub(super) fn row_text(buf: &Buffer, y: u16) -> String {
     (0..buf.area.width)
         .map(|x| buf[(x, y)].symbol())
         .collect::<String>()
 }
 
-fn screen_text(buf: &Buffer) -> String {
+pub(super) fn screen_text(buf: &Buffer) -> String {
     (0..buf.area.height)
         .map(|y| row_text(buf, y))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn press(app: &mut TuiApp, code: KeyCode) -> AppAction {
+pub(super) fn press(app: &mut TuiApp, code: KeyCode) -> AppAction {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
-fn fleet_app(names: &[&str]) -> TuiApp {
+pub(super) fn fleet_app(names: &[&str]) -> TuiApp {
     let mut app = TuiApp::new("test");
     let rows = names
         .iter()
@@ -76,12 +76,13 @@ fn the_fleet_keybar_names_new_profile_and_ends_in_help_at_every_width() {
 
 #[test]
 fn the_first_five_keys_of_every_pane_show_in_the_keybar_at_every_width() {
-    let panes: [(Pane, Screen); 6] = [
-        (Pane::Fleet, Screen::Overview),
-        (Pane::Detail, Screen::Overview),
+    let panes: [(Pane, Screen); 7] = [
+        (Pane::Fleet, Screen::Bot),
+        (Pane::Detail, Screen::Bot),
         (Pane::Detail, Screen::Map),
         (Pane::Detail, Screen::Script),
         (Pane::Detail, Screen::Chat),
+        (Pane::Detail, Screen::Config),
         (Pane::Detail, Screen::Logs),
     ];
     for (width, height) in SIZES {
@@ -89,6 +90,7 @@ fn the_first_five_keys_of_every_pane_show_in_the_keybar_at_every_width() {
             let mut app = fleet_app(&["ada"]);
             app.key_focus = pane;
             app.screen = screen;
+            app.arrange.inspector = Some(true);
             let items = pane_items(&app).expect("a pane keybar");
             let buf = draw(&mut app, width, height);
             let footer = row_text(&buf, height - 1);
@@ -124,7 +126,7 @@ fn the_fleet_action_bar_shows_whole_labels_in_two_rows_at_every_pane_width() {
         let mut app = fleet_app(&["ada", "bjorn", "dax"]);
         let area = Rect::new(0, 0, width, 16);
         let mut buf = Buffer::empty(area);
-        app.draw_fleet(&mut buf, area, SizeClass::Standard);
+        app.draw_fleet(&mut buf, area);
         let inner = width - 2;
         let fitted = app.fit_bar(inner, &FLEET_BUTTONS, 2);
         assert_eq!(

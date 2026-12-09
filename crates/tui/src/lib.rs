@@ -8,8 +8,9 @@
 //! here needs a real terminal until `tui-play` wires crossterm events.
 //!
 //! The shell is responsive (80x24 compact, 120x40 standard, large): a
-//! fleet table, the selected bot's tabs (Overview, Map, Script, Chat,
-//! Logs), a log drawer and a footer that always names the keyboard scope.
+//! Fleet table, a View pane and the selected bot's Inspector tabs (Bot,
+//! Script, Map, Chat, Config, Log; the simple layout drops the View pane),
+//! a log drawer and a footer that always names the keyboard scope.
 //! `input` routes keys and the mouse through one model, `commands` is the
 //! command vocabulary shared by keys, buttons, the palette and help,
 //! `layout` is the geometry and `shell` draws it. `tui-play` (bin.rs) wires
@@ -18,6 +19,7 @@
 //! core's walk arms.
 
 pub mod app;
+pub mod arrange;
 pub mod bin;
 pub mod chat;
 pub mod commands;
@@ -52,6 +54,7 @@ pub mod vector;
 pub mod world_picker;
 
 pub use app::{AppAction, SettingFeedback, TuiApp};
+pub use arrange::{Arrangement, ViewMode};
 pub use bin::RunMode;
 pub use chat::{Chat, ChatAction, ChatState, ChatView};
 pub use commands::Command;

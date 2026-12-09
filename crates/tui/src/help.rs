@@ -9,7 +9,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Clear, Widget};
 
 use crate::app::TuiApp;
-use crate::commands::{Command, CHAT_KEYS, FLEET_KEYS, LOG_KEYS, MAP_KEYS, OVERVIEW_KEYS};
+use crate::commands::{
+    Command, BOT_KEYS, CHAT_KEYS, CONFIG_KEYS, FLEET_KEYS, INSPECTOR_KEYS, LOG_KEYS, MAP_KEYS,
+    VIEW_KEYS,
+};
 use crate::script_shape::SCRIPT_KEYS;
 use crate::text::contains_ci;
 
@@ -33,9 +36,18 @@ const GLOBAL: &[(&str, &str)] = &[
         "command palette: every command, its scope and why it is unavailable",
     ),
     ("F2", "Fleet (the fleet drawer at 80x24)"),
+    ("F3", "the View pane (not in the simple layout)"),
     (
-        "F3 F4 F5 F6 F7",
-        "Overview, Map, Script, Chat, Logs of the selected bot",
+        "F4 F5 F6 F7 F8 F9",
+        "Inspector tabs of the selected bot: Bot, Script, Map, Chat, Config, Log",
+    ),
+    (
+        "the pane's F-key again",
+        "zoom that pane to the whole body; Esc goes back (80x24: F2 again zooms the drawer)",
+    ),
+    (
+        "[ ]",
+        "hide / show the Fleet column and the Inspector (an F4-F9 key opens a hidden Inspector)",
     ),
     ("Tab / Shift-Tab", "move keyboard focus between panes"),
     ("Esc", "close or go back one level; never runs a command"),
@@ -140,6 +152,15 @@ const CHAT_NAV: &[(&str, &str)] = &[
     ("1-9", "press script paint button N"),
 ];
 
+const VIEW_NAV: &[(&str, &str)] = &[
+    ("Esc", "leave a zoomed pane; a peeked Inspector closes"),
+    (
+        "map keys",
+        "while the View pane shows the map: the Map tab's keys (V is the map's cells / radar style)",
+    ),
+    ("simple layout", "no View pane and no minimap (Config: L)"),
+];
+
 const LOG_NAV: &[(&str, &str)] = &[
     ("/", "search the log"),
     (
@@ -207,10 +228,28 @@ fn section(app: &TuiApp, context: &'static str) -> Vec<HelpRow> {
             push_static(&mut rows, context, FLEET_NAV);
             push_keys(&mut rows, app, context, FLEET_KEYS);
         }
-        "Overview" => push_keys(&mut rows, app, context, OVERVIEW_KEYS),
+        "Manual walk" => push_static(&mut rows, context, MANUAL),
+        _ => tab_section(&mut rows, app, context),
+    }
+    rows
+}
+
+/// The sections of the View pane and the Inspector tabs; anything else is
+/// the mouse section.
+fn tab_section(rows: &mut Vec<HelpRow>, app: &TuiApp, context: &'static str) {
+    match context {
+        "Bot" => {
+            push_keys(rows, app, context, BOT_KEYS);
+            push_keys(rows, app, context, INSPECTOR_KEYS);
+        }
+        "View" => {
+            push_static(rows, context, VIEW_NAV);
+            push_keys(rows, app, context, VIEW_KEYS);
+        }
+        "Config" => push_keys(rows, app, context, CONFIG_KEYS),
         "Map" => {
-            push_static(&mut rows, context, MAP_NAV);
-            push_keys(&mut rows, app, context, MAP_KEYS);
+            push_static(rows, context, MAP_NAV);
+            push_keys(rows, app, context, MAP_KEYS);
         }
         "Script" => {
             rows.extend(SCRIPT_KEYS.iter().map(|(name, key)| HelpRow {
@@ -218,30 +257,30 @@ fn section(app: &TuiApp, context: &'static str) -> Vec<HelpRow> {
                 keys: key.to_string(),
                 what: (*name).to_string(),
             }));
-            push_static(&mut rows, context, SCRIPT_NAV);
+            push_static(rows, context, SCRIPT_NAV);
         }
         "Chat" => {
-            push_static(&mut rows, context, CHAT_NAV);
-            push_keys(&mut rows, app, context, CHAT_KEYS);
+            push_static(rows, context, CHAT_NAV);
+            push_keys(rows, app, context, CHAT_KEYS);
         }
-        "Logs" => {
-            push_static(&mut rows, context, LOG_NAV);
-            push_keys(&mut rows, app, context, LOG_KEYS);
+        "Log" => {
+            push_static(rows, context, LOG_NAV);
+            push_keys(rows, app, context, LOG_KEYS);
         }
-        "Manual walk" => push_static(&mut rows, context, MANUAL),
-        _ => push_static(&mut rows, context, MOUSE),
+        _ => push_static(rows, context, MOUSE),
     }
-    rows
 }
 
-const CONTEXTS: [&str; 9] = [
+const CONTEXTS: [&str; 11] = [
     "Global",
     "Fleet",
-    "Overview",
+    "View",
+    "Bot",
     "Map",
     "Script",
     "Chat",
-    "Logs",
+    "Config",
+    "Log",
     "Manual walk",
     "Mouse",
 ];

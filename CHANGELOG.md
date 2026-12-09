@@ -25,6 +25,18 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   chosen with the palette command *Theme* and saved as `tui_theme`, and a
   saved `tui_simple_mode` layout choice (palette command *Simple layout*).
   Both are the terminal app's own and do not change the panel.
+- The terminal app has the panel's three-column layout: the Fleet on the left,
+  a **View** pane in the centre and an **Inspector** with the tabs **Bot**
+  (the old Overview), Script, Map, Chat, **Config** and Log on the right; at
+  160×45 and up the 0.3.1 radar is the minimap above the Inspector tab (`M`).
+  The function keys now sweep left to right: `F2` Fleet, `F3` View, `F4` Bot,
+  `F5` Script, `F6` Map, `F7` Chat, `F8` Config, `F9` Log (Map, Chat and Log
+  moved from `F4`, `F6` and `F7`). The focused pane's key again zooms it and
+  `Esc` goes back; `[` and `]` hide the Fleet column and the Inspector; at
+  80×24 `F2` slides the Fleet drawer in on the left. The Map tab's map is
+  drawn in the View pane with its controls in the Inspector. The simple
+  layout (`L` on the Config tab, or the palette) shows only the Fleet and the
+  active tab, with no View pane and no minimap.
 
 ## [0.3.1] — 2026-12-08 — Beta 3
 

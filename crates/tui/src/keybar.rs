@@ -82,7 +82,7 @@ const FLEET: &[Item] = &[
     pair(".", "more", Some(Command::PaneMenu)),
 ];
 
-const OVERVIEW: &[Item] = &[
+const BOT: &[Item] = &[
     pair("i", "log in", Some(Command::Login)),
     pair("u", "log out", Some(Command::Logout)),
     pair("x", "remove", Some(Command::Remove)),
@@ -90,6 +90,36 @@ const OVERVIEW: &[Item] = &[
     pair("l", "loadouts", Some(Command::Loadouts)),
     pair("w", "walk", Some(Command::ManualWalk)),
     pair("S", "servers", Some(Command::Servers)),
+    pair(".", "more", Some(Command::PaneMenu)),
+];
+
+const VIEW: &[Item] = &[
+    pair("v", "view mode", Some(Command::CycleView)),
+    pair("M", "minimap", Some(Command::ToggleMinimap)),
+    pair("F3", "zoom", None),
+    pair("[ ]", "side panes", None),
+    pair(".", "more", Some(Command::PaneMenu)),
+];
+
+const VIEW_MAP: &[Item] = &[
+    pair("←↑↓→", "pan", None),
+    pair("+/-", "zoom", None),
+    pair("v", "view mode", Some(Command::CycleView)),
+    pair("Enter", "select/walk", None),
+    pair("/", "search", Some(Command::MapSearch)),
+    pair("V", "map style", None),
+    pair("g", "group", Some(Command::MapGroup)),
+    pair("t", "teleport", Some(Command::MapTeleport)),
+    pair("M", "minimap", Some(Command::ToggleMinimap)),
+    pair(".", "more", Some(Command::PaneMenu)),
+];
+
+const CONFIG: &[Item] = &[
+    pair("o", "settings", Some(Command::Settings)),
+    pair("l", "loadouts", Some(Command::Loadouts)),
+    pair("S", "servers", Some(Command::Servers)),
+    pair("L", "layout", Some(Command::ToggleSimpleMode)),
+    pair("c", "theme", Some(Command::CycleTheme)),
     pair(".", "more", Some(Command::PaneMenu)),
 ];
 
@@ -157,6 +187,9 @@ pub fn pane_items(app: &TuiApp) -> Option<Vec<Item>> {
         Pane::Fleet => FLEET,
         Pane::Drawer if app.log.editing => return None,
         Pane::Drawer => LOG,
+        Pane::View if app.map_search_open => return None,
+        Pane::View if app.view_hosts_map() => VIEW_MAP,
+        Pane::View => VIEW,
         Pane::Detail => detail_items(app)?,
     };
     let mut items = base.to_vec();
@@ -168,12 +201,13 @@ pub fn pane_items(app: &TuiApp) -> Option<Vec<Item>> {
 fn detail_items(app: &TuiApp) -> Option<&'static [Item]> {
     use crate::layout::Screen;
     Some(match app.screen {
-        Screen::Overview => OVERVIEW,
+        Screen::Bot => BOT,
         Screen::Map if app.map_search_open => return None,
         Screen::Map => MAP,
         Screen::Chat if app.chat_data.is_modal_open() => CHAT_DIALOGUE,
         Screen::Chat => CHAT,
         Screen::Script => SCRIPT,
+        Screen::Config => CONFIG,
         Screen::Logs if app.log.editing => return None,
         Screen::Logs => LOG,
     })
@@ -188,7 +222,7 @@ fn adjust_items(app: &TuiApp, items: &mut Vec<Item>) {
         items.retain(|item| item.key != "Alt-↑↓");
     }
     if app.key_focus == Pane::Detail
-        && app.screen == Screen::Overview
+        && app.screen == Screen::Bot
         && app.memory.is_some_and(MemoryNotice::can_relog)
     {
         items.insert(2, RELOG);

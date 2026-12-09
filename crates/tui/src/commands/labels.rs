@@ -14,6 +14,10 @@ const STATIC_LABELS: &[(Command, &str)] = &[
     (Command::Palette, "Command palette"),
     (Command::Quit, "Quit"),
     (Command::ShowFleet, "Fleet"),
+    (Command::ShowView, "View pane"),
+    (Command::ToggleMinimap, "Minimap on/off (Large)"),
+    (Command::ToggleFleetPane, "Hide / show the Fleet column"),
+    (Command::ToggleInspector, "Hide / show the Inspector"),
     (Command::PaneMenu, "More commands of this pane…"),
     (Command::FocusNext, "Next pane"),
     (Command::FocusPrev, "Previous pane"),
@@ -77,6 +81,8 @@ const SHORT_BUTTONS: &[(Command, &str)] = &[
     (Command::MapSearch, "Search"),
     (Command::ShowMessage, "Full message"),
     (Command::ShowReason, "Full reason"),
+    (Command::ToggleSimpleMode, "Layout"),
+    (Command::CycleTheme, "Theme"),
 ];
 
 /// The global key hints the palette and help show; pane keys are not
@@ -86,6 +92,9 @@ const HINTS: &[(Command, &str)] = &[
     (Command::Palette, "^P :"),
     (Command::Quit, "^Q q"),
     (Command::ShowFleet, "F2"),
+    (Command::ShowView, "F3"),
+    (Command::ToggleFleetPane, "["),
+    (Command::ToggleInspector, "]"),
     (Command::FocusNext, "Tab"),
     (Command::FocusPrev, "S-Tab"),
     (Command::MoveProfileUp, "Alt-Up"),
@@ -142,12 +151,10 @@ impl Command {
 /// The labels that depend on app state: mouse capture, the script pause
 /// state and the reload confirmation.
 fn state_label(command: Command, app: &TuiApp) -> Option<&'static str> {
+    if let Some(label) = look_label(command, app) {
+        return Some(label);
+    }
     match command {
-        Command::CycleTheme => Some(theme_label(app.look.theme)),
-        Command::ToggleSimpleMode if app.look.simple_mode => {
-            Some("Simple layout: on (switch to the full layout)")
-        }
-        Command::ToggleSimpleMode => Some("Simple layout: off (switch to the simple layout)"),
         Command::ToggleMouse if app.mouse_capture => Some("Mouse capture off (terminal copy)"),
         Command::ToggleMouse => Some("Mouse capture on"),
         Command::ScriptPause if app.script_state == ScriptRunState::Paused => Some("Resume script"),
@@ -157,6 +164,28 @@ fn state_label(command: Command, app: &TuiApp) -> Option<&'static str> {
         #[cfg(feature = "js")]
         Command::ScriptReload => Some("Reload script"),
         _ => None,
+    }
+}
+
+/// The labels of the commands that show what they will switch to: the
+/// colour theme, the layout and the View mode.
+fn look_label(command: Command, app: &TuiApp) -> Option<&'static str> {
+    match command {
+        Command::CycleTheme => Some(theme_label(app.look.theme)),
+        Command::ToggleSimpleMode if app.look.simple_mode => {
+            Some("Simple layout: on (switch to the full layout)")
+        }
+        Command::ToggleSimpleMode => Some("Simple layout: off (switch to the simple layout)"),
+        Command::CycleView => Some(view_label(app.arrange.view_mode)),
+        _ => None,
+    }
+}
+
+/// The View command's label: the mode shown and the one it shows next.
+fn view_label(mode: crate::arrange::ViewMode) -> &'static str {
+    match mode {
+        crate::arrange::ViewMode::Off => "View: off (next: map)",
+        crate::arrange::ViewMode::Map => "View: map (next: off)",
     }
 }
 
@@ -272,6 +301,8 @@ fn group_scope(command: Command, app: &TuiApp) -> String {
     match command.group() {
         Group::App => "app".into(),
         Group::Logs => "log".into(),
+        Group::View => "view".into(),
+        Group::Config => "app".into(),
         Group::Fleet => "fleet table".into(),
         Group::Map
             if matches!(command, Command::MapWalk) && app.walk_send.mode == WalkSendMode::Group =>

@@ -6,6 +6,7 @@ use frontend_core::walk_map::{WalkMap, WalkSearch};
 use frontend_core::{FleetCounts, MapBakeChoice, ResourceView, WalkGlobalsView};
 use ratatui::layout::Rect;
 
+use crate::arrange::Arrangement;
 use crate::chat::ChatState;
 use crate::fleet::FleetState;
 use crate::layout::{Pane, Regions, Screen};
@@ -39,6 +40,7 @@ impl TuiApp {
             chat_data: state.chat_data,
             map: state.map,
             radar: state.radar,
+            minimap_radar: RadarState::default(),
             map_model: state.map_model,
             map_search_index: state.map_search_index,
             walk_send: state.walk_send,
@@ -150,8 +152,9 @@ impl TuiApp {
             background_notice: None,
             capacity: None,
             log: crate::log_pane::LogPaneState::default(),
-            screen: Screen::Overview,
+            screen: Screen::Bot,
             key_focus: Pane::Fleet,
+            arrange: Arrangement::default(),
             table: FleetState::default(),
             modal: None,
             regions: Regions::default(),

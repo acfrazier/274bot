@@ -13,6 +13,7 @@ use nav_planner::router::Route;
 use nav_planner::tile::Tile;
 use nav_planner::world::NavWorld;
 
+use crate::arrange::Arrangement;
 use crate::chat::{chat_modal_open, ChatAction, ChatState, ChatView};
 use crate::commands::Unavailable;
 use crate::fleet::FleetState;
@@ -533,6 +534,9 @@ pub struct TuiApp {
     /// Phosphor, outline cache, and actor samples for radar mode. Allocated
     /// lazily on the first radar paint.
     pub radar: RadarState,
+    /// The Large minimap's own radar buffers (the View pane's radar is
+    /// [`Self::radar`]); allocated on the first minimap paint.
+    pub minimap_radar: RadarState,
     /// Shared host selection/action model. The TUI owns only this one
     /// application view, never a model per bot.
     pub map_model: frontend_core::walk_map::WalkMap,
@@ -738,8 +742,11 @@ pub struct TuiApp {
     pub log: crate::log_pane::LogPaneState,
     /// The detail tab shown for the selected bot.
     pub screen: Screen,
-    /// Where keys go: the fleet, the detail tab or the log drawer.
+    /// Where keys go: the fleet, the View pane, the Inspector tab or the log
+    /// drawer.
     pub key_focus: Pane,
+    /// The operator's pane choices: View mode, hidden side panes, zoom.
+    pub arrange: Arrangement,
     /// Fleet table cursor, scroll and filter-edit flag (renderer-local).
     pub table: FleetState,
     /// The open app overlay (help, palette, confirmation, menu, message,
