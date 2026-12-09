@@ -92,17 +92,29 @@ export function parseBody(body: { line: number; text: string }[]): Node[] {
         const line = lineAt[i];
         let depth = 0;
         let inString = false;
+        let sawBrace = false;
+        let terminatedByBrace = false;
         const from = i;
         for (; i < end; i += 1) {
             const ch = src[i];
             if (ch === '"') inString = !inString;
             if (inString) continue;
-            if (ch === '(' || ch === '{') depth += 1;
-            else if (ch === ')' || ch === '}') depth -= 1;
-            else if (ch === ';' && depth === 0) break;
+            if (ch === '(') depth += 1;
+            else if (ch === '{') {
+                depth += 1;
+                sawBrace = true;
+            } else if (ch === ')') depth -= 1;
+            else if (ch === '}') {
+                depth -= 1;
+                if (depth === 0 && sawBrace) {
+                    terminatedByBrace = true;
+                    i += 1;
+                    break;
+                }
+            } else if (ch === ';' && depth === 0) break;
         }
         const text = squash(src.slice(from, i));
-        i += 1;
+        if (!terminatedByBrace && i < end) i += 1;
         return text ? { kind: 'stmt', text, line } : parseOne(end);
     };
     const parseRange = (start: number, end: number): Node[] => {

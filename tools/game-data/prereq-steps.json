@@ -342,6 +342,11 @@
         "values": { "min": 9, "max": 61 }
       },
       "after": [
+        { "proves": { "min": 0, "max": 0 }, "after": { "min": 0, "max": 61 } },
+        { "proves": { "min": 1, "max": 1 }, "after": { "min": 1, "max": 61 } },
+        { "proves": { "min": 2, "max": 2 }, "after": { "min": 2, "max": 61 } },
+        { "proves": { "min": 3, "max": 3 }, "after": { "min": 3, "max": 61 } },
+        { "proves": { "min": 4, "max": 4 }, "after": { "min": 4, "max": 61 } },
         { "proves": { "min": 9, "max": 61 }, "after": { "min": 9, "max": 61 } },
         { "proves": { "min": 5, "max": 5 }, "after": { "min": 5, "max": 61 } },
         { "proves": { "min": 6, "max": 6 }, "after": { "min": 6, "max": 61 } },
@@ -359,6 +364,41 @@
         }
       ],
       "rules": [
+        {
+          "all": [
+            "i can start this quest by speaking to king roald in varrock palace"
+          ],
+          "proves": { "min": 0, "max": 0 },
+          "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:6-8; scripts/quests/quest_priestperil/configs/priestperil.constant:1"
+        },
+        {
+          "all": [
+            "drezel lives in a temple to the east of varrock palace"
+          ],
+          "proves": { "min": 1, "max": 1 },
+          "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:9-12; scripts/quests/quest_priestperil/configs/priestperil.constant:2"
+        },
+        {
+          "all": [
+            "he told me that there was an annoying dog below the temple, and has asked me to kill it for him"
+          ],
+          "proves": { "min": 2, "max": 2 },
+          "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:13-17; scripts/quests/quest_priestperil/configs/priestperil.constant:3"
+        },
+        {
+          "all": [
+            "i should tell king roald everything's fine with drezel now i have killed that dog for him, and claim my reward"
+          ],
+          "proves": { "min": 3, "max": 3 },
+          "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:18-23; scripts/quests/quest_priestperil/configs/priestperil.constant:4"
+        },
+        {
+          "all": [
+            "i must return to the temple and find out what happened to the real drezel, or the king will have me executed!"
+          ],
+          "proves": { "min": 4, "max": 4 },
+          "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:24-30; scripts/quests/quest_priestperil/configs/priestperil.constant:5"
+        },
         {
           "all": [
             "i brought drezel fifty rune essences and the contaminants",

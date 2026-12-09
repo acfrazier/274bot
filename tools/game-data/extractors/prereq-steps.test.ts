@@ -46,8 +46,13 @@ assert.deepEqual(facts.journals[1].establishes.values, { min: 3, max: 15 });
 assert.deepEqual(facts.journals[1].rules[0].proves, { min: 3, max: 13 });
 assert.deepEqual(quests.rows.find((row) => row.id === 'priestperil')!.stage_domain, { min: 0, max: 61 });
 assert.deepEqual(facts.journals[2].establishes.values, { min: 9, max: 61 });
-assert.deepEqual(facts.journals[2].rules[0].proves, { min: 9, max: 61 });
+assert.deepEqual(facts.journals[2].rules[0].proves, { min: 0, max: 0 });
 assert.deepEqual(facts.journals[2].rules.map((rule) => rule.proves), [
+    { min: 0, max: 0 },
+    { min: 1, max: 1 },
+    { min: 2, max: 2 },
+    { min: 3, max: 3 },
+    { min: 4, max: 4 },
     { min: 9, max: 61 },
     { min: 5, max: 5 },
     { min: 6, max: 6 },
@@ -56,6 +61,11 @@ assert.deepEqual(facts.journals[2].rules.map((rule) => rule.proves), [
     { min: 10, max: 59 },
 ]);
 assert.deepEqual(facts.journals[2].after, [
+    { proves: { min: 0, max: 0 }, after: { min: 0, max: 61 } },
+    { proves: { min: 1, max: 1 }, after: { min: 1, max: 61 } },
+    { proves: { min: 2, max: 2 }, after: { min: 2, max: 61 } },
+    { proves: { min: 3, max: 3 }, after: { min: 3, max: 61 } },
+    { proves: { min: 4, max: 4 }, after: { min: 4, max: 61 } },
     { proves: { min: 9, max: 61 }, after: { min: 9, max: 61 } },
     { proves: { min: 5, max: 5 }, after: { min: 5, max: 61 } },
     { proves: { min: 6, max: 6 }, after: { min: 6, max: 61 } },

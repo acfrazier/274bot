@@ -4,7 +4,14 @@ import path from 'node:path';
 import { integer, parsePack, requireGatherText, walkContentFiles } from './common.ts';
 import { parseRs2Blocks, stripComment, stripComments, walkContent, type Rs2Block } from './gathering-content.ts';
 import { parseBody, walkStatements, type Node, type Stmt } from './gathering-rs2.ts';
-import { createPostCompletionWriterFinder, parseProgressStatements, questCompletionPrerequisites, type PostCompletionWriterFinder } from './prereq-preservation.ts';
+import {
+    createIncrementBoundResolver,
+    createPostCompletionWriterFinder,
+    parseProgressStatements,
+    questCompletionPrerequisites,
+    type IncrementBoundResolver,
+    type PostCompletionWriterFinder,
+} from './prereq-preservation.ts';
 import { proveJournalStageKey, type JournalStageKeyProof } from './prereq-journal-proof.ts';
 const QUEST_IDENTITY_SEEDS = [
     { id: 'cook', component: 'cook' },
@@ -657,11 +664,34 @@ function guardedIncrementBound(
     return bound;
 }
 
+function resolvedConstantMap(constants: ReadonlyMap<string, number | null>): Map<string, number> {
+    const resolved = new Map<string, number>();
+    for (const [name, value] of constants) {
+        if (value !== null) resolved.set(name, value);
+    }
+    return resolved;
+}
+
+function incrementStep(
+    right: string,
+    variable: string,
+    constants: ReadonlyMap<string, number | null>,
+): number | null {
+    const increment = new RegExp(`^add\\(\\s*%${variable}\\s*,\\s*(.+?)\\s*\\)$`).exec(right);
+    if (!increment) return null;
+    const rhs = increment[1].trim();
+    const literal = /^-?\d+$/.exec(rhs);
+    const constant = /^\^([A-Za-z0-9_]+)$/.exec(rhs);
+    const step = literal ? integer(literal[0], `${variable} increment`) : constant ? constants.get(constant[1]) : null;
+    return typeof step === 'number' && Number.isSafeInteger(step) && step >= 1 ? step : null;
+}
+
 function stageDomain(
     variable: string,
     complete: number,
     constants: Map<string, number | null>,
     writersByVariable: Map<string, ProgressWriter[]>,
+    resolveIncrementBound?: IncrementBoundResolver,
 ): ProgressMetadata['stage_domain'] {
     if (!variable) return null;
     let maximum = complete;
@@ -679,12 +709,15 @@ function stageDomain(
             else maximum = Math.max(maximum, value);
             continue;
         }
-        const increment = new RegExp(`^add\\(\\s*%${variable}\\s*,\\s*1\\s*\\)$`).test(writer.right);
-        if (!increment) {
+        const step = incrementStep(writer.right, variable, constants);
+        if (step === null) {
             safe = false;
             continue;
         }
-        const bound = guardedIncrementBound(writer.nodes, variable, writer.line, constants);
+        const localBound = step === 1
+            ? guardedIncrementBound(writer.nodes, variable, writer.line, constants)
+            : null;
+        const bound = localBound ?? resolveIncrementBound?.(writer.block, writer.line, variable, step) ?? null;
         if (bound === null || bound < 0) safe = false;
         else maximum = Math.max(maximum, bound);
     }
@@ -790,6 +823,8 @@ function progressWriterDomainsFromCensus(
         // Only the raw control line may borrow its known AST assignments.
         for (const raw of block.body) accountWrites(raw.text, block, raw.line, true);
     }
+    const resolvedConstants = resolvedConstantMap(constants);
+    const resolveIncrementBound = createIncrementBoundResolver(census.blocks, resolvedConstants);
     const domain = (variable: string): ProgressRange | null => {
         const writers = census.byVariable.get(variable) ?? [];
         if (writers.length === 0 || unaccounted.has(variable)) return null;
@@ -798,9 +833,14 @@ function progressWriterDomainsFromCensus(
             const literal = /^-?\d+$/.test(writer.right);
             const constant = /^\^([A-Za-z0-9_]+)$/.exec(writer.right);
             let bound: number | null | undefined = literal ? Number(writer.right) : constant ? constants.get(constant[1]) : null;
-            if (!literal && !constant && writer.right.replace(/\s+/g, '') === `add(%${variable},1)`) {
-                if (!writer.nodes) return null;
-                bound = counterIncrementBound(writer.nodes, variable, writer.line, constants);
+            if (!literal && !constant) {
+                const step = incrementStep(writer.right, variable, constants);
+                if (step !== null) {
+                    const loopBound = step === 1 && writer.nodes
+                        ? counterIncrementBound(writer.nodes, variable, writer.line, constants)
+                        : null;
+                    bound = loopBound ?? resolveIncrementBound(writer.block, writer.line, variable, step);
+                }
             }
             if (typeof bound !== 'number' || !Number.isSafeInteger(bound) || bound < 0 || bound > 0x7fffffff) return null;
             maximum = Math.max(maximum, bound);
@@ -816,7 +856,6 @@ function progressWriterDomainsFromCensus(
         }
         return result;
     };
-    const resolvedConstants = new Map([...constants].filter((entry): entry is [string, number] => entry[1] !== null));
     const value = (right: string) => /^-?\d+$/.test(right)
         ? Number(right) : resolvedConstants.get(/^\^([A-Za-z0-9_]+)$/.exec(right)?.[1] ?? '');
     const values = (variable: string): ProgressRange[] | null => {
@@ -900,9 +939,10 @@ function progressMetadata(
     transmissions: ReadonlyMap<string, ProgressMetadata['transmission']>,
     constants: Map<string, number | null>,
     writersByVariable: Map<string, ProgressWriter[]>,
+    resolveIncrementBound?: IncrementBoundResolver,
 ): ProgressMetadata {
     const transmission = transmissions.get(variable) ?? 'unknown';
-    const domain = stageDomain(variable, complete, constants, writersByVariable);
+    const domain = stageDomain(variable, complete, constants, writersByVariable, resolveIncrementBound);
     const rows = calls.filter((call) => call.component === component);
     const direct = rows.length === 1
         && rows[0].progress === `%${variable}`
@@ -1030,6 +1070,10 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
     const progressConstantMap = progressConstants(content, sourceFiles);
     const progressSources = questProgressWriters(content, sourceFiles);
     const progressWriterIndex = progressSources.byVariable;
+    const resolveIncrementBound = createIncrementBoundResolver(
+        progressSources.blocks,
+        resolvedConstantMap(progressConstantMap),
+    );
     const progressWriterDomains = progressWriterDomainsFromCensus(progressConstantMap, progressSources);
     const displays = parseQuestListText(questlistText);
     const seedIds = new Set(QUEST_IDENTITY_SEEDS.map((seed) => seed.id));
@@ -1056,7 +1100,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
         if (complete === undefined) throw new Error(`quest.constant: missing ^${seed.id}_complete`);
         if (questPoints === undefined) throw new Error(`quest.constant: missing ^${seed.id}_questpoints`);
         const metadata = progressMetadata(
-            seed.id, seed.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex,
+            seed.id, seed.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex, resolveIncrementBound,
         );
         const display = displays.get(seed.component);
         if (!display) throw new Error(`questlist.if: missing text= for ${seed.component}`);
@@ -1131,7 +1175,7 @@ export function extractQuestIdentityFacts(content: string, revision: number) {
             ? (constants.get('blackknight_questpoints') ?? 0)
             : (constants.get(`${entry.component}_questpoints`) ?? 0);
         const metadata = progressMetadata(
-            entry.component, entry.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex,
+            entry.component, entry.component, varp, complete, calls, helperIsExact, transmissions, progressConstantMap, progressWriterIndex, resolveIncrementBound,
         );
         const journal = journals.get(entry.component);
         rows.push({

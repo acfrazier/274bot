@@ -128,6 +128,8 @@ function clone(state: State): State {
 }
 
 /** Every page the nodes can produce for `stage`; a returned state ends its path. */
+const MAX_LIVE_STATES = 4096;
+
 function run(
     nodes: readonly Node[],
     states: State[],
@@ -136,6 +138,9 @@ function run(
     consts: ReadonlyMap<string, number>,
     pages: Page[],
 ): State[] {
+    if (states.length > MAX_LIVE_STATES) {
+        throw new Error('journal_rules: branch count exceeds analysis limit');
+    }
     let live = states;
     for (const node of nodes) {
         if (live.length === 0) return live;
@@ -149,6 +154,9 @@ function run(
             } else {
                 next.push(...run(node.then, live.map(clone), stage, varp, consts, pages));
                 next.push(...run(node.els, live.map(clone), stage, varp, consts, pages));
+            }
+            if (next.length > MAX_LIVE_STATES) {
+                throw new Error('journal_rules: branch count exceeds analysis limit');
             }
             live = next;
             continue;

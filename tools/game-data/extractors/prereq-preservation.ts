@@ -6,7 +6,7 @@ import { parseBody, walkStatements, type Node, type PathCond, type Stmt } from '
 import type { PrereqJournalWire, PrereqRowWire, RangeWire } from './prereq-steps.ts';
 import { createProgressValueResolver, type Guard, type ProgressValueResolver } from './progress-values.ts';
 
-type Statement = { text: string; line: number; guards: Guard[] };
+type Statement = { text: string; line: number; guards: Guard[]; inLoop?: boolean };
 const selectorResolvers = new WeakMap<readonly Rs2Block[], WeakMap<ReadonlyMap<string, number>, ProgressValueResolver>>();
 function selectorResolver(blocks: readonly Rs2Block[], constants: ReadonlyMap<string, number>): ProgressValueResolver {
     let byConstants = selectorResolvers.get(blocks);
@@ -29,7 +29,7 @@ function selectorResolver(blocks: readonly Rs2Block[], constants: ReadonlyMap<st
     return resolver;
 }
 type BlockRef = { id: string; block: Rs2Block; statements: Statement[]; entry: boolean };
-type CallEdge = { caller: string; guards: Guard[] };
+type CallEdge = { caller: string; guards: Guard[]; inLoop?: boolean };
 type ScriptGraph = {
     byId: Map<string, BlockRef>;
     reverse: Map<string, CallEdge[]>;
@@ -567,25 +567,57 @@ function switchRanges(block: Rs2Block): SwitchRange[] {
     return ranges;
 }
 
+function whileLoopLines(nodes: readonly Node[], out = new Set<number>()): Set<number> {
+    for (const node of nodes) {
+        if (node.kind === 'while') {
+            walkStatements(node.body, (stmt) => {
+                out.add(stmt.line);
+            });
+        } else if (node.kind === 'if') {
+            whileLoopLines(node.then, out);
+            whileLoopLines(node.els, out);
+        }
+    }
+    return out;
+}
+
 function switchStatements(block: Rs2Block, variable: string, constants: ReadonlyMap<string, number>, ranges: readonly SwitchRange[], parentNodes: Node[], resolveSelector?: ProgressValueResolver): Statement[] {
     const out: Statement[] = [];
+    const parentLoopLines = whileLoopLines(parentNodes);
+    const inherited = new Map<number, { guards: Guard[]; inLoop: boolean }>();
     for (const range of ranges) {
         const switchLine = block.body[range.start].line;
         const outerGuards: Guard[] = [];
-        walkStatements(parentNodes, (statement, path) => {
-            if (statement.line === switchLine) {
-                outerGuards.push(...path.map((part) => ({ expression: part.cond, polarity: part.polarity })));
-            }
-        });
-        for (const previous of priorReturns(parentNodes)) {
-            if (previous.through < switchLine && switchLine <= previous.within) {
-                outerGuards.push({ expression: previous.condition, polarity: previous.polarity });
+        let outerInLoop = false;
+        const fromParent = inherited.get(range.start);
+        if (fromParent) {
+            outerGuards.push(...fromParent.guards);
+            outerInLoop = fromParent.inLoop;
+        } else {
+            outerInLoop = parentLoopLines.has(switchLine);
+            walkStatements(parentNodes, (statement, path) => {
+                if (statement.line === switchLine) {
+                    outerGuards.push(...path.map((part) => ({ expression: part.cond, polarity: part.polarity })));
+                }
+            });
+            for (const previous of priorReturns(parentNodes)) {
+                if (previous.through < switchLine && switchLine <= previous.within) {
+                    outerGuards.push({ expression: previous.condition, polarity: previous.polarity });
+                }
             }
         }
-        out.push({ text: range.selector, line: switchLine, guards: outerGuards });
+        out.push({ text: range.selector, line: switchLine, guards: outerGuards, inLoop: outerInLoop });
         const nestedSwitchLines = new Set(ranges
-            .filter((nested) => nested.start > range.start && nested.end < range.end)
+            .filter((nested) => nested.start > range.start && nested.end <= range.end)
             .flatMap((nested) => block.body.slice(nested.start, nested.end + 1).map((line) => line.line)));
+        const directNestedByLine = new Map<number, SwitchRange>();
+        for (const nested of ranges) {
+            if (nested.start <= range.start || nested.end > range.end) continue;
+            const insideChild = ranges.some((other) =>
+                other !== nested && other.start > range.start && other.end <= range.end
+                && nested.start > other.start && nested.end <= other.end);
+            if (!insideChild) directNestedByLine.set(block.body[nested.start].line, nested);
+        }
         let depth = 0;
         const cases: { header: string; body: { line: number; text: string }[] }[] = [];
         let active: { header: string; body: { line: number; text: string }[] } | null = null;
@@ -644,12 +676,18 @@ function switchStatements(block: Rs2Block, variable: string, constants: Readonly
             }
             if (entry.body.length === 0) continue;
             const nodes = parseBody(entry.body);
+            const caseLoopLines = whileLoopLines(nodes);
             const prior = priorReturns(nodes);
             walkStatements(nodes, (statement, path) => {
-                if (nestedSwitchLines.has(statement.line)) return;
                 const guards = [...outerGuards, ...(guard ? [guard] : []), ...path.map((part: PathCond) => ({ expression: part.cond, polarity: part.polarity }))];
                 for (const previous of prior) if (previous.through < statement.line && statement.line <= previous.within) guards.push({ expression: previous.condition, polarity: previous.polarity });
-                out.push({ text: statement.text, line: statement.line, guards });
+                const inLoop = outerInLoop || caseLoopLines.has(statement.line);
+                const nested = directNestedByLine.get(statement.line);
+                if (nested && !inherited.has(nested.start)) {
+                    inherited.set(nested.start, { guards, inLoop });
+                }
+                if (nestedSwitchLines.has(statement.line)) return;
+                out.push({ text: statement.text, line: statement.line, guards, inLoop });
             });
         }
     }
@@ -667,13 +705,14 @@ export function parseProgressStatements(
     const ranges = switchRanges(block);
     const switchLines = new Set(ranges.flatMap((range) => block.body.slice(range.start, range.end + 1).map((line) => line.line)));
     const switches = switchStatements(block, variable, constants, ranges, nodes, resolveSelector);
+    const loopLines = whileLoopLines(nodes);
     const prior = priorReturns(nodes);
     const statements: Statement[] = [];
     walkStatements(nodes, (statement: Stmt, path: PathCond[]) => {
         if (switchLines.has(statement.line)) return;
         const guards = path.map((part) => ({ expression: part.cond, polarity: part.polarity }));
         for (const previous of prior) if (previous.through < statement.line && statement.line <= previous.within) guards.push({ expression: previous.condition, polarity: previous.polarity });
-        statements.push({ text: statement.text, line: statement.line, guards });
+        statements.push({ text: statement.text, line: statement.line, guards, inLoop: loopLines.has(statement.line) });
     });
     statements.push(...switches);
     return statements;
@@ -706,7 +745,11 @@ function controlGraph(sourceBlocks: readonly Rs2Block[], variable: string, const
             if (!target || !kinds.has(`queue\u0000${target}`)) queueTargetsComplete = false;
         }
         for (const target of callTargets(statement.text, labels, procs, kinds)) {
-            (reverse.get(target.id) ?? reverse.set(target.id, []).get(target.id)!).push({ caller: block.id, guards: statement.guards });
+            (reverse.get(target.id) ?? reverse.set(target.id, []).get(target.id)!).push({
+                caller: block.id,
+                guards: statement.guards,
+                inLoop: statement.inLoop,
+            });
         }
     }
     return { byId: new Map(blocks.map((block) => [block.id, block])), reverse, queueTargetsComplete };
@@ -873,7 +916,7 @@ export function postCompletionProgressWriters(
     );
 }
 
-type WriterRange = { kind: 'constant'; value: number } | { kind: 'increment' };
+type WriterRange = { kind: 'constant'; value: number } | { kind: 'increment'; step: number };
 type ProgressWriter = {
     file: string;
     line: number;
@@ -908,10 +951,104 @@ function readConstants(content: string) {
 
 function parseWriter(file: string, line: number, rhs: string, variable: string, constants: ReadonlyMap<string, number>): WriterRange {
     const normalized = rhs.trim().replace(/;$/, '').trim();
-    if (new RegExp(`^add\\(\\s*%${variable}\\s*,\\s*1\\s*\\)$`).test(normalized)) return { kind: 'increment' };
+    const increment = new RegExp(`^add\\(\\s*%${variable}\\s*,\\s*(.+?)\\s*\\)$`).exec(normalized);
+    if (increment) {
+        const step = constantValue(increment[1], constants);
+        if (step !== undefined && Number.isSafeInteger(step) && step >= 1) {
+            return { kind: 'increment', step };
+        }
+    }
     const value = constantValue(normalized, constants);
     if (value === undefined) throw new Error(`prereq preservation: non-constant %${variable} writer at ${file}:${line}: ${normalized}`);
     return { kind: 'constant', value };
+}
+
+export type IncrementBoundResolver = (block: Rs2Block, line: number, variable: string, step: number) => number | null;
+
+/** Prove an inter-procedural upper bound for non-loop `%var = add(%var, k)` writers. */
+export function createIncrementBoundResolver(
+    blocks: readonly Rs2Block[],
+    constants: ReadonlyMap<string, number>,
+): IncrementBoundResolver {
+    const graphs = new Map<string, ScriptGraph>();
+    const domain = { min: 0, max: 0x7fffffff };
+    return (block, line, variable, step) => {
+        if (!Number.isSafeInteger(step) || step < 1) return null;
+        let graph = graphs.get(variable);
+        if (!graph) {
+            graph = controlGraph(blocks, variable, constants, selectorResolver(blocks, constants));
+            graphs.set(variable, graph);
+        }
+        const ref = [...graph.byId.values()].find((candidate) => candidate.block === block);
+        if (!ref) return null;
+        const assignment = new RegExp(`^%${variable}\\s*=\\s*(.+?)\\s*;?$`);
+        const matches = ref.statements.filter((statement) => {
+            const match = assignment.exec(statement.text);
+            return statement.line === line && match !== null && /^add\s*\(/.test(match[1].trim());
+        });
+        if (matches.length !== 1 || matches[0].inLoop) return null;
+        const writerStmt = matches[0];
+        const writer = { block: ref, guards: writerStmt.guards };
+        if (!hasEntryPath(writer, graph)) return null;
+        let maximum = 0;
+        let sawEntry = false;
+        let unbounded = false;
+        const visit = (
+            blockId: string,
+            guards: Guard[],
+            stack: string[],
+            guardLengths: number[],
+        ) => {
+            if (unbounded) return;
+            const current = graph!.byId.get(blockId)!;
+            if (current.entry) {
+                if (!guardsCanHold(guards, variable, domain, constants)) return;
+                const upper = upperBound(guards, variable, domain, constants);
+                if (upper === null) {
+                    unbounded = true;
+                    return;
+                }
+                const next = upper + step;
+                if (!Number.isSafeInteger(next) || next > 0x7fffffff) {
+                    unbounded = true;
+                    return;
+                }
+                sawEntry = true;
+                maximum = Math.max(maximum, next);
+                return;
+            }
+            const stackIdx = stack.indexOf(blockId);
+            if (stackIdx >= 0) {
+                if (blockId === ref.id || current.block.kind === 'proc') {
+                    const cycleGuards = guards.slice(guardLengths[stackIdx]);
+                    if (guardsCanHold(cycleGuards, variable, domain, constants)) {
+                        const cycleUpper = upperBound(cycleGuards, variable, domain, constants);
+                        if (cycleUpper === null || cycleUpper + step > 0x7fffffff) {
+                            unbounded = true;
+                            return;
+                        }
+                        maximum = Math.max(maximum, cycleUpper + step);
+                    }
+                }
+                return;
+            }
+            const nextStack = [...stack, blockId];
+            const nextLengths = [...guardLengths, guards.length];
+            for (const edge of graph!.reverse.get(blockId) ?? []) {
+                if (edge.inLoop) {
+                    unbounded = true;
+                    return;
+                }
+                const nextGuards = [...guards, ...edge.guards];
+                if (!guardsCanHold(nextGuards, variable, domain, constants)) continue;
+                visit(edge.caller, nextGuards, nextStack, nextLengths);
+                if (unbounded) return;
+            }
+        };
+        visit(ref.id, writerStmt.guards, [], []);
+        if (unbounded || !sawEntry) return null;
+        return maximum;
+    };
 }
 
 function buildGraph(content: string, variable: string, constants: ReadonlyMap<string, number>): PreservationGraph {
@@ -1001,9 +1138,9 @@ function computedAfter(
                 for (const guards of paths) {
                     const upper = upperBound(guards, variable, result, constants);
                     if (upper === null) {
-                        throw new Error(`prereq preservation: unbounded add(%${variable}, 1) at ${writer.file}:${writer.line}`);
+                        throw new Error(`prereq preservation: unbounded add(%${variable}, ${writer.rhs.step}) at ${writer.file}:${writer.line}`);
                     }
-                    additions.push(Math.min(result.max, upper) + 1);
+                    additions.push(Math.min(result.max, upper) + writer.rhs.step);
                 }
             }
         }

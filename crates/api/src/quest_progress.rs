@@ -198,7 +198,9 @@ fn stage_domain_colour(
     facts: &QuestFacts,
     complete: i32,
 ) -> Option<InclusiveRange> {
-    if !facts.colour_authoritative {
+    if !facts.colour_authoritative
+        && !(status == QuestListStatus::NotStarted && facts.completion_range.is_some())
+    {
         return None;
     }
     let domain = facts.stage_domain?;

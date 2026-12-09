@@ -3,13 +3,17 @@
   "schema":3,
   "id":"routequest",
   "display_name":"In Search of the Myreque",
-  "required":["quest:druidspirit","agility:25"],
+  "required":["quest:priestperil","quest:druidspirit","agility:25"],
   "tested_stats":null,
   "partner":null,
   "quest":{
     "members":true,
     "quest_points":2,
-    "requirements":[{"id":"quest:druidspirit","kind":{"Quest":"druidspirit"},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_vanstorm.rs2:43-50; content/scripts/quests/quest_routequest/scripts/routequest_journal.rs2:16-24"},{"id":"agility:25","kind":{"Skill":{"skill":"agility","level":25}},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:118-127"}],
+    "requirements":[
+      {"id":"quest:priestperil","kind":{"Quest":"priestperil"},"at":"start","source":"content/scripts/quests/quest_druidspirit/scripts/druidspirit_journal.rs2:31-35"},
+      {"id":"quest:druidspirit","kind":{"Quest":"druidspirit"},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_vanstorm.rs2:43-50; content/scripts/quests/quest_routequest/scripts/routequest_journal.rs2:16-24"},
+      {"id":"agility:25","kind":{"Skill":{"skill":"agility","level":25}},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:118-127"}
+    ],
     "items":[],"acquire":{},"bank":"nearest","coin_float":0,"loadouts":{},
     "areas":{"hollows":{"boxes":[[3456,3328,3519,3391,0]],"source":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:34-55"}},
     "tools":["obj:steel_longsword","obj:steel_sword","obj:steel_dagger","obj:steel_mace","obj:steel_warhammer","obj:druid_pouch","obj:woodplank","obj:nails","obj:hammer","obj:coins"],"owns_inventory":true
