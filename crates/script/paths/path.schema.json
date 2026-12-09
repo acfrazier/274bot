@@ -3638,7 +3638,7 @@
           "type": "integer",
           "default": 0,
           "minimum": 0,
-          "description": "Estimated coin budget; currently informational."
+          "description": "Estimated coin budget; used as fallback or reserve floor."
         },
         "option": {
           "type": [
