@@ -167,7 +167,7 @@ impl FollowRun {
                 open: edge_loc_open(snapshot, edge),
                 approach: hop.approach.is_some(),
                 troll: hop.troll,
-                waited: if npc_backed(edge) {
+                waited: if npc_backed(edge) && hop.approach.is_some() {
                     hop.npc_recovery.waited
                 } else {
                     hop.ticks_waited.get()
@@ -179,20 +179,24 @@ impl FollowRun {
         }
     }
 
-    fn poll_npc_hop_precheck<D: Driver>(
+    /// The armed approach phase's leg clock. The crossing phase after the
+    /// interaction send keeps its own hop clock ([`TickCount::sent_at`] at the
+    /// send, like a loc-backed hop), so unarmed polls never burn the
+    /// approach budget and the crossing never burns the approach's.
+    pub(in crate::traveller) fn poll_npc_hop_precheck<D: Driver>(
         &mut self,
         d: &mut D,
         snapshot: &GameSnapshot,
         hop: &mut TransportHop,
         options: &mut TravelOptions<'_>,
     ) -> Option<Poll> {
+        hop.approach.as_ref()?;
         let credit = hop
             .npc_recovery
             .last_tick
             .map_or(1, |last| TickCount::credit_since(last, snapshot.tick()));
         hop.npc_recovery.last_tick = Some(snapshot.tick());
         hop.npc_recovery.waited = hop.npc_recovery.waited.saturating_add(credit);
-        hop.approach.as_ref()?;
         if hop.npc_recovery.waited > self.budget {
             fire_leg(options, &hop.leg, LegPhase::Failed);
             return Some(Poll::Terminal(self.npc_expired(snapshot, hop)));

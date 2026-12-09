@@ -72,7 +72,7 @@ impl FollowRun {
         let here = here(snapshot);
         let npc_hop = matches!(&hop.leg, Leg::Transport { edge } if npc_backed(edge));
         if npc_hop {
-            if hop.npc_recovery.waited > self.budget {
+            if hop.ticks_waited.get() > self.budget {
                 fire_leg(options, &hop.leg, LegPhase::Failed);
                 return Poll::Terminal(self.npc_expired(snapshot, hop));
             }
@@ -172,10 +172,8 @@ impl FollowRun {
         npc_hop: bool,
         options: &mut TravelOptions<'_>,
     ) -> Poll {
-        if !npc_hop {
-            hop.ticks_waited.observe(snapshot.tick());
-        }
-        if npc_hop && hop.npc_recovery.waited > self.budget {
+        hop.ticks_waited.observe(snapshot.tick());
+        if npc_hop && hop.ticks_waited.get() > self.budget {
             fire_leg(options, &hop.leg, LegPhase::Failed);
             return Poll::Terminal(self.npc_expired(snapshot, hop));
         }

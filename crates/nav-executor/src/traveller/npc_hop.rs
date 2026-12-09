@@ -145,12 +145,15 @@ struct NpcApproach<'a> {
     stand: WorldTile,
 }
 
-fn record_npc_sent(hop: &mut TransportHop, here: WorldTile, watermark: i32) {
+pub(super) fn record_npc_sent(hop: &mut TransportHop, here: WorldTile, watermark: i32, tick: u32) {
     hop.tries += 1;
     hop.chat_seq = watermark;
     hop.sent_tile = Some(here);
     hop.approach = None;
     hop.dialog_page = None;
+    // The crossing clock starts at the interaction send, exactly like a
+    // loc-backed hop's `apply_loc_send_success`.
+    hop.ticks_waited = TickCount::sent_at(tick);
 }
 
 fn send_approach_walk<D: Driver>(
@@ -332,7 +335,7 @@ impl FollowRun {
             &mut options.on_event,
         ) {
             SendResult::Sent { .. } => {
-                record_npc_sent(hop, here, watermark);
+                record_npc_sent(hop, here, watermark, snapshot.tick());
                 self.restart_loc_wait();
                 Poll::Watching
             }
@@ -370,6 +373,7 @@ impl FollowRun {
         }
         hop.chat_seq = chat_seq(snapshot);
         hop.npc_recovery.detail = Some(NpcHopBlockReason::ReachFailure);
+        hop.npc_recovery.last_tick = Some(snapshot.tick());
         hop.approach = Some(ApproachHop {
             tile: here(snapshot),
             at: here(snapshot),

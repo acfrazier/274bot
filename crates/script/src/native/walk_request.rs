@@ -41,6 +41,11 @@ pub enum WalkRefusal {
         tried: u8,
         last: Option<crate::combat::risk::Verdict>,
     },
+    /// The danger-routing level walled the zones every route crosses: no
+    /// survivability search ran, and the blocking zones are the refusal's
+    /// own detail. Raising the level (or the walk naming the zones) is the
+    /// way through.
+    DangerZonesBlocked,
     RouteTooLarge {
         required_bytes: usize,
         maximum_bytes: usize,
@@ -66,6 +71,7 @@ impl std::fmt::Display for WalkRefusal {
                 }
                 Ok(())
             }
+            Self::DangerZonesBlocked => f.write_str("no route without crossing a danger zone"),
             Self::RouteTooLarge {
                 required_bytes,
                 maximum_bytes,
@@ -169,3 +175,7 @@ pub enum WalkEnd {
     NeedsStep(Arc<[api::prereq_steps::ActionableGate]>),
     GateRefused(Arc<api::prereq_knowledge::RefusalObservation>),
 }
+
+#[cfg(test)]
+#[path = "walk_request_tests.rs"]
+mod tests;

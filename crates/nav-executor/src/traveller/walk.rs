@@ -668,7 +668,7 @@ impl FollowRun {
         }
     }
 
-    fn walk_hop_precheck(
+    pub(super) fn walk_hop_precheck(
         &mut self,
         options: &mut TravelOptions,
         hop: &mut WalkHop,
@@ -679,7 +679,7 @@ impl FollowRun {
         if end == here {
             return Some(self.complete_walk_leg(options, hop));
         }
-        if hop.ticks_waited.observe(snapshot.tick()) >= self.budget {
+        if hop.ticks_waited.observe(snapshot.tick()) > self.budget {
             self.log_walk_stall(hop, snapshot, here, HopFailure::Dropped);
             fire_leg(options, &hop.leg(), LegPhase::Failed);
             return Some(Poll::Terminal(TravelOutcome::Stalled {

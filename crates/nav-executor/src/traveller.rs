@@ -21,6 +21,9 @@ mod snapshot;
 mod transport_hop;
 mod walk;
 
+#[cfg(test)]
+#[path = "traveller/hop_clock_tests.rs"]
+mod hop_clock_tests;
 pub use blocked::*;
 use deps::*;
 use dialog::*;

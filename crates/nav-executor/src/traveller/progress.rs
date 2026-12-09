@@ -20,7 +20,10 @@
 //! - the hop clock after an interaction, which holds door recovery, occupied
 //!   retries, the landing delay and gate dialogues: `budget`
 //!   (`transport_hop.rs:1564`);
-//! - an npc leg's one leg clock: `budget` (`transport_hop.rs:1560`);
+//! - an npc leg's two clocks: the armed approach clock
+//!   (`npc_recovery.waited`, `poll.rs`) and, from the interaction send, the
+//!   same crossing hop clock as a loc-backed leg (`ticks_waited`): `budget`
+//!   each, so a long approach never spends the crossing's budget;
 //! - the scene-settle wait: `SCENE_SETTLE_TICKS` (`traveller.rs:72`);
 //! - the thieving stun window: `THIEVING_STUN_WINDOW` (`traveller.rs:867`).
 //!

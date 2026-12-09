@@ -156,8 +156,9 @@ pub(crate) fn route(
 }
 
 /// The refusal for one search outcome: an incomplete search reports its
-/// settled budget; a routed search refuses when the assessment disallows the
-/// route or no route was found inside the blocked bounds.
+/// settled budget; a routed search refuses when the assessment disallows
+/// the route; a search walled behind the danger-routing level reports the
+/// zones that blocked it, never a survivability claim.
 fn search_refusal(
     outcome: &crate::RouteOutcome,
     route: Option<&Route>,
@@ -178,10 +179,7 @@ fn search_refusal(
             Some((route, assessment)) if !permits(route, world, admission, assessment) => {
                 Some(verdict_refusal(assessment.verdict))
             }
-            None if !blocked.is_empty() => Some(WalkRefusal::NoRouteWithinBounds {
-                tried: 0,
-                last: None,
-            }),
+            None if !blocked.is_empty() => Some(WalkRefusal::DangerZonesBlocked),
             _ => None,
         },
     }
@@ -766,3 +764,7 @@ pub(crate) fn refuse(
 #[cfg(test)]
 #[path = "survivable_probability_live_tests.rs"]
 mod probability_live_tests;
+
+#[cfg(test)]
+#[path = "admission_refusal_tests.rs"]
+mod refusal_tests;
