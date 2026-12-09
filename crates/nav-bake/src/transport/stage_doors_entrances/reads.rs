@@ -236,3 +236,29 @@ fn progress_assign(stmt: &Stmt, varp: &str, complete: i32, src: &Sources) -> boo
     matches!(stmt, Stmt::Assign(names, value)
         if names.as_slice() == [varp] && stage_scalar(value, src).is_some_and(|after| after < complete))
 }
+
+/// An idempotent one-way non-quest flag write (`if (%flag = ^false) %flag = ^true;`),
+/// which changes no movement outcome and is not a quest-stage transition.
+pub(in super::super) fn is_idempotent_flag_write(stmt: &Stmt, src: &Sources) -> bool {
+    let Stmt::If(arms, None) = stmt else {
+        return false;
+    };
+    let [(Expr::Cmp(CmpOp::Eq, test, expected), body)] = arms.as_slice() else {
+        return false;
+    };
+    let Expr::Word(varp) = test.as_ref() else {
+        return false;
+    };
+    let Some(name) = varp.strip_prefix('%') else {
+        return false;
+    };
+    if src.quest_complete.contains_key(name) || src.quest_signals.contains_key(name) {
+        return false;
+    }
+    stage_scalar(expected, src) == Some(0)
+        && matches!(
+            body.as_slice(),
+            [Stmt::Assign(names, value)]
+                if names.as_slice() == [varp.as_str()] && stage_scalar(value, src) == Some(1)
+        )
+}

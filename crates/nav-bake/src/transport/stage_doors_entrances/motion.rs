@@ -150,7 +150,9 @@ impl<'a> Motion<'a> {
         let input = self.entrance?;
         if let Expr::Word(varp) = lhs {
             if let Some(quest_varp) = varp.strip_prefix('%') {
-                return self.quest_compare(input, op, varp, quest_varp, rhs, env);
+                if self.base.src.quest_complete.contains_key(quest_varp) {
+                    return self.quest_compare(input, op, varp, quest_varp, rhs, env);
+                }
             }
         }
         if let Expr::Call(name, args) = lhs {

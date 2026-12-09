@@ -442,3 +442,93 @@ if(%troll_told = ^false) {
     }
     ~chatnpc_specific(nc_name(troll_champion), troll_champion, "<p,angry>No human pass through arena without defeating Dad!");
 }
+
+[label,jump_basalt](coord $start, coord $dest, coord $final_dest, int $dir)
+if(coord ! $start) {
+    p_delay(0);
+    p_teleport($start);
+    p_delay(1);
+}
+if($start = 0_39_56_26_16) {
+    if(stat_random(agility, 5, 255) = false) {
+        mes("You slip on the slimy causeway.");
+        ~agility_exactmove(human_wobbleandfall_l, 10, 0, 0_39_56_26_16, 0_39_56_25_16, 33, 53, ^exact_north, false);
+        sound_synth(jump_no_land, 1, 0);
+        ~set_readywalk_bas(human_swim_ready, human_swim);
+        spotanim_map(watersplash, coord, 0, 3);
+        sound_synth(pool_plop, 1, 0);
+        p_delay(0);
+        ~forcemove(movecoord(coord, 0, 0, -5));
+        mes("The tide sweeps you back to shore.");
+        ~update_bas;
+        ~damage_self(~random_range(1, 10));
+        stat_advance(agility, 5);
+        return;
+    }
+}
+if($start = 0_39_56_18_31) {
+    if(stat_random(agility, 5, 255) = false) {
+        mes("You slip on the slimy causeway.");
+        ~agility_exactmove(human_wobbleandfall_l, 10, 0, 0_39_56_18_31, 0_39_56_19_31, 33, 53, ^exact_south, false);
+        sound_synth(jump_no_land, 1, 0);
+        ~set_readywalk_bas(human_swim_ready, human_swim);
+        spotanim_map(watersplash, coord, 0, 3);
+        sound_synth(pool_plop, 1, 0);
+        p_delay(0);
+        ~forcemove(movecoord(coord, 0, 0, 4));
+        mes("The tide sweeps you back to shore.");
+        ~update_bas;
+        ~damage_self(~random_range(1, 10));
+        stat_advance(agility, 5);
+        return;
+    }
+}
+~agility_exactmove(human_steppingstonejump, 19, 1, $start, $dest, 47, 59, $dir, false);
+sound_synth(jump_no_land, 1, 0);
+~forcemove($final_dest);
+if(loc_type = horror_jumping_spot7 | loc_type = horror_jumping_spot8 | loc_type = horror_jumping_spot3 | loc_type = horror_jumping_spot4) {
+    stat_advance(agility, 20);
+}
+
+[oploc1,championdoor]
+if (%qp < 32) {
+    mes("The door won't open - you need at least 32 Quest Points.");
+    ~chatnpc_specific("Guild master", guildmaster, "<p,angry>You have not proved yourself worthy to enter here yet.");
+    return;
+}
+// the sound in osrs is 1t early (if entering), so i cant use the proc
+def_coord $loc_coord = loc_coord;
+def_int $angle = loc_angle;
+def_locshape $shape = loc_shape;
+def_loc $replacement = loc_param(next_loc_stage);
+def_int $x;
+def_int $z;
+$x, $z = ~door_open($angle, loc_shape);
+
+// walk through door, but if entering, walk next to door and then through
+def_boolean $entering = ~check_axis(coord,  $loc_coord, $angle);
+def_coord $dest = $loc_coord;
+if ($entering = true) {
+    if (coord ! $loc_coord) {
+        p_teleport($loc_coord);
+        // initially thought p_delay(0); was the right speed.
+        // but it seems to have buggy clipping; you move through too early
+        p_delay(1);
+        sound_synth(door_open, 1, 0);
+    } else {
+        sound_synth(door_open, 1, 0);
+    }
+    $dest = movecoord($loc_coord, $x, 0, $z);
+} else {
+    sound_synth(door_open, 1, 0);
+}
+
+p_teleport($dest);
+
+// Temp note: dur updated
+loc_add($loc_coord, inviswall, $angle, $shape, 3);
+loc_add(movecoord($loc_coord, $x, 0, $z), $replacement, modulo(add($angle, 1), 4), $shape, 3);
+
+if ($entering = true) {
+    ~chatnpc_specific("Guild master", guildmaster, "<p,happy>Greetings bold adventurer.|Welcome to the guild of Champions.");
+}

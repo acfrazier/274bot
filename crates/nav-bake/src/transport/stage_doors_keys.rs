@@ -5,7 +5,7 @@ use super::*;
 fn selected_items(body: &[Stmt], out: &mut HashSet<String>) {
     fn condition(expr: &Expr, out: &mut HashSet<String>) {
         match expr {
-            Expr::Cmp(CmpOp::Eq, a, b) => {
+            Expr::Cmp(CmpOp::Eq | CmpOp::Ne, a, b) => {
                 if let (Expr::Word(a), Expr::Word(b)) = (a.as_ref(), b.as_ref()) {
                     if a == "last_useitem" {
                         out.insert(b.clone());

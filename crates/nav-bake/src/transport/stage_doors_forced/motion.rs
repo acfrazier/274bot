@@ -110,6 +110,12 @@ impl Motion<'_> {
         if self.obstacle == Some(obstacles::Class::Gate) && obstacles::dialogue_guard(stmt) {
             return Some(End::Continue);
         }
+        if self.obstacle == Some(obstacles::Class::Gate)
+            && self.moved
+            && obstacles::pinned_inert(stmt)
+        {
+            return Some(End::Continue);
+        }
         None
     }
 
@@ -169,7 +175,10 @@ impl Motion<'_> {
         other: &Option<Vec<Stmt>>,
         env: &mut Env,
     ) -> End {
-        if self.entrance.is_some() && entrances::preserves_completion(stmt, self.base.src) {
+        if self.entrance.is_some()
+            && (entrances::preserves_completion(stmt, self.base.src)
+                || entrances::is_idempotent_flag_write(stmt, self.base.src))
+        {
             return End::Continue;
         }
         if self.cosmetic_if(stmt, arms, other) {

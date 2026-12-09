@@ -15,7 +15,7 @@
     "bank": "nearest",
     "coin_float": 65,
     "loadouts": {},
-    "areas": {"contest": {"boxes": [[2627,3425,2642,3448,0]], "source":"content/maps/m41_53.jm2:5083-5084,7624-7633; gate lies on east edge"}, "wood": {"boxes": [[2590,3470,2661,3507,0]], "source":"content/maps/m41_54.jm2:4334-4338,4852-4872,5278-5289; interior west of loose railing"}},
+    "areas": {"contest": {"boxes": [[2627,3425,2642,3448,0]], "source":"content/maps/m41_53.jm2:5083-5084,7624-7633; gate lies on east edge"}, "wood": {"boxes": [[2624,3470,2648,3507,0],[2649,3470,2653,3502,0],[2654,3470,2676,3495,0],[2662,3496,2665,3501,0],[2666,3496,2676,3504,0]], "source":"content/maps/m41_54.jm2:12399-12553; content/scripts/areas/area_seers/scripts/mcgrubors_wood.rs2:12-23"}},
     "tools": ["obj:fishing_rod", "obj:spade", "obj:red_vine_worm", "obj:garlic", "obj:fishing_competition_pass", "obj:hemenster_fishing_trophy"],
     "owns_inventory": true
   },

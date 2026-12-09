@@ -18,7 +18,7 @@ mod trajectory;
 
 pub(super) use edges::edges;
 pub(super) use motion::Inputs;
-pub(super) use reads::preserves_completion;
+pub(super) use reads::{is_idempotent_flag_write, preserves_completion};
 pub(super) use scenery::scenery_tail;
 
 const MAX_ALTERNATIVES: usize = 65_536;

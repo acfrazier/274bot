@@ -70,7 +70,7 @@ impl Motion<'_> {
         }
         match name {
             "calc" => self.calc_value(args, env),
-            "multiply" | "add" | "sub" | "divide" | "mod" | "min" | "max" => {
+            "multiply" | "add" | "sub" | "divide" | "mod" | "modulo" | "min" | "max" => {
                 self.binary_call(name, args, env)
             }
             "movecoord" => self.movecoord_value(args, env),
@@ -117,7 +117,7 @@ impl Motion<'_> {
             "add" => a.checked_add(b),
             "sub" => a.checked_sub(b),
             "divide" => a.checked_div(b),
-            "mod" => a.checked_rem(b),
+            "mod" | "modulo" => a.checked_rem(b),
             "min" => Some(a.min(b)),
             _ => Some(a.max(b)),
         }?;

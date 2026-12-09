@@ -118,46 +118,59 @@ impl JournalLinks {
     }
 }
 
-/// Read `scripts/**/*.varp` declarations, excluding the historical
-/// `_unpack` snapshots. Absence of a definition or `transmit=yes` means the
-/// server does not send that varp to the live client.
+/// Read `scripts/**/*.varp` declarations: `_unpack` snapshots provide base
+/// defaults that non-`_unpack` script definitions override. Absence of a
+/// definition or `transmit=yes` means the server does not send that varp to the
+/// live client.
 fn transmitted_varps(content_root: &Path) -> HashSet<i32> {
     let ids = varp_ids_by_name(content_root);
+    let (unpack_files, script_files) = varp_source_files(content_root);
     let mut definitions = HashMap::<String, bool>::new();
-    for path in varp_source_files(content_root) {
+    for path in unpack_files {
         if let Ok(text) = fs::read_to_string(path) {
             scan_varp_definitions(&text, &mut definitions);
         }
     }
+    let mut script_definitions = HashMap::<String, bool>::new();
+    for path in script_files {
+        if let Ok(text) = fs::read_to_string(path) {
+            scan_varp_definitions(&text, &mut script_definitions);
+        }
+    }
+    definitions.extend(script_definitions);
     definitions
         .into_iter()
         .filter_map(|(name, yes)| yes.then_some(ids.get(&name).copied()).flatten())
         .collect()
 }
 
-/// Every `.varp` file under `scripts`, skipping the historical `_unpack` trees.
-fn varp_source_files(content_root: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    let mut pending = vec![content_root.join("scripts")];
-    while let Some(dir) = pending.pop() {
+/// Every `.varp` file under `scripts`, partitioned into `(unpack_files, script_files)`.
+fn varp_source_files(content_root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut unpack_files = Vec::new();
+    let mut script_files = Vec::new();
+    let mut pending = vec![(content_root.join("scripts"), false)];
+    while let Some((dir, in_unpack)) = pending.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if path.file_name().is_some_and(|name| name != "_unpack") {
-                    pending.push(path);
-                }
+                let unpack = in_unpack || path.file_name().is_some_and(|name| name == "_unpack");
+                pending.push((path, unpack));
             } else if path
                 .extension()
                 .is_some_and(|extension| extension == "varp")
             {
-                files.push(path);
+                if in_unpack {
+                    unpack_files.push(path);
+                } else {
+                    script_files.push(path);
+                }
             }
         }
     }
-    files
+    (unpack_files, script_files)
 }
 
 /// Record each varp block's `transmit=yes` in one `.varp` text: a name is

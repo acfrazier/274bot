@@ -17,20 +17,39 @@ pub(super) enum Class {
 /// The obstacle handlers the interpreter models, by handler name.
 fn class_of(name: &str) -> Option<Class> {
     match name {
-        "death_fullstyle" => Some(Class::Stile),
+        "death_fullstyle" | "mcgruborlooserailing" | "treegnomelooserailing" => {
+            Some(Class::Stile)
+        }
         "troll_climbingrocks"
         | "troll_climbingrocks_top"
         | "troll_climbingrocks_bottom"
         | "troll_mountain_shortcut_climbingrocks1"
-        | "troll_mountain_shortcut_climbingrocks2" => Some(Class::Rocks),
+        | "troll_mountain_shortcut_climbingrocks2"
+        | "horror_jumping_spot1"
+        | "horror_jumping_spot2"
+        | "horror_jumping_spot3"
+        | "horror_jumping_spot4"
+        | "horror_jumping_spot5"
+        | "horror_jumping_spot6"
+        | "horror_jumping_spot7"
+        | "horror_jumping_spot8"
+        | "horror_jumping_spot9"
+        | "horror_jumping_spot10" => Some(Class::Rocks),
         "zq_logbalance" => Some(Class::Log),
         "ardougnewalldoor_left" | "ardougnewalldoor_right" => Some(Class::Wall),
         "loc_2299" => Some(Class::Window),
         "watchladderup"
         | "_troll_stronghold_top_exit"
+        | "troll_stronghold_exit"
+        | "troll_stronghold_door"
+        | "troll_pass_entrance"
+        | "troll_pass_exit"
+        | "troll_mad_eadgar_exit"
         | "troll_stronghold_stairs"
         | "troll_stronghold_stairstop" => Some(Class::Ladder),
-        "_ball_irongate" | "gnome_areagate" | "treedoorl" | "treedoorr" => Some(Class::Gate),
+        "_ball_irongate" | "gnome_areagate" | "treedoorl" | "treedoorr" | "championdoor" => {
+            Some(Class::Gate)
+        }
         _ => None,
     }
 }
@@ -40,6 +59,45 @@ struct Templates {
     rolls: Vec<Stmt>,
     dialogue_guards: Vec<Stmt>,
     tails: Vec<Stmt>,
+}
+
+fn scan_obstacle_stmts(
+    name: &str,
+    stmts: &[Stmt],
+    templates: &mut Templates,
+    roll_vars: &mut Vec<String>,
+) {
+    for stmt in stmts {
+        if let Stmt::Def(var, Some(Expr::Call(roll, _))) = stmt {
+            if roll == "stat_random" {
+                templates.rolls.push(stmt.clone());
+                roll_vars.push(var.clone());
+            }
+        }
+        if let Stmt::If(arms, other) = stmt {
+            if other.is_none()
+                && matches!(arms.as_slice(), [(Expr::Cmp(CmpOp::Eq, variable, failed), _)]
+                    if matches!(variable.as_ref(), Expr::Word(var) if roll_vars.contains(var))
+                        && matches!(failed.as_ref(), Expr::Word(failed) if failed == "false"))
+            {
+                templates.failures.push(stmt.clone());
+            }
+            if name == "gnome_areagate" && arms_mention_help(arms) {
+                templates.dialogue_guards.push(stmt.clone());
+            }
+            if arms_roll_stat_random(arms) {
+                templates.failures.push(stmt.clone());
+            }
+            for (_, body) in arms {
+                scan_obstacle_stmts(name, body, templates, roll_vars);
+            }
+            if let Some(body) = other {
+                scan_obstacle_stmts(name, body, templates, roll_vars);
+            }
+        } else if let Stmt::Block(body) = stmt {
+            scan_obstacle_stmts(name, body, templates, roll_vars);
+        }
+    }
 }
 
 fn templates() -> &'static Templates {
@@ -52,36 +110,17 @@ fn templates() -> &'static Templates {
         };
         for (_, name, _, body) in header_blocks(include_str!("obstacle_handlers.rs2")) {
             let body = parse_body(&body).expect("reviewed obstacle syntax");
-            let mut roll_vars: Vec<&String> = Vec::new();
-            for stmt in &body {
-                if let Stmt::Def(var, Some(Expr::Call(roll, _))) = stmt {
-                    if roll == "stat_random" {
-                        templates.rolls.push(stmt.clone());
-                        roll_vars.push(var);
-                    }
-                }
-                if let Stmt::If(arms, None) = stmt {
-                    if matches!(arms.as_slice(), [(Expr::Cmp(CmpOp::Eq, variable, failed), _)]
-                        if matches!(variable.as_ref(), Expr::Word(var) if roll_vars.contains(&var))
-                            && matches!(failed.as_ref(), Expr::Word(failed) if failed == "false"))
-                    {
-                        templates.failures.push(stmt.clone());
-                    }
-                    if name == "gnome_areagate" && arms_mention_help(arms) {
-                        templates.dialogue_guards.push(stmt.clone());
-                    }
-                }
-                if let Stmt::If(arms, _) = stmt {
-                    if arms_roll_stat_random(arms) {
-                        templates.failures.push(stmt.clone());
-                    }
-                }
-            }
+            let mut roll_vars: Vec<String> = Vec::new();
+            scan_obstacle_stmts(&name, &body, &mut templates, &mut roll_vars);
             if name == "open_troll_stronghold_arena_entrance" {
                 for stmt in [body.first(), body.last()].into_iter().flatten() {
                     if matches!(stmt, Stmt::If(..)) {
                         templates.tails.push(stmt.clone());
                     }
+                }
+            } else if name == "championdoor" {
+                if let Some(stmt @ Stmt::If(..)) = body.last() {
+                    templates.tails.push(stmt.clone());
                 }
             }
         }

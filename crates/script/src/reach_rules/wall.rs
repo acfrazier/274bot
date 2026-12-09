@@ -136,14 +136,24 @@ pub fn loc_wall_fallback_request(tile: WorldTile, required_after: EvidenceStamp)
     walk_request(tile, 0, None, required_after)
 }
 
-/// The wall tile a failed facing-tile approach retries from, if it may.
+/// The opposite-side stand tile a failed straight-wall approach retries from, if
+/// it may: `loc.tile` when `initial` targeted the facing side, or `facing`
+/// when `initial` targeted `loc.tile`.
 pub fn loc_wall_fallback_tile(loc: &LocView, initial: &WalkRequest) -> Option<WorldTile> {
-    (loc.layer == LocLayer::Wall
+    if !(loc.layer == LocLayer::Wall
         && loc_walk_id(loc).is_none()
         && initial.radius == 0
-        && initial.loc_id.is_none()
-        && initial.target != loc.tile)
-        .then_some(loc.tile)
+        && initial.loc_id.is_none())
+    {
+        return None;
+    }
+    if initial.target != loc.tile {
+        return Some(loc.tile);
+    }
+    let shape = u8::try_from(loc.shape).ok()?;
+    let angle = u8::try_from(loc.angle).ok()?;
+    let facing = api::query::straight_wall_facing(loc.tile, shape, angle)?;
+    (facing != loc.tile).then_some(facing)
 }
 
 /// Whether a wall approach's walk ended for want of a route, which entitles it
