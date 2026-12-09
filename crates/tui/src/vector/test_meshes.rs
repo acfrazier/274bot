@@ -25,7 +25,6 @@ pub fn cube(size: f32) -> Wireframe {
         .map(|i| [sign(1, i), sign(2, i), sign(4, i)])
         .collect();
     let mut faces = Vec::new();
-    // (outward normal, u, v) with u x v = normal (right-handed).
     let axes: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
         ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]),
         ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
@@ -45,8 +44,6 @@ pub fn cube(size: f32) -> Wireframe {
             corner(1.0, 1.0),
             corner(-1.0, 1.0),
         ];
-        // Right-handed counter-clockwise is the inward winding of the
-        // demo's left-handed view, so the triangles run the other way.
         faces.push([quad[0], quad[2], quad[1]]);
         faces.push([quad[0], quad[3], quad[2]]);
     }

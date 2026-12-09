@@ -180,7 +180,6 @@ fn env_var(name: &str) -> Option<String> {
 /// of its two dots is.
 fn quadrant_bits(bits: u8) -> u8 {
     let lit = |mask: u8| u8::from(bits & mask != 0);
-    // Braille: left column 0x01 0x02 0x04 0x40, right column 0x08 0x10 0x20 0x80.
     lit(0x01 | 0x02) | lit(0x08 | 0x10) << 1 | lit(0x04 | 0x40) << 2 | lit(0x20 | 0x80) << 3
 }
 

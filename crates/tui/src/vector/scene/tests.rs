@@ -188,7 +188,6 @@ fn hidden_lines_remove_dots_and_x_ray_brings_them_back_dimmer() {
         xray_n <= plain_n,
         "and never invents any: {xray_n} vs {plain_n}"
     );
-    // What x-ray adds is dim and sparse; what stays is exactly the occluded frame.
     let (mut added, mut changed) = (0, 0);
     for (o, x) in occluded.intensity().iter().zip(xray.intensity()) {
         if *o == 0.0 && *x > 0.0 {
@@ -448,8 +447,6 @@ fn estimate_and_lit(cols: u16, rows: u16) -> (f32, usize) {
 
 #[test]
 fn the_level_of_detail_estimate_counts_the_dots_a_stroke_really_covers_in_any_pane_shape() {
-    // Wide (120x48 dots) and tall (40x96 dots): the beam maps NDC uniformly,
-    // fitted to the shorter side, so the estimate must too.
     for (cols, rows) in [(60, 12), (20, 24), (32, 26)] {
         let (estimate, lit) = estimate_and_lit(cols, rows);
         assert!(lit > 3, "{cols}x{rows}: a stroke is drawn");

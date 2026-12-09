@@ -11,8 +11,6 @@ const WIDTH: u16 = 34;
 
 fn source() -> FakeSource {
     let mut source = FakeSource::new(1.0);
-    // Coins (995), a bronze axe (1351) and a note (1352) have models; the
-    // lobster (379) does not.
     source.objs = vec![(995, 10), (1351, 11), (1352, 12), (379, 13)];
     source.missing = vec![13];
     source
@@ -93,7 +91,6 @@ fn occupied_slots_draw_braille_thumbnails_with_their_count_and_name() {
         "five slots, four across: two lines of two rows"
     );
     let lines = text(&buf, area);
-    // Slot 0 is Coins: its thumbnail is the first four columns of the first two rows.
     assert!(
         has_braille(&cols(&lines[0], 0, 4)) || has_braille(&cols(&lines[1], 0, 4)),
         "{lines:?}"
@@ -131,7 +128,6 @@ fn a_slot_whose_model_is_missing_keeps_its_name_but_no_thumbnail() {
     grid.paint(&mut buf, area, &slots, style(Glyphs::Braille), &mut feed)
         .expect("others drew");
     let lines = text(&buf, area);
-    // Slot 2 (Lobster) is the third across: columns 16..20.
     let third: String = (16..20).map(|x| buf[(x, 0)].symbol().to_owned()).collect();
     assert!(
         !has_braille(&third),
@@ -162,7 +158,6 @@ fn nothing_is_drawn_and_nothing_touched_when_no_model_is_available() {
         Buffer::empty(area),
         "the text list is drawn by the caller"
     );
-    // An item the cache does not know at all is the same.
     let empty = FakeSource::new(1.0);
     let mut feed = ModelFeed {
         cache: &mut cache,

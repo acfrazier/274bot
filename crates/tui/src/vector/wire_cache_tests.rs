@@ -18,8 +18,6 @@ fn a_thousand_scenes_of_churn_stay_under_the_byte_cap() {
     let now = when();
     let mut peak = 0;
     for scene in 0..1000_i32 {
-        // Each scene wants twelve models, a rolling window of the id space,
-        // so most of every scene is new.
         cache.begin_frame();
         for slot in 0..12 {
             let id = scene * 7 + slot;
@@ -44,7 +42,6 @@ fn a_thousand_scenes_of_churn_stay_under_the_byte_cap() {
 #[test]
 fn the_least_recently_used_wireframe_goes_first() {
     let one = cube(1.0).heap_bytes();
-    // Room for eight, so a wireframe is well under the one-share size limit.
     let cap = 8 * (one + SLOT_OVERHEAD + 4) + 10;
     let mut cache = WireCache::with_cap(cap);
     let now = when();

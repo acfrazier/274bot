@@ -175,15 +175,12 @@ fn depth_is_perspective_correct_across_a_slanted_surface() {
         depth: &mut depth,
         xray: false,
     };
-    // A floor-like quad receding from depth 5 at the bottom to 50 at the top.
     beam.occlude(&[
         at(5.0, -0.9, -0.9),
         at(5.0, 0.9, -0.9),
         at(50.0, 0.9, 0.9),
         at(50.0, -0.9, 0.9),
     ]);
-    // At screen height `y` (NDC) the quad's 1/z is the linear blend of its
-    // edges' 1/z by the screen fraction, not the depth's.
     let x = phosphor.dot_width() as i32 / 2;
     for dot_y in [8, 14, 20, 26] {
         let (_, ndc_y) = phosphor.dot_to_ndc(x as f32, dot_y as f32);
@@ -242,7 +239,6 @@ fn a_same_size_resize_keeps_the_grid_and_a_new_size_empties_it() {
 
 #[test]
 fn a_point_behind_a_slab_follows_the_same_hidden_rule_as_a_line() {
-    // A point at a given depth at the pane's centre, with the slab at depth 10.
     let peak = |depth: f32, hidden: Hidden| {
         let (mut phosphor, mut depth_grid) = grid();
         let mut beam = Occluding {

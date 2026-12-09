@@ -224,7 +224,9 @@ impl TuiApp {
         buf: &mut ratatui::buffer::Buffer,
         inner: Rect,
     ) -> Option<u16> {
-        if !self.vector_inventory_wanted() {
+        if !self.vector_inventory_wanted()
+            || crate::vector::inventory::slots_across(inner.width).is_none()
+        {
             return None;
         }
         let source = self.wire_source()?;
