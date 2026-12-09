@@ -352,6 +352,10 @@ def prepare_build_data(tree: Path, target: Path, build_log: Path,
     cache_root = run_nightly.ROOT / "local-data-cache"
     entry = cache_root / identity
     if run_nightly._restore_local_data_cache(entry, tree, identity):
+        try:
+            run_nightly.os.utime(entry, None)
+        except OSError:
+            pass
         message = f"local-data cache hit: {identity}"
         run_nightly._append_build_log(build_log, message)
         run_nightly.log(message)

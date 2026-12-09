@@ -330,6 +330,28 @@ def _tree_sha256(root: Path, *, excluded: tuple[str, ...] = (),
     return digest.hexdigest()
 
 
+def prune_local_data_cache() -> None:
+    cache_root = run_nightly.ROOT / "local-data-cache"
+    if not cache_root.is_dir():
+        return
+    keep = max(0, run_nightly.KEEP_LOCAL_DATA_CACHE)
+    stale_tmp_cutoff = run_nightly.time.time() - 86400
+    entries = []
+    for entry in cache_root.iterdir():
+        if not entry.is_dir():
+            continue
+        if entry.name.startswith("."):
+            if entry.stat().st_mtime < stale_tmp_cutoff:
+                run_nightly.rmtree(entry)
+                run_nightly.log(f"pruned stale local-data-cache staging dir {entry.name}")
+            continue
+        entries.append(entry)
+    entries.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    for entry in entries[keep:]:
+        run_nightly.rmtree(entry)
+        run_nightly.log(f"pruned local-data-cache entry {entry.name} (keeping {keep} newest)")
+
+
 def prune_local() -> None:
     cutoff = run_nightly.time.time() - run_nightly.KEEP_DAYS * 86400
     runs = run_nightly.runs_root()
@@ -338,3 +360,4 @@ def prune_local() -> None:
                 and entry.name.endswith(run_nightly.RUN_SUFFIX) and entry.stat().st_mtime < cutoff):
             run_nightly.rmtree(entry)
             run_nightly.log(f"pruned local run {entry.name} (older than {run_nightly.KEEP_DAYS} days; the archive keeps it)")
+    prune_local_data_cache()

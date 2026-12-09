@@ -4606,5 +4606,28 @@ class FetchBranchTipTests(unittest.TestCase):
             shutil.move(str(sub), str(root / "sub.moved"))
             self.assertEqual(rn.fetch_branch_tip(runner), tip)
 
+    def test_prune_local_trims_local_data_cache_to_newest_entries_and_stale_tmp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "local-data-cache"
+            cache.mkdir()
+            now = time.time()
+            names = [f"entry{i}" for i in range(6)]
+            for idx, name in enumerate(names):
+                d = cache / name
+                d.mkdir()
+                os.utime(d, (now - (6 - idx) * 60, now - (6 - idx) * 60))
+            stale_tmp = cache / ".tmp-abandoned"
+            stale_tmp.mkdir()
+            os.utime(stale_tmp, (now - 90000, now - 90000))
+            fresh_tmp = cache / ".tmp-active"
+            fresh_tmp.mkdir()
+            os.utime(fresh_tmp, (now - 60, now - 60))
+            with mock.patch.object(rn, "ROOT", root), \
+                 mock.patch.object(rn, "KEEP_LOCAL_DATA_CACHE", 4):
+                rn.prune_local()
+            remaining = sorted(p.name for p in cache.iterdir())
+            self.assertEqual(remaining, [".tmp-active", "entry2", "entry3", "entry4", "entry5"])
+
 if __name__ == "__main__":
     unittest.main()

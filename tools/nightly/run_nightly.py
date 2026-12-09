@@ -136,6 +136,7 @@ TIMEZONE = load_timezone()
 NAME_PREFIX = os.environ.get("NIGHTLY_NAME_PREFIX", JOB_DEFAULTS["name_prefix"])
 PANEL_NAME_PREFIX = os.environ.get("NIGHTLY_PANEL_NAME_PREFIX", JOB_DEFAULTS["panel_name_prefix"])
 KEEP_DAYS = int(os.environ.get("NIGHTLY_KEEP_DAYS", "14"))
+KEEP_LOCAL_DATA_CACHE = int(os.environ.get("NIGHTLY_LOCAL_DATA_CACHE_KEEP", "4"))
 # Every cell enforces its own scenario deadline inside the frontend; this outer
 # cap only stops a process that never reaches a terminal state.
 CELL_CAP_S = int(os.environ.get("NIGHTLY_CELL_CAP_S", "3600"))
