@@ -4,8 +4,8 @@ use super::super::{begin_approach_walk, reach, settle_approach_walk, ApproachRec
 use super::*;
 use crate::acquire::buy::{BuyMachine, BuyRequest, PurchaseRefusal};
 use crate::acquire::{
-    plan::COINS_ITEM_ID, AcquireVerdict, BankChoice, BankStage, CloseBank, CoinPolicy, FetchOptions,
-    Need, NeedKind, Presence, SourceSet, VendorChoice,
+    plan::COINS_ITEM_ID, AcquireVerdict, BankChoice, BankStage, CloseBank, CoinPolicy,
+    FetchOptions, Need, NeedKind, Presence, SourceSet, VendorChoice,
 };
 use crate::native::{WalkBit, WalkOptions};
 
@@ -238,123 +238,153 @@ impl BuyRun {
         ))?;
         Poll::Ready(Ok(()))
     }
+
+    fn poll_coin_fetch(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let Some(coin_fetch) = self.coin_fetch.as_mut() else {
+            return Poll::Ready(Ok(()));
+        };
+        match coin_fetch.poll(cx.tick, OpenGate::Open) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => {
+                self.coin_fetch = None;
+                Poll::Ready(Err(error))
+            }
+            Poll::Ready(Ok(AcquireOutcome::Done(_))) => {
+                self.coin_fetch = None;
+                if cx.tick.cx.may_continue_this_tick() {
+                    Poll::Ready(Ok(()))
+                } else {
+                    Poll::Pending
+                }
+            }
+            Poll::Ready(Ok(AcquireOutcome::ChildDue { .. })) => {
+                self.coin_fetch = None;
+                Poll::Ready(Err(ActionError::Unavailable(Arc::from(
+                    "unexpected child acquisition during shop coin fetch",
+                ))))
+            }
+        }
+    }
+
+    fn prepare_buy(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<Option<StepOutcome>, ActionError>> {
+        let (held_item, held_coins) = {
+            let snapshot = cx.tick.cx.snapshot();
+            let stock = snapshot.stock();
+            (
+                stock.held(self.request.item_id).unwrap_or(0),
+                stock.held(COINS_ITEM_ID).unwrap_or(0),
+            )
+        };
+        let remaining = self.request.qty.saturating_sub(held_item);
+        if remaining <= 0 {
+            return Poll::Ready(Ok(Some(done(cx))));
+        }
+        let (min_coins, reserve_coins) = self.coin_need_for_remaining(remaining);
+        if min_coins > 0 && held_coins < min_coins && !self.fetched_pre_walk && !self.retried_coins
+        {
+            self.fetched_pre_walk = true;
+            let allow_blocked_fallback = self.pricing.is_none() && held_coins > 0;
+            if self.start_coin_fetch(min_coins, reserve_coins, allow_blocked_fallback, cx)? {
+                return Poll::Pending;
+            }
+        }
+        let near = cx
+            .tick
+            .cx
+            .snapshot()
+            .local_player()
+            .is_some_and(|player| reach::within(player.value.player.network, self.tile, 6));
+        if !near {
+            self.walk = Some(std::task::ready!(begin_approach_walk(
+                &mut self.recovery,
+                reach::walk_request(self.tile, 4, None, cx.required_after),
+                cx,
+            ))?);
+            return Poll::Pending;
+        }
+        self.recovery.reset();
+        self.buy = Some(std::task::ready!(crate::native::defer_budget(
+            cx.tick
+                .actions
+                .begin::<BuyMachine>(self.request.clone(), &mut cx.tick.cx)
+        ))?);
+        if cx.tick.cx.may_continue_this_tick() {
+            Poll::Ready(Ok(None))
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn handle_buy_refusal(
+        &mut self,
+        refusal: PurchaseRefusal,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        match refusal {
+            PurchaseRefusal::Space => Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                "shop purchase refused: not enough inventory space",
+            )))),
+            PurchaseRefusal::Stock => Poll::Ready(Err(ActionError::Blocked(Arc::from(
+                "shop purchase refused: item out of stock",
+            )))),
+            PurchaseRefusal::Coins => self.retry_coins_after_refusal(cx),
+        }
+    }
+
+    fn retry_coins_after_refusal(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Poll<Result<StepOutcome, ActionError>> {
+        self.buy = None;
+        let (held_item, held_coins, banked_coins) = {
+            let snapshot = cx.tick.cx.snapshot();
+            let stock = snapshot.stock();
+            (
+                stock.held(self.request.item_id).unwrap_or(0),
+                stock.held(COINS_ITEM_ID).unwrap_or(0),
+                stock.banked(COINS_ITEM_ID).unwrap_or(0),
+            )
+        };
+        if !self.retried_coins {
+            self.retried_coins = true;
+            let remaining = self.request.qty.saturating_sub(held_item).max(1);
+            let (base_min, base_reserve) = self.coin_need_for_remaining(remaining);
+            let min_needed = held_coins.saturating_add(1).max(base_min);
+            let reserve = held_coins
+                .saturating_mul(2)
+                .saturating_add(500)
+                .max(base_reserve)
+                .max(min_needed);
+            if self.start_coin_fetch(min_needed, reserve, false, cx)? {
+                return Poll::Pending;
+            }
+        }
+        Poll::Ready(Err(ActionError::Blocked(Arc::from(format!(
+            "shop purchase refused: not enough coins (held {held_coins}, banked {banked_coins})"
+        )))))
+    }
 }
 
 impl StepRun for BuyRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if let Some(coin_fetch) = self.coin_fetch.as_mut() {
-            match coin_fetch.poll(cx.tick, OpenGate::Open) {
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(error)) => {
-                    self.coin_fetch = None;
-                    return Poll::Ready(Err(error));
-                }
-                Poll::Ready(Ok(AcquireOutcome::Done(_))) => {
-                    self.coin_fetch = None;
-                    if !cx.tick.cx.may_continue_this_tick() {
-                        return Poll::Pending;
-                    }
-                }
-                Poll::Ready(Ok(AcquireOutcome::ChildDue { .. })) => {
-                    self.coin_fetch = None;
-                    return Poll::Ready(Err(ActionError::Unavailable(Arc::from(
-                        "unexpected child acquisition during shop coin fetch",
-                    ))));
-                }
-            }
-        }
+        std::task::ready!(self.poll_coin_fetch(cx))?;
         std::task::ready!(self.poll_walk(cx))?;
         if self.buy.is_none() {
-            let (held_item, held_coins) = {
-                let snapshot = cx.tick.cx.snapshot();
-                let stock = snapshot.stock();
-                (
-                    stock.held(self.request.item_id).unwrap_or(0),
-                    stock.held(COINS_ITEM_ID).unwrap_or(0),
-                )
-            };
-            let remaining = self.request.qty.saturating_sub(held_item);
-            if remaining <= 0 {
-                return Poll::Ready(Ok(done(cx)));
-            }
-            let (min_coins, reserve_coins) = self.coin_need_for_remaining(remaining);
-            if min_coins > 0 && held_coins < min_coins && !self.fetched_pre_walk && !self.retried_coins {
-                self.fetched_pre_walk = true;
-                let allow_blocked_fallback = self.pricing.is_none() && held_coins > 0;
-                if self.start_coin_fetch(min_coins, reserve_coins, allow_blocked_fallback, cx)? {
-                    return Poll::Pending;
-                }
-            }
-            let near = cx
-                .tick
-                .cx
-                .snapshot()
-                .local_player()
-                .is_some_and(|player| reach::within(player.value.player.network, self.tile, 6));
-            if !near {
-                self.walk = Some(std::task::ready!(begin_approach_walk(
-                    &mut self.recovery,
-                    reach::walk_request(self.tile, 4, None, cx.required_after),
-                    cx,
-                ))?);
-                return Poll::Pending;
-            }
-            self.recovery.reset();
-            self.buy = Some(std::task::ready!(crate::native::defer_budget(
-                cx.tick
-                    .actions
-                    .begin::<BuyMachine>(self.request.clone(), &mut cx.tick.cx)
-            ))?);
-            if !cx.tick.cx.may_continue_this_tick() {
-                return Poll::Pending;
+            if let Some(outcome) = std::task::ready!(self.prepare_buy(cx))? {
+                return Poll::Ready(Ok(outcome));
             }
         }
-        match cx.tick.actions.poll(
-            self.buy
-                .as_ref()
-                .expect("purchase begins its handle before polling"),
-            &mut cx.tick.cx,
-        ) {
-            Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-            Poll::Ready(Ok(receipt)) => match receipt.refusal {
-                Some(PurchaseRefusal::Space) => Poll::Ready(Err(ActionError::Blocked(Arc::from(
-                    "shop purchase refused: not enough inventory space",
-                )))),
-                Some(PurchaseRefusal::Stock) => Poll::Ready(Err(ActionError::Blocked(Arc::from(
-                    "shop purchase refused: item out of stock",
-                )))),
-                Some(PurchaseRefusal::Coins) => {
-                    self.buy = None;
-                    let (held_item, held_coins, banked_coins) = {
-                        let snapshot = cx.tick.cx.snapshot();
-                        let stock = snapshot.stock();
-                        (
-                            stock.held(self.request.item_id).unwrap_or(0),
-                            stock.held(COINS_ITEM_ID).unwrap_or(0),
-                            stock.banked(COINS_ITEM_ID).unwrap_or(0),
-                        )
-                    };
-                    if !self.retried_coins {
-                        self.retried_coins = true;
-                        let remaining = self.request.qty.saturating_sub(held_item).max(1);
-                        let (base_min, base_reserve) = self.coin_need_for_remaining(remaining);
-                        let min_needed = held_coins.saturating_add(1).max(base_min);
-                        let reserve = held_coins
-                            .saturating_mul(2)
-                            .saturating_add(500)
-                            .max(base_reserve)
-                            .max(min_needed);
-                        if self.start_coin_fetch(min_needed, reserve, false, cx)? {
-                            return Poll::Pending;
-                        }
-                    }
-                    Poll::Ready(Err(ActionError::Blocked(Arc::from(format!(
-                        "shop purchase refused: not enough coins (held {held_coins}, banked {banked_coins})"
-                    )))))
-                }
-                None => Poll::Ready(Ok(done(cx))),
-            },
+        let handle = self
+            .buy
+            .as_ref()
+            .expect("purchase begins its handle before polling");
+        let receipt = std::task::ready!(cx.tick.actions.poll(handle, &mut cx.tick.cx))?;
+        match receipt.refusal {
+            Some(refusal) => self.handle_buy_refusal(refusal, cx),
+            None => Poll::Ready(Ok(done(cx))),
         }
     }
     fn cancel(&mut self, actions: &mut NativeActions) {

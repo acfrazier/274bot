@@ -196,9 +196,19 @@ impl WalkDangerQuery for AllowWalkDanger {
 impl WalkPermissions {
     pub(super) fn from_bag(card: CompiledId, bag: &SettingsBag) -> Self {
         let (teleports, wilderness, bank_fetch, danger_zones) = if card == CompiledId("Gatherer") {
-            ("allowTeleports", "allowWilderness", "allowBankFetch", "allowDangerZones")
+            (
+                "allowTeleports",
+                "allowWilderness",
+                "allowBankFetch",
+                "allowDangerZones",
+            )
         } else {
-            ("allow_teleports", "allow_wilderness", "allow_bank_fetch", "allow_danger_zones")
+            (
+                "allow_teleports",
+                "allow_wilderness",
+                "allow_bank_fetch",
+                "allow_danger_zones",
+            )
         };
         let read = |key| {
             bag.get(key)

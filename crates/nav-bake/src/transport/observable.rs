@@ -158,15 +158,18 @@ fn varp_source_files(content_root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
             if path.is_dir() {
                 let unpack = in_unpack || path.file_name().is_some_and(|name| name == "_unpack");
                 pending.push((path, unpack));
-            } else if path
+                continue;
+            }
+            if path
                 .extension()
                 .is_some_and(|extension| extension == "varp")
             {
-                if in_unpack {
-                    unpack_files.push(path);
+                let target = if in_unpack {
+                    &mut unpack_files
                 } else {
-                    script_files.push(path);
-                }
+                    &mut script_files
+                };
+                target.push(path);
             }
         }
     }

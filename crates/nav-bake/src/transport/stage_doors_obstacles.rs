@@ -17,9 +17,7 @@ pub(super) enum Class {
 /// The obstacle handlers the interpreter models, by handler name.
 fn class_of(name: &str) -> Option<Class> {
     match name {
-        "death_fullstyle" | "mcgruborlooserailing" | "treegnomelooserailing" => {
-            Some(Class::Stile)
-        }
+        "death_fullstyle" | "mcgruborlooserailing" | "treegnomelooserailing" => Some(Class::Stile),
         "troll_climbingrocks"
         | "troll_climbingrocks_top"
         | "troll_climbingrocks_bottom"
