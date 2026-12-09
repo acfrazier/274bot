@@ -779,6 +779,13 @@
               "advances": false
             },
             {
+              "id": "buy-flour-pot", "kind": "buy", "version": 1, "advances": false,
+              "args": { "shop": { "npc": "arhein", "anchor": { "tile": [2803, 3430, 0], "source": "content/maps/m43_53.jm2:7269; pack/npc.pack:564" } }, "obj": "pot_empty", "qty": 1, "est_gp": 3 },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-190: the barrel only fills an empty pot ('You need something to put the flour in.' otherwise) and no pot is granted by the quest or spawned beside Sinclair Mansion (pot_empty 1931 has no OBJ spawn in m42_54/m42_55). Catherby's Arhein store stocks it (scripts/areas/area_catherby/configs/catherby.inv:83, owned by arhein at catherby.npc:1-37). Skipped once a pot or its flour is held, or the dusted weapon is.",
+              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "murderweapondust" } } }] },
+              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }
+            },
+            {
               "id": "fill-flour-pot",
               "kind": "interact",
               "version": 1,

@@ -145,6 +145,13 @@
           "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "insect_repellent" } } }
         },
         {
+          "id": "take-bucket", "kind": "interact", "version": 1, "advances": false,
+          "comment": "The empty bucket that collect-beeswax uses on the hive is never granted by the quest (bees.rs2:1-11 only checks inv_total(inv, bucket_empty)); the static spawn sits beside the hive. 289 maps/m43_53.jm2:7284 (0 14 49 = 2766,3441); pack/obj.pack:1926.",
+          "args": { "target": { "ground": "bucket_empty" }, "op": "Take", "anchor": { "tile": [2766, 3441, 0], "source": "289 maps/m43_53.jm2:7284; pack/obj.pack:1926" }, "radius": 2 },
+          "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_empty" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_wax" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "unlit_black_candle" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "lit_black_candle" } } }] },
+          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_empty" } } }
+        },
+        {
           "id": "repel-bees", "kind": "use_on", "version": 1, "advances": false,
           "comment": "Use repellent on a Merlin beehive. The player-scoped hive flag remains set until wax is taken; repeating the operation is harmless. 289 scripts/areas/area_seers/scripts/bees.rs2:8-22,24-36; maps/m43_53.jm2:4819-4822,4930-4933,4967,5035-5037.",
           "args": { "item": "insect_repellent", "target": { "loc": "merlin_beehive" }, "anchor": { "tile": [2758, 3440, 0], "source": "289 maps/m43_53.jm2:4930; pack/loc.pack:69" }, "radius": 8 },

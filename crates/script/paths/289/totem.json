@@ -336,6 +336,7 @@
           "required": [],
           "terminal": false,
           "recovery_entry": null,
+          "order": "ordered",
           "steps": [
             {
               "id": "solve-combination",
@@ -379,6 +380,7 @@
               "kind": "interact",
               "version": 1,
               "advances": false,
+              "comment": "content/scripts/quests/quest_totem/scripts/quest_totem.rs2:120-132: Investigate (op2) sets bit 21 of %handelmort_traps_disabled and shows a mesbox; nothing observable records it, so no skip_if can prove it done. The stage runs as an ordered sequence, where a settled step moves the cursor past itself, instead of re-selecting this step forever (the sweep repeated it nine times until the no-progress watchdog parked the quest).",
               "args": {
                 "target": { "loc": "totemtrapstairs" },
                 "op": "Investigate",
