@@ -447,11 +447,7 @@ fn classify(
         .is_some_and(|zones| !zones.is_empty());
     match &receipt.end {
         WalkEnd::Refused => match &receipt.refusal {
-            Some(
-                WalkRefusal::Unsurvivable
-                | WalkRefusal::Unknown(_)
-                | WalkRefusal::NoRouteWithinBounds { .. },
-            ) => Some(Retry::ChangedRisk(
+            Some(WalkRefusal::Unsurvivable | WalkRefusal::Unknown(_)) => Some(Retry::ChangedRisk(
                 receipt
                     .assessment
                     .as_ref()

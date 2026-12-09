@@ -173,11 +173,7 @@ impl MapCommand {
                 detail,
                 refusal: Some(refusal),
                 ..
-            }) if !matches!(
-                &refusal,
-                script::native::WalkRefusal::NoRouteWithinBounds { .. }
-            ) =>
-            {
+            }) => {
                 return Err(risk_refused(detail, refusal));
             }
             result => result,
@@ -195,14 +191,6 @@ impl MapCommand {
             }
             if let Some(err) = self.unpaid_fare_error(world, state) {
                 return Err(err);
-            }
-            if let Err(crate::NoPath {
-                detail,
-                refusal: Some(refusal),
-                ..
-            }) = result
-            {
-                return Err(risk_refused(detail, refusal));
             }
         }
         match result {

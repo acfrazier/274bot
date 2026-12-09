@@ -148,14 +148,10 @@ impl RouteJob {
         });
         self.assessment = assessment;
         if !permitted {
-            self.refusal = Some(if let Some(assessment) = self.assessment.as_ref() {
-                crate::admission::verdict_refusal(assessment.verdict)
-            } else {
-                script::native::WalkRefusal::NoRouteWithinBounds {
-                    tried: 0,
-                    last: None,
-                }
-            });
+            self.refusal = self
+                .assessment
+                .as_ref()
+                .map(|assessment| crate::admission::verdict_refusal(assessment.verdict));
         }
         self.stage = RouteJobStage::Complete;
     }

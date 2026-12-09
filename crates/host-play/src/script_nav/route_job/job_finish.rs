@@ -133,12 +133,7 @@ impl RouteJob {
     /// a proven absence of route.
     fn settle_budget_refusal(&mut self, outcome: &RouteJobOutcome) {
         if let Some(settled) = self.budget_settled {
-            if matches!(outcome, RouteJobOutcome::NoPath)
-                && matches!(
-                    self.refusal.as_ref(),
-                    None | Some(script::native::WalkRefusal::NoRouteWithinBounds { .. })
-                )
-            {
+            if matches!(outcome, RouteJobOutcome::NoPath) && self.refusal.is_none() {
                 self.refusal = Some(script::native::WalkRefusal::SearchIncomplete {
                     nodes_settled: Some(settled),
                 });
