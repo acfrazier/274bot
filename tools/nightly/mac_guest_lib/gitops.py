@@ -83,7 +83,7 @@ def engine_commits(engine_root: Path) -> Optional[Dict[str, object]]:
 
 def fetch_branch_tip(repo: Path, timeout: Optional[float] = nightly_mac_guest.FETCH_TIMEOUT_S) -> str:
     """Fetch origin's dev into the runner checkout; return the tip SHA."""
-    nightly_mac_guest.git(["-C", str(repo), "fetch", "--prune", "origin",
+    nightly_mac_guest.git(["-C", str(repo), "fetch", "--prune", "--no-recurse-submodules", "origin",
          f"+refs/heads/dev:refs/remotes/{nightly_mac_guest.BRANCHES_REF}"], timeout=timeout)
     return nightly_mac_guest.git(["-C", str(repo), "rev-parse", nightly_mac_guest.BRANCHES_REF]).stdout.strip()
 

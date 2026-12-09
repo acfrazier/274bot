@@ -136,7 +136,9 @@ def _drift_repo(catalog: Path) -> Path:
             check=False,
         )
         if init.returncode != 0:
-            return catalog
+            raise RuntimeError(
+                f"bare drift mirror init failed (exit {init.returncode}): "
+                f"{run_nightly._short_line(init.stdout)}")
     return bare
 
 

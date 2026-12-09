@@ -54,6 +54,13 @@ class LaneResult:
     started: str | None = None
 
 
+def receipt_names_cell(scenario: object, cell: str) -> bool:
+    """Live cells name the receipt `scenario` with underscores; file scenarios
+    use the scenario id, which has hyphens (`file_seams_r289` vs
+    `file-seams-r289`). Both name the same cell."""
+    return isinstance(scenario, str) and scenario.replace("-", "_") == cell.replace("-", "_")
+
+
 def find_receipt(text: str, cell: str) -> dict | None:
     decoder = run_nightly.json.JSONDecoder()
     found = None
@@ -62,7 +69,7 @@ def find_receipt(text: str, cell: str) -> dict | None:
             value, _ = decoder.raw_decode(text, match.start())
         except run_nightly.json.JSONDecodeError:
             continue
-        if value.get("scenario") == cell and value.get("outcome") in ("PASS", "FAIL", "UNAVAILABLE"):
+        if receipt_names_cell(value.get("scenario"), cell) and value.get("outcome") in ("PASS", "FAIL", "UNAVAILABLE"):
             found = value
     return found
 

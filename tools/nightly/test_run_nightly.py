@@ -1188,6 +1188,33 @@ class ReceiptTests(unittest.TestCase):
         )
         self.assertIsNone(rn.find_receipt("\n".join(records), "cell"))
 
+    def test_file_scenario_receipt_under_hyphenated_scenario_is_a_clean_pass(self):
+        # The file scenario prints its receipt under the scenario id, which has
+        # hyphens, not the cell name, and the receipt has no top-level ticks.
+        receipt = {
+            "format": "luau-file-scenario/v1",
+            "plan_id": 1,
+            "scenario": "file-seams-r289",
+            "case": "walk-and-subject",
+            "outcome": "PASS",
+            "failure": None,
+        }
+        stderr_text = ("tui-play: loading server profiles…\n"
+                       f"PASS: file scenario receipt={json.dumps(receipt, separators=(',', ':'))}\n")
+        result = rn.CellResult(cell="file_seams_r289", result="ERROR", branch="dev",
+                               commit="880da40d0", platform="linux-x86_64")
+        rn.apply_cell_outcome(result, "file_seams_r289", "tui", stderr_text, stderr_text, "",
+                              False, False, 1200)
+        self.assertEqual(result.result, "PASS")
+        self.assertIsNone(result.ticks)
+        self.assertIsNone(result.first_failure)
+        self.assertEqual(result.receipt, receipt)
+
+    def test_file_scenario_receipt_for_another_cell_is_not_this_cell(self):
+        receipt = {"format": "luau-file-scenario/v1", "scenario": "file-seams-r290", "outcome": "PASS"}
+        line = f"PASS: file scenario receipt={json.dumps(receipt, separators=(',', ':'))}"
+        self.assertIsNone(rn.find_receipt(line, "file_seams_r289"))
+
     def test_unavailable_receipt_records_reason_without_failure(self):
         result = rn.CellResult(
             cell="cell",
@@ -3447,6 +3474,23 @@ class Rs2b0tApiDriftTests(unittest.TestCase):
             self.assertEqual(info["status"], "unchanged")
             self.assertTrue((root / "nightly-root" / "state" / "rs2b0t-api-drift.git" / "HEAD").is_file())
 
+    def test_unusable_bare_mirror_reports_its_init_failure_not_the_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            upstream = self.make_repo(root, "upstream")
+            frozen = self.commit_api(upstream, "api v1", "v1")
+            staged_catalog = root / "staged-catalog"
+            staged_catalog.mkdir()
+            tree = self.make_tree(root, str(upstream), frozen)
+            state = root / "nightly-root" / "state"
+            state.mkdir(parents=True)
+            (state / "rs2b0t-api-drift.git").write_text("a file, not a bare mirror\n", encoding="utf-8")
+            with mock.patch.object(rn, "ROOT", root / "nightly-root"):
+                info = rn.check_rs2b0t_api_drift(tree, staged_catalog)
+            self.assertEqual(info["status"], "unavailable")
+            self.assertIn("bare drift mirror init failed", info["reason"])
+            self.assertNotIn("not a git repository", info["reason"])
+
     def test_quiet_lock_before_fetch_is_unavailable_and_starts_no_fetch(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -4524,6 +4568,43 @@ class EngineSlotPoolTests(unittest.TestCase):
             self.assertEqual(max_active, 2)
             self.assertEqual(set(seen_slots), set(slots))
 
+
+class FetchBranchTipTests(unittest.TestCase):
+    """The branch-tip fetch moves origin/dev only. A submodule that origin moved
+    past must not be fetched, because its source may be unreachable on a host."""
+
+    IDENTITY = ("-c", "user.name=test", "-c", "user.email=test@example.invalid")
+
+    def commit_all(self, repo: Path, message: str) -> None:
+        git("add", ".", cwd=repo)
+        git(*self.IDENTITY, "commit", "-qm", message, cwd=repo)
+
+    def test_branch_fetch_does_not_recurse_into_an_unreachable_submodule(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sub = root / "sub"
+            sub.mkdir()
+            git("init", "-q", cwd=sub)
+            (sub / "f").write_text("one\n", encoding="utf-8")
+            self.commit_all(sub, "sub one")
+            origin = root / "origin"
+            origin.mkdir()
+            git("init", "-q", cwd=origin)
+            git("symbolic-ref", "HEAD", "refs/heads/dev", cwd=origin)
+            git("-c", "protocol.file.allow=always", "submodule", "add", str(sub), "vendor/sub", cwd=origin)
+            self.commit_all(origin, "add submodule")
+            runner = root / "runner"
+            git("-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules",
+                str(origin), str(runner), cwd=root)
+            git("config", "fetch.recurseSubmodules", "on-demand", cwd=runner)
+            git("config", "protocol.file.allow", "always", cwd=runner)
+            (sub / "f").write_text("two\n", encoding="utf-8")
+            self.commit_all(sub, "sub two")
+            git("-c", "protocol.file.allow=always", "pull", "-q", cwd=origin / "vendor" / "sub")
+            self.commit_all(origin, "bump submodule")
+            tip = git("rev-parse", "HEAD", cwd=origin)
+            shutil.move(str(sub), str(root / "sub.moved"))
+            self.assertEqual(rn.fetch_branch_tip(runner), tip)
 
 if __name__ == "__main__":
     unittest.main()

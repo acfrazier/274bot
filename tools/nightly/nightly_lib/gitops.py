@@ -51,7 +51,7 @@ def runner_head(repo: Path) -> str:
 
 def fetch_branch_tip(repo: Path, timeout: float | None = run_nightly.FETCH_TIMEOUT_S) -> str:
     """Fetch origin's dev into the runner checkout; return the tip SHA."""
-    run_nightly.run(run_nightly.git_cmd("-C", str(repo), "fetch", "--prune", "origin",
+    run_nightly.run(run_nightly.git_cmd("-C", str(repo), "fetch", "--prune", "--no-recurse-submodules", "origin",
                 f"+refs/heads/dev:refs/remotes/{run_nightly.BRANCHES_REF}"),
         env=run_nightly.git_env(), timeout=timeout)
     return run_nightly.run(run_nightly.git_cmd("-C", str(repo), "rev-parse", run_nightly.BRANCHES_REF), env=run_nightly.git_env()).stdout.strip()
