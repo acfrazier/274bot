@@ -183,8 +183,6 @@ impl MapCommand {
             result => result,
         };
         if result.is_err() {
-            // The zone wall outranks a fare: a Never-walled walk reports the
-            // blocking zones, never the coins a detour around them would cost.
             let slot = WalkSlotRequest {
                 name,
                 state,

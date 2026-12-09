@@ -103,9 +103,6 @@ fn the_lumbridge_dot_buffer_matches_the_golden_frame() {
         lit > 400,
         "the golden frame is a real scene ({lit} lit dots)"
     );
-    // f32 trigonometry differs in the last place between platforms, which can
-    // move a dot where a stroke crosses a dot boundary; a real change to the
-    // projection or the layers moves far more than 1 % of the dots.
     assert!(
         differing * 100 <= lit,
         "{differing} of {lit} dots differ from the golden frame:\n{rows}"

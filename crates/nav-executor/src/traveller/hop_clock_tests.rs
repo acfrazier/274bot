@@ -238,7 +238,6 @@ fn npc_approach_budget_freezes_once_the_interaction_is_sent() {
     let mut driver = ClockDriver;
     let mut hop = npc_hop(&edge, 1);
 
-    // Armed polls accrue the approach clock.
     for tick in 2..=4 {
         let snapshot = seeded_snapshot(tick);
         assert!(matches!(
@@ -248,8 +247,6 @@ fn npc_approach_budget_freezes_once_the_interaction_is_sent() {
         assert_eq!(hop.npc_recovery.waited, tick - 1, "armed tick {tick}");
     }
 
-    // The interaction is sent on tick 4: the approach disarms and the
-    // crossing clock restarts from the send.
     record_npc_sent(&mut hop, edge.at, 0, 4);
     assert_eq!(
         hop.ticks_waited.get(),
@@ -257,7 +254,6 @@ fn npc_approach_budget_freezes_once_the_interaction_is_sent() {
         "the crossing clock starts at the send"
     );
 
-    // Unarmed polls never burn the approach budget.
     for tick in 5..=9 {
         let snapshot = seeded_snapshot(tick);
         assert!(
@@ -271,7 +267,6 @@ fn npc_approach_budget_freezes_once_the_interaction_is_sent() {
         );
     }
 
-    // The crossing spends its own budget and expires past it.
     for tick in 5..=7 {
         let snapshot = seeded_snapshot(tick);
         assert!(matches!(

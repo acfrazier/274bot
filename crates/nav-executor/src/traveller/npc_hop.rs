@@ -151,8 +151,6 @@ pub(super) fn record_npc_sent(hop: &mut TransportHop, here: WorldTile, watermark
     hop.sent_tile = Some(here);
     hop.approach = None;
     hop.dialog_page = None;
-    // The crossing clock starts at the interaction send, exactly like a
-    // loc-backed hop's `apply_loc_send_success`.
     hop.ticks_waited = TickCount::sent_at(tick);
 }
 

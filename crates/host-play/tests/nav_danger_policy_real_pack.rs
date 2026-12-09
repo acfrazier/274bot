@@ -190,9 +190,6 @@ fn never_musa_point_to_brimhaven_never_blames_the_boat_fare() {
         "names the Karamja zones that walled the search: {:?}",
         zones.items()
     );
-    // The 60-coin two-boat detour around the Karamja zones exists, so the
-    // old fare-first diagnosis would have refused this walk as
-    // `InsufficientItems`; the zone wall must win it back.
     assert_eq!(
         nav_planner::router::find_missing_item_reqs(
             &world.collision,
