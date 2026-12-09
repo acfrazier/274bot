@@ -144,6 +144,7 @@ pub use tui_prefs::{
     TUI_SIMPLE_MODE_KEY, TUI_THEME_KEY,
 };
 
+pub use host_play::OpRef;
 pub use selection::{
     marked_startable, profile_id_at, profile_id_for_name, stop_marked, BulkSkip, MarkedSelection,
     ProfileIdentity, StopReport, EMPTY_MARKS_HINT,

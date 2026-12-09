@@ -8,6 +8,7 @@ use api::snapshot::{
     ActorKind, GameSnapshot, GroundItemView, NpcView, PlayerView, ProjectileView, WorldTile,
 };
 
+use super::book::Book;
 use super::camera::Angles;
 use super::locs::LocShapes;
 use super::project::TILE;
@@ -73,6 +74,8 @@ pub struct SceneInput {
     /// The client's orbit camera.
     pub camera: Angles,
     pub vitals: Vitals,
+    /// The names and menu actions of what the pick list can name.
+    pub book: Book,
 }
 
 /// The scene position of the centre of world tile `(x, z)`.
@@ -119,6 +122,7 @@ impl SceneInput {
         self.vitals = vitals(snapshot, local.energy);
         self.copy_actors(snapshot, tile.level);
         self.copy_items(snapshot.ground_items(), tile.level);
+        self.book.fill(snapshot, self.base, tile);
         self.copy_shots(snapshot.projectiles(), world.cycle, tile.level);
     }
 

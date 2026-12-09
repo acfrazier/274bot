@@ -45,8 +45,47 @@ impl TuiApp {
             }
             KeyCode::Char('+' | '=') => self.zoom_view(1),
             KeyCode::Char('-' | '_') => self.zoom_view(-1),
+            _ => self.scene_act_key(key.code),
+        }
+    }
+
+    /// The 3D viewport's pointing keys: the minimenu, WATCH and CONTROL, a
+    /// routed walk and the camera-relative steps.
+    fn scene_act_key(&mut self, code: KeyCode) -> AppAction {
+        match code {
+            KeyCode::Enter => self.scene_enter(),
+            KeyCode::Char('m') => self.scene_menu_key(),
+            KeyCode::Char('g') => {
+                self.toggle_control();
+                AppAction::None
+            }
+            KeyCode::Char('W') => self.scene_walk_key(),
+            KeyCode::Char('w' | 'a' | 's' | 'd') => self.scene_step_key(code),
+            KeyCode::Esc => {
+                self.clear_pointing();
+                AppAction::None
+            }
             _ => AppAction::None,
         }
+    }
+
+    /// `,` and `.` in the 3D viewport step the target nearest-first; they
+    /// win over the global `.` (the pane menu: the palette still has it).
+    pub(crate) fn scene_target_key(&mut self, key: &KeyEvent) -> Option<AppAction> {
+        if self.key_focus != Pane::View
+            || !self.view_shows_scene()
+            || self.map_search_open
+            || !is_text(key)
+        {
+            return None;
+        }
+        let forward = match key.code {
+            KeyCode::Char('.') => true,
+            KeyCode::Char(',') => false,
+            _ => return None,
+        };
+        self.step_target(forward);
+        Some(AppAction::None)
     }
 
     fn zoom_view(&mut self, steps: i32) -> AppAction {

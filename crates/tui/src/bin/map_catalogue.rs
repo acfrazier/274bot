@@ -336,9 +336,12 @@ impl TuiSession {
     }
 
     /// Confirm the pending map Walk through the shared operator session.
-    pub(super) fn arm_walk_on(&mut self, app: &mut TuiApp, _dest: Tile) {
+    pub(super) fn arm_walk_on(&mut self, app: &mut TuiApp, dest: Tile) {
         let name = app.focused_name();
         if let (Some(name), Some(context)) = (name.as_deref(), self.map_context(app)) {
+            if app.map_model.pending().is_none() {
+                app.select_walk_destination(context, dest);
+            }
             let origin = self.core.walk_slot_status(name).origin();
             let options = app.map_find_options();
             self.map_desk.stage_walk_to(
@@ -451,6 +454,37 @@ impl TuiSession {
             app,
             &name,
             frontend_core::GameInputEvent::walk(dest.x, dest.z, dest.level),
+        );
+    }
+
+    /// The client's ground click: a scene walk that settles at the nearest
+    /// reachable tile.
+    pub(super) fn view_walk(&mut self, app: &mut TuiApp, dest: Tile) {
+        let Some(name) = app.focused_name() else {
+            return;
+        };
+        self.submit_wire(
+            app,
+            &name,
+            frontend_core::GameInputEvent::walk_nearest(dest.x, dest.z, dest.level),
+        );
+    }
+
+    /// A menu slot of an entity: the slot's thread resolves it against its
+    /// own snapshot, and a refusal comes back on the message line.
+    pub(super) fn view_op(
+        &mut self,
+        app: &mut TuiApp,
+        target: frontend_core::OpRef,
+        operation: u8,
+    ) {
+        let Some(name) = app.focused_name() else {
+            return;
+        };
+        self.submit_wire(
+            app,
+            &name,
+            frontend_core::GameInputEvent::op(target, operation),
         );
     }
 }

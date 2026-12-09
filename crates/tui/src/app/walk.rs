@@ -3,6 +3,20 @@ use frontend_core::walk_map::WalkSlotStatus;
 use super::types::{AppAction, TuiApp, WalkSendMode, WalkSendRow};
 
 impl TuiApp {
+    /// Select `dest` as the map's pending walk for the map context
+    /// `context`, for a route armed from the 3D viewport (the Map tab need
+    /// not be open).
+    pub(crate) fn select_walk_destination(
+        &mut self,
+        context: frontend_core::walk_map::WalkMapContext,
+        dest: nav_planner::tile::Tile,
+    ) {
+        self.map_model.bind(context);
+        if let Some(world) = self.world.clone() {
+            self.map_model.select_tile(&world, dest);
+        }
+    }
+
     /// Group-walk rows: every member with its host eligibility. The fleet
     /// model's marks are the group checklist: a row is checked when its
     /// member is marked and eligible ([`WalkSendRow::checked`]).

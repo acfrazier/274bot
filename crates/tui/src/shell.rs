@@ -21,6 +21,8 @@ use crate::text::put;
 
 mod header;
 #[cfg(test)]
+mod interact_tests;
+#[cfg(test)]
 mod layout_tests;
 mod panes;
 #[cfg(test)]

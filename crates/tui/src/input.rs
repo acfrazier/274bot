@@ -165,6 +165,9 @@ impl TuiApp {
         if let Some(action) = self.text_entry_key(key) {
             return Some(action);
         }
+        if let Some(action) = self.scene_target_key(&key) {
+            return Some(action);
+        }
         global_command(&key).map(|command| self.run_command(command))
     }
 

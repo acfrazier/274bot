@@ -134,6 +134,11 @@ impl Play {
             .lock()
             .expect("wires mutex poisoned")
             .remove(name);
+        self.scripting
+            .wire_refusals
+            .lock()
+            .expect("wire_refusals mutex poisoned")
+            .remove(name);
         #[cfg(test)]
         if let Some(arm) = arm.as_ref() {
             arm.signal_stop_cleanup_for_test();
@@ -193,6 +198,11 @@ impl Play {
             .wires
             .lock()
             .expect("wires mutex poisoned")
+            .remove(name);
+        self.scripting
+            .wire_refusals
+            .lock()
+            .expect("wire_refusals mutex poisoned")
             .remove(name);
         self.nav
             .navs
@@ -484,6 +494,7 @@ impl Play {
             slot_channels: prep.slot_channels,
             slot_cheats: Arc::clone(&self.scripting.cheats),
             slot_wires: Arc::clone(&self.scripting.wires),
+            slot_wire_refusals: Arc::clone(&self.scripting.wire_refusals),
             slot_navs: Arc::clone(&self.nav.navs),
             slot_bank: prep.slot_bank,
             slot_manual_abort_pause: Arc::clone(&self.nav.pause_script_on_manual_walk_abort),

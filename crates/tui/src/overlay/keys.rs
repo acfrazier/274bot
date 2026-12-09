@@ -2,7 +2,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use nav_planner::tile::Tile;
 
-use crate::app::{wasd_target, AppAction, TuiApp};
+use crate::app::{wasd_step, AppAction, TuiApp};
 use crate::fleet_card::CardPicker;
 use crate::help::HelpState;
 use crate::palette::{palette_commands, PaletteState};
@@ -204,6 +204,10 @@ impl TuiApp {
             }
             ConfirmKind::RestartSettings { .. } => (None, AppAction::ScriptRestartSettings),
             ConfirmKind::FleetPlan { action, .. } => (None, AppAction::RunFleetPlan(*action)),
+            ConfirmKind::TakeControl { act, .. } => {
+                let action = self.take_control_and_send(act);
+                (None, action)
+            }
             ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable) => {
                 self.run_luau_enable(confirm)
             }
@@ -289,6 +293,7 @@ impl TuiApp {
                 let show = self.show_screen(screen);
                 AppAction::batch(select, show)
             }
+            ContextItem::Scene(row) => self.run_scene_act(row.act),
             ContextItem::Run(command) => match command.availability(self) {
                 Ok(()) => self.run_command(command),
                 Err(reason) => self.unavailable(command, reason),
@@ -305,8 +310,9 @@ impl TuiApp {
             KeyCode::Right => KeyCode::Char('d'),
             other => other,
         };
+        let yaw = self.camera_yaw();
         let action = match self.here {
-            Some(here) => wasd_target((here.x, here.z, here.level), code)
+            Some(here) => wasd_step((here.x, here.z, here.level), code, yaw)
                 .map_or(AppAction::None, |(x, z, level)| {
                     AppAction::WalkTile(Tile { x, z, level })
                 }),

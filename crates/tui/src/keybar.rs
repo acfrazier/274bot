@@ -104,13 +104,17 @@ const VIEW: &[Item] = &[
 const VIEW_3D: &[Item] = &[
     pair("←↑↓→", "orbit", None),
     pair("+/-", "zoom", None),
-    pair("0", "reset", None),
     pair("v", "view mode", Some(Command::CycleView)),
     pair("M", "minimap", Some(Command::ToggleMinimap)),
+    pair(", .", "target", None),
+    pair("Enter", "menu", None),
+    pair("g", "control", None),
+    pair("w a s d", "step", None),
+    pair("0", "reset", None),
     pair("x", "x-ray", None),
     pair("F3", "zoom pane", None),
     pair("[ ]", "side panes", None),
-    pair(".", "more", Some(Command::PaneMenu)),
+    pair(":", "more", Some(Command::Palette)),
 ];
 
 const VIEW_MAP: &[Item] = &[

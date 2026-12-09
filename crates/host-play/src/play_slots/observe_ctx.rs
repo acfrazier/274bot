@@ -19,6 +19,9 @@ use super::session::{end_slot_session, reset_slot_session_boundary, SessionWork}
 use super::title::SlotTickBusy;
 use super::worker::SlotThreadArgs;
 
+/// Refusals a slot keeps for the operator view before the oldest are dropped.
+const MAX_WIRE_REFUSALS: usize = 8;
+
 /// Per-slot references held across frames inside `run_client`.
 pub(super) struct SlotObserveCtx<'a> {
     pub(super) args: &'a SlotThreadArgs,
@@ -198,6 +201,22 @@ impl<'a> SlotObserveCtx<'a> {
         })
     }
 
+    fn record_wire_refusals(&self, refusals: Vec<String>) {
+        if refusals.is_empty() {
+            return;
+        }
+        let mut all = self
+            .args
+            .slot_wire_refusals
+            .lock()
+            .expect("slot_wire_refusals mutex poisoned");
+        let queue = all.entry(self.username.to_owned()).or_default();
+        queue.extend(refusals);
+        while queue.len() > MAX_WIRE_REFUSALS {
+            queue.pop_front();
+        }
+    }
+
     pub(super) fn dispatch_wires_and_nav(
         &mut self,
         c: &mut Client,
@@ -235,7 +254,8 @@ impl<'a> SlotObserveCtx<'a> {
                 .iter()
                 .any(|wire| !matches!(wire, WireCmd::Camera { .. }));
         if !wires.is_empty() {
-            dispatch_wires(c, nav_snapshot, wires.into(), hold);
+            let refusals = dispatch_wires(c, nav_snapshot, wires.into(), hold);
+            self.record_wire_refusals(refusals);
         }
         let nav_key = (c.gens.player, pass.here);
         if tick_edge && !manual_guard_observed {

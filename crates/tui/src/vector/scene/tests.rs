@@ -56,6 +56,7 @@ fn lumbridge_with(cols: u16, rows: u16, depth: Option<bool>) -> Phosphor {
         zoom: 1.0,
         dots: (phosphor.dot_width(), phosphor.dot_height()),
         models: &models,
+        look: None,
     };
     match depth {
         None => draw_scene(&frame, &mut phosphor),
@@ -253,6 +254,7 @@ fn walled_bot(ring: bool, route: bool) -> Phosphor {
         zoom: 1.0,
         dots: (phosphor.dot_width(), phosphor.dot_height()),
         models: &models,
+        look: None,
     };
     let mut grid = depth::DepthGrid::default();
     grid.resize_to(&phosphor);
@@ -375,6 +377,7 @@ fn strokes_of_one_wall(
         zoom: 1.0,
         dots: (128, 104),
         models: &models,
+        look: None,
     };
     let mut recorder = Recorder::default();
     draw_scene(&frame, &mut recorder);
@@ -429,6 +432,7 @@ fn estimate_and_lit(cols: u16, rows: u16) -> (f32, usize) {
         zoom: 1.0,
         dots: (phosphor.dot_width(), phosphor.dot_height()),
         models: &models,
+        look: None,
     };
     let mut scratch = models::WireScratch::default();
     let mut painter = draw::Painter::new(&frame, &mut phosphor, &mut scratch);
@@ -476,6 +480,7 @@ fn every_layer_reaches_the_dot_buffer() {
         zoom: 1.0,
         dots: (phosphor.dot_width(), phosphor.dot_height()),
         models: &ModelSet::default(),
+        look: None,
     };
     draw_scene(&frame, &mut phosphor);
     let terrain_and_player = lit_dots(&braille(&phosphor).join("\n"));
@@ -561,6 +566,7 @@ fn paint_view(ramp: Ramp) -> (SceneState, Buffer) {
             route: None,
             ramp,
             models: None,
+            pointer: Pointer::default(),
         },
     );
     (state, buf)
@@ -654,6 +660,7 @@ fn painted(glyphs: Glyphs, ramp: Ramp) -> Buffer {
             route: None,
             ramp,
             models: None,
+            pointer: Pointer::default(),
         },
     );
     buf
@@ -747,6 +754,7 @@ fn a_paint_that_comes_early_reuses_the_last_frame() {
             route: None,
             ramp: Ramp::Mono,
             models: None,
+            pointer: Pointer::default(),
         },
     );
     assert_eq!(braille_of(&first), braille_of(&second));

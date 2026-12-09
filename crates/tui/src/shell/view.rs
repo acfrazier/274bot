@@ -5,13 +5,13 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::Frame;
 
-use crate::app::TuiApp;
+use crate::app::{Control, TuiApp};
 use crate::layout::Pane;
 use crate::theme::Depth;
 use crate::vector::radar::{view_centre, RadarView};
 use crate::vector::ramp::Ramp;
 use crate::vector::scene::models::ModelFeed;
-use crate::vector::scene::SceneView;
+use crate::vector::scene::{Pointer, SceneView};
 
 use crate::app::{draw_map_inactive, map_info_lines, render_info};
 
@@ -49,6 +49,14 @@ impl TuiApp {
                 .render(inner, frame.buffer_mut());
             return;
         }
+        self.refresh_hover();
+        let line = self.hover_line();
+        let pointer = Pointer {
+            hover: self.hover(),
+            selected: self.selected(),
+            line: &line,
+            control: Some(self.control() == Control::Control),
+        };
         let source = self.wire_source();
         let view = SceneView {
             world: self.world.as_deref(),
@@ -58,6 +66,7 @@ impl TuiApp {
                 cache: &mut self.wires,
                 source,
             }),
+            pointer,
         };
         self.scene.paint(frame.buffer_mut(), inner, view);
     }

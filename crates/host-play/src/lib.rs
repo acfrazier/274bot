@@ -131,7 +131,7 @@ pub use play_status::{
     copy_stream_bytes, owned_terminal_startup_error, player_here_tile, player_world_tile,
     SlotStatus, StartupPhase, WorkerTerminal,
 };
-pub use play_wires::{CheatRefusal, WireCmd};
+pub use play_wires::{CheatRefusal, OpRef, WireCmd};
 pub use resource_view::{
     background_bot_count, background_bots_ack_error, background_bots_acked,
     begin_persist_background_bots_ack, clear_background_bots_ack_error, LiveSlot,

@@ -7,7 +7,9 @@
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
+use frontend_core::OpRef;
 
+use super::book::{Book, Entry, LocBox};
 use super::camera::Angles;
 use super::input::{Pawn, PawnKind, SceneInput, Shot, Vitals};
 use super::locs::{HullBox, LocRef, WallSeg};
@@ -170,5 +172,66 @@ pub fn lumbridge() -> SceneInput {
     };
     input.shapes.walls = walls();
     input.shapes.hulls = hulls();
+    input.book = book();
     input
+}
+
+fn entry(target: OpRef, name: &str, ops: &[&str], (x, z): (i32, i32)) -> Entry {
+    Entry {
+        target,
+        name: name.to_owned(),
+        ops: ops
+            .iter()
+            .enumerate()
+            .map(|(slot, op)| (slot as u8 + 1, (*op).to_owned()))
+            .collect(),
+        tile: WorldTile {
+            x: BASE.0 + x,
+            z: BASE.1 + z,
+            level: 0,
+        },
+        note: None,
+    }
+}
+
+/// Hans and the cow, another player standing on the bones, and a gate west
+/// of the bot.
+fn book() -> Book {
+    let (hans, cow) = (npc(1), npc(2));
+    let bones = OpRef::GroundItem {
+        id: 526,
+        x: BASE.0 + 56,
+        z: BASE.1 + 49,
+    };
+    let gate = OpRef::Loc {
+        typecode: 77,
+        x: BASE.0 + 50,
+        z: BASE.1 + 49,
+    };
+    Book {
+        entries: vec![
+            entry(hans, "Hans", &["Talk-to", "Attack"], (49, 53)),
+            entry(cow, "Cow", &["Attack"], (58, 62)),
+            entry(OpRef::Player { index: 7 }, "Ada", &["Follow"], (56, 49)),
+            entry(bones, "Bones", &["Take"], (56, 49)),
+            entry(gate, "Gate", &["Open"], (50, 49)),
+        ],
+        locs: vec![LocBox {
+            target: gate,
+            x: 50.0 * TILE,
+            z: 49.0 * TILE,
+            width: TILE,
+            length: TILE,
+            height: 160.0,
+        }],
+        items: vec![bones],
+    }
+}
+
+/// The NPC of slot `index` (its type is its index in the fixture).
+pub fn npc(index: i32) -> OpRef {
+    OpRef::Npc {
+        index,
+        type_id: Some(index),
+    }
 }

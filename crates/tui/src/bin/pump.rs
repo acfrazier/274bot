@@ -421,6 +421,10 @@ impl TuiSession {
             app.script_state = self.core.script_state(name);
         }
         app.script_queued = self.scripts.start_waiting(name);
+        if let Some(refusal) = self.core.take_wire_refusals(name).pop() {
+            app.error = Some(refusal);
+        }
+        app.sync_interaction();
     }
 
     fn pump_settings_and_settles(&mut self, app: &mut TuiApp) {

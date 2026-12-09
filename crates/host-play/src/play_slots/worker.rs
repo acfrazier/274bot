@@ -73,6 +73,7 @@ pub(super) struct SlotThreadArgs {
     pub(super) slot_channels: crate::script_channels::SlotChannels,
     pub(super) slot_cheats: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     pub(super) slot_wires: Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
+    pub(super) slot_wire_refusals: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     pub(super) slot_navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     /// The slot thread's one handle on the account's bank memory and hint
     /// file: moved in here, never cloned.

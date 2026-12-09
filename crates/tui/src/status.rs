@@ -27,6 +27,8 @@ pub struct StatusPane<'a> {
     pub mem_notice: Option<&'a str>,
     pub resources: Option<&'a ResourceView>,
     pub background_notice: Option<&'a str>,
+    /// The viewport's target block, one line each; empty shows none.
+    pub target: &'a [String],
 }
 
 impl<'a> StatusPane<'a> {
@@ -38,6 +40,7 @@ impl<'a> StatusPane<'a> {
             mem_notice: None,
             resources: None,
             background_notice: None,
+            target: &[],
         }
     }
 
@@ -48,6 +51,13 @@ impl<'a> StatusPane<'a> {
 
     pub fn resources(mut self, view: &'a ResourceView) -> Self {
         self.resources = Some(view);
+        self
+    }
+
+    /// The viewport's target block: what the pointer names and the view's
+    /// mode.
+    pub fn target(mut self, lines: &'a [String]) -> Self {
+        self.target = lines;
         self
     }
 
@@ -111,6 +121,7 @@ impl<'a> StatusPane<'a> {
                 &mut cut_reason,
             ),
         };
+        lines.extend(self.target.iter().map(|line| Line::from(line.as_str())));
         if let Some(view) = self.resources {
             lines.extend(resource_lines(view));
         }

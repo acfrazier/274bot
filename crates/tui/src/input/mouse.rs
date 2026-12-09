@@ -13,13 +13,23 @@ impl TuiApp {
     pub fn on_mouse(&mut self, event: MouseEvent) -> AppAction {
         match event.kind {
             MouseEventKind::Down(MouseButton::Left) => {
+                let popup = self.key_scope_is_popup();
                 let action = self.on_click(event.column, event.row);
-                self.begin_scene_drag(event.column, event.row);
+                if !popup {
+                    self.begin_scene_drag(event.column, event.row);
+                }
                 action
             }
             MouseEventKind::Drag(MouseButton::Left) => self.on_scene_drag(event.column, event.row),
             MouseEventKind::Up(MouseButton::Left) => {
-                self.end_scene_drag();
+                if self.end_scene_drag() {
+                    self.scene_click(event.column, event.row)
+                } else {
+                    AppAction::None
+                }
+            }
+            MouseEventKind::Moved => {
+                self.pointer_moved(event.column, event.row);
                 AppAction::None
             }
             MouseEventKind::Down(MouseButton::Right) => {
@@ -79,6 +89,9 @@ impl TuiApp {
     /// pointer. It never acts like a left click.
     pub fn on_right_click(&mut self, col: u16, row: u16) -> AppAction {
         if right_click_blocked(self, col, row) {
+            return AppAction::None;
+        }
+        if self.scene_right_click(col, row) {
             return AppAction::None;
         }
         if let Some(menu) = context_menu_at(self, col, row) {

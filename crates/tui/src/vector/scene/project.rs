@@ -129,6 +129,18 @@ impl Projector {
         (camera.2 >= NEAR).then(|| self.ndc(camera))
     }
 
+    /// The ray through NDC point `(x, y)`: the eye and a direction (not
+    /// unit length) in scene units, `y` down.
+    pub fn ray(&self, x: f32, y: f32) -> (Pt, (f32, f32, f32)) {
+        let right = x / self.focal;
+        let down = -y / self.focal;
+        let dy = self.cos_pitch * down + self.sin_pitch;
+        let ahead = self.cos_pitch - self.sin_pitch * down;
+        let dx = right * self.cos_yaw - ahead * self.sin_yaw;
+        let dz = right * self.sin_yaw + ahead * self.cos_yaw;
+        (self.eye, (dx, dy, dz))
+    }
+
     /// Where the ground direction `(dx, dz)` points on a top-down compass:
     /// NDC-like `(right, up)` of its unit vector.
     pub fn compass(&self, dx: f32, dz: f32) -> (f32, f32) {

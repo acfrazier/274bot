@@ -161,7 +161,9 @@ impl TuiApp {
         let note = self.memory.filter(|n| n.differs()).map(|n| n.notice_text());
         let reason = StatusPane::new(self.focused_detail(), &walk, &mem).reason_hit(area);
         self.regions.reasons.extend(reason);
+        let target = self.target_lines();
         let pane = StatusPane::new(self.focused_detail(), &walk, &mem)
+            .target(&target)
             .mem_notice(note)
             .resources(&self.resources)
             .notice(self.background_notice.as_deref());

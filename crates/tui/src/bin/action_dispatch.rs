@@ -80,6 +80,8 @@ fn dispatch_map(session: &mut TuiSession, app: &mut TuiApp, action: &AppAction) 
         }
         AppAction::ArmWalk(tile) => session.arm_walk_on(app, *tile),
         AppAction::WalkTile(tile) => session.wasd_walk(app, *tile),
+        AppAction::WalkNearest(tile) => session.view_walk(app, *tile),
+        AppAction::Op(target, operation) => session.view_op(app, *target, *operation),
         AppAction::Camera { yaw, pitch } => session.orbit_camera(app, *yaw, *pitch),
         AppAction::MapTeleport(tile) => session.map_teleport(app, *tile),
         AppAction::MapWilderness(on) => session.set_special_areas(app, *on),

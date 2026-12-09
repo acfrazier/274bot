@@ -481,6 +481,7 @@ fn scripting_state() -> PlayScripting {
         channels: super::script_channels::ChannelBroker::default(),
         cheats: Arc::new(Mutex::new(HashMap::new())),
         wires: Arc::new(Mutex::new(HashMap::new())),
+        wire_refusals: Arc::new(Mutex::new(HashMap::new())),
         bank_memories: HashMap::new(),
     }
 }

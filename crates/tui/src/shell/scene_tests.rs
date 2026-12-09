@@ -17,7 +17,7 @@ use super::tests::{draw, fleet_app, press, screen_text};
 
 /// Two bots, `bjorn` selected, with a ready Lumbridge scene copied in (what
 /// the pump does while the viewport is demanded).
-fn scene_app() -> TuiApp {
+pub(super) fn scene_app() -> TuiApp {
     let mut app = fleet_app(&["ada", "bjorn"]);
     app.names = vec!["ada".to_owned(), "bjorn".to_owned()];
     app.select_bot("bjorn");
@@ -28,7 +28,7 @@ fn scene_app() -> TuiApp {
     app
 }
 
-fn with_view_focus(mut app: TuiApp) -> TuiApp {
+pub(super) fn with_view_focus(mut app: TuiApp) -> TuiApp {
     draw(&mut app, 120, 40);
     press(&mut app, KeyCode::F(3));
     assert_eq!(app.key_focus, Pane::View);

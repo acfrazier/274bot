@@ -99,6 +99,10 @@ pub(crate) struct PlayScripting {
     /// walk); each slot thread runs them through `Interactions` on its own
     /// Driver and flushes the socket.
     pub(crate) wires: Arc<Mutex<HashMap<String, VecDeque<WireCmd>>>>,
+    /// Per-slot reasons the slot thread refused a queued target action or
+    /// scene walk, newest last, for the operator view to show
+    /// ([`crate::Play::take_wire_refusals`]).
+    pub(crate) wire_refusals: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
     /// One last-seen bank per account (design-bank-snapshot §1.2), keyed
     /// by the account's login identity ([`slot_bank_memory::memory_key`]),
     /// not the typed username the arms are keyed by: every spelling the

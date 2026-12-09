@@ -23,9 +23,11 @@ use super::radar::{fill_remaining_route, OutlineCache};
 use super::ramp::Ramp;
 use super::widget::{Glyphs, VectorWidget};
 use depth::{DepthGrid, Occluding};
+use frontend_core::OpRef;
 use models::{ModelFeed, ModelSet, WireScratch};
 
 mod actors;
+pub mod book;
 pub mod camera;
 pub mod depth;
 mod draw;
@@ -37,6 +39,7 @@ mod layers;
 mod locs;
 pub mod models;
 mod occluders;
+pub mod pick;
 mod project;
 
 pub use camera::{Angles, CameraSync};
@@ -45,6 +48,7 @@ pub use governor::FrameGovernor;
 pub use ground::Ground;
 pub use hud::{draw_rose, draw_text, HudText, Marks};
 pub use input::SceneInput;
+pub use pick::{CellRect, Target};
 pub use project::{Pt, TILE};
 
 /// The scene's phosphor persistence: short, so only what moves leaves a
@@ -58,8 +62,21 @@ const OUTLINE_CELLS: u16 = 72;
 /// past which the view jumps instead (a teleport).
 const FOCUS_TAU: f32 = 0.2;
 const FOCUS_JUMP_TILES: f32 = 4.0;
+/// The look-at is back on the player within this many scene units.
+const LOOK_SETTLED: f32 = 4.0;
 /// How far above its feet the name tag is anchored.
 const TAG_HEIGHT: f32 = 230.0;
+
+/// What the pointer is doing in the viewport, for the reticles and the HUD.
+#[derive(Default)]
+pub struct Pointer<'a> {
+    pub hover: Option<Target>,
+    pub selected: Option<Target>,
+    /// The hover's first menu row, as the client says it.
+    pub line: &'a str,
+    /// `Some(false)` WATCH, `Some(true)` CONTROL; `None` shows neither.
+    pub control: Option<bool>,
+}
 
 /// What a paint needs of the app besides the snapshot copy.
 pub struct SceneView<'a> {
@@ -70,6 +87,14 @@ pub struct SceneView<'a> {
     /// Where cache-model wireframes come from; `None` draws the stage 1
     /// pawns and hull boxes only.
     pub models: Option<ModelFeed<'a>>,
+    pub pointer: Pointer<'a>,
+}
+
+/// A pointer mark on the scope: the corners of a box, or one cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reticle {
+    Frame(CellRect),
+    Mark(i32, i32),
 }
 
 /// The viewport's retained state. The phosphor is allocated on the first
@@ -102,6 +127,12 @@ pub struct SceneState {
     timing: bool,
     /// Where a left drag in the pane last was.
     pub(crate) drag: Option<(u16, u16)>,
+    /// The press that began the drag turned the view (it was not a click).
+    pub(crate) dragged: bool,
+    /// The entity the camera follows instead of the player.
+    follow: Option<OpRef>,
+    /// The eased scene position the camera looks at while following.
+    look: Option<(f32, f32)>,
 }
 
 impl SceneState {
@@ -128,6 +159,8 @@ impl SceneState {
         self.outlines = OutlineCache::default();
         self.route = Vec::new();
         self.focus = None;
+        self.follow = None;
+        self.look = None;
         self.scene_key = None;
         self.last_stroke = None;
         self.marks = Marks::default();
@@ -192,8 +225,11 @@ impl SceneState {
             tile: self.input.here,
             fps: self.governor.rate(),
             name: &self.input.name,
+            hover: view.pointer.line,
+            control: view.pointer.control,
         };
         draw_text(buf, area, &text, self.marks);
+        self.draw_reticles(buf, area, &view.pointer);
         self.phosphor = Some(phosphor);
         self.depth = Some(depth);
     }
@@ -238,6 +274,7 @@ impl SceneState {
             zoom: self.camera.zoom(),
             dots: (phosphor.dot_width(), phosphor.dot_height()),
             models: &self.models,
+            look: self.look_point(),
         };
         depth.clear();
         let mut beam = Occluding {
@@ -255,23 +292,137 @@ impl SceneState {
         if self.scene_key.replace(key) != Some(key) {
             phosphor.clear();
             self.focus = None;
+            self.look = None;
         }
     }
 
-    /// Ease the followed point towards the player's tile centre.
+    /// Ease the followed point towards the player's tile centre, and the
+    /// camera's look-at towards the entity it follows (or back to the
+    /// player).
     fn ease_focus(&mut self, dt: f32) {
         let Some(here) = self.input.here else {
             return;
         };
-        let (x, z) = input::tile_centre(self.input.base, here.x, here.z);
-        let next = match self.focus {
-            Some((fx, fz)) if (x - fx).hypot(z - fz) <= FOCUS_JUMP_TILES * TILE => {
-                let alpha = 1.0 - (-dt / FOCUS_TAU).exp();
-                (fx + (x - fx) * alpha, fz + (z - fz) * alpha)
+        let own = input::tile_centre(self.input.base, here.x, here.z);
+        self.focus = Some(eased(self.focus, own, dt));
+        let following = self.follow.and_then(|target| self.point_of(target));
+        if following.is_none() {
+            self.follow = None;
+        }
+        self.look = match (following, self.look) {
+            (Some(goal), look) => Some(eased(look.or(self.focus), goal, dt)),
+            (None, Some(look)) => {
+                let back = eased(Some(look), own, dt);
+                ((back.0 - own.0).hypot(back.1 - own.1) > LOOK_SETTLED).then_some(back)
             }
-            _ => (x, z),
+            (None, None) => None,
         };
-        self.focus = Some(next);
+    }
+
+    /// Where `target` stands in the scene, if it is still on the plane.
+    fn point_of(&self, target: OpRef) -> Option<(f32, f32)> {
+        let input = &self.input;
+        let (kind, index) = match target {
+            OpRef::Npc { index, .. } => (input::PawnKind::Npc, index),
+            OpRef::Player { index } => (input::PawnKind::Player, index),
+            OpRef::Loc { x, z, .. } | OpRef::GroundItem { x, z, .. } => {
+                return input
+                    .book
+                    .entry(target)
+                    .filter(|entry| entry.tile.level == input.level)
+                    .map(|_| input::tile_centre(input.base, x, z));
+            }
+        };
+        input
+            .pawns
+            .iter()
+            .find(|pawn| pawn.kind == kind && pawn.index as i32 == index)
+            .map(|pawn| (pawn.x, pawn.z))
+    }
+
+    /// The camera follows `target` (`None`: the player again).
+    pub fn follow(&mut self, target: Option<OpRef>) {
+        self.follow = target;
+    }
+
+    pub fn following(&self) -> Option<OpRef> {
+        self.follow
+    }
+
+    /// The point the camera looks at while it follows another entity.
+    fn look_point(&self) -> Option<Pt> {
+        let (x, z) = self.look?;
+        let ground = Ground::of(
+            &self.input.heights,
+            &self.input.heights_above,
+            &self.input.link_below,
+        );
+        Some(Pt::new(x, ground.height(x, z), z))
+    }
+
+    /// What is under cell `(col, row)` of the scope (relative to its
+    /// corner), nearest-first by kind: entities, then the ground tile.
+    pub fn pick(&self, col: u16, row: u16) -> Vec<Target> {
+        let mut hits: Vec<Target> = self
+            .wire_scratch
+            .picks
+            .entities_at(col, row)
+            .into_iter()
+            .map(Target::Entity)
+            .collect();
+        hits.extend(self.ground_tile(col, row).map(Target::Tile));
+        hits
+    }
+
+    /// The ground tile the ray through the cell reaches.
+    fn ground_tile(&self, col: u16, row: u16) -> Option<WorldTile> {
+        let input = &self.input;
+        if !input.ready {
+            return None;
+        }
+        let ground = Ground::of(&input.heights, &input.heights_above, &input.link_below);
+        let (x, z) = self.wire_scratch.picks.ground_at(col, row, ground)?;
+        Some(WorldTile {
+            x: input.base.0 + (x / TILE).floor() as i32,
+            z: input.base.1 + (z / TILE).floor() as i32,
+            level: input.level,
+        })
+    }
+
+    /// The entities drawn this frame, nearest the player first.
+    pub fn nearest_first(&self) -> Vec<OpRef> {
+        self.wire_scratch
+            .picks
+            .nearest_first(self.focus.unwrap_or_default())
+    }
+
+    /// The mark for `target` on the scope, if it is on screen.
+    pub fn reticle(&self, target: Target) -> Option<Reticle> {
+        match target {
+            Target::Entity(entity) => self.wire_scratch.picks.cells_of(entity).map(Reticle::Frame),
+            Target::Tile(tile) => {
+                let input = &self.input;
+                let ground = Ground::of(&input.heights, &input.heights_above, &input.link_below);
+                let (x, z) = input::tile_centre(input.base, tile.x, tile.z);
+                let at = Pt::new(x, ground.height(x, z), z);
+                let (col, row) = self.wire_scratch.picks.cell_of_point(at)?;
+                Some(Reticle::Mark(col, row))
+            }
+        }
+    }
+
+    /// Draw the selected target's mark, then the hovered one's.
+    fn draw_reticles(&self, buf: &mut Buffer, area: Rect, pointer: &Pointer<'_>) {
+        let ascii = self.glyphs == Glyphs::Ascii;
+        let marks = [
+            (pointer.selected, hud::selected_style()),
+            (pointer.hover, hud::accent()),
+        ];
+        for (target, style) in marks {
+            if let Some(reticle) = target.and_then(|target| self.reticle(target)) {
+                hud::draw_reticle(buf, area, reticle, ascii, style);
+            }
+        }
     }
 
     /// The followed point on the ground.
@@ -293,6 +444,18 @@ impl SceneState {
             self.outlines
                 .sync(world, here, OUTLINE_ZOOM, OUTLINE_CELLS, OUTLINE_CELLS);
         }
+    }
+}
+
+/// `current` moved towards `goal` by the follow ease; a first sample or a
+/// jump past [`FOCUS_JUMP_TILES`] snaps.
+fn eased(current: Option<(f32, f32)>, goal: (f32, f32), dt: f32) -> (f32, f32) {
+    match current {
+        Some((cx, cz)) if (goal.0 - cx).hypot(goal.1 - cz) <= FOCUS_JUMP_TILES * TILE => {
+            let alpha = 1.0 - (-dt / FOCUS_TAU).exp();
+            (cx + (goal.0 - cx) * alpha, cz + (goal.1 - cz) * alpha)
+        }
+        _ => goal,
     }
 }
 

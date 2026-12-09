@@ -52,6 +52,24 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   with its stack count and name, in the full layout once the item models are
   available; the simple layout, a narrow pane and an inventory whose models
   are not loaded keep the text line.
+- The 3D viewport can be pointed at and acted through. The pointer's hover (and
+  `,` / `.`, which step the target nearest the bot first) shows a mark round the
+  NPC, player, ground item, loc or ground tile and names it on the HUD's first
+  row the way the client's menu does (`Talk-to Hans / 6 more options`); the Bot
+  tab shows the target with its tile and distance. The viewport starts in
+  **WATCH** (`○ WATCH`, top right), which sends nothing to the game: a click
+  selects, `Enter` or `m` or a right click opens the minimenu (the target's own
+  actions, Examine, Walk here, WalkTo (routed), Follow with camera, Cancel),
+  and a game action asks once (`Take control and Talk-to Hans?`). `g` switches
+  to **CONTROL** (`● CONTROL`): a click or `Enter` runs the target's first
+  action, a click on the ground is the client's own walk to the nearest
+  reachable tile, `W` arms a routed walk to the target, and `w a s d` step one
+  tile relative to the camera, snapped to the eight compass directions (the
+  Manual walk overlay steps the same way). The mode returns to WATCH when the
+  BOT changes. With a script running, the first action asks once for that run
+  and names what it interrupts; a target that left or changed, or a walk the
+  client refuses, is refused on the message line with its reason. `.` is the
+  pane menu everywhere except the 3D View pane (use `:` there).
 
 ## [0.3.1] — 2026-12-08 — Beta 3
 

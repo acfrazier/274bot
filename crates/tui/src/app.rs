@@ -8,9 +8,12 @@
 
 mod arrange;
 mod chat;
+mod compass;
 mod construct;
 mod draw;
 mod focus;
+mod interact;
+mod interact_menu;
 mod look;
 mod map;
 mod map_catalog;
@@ -23,11 +26,14 @@ mod script_browse;
 mod types;
 mod walk;
 
+pub use compass::wasd_step;
 pub use draw::ServersOverlay;
 pub(crate) use draw::{draw_map_inactive, map_info_lines, render_info};
+pub use interact::{Control, Interaction};
+pub use interact_menu::{ActKind, GameAct, SceneAct, SceneRow};
 pub use look::Look;
 pub use types::{
-    wasd_target, AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal,
-    SettingFeedback, TuiApp, WalkSendMode, WalkSendRow, WalkSendState,
+    AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal, SettingFeedback, TuiApp,
+    WalkSendMode, WalkSendRow, WalkSendState,
 };
 pub(crate) use types::{PendingSettings, ZoneScroll};

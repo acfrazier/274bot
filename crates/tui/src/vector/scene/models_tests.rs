@@ -56,6 +56,7 @@ fn draw(input: &SceneInput, models: &ModelSet, angles: Angles) -> Phosphor {
         zoom: 1.0,
         dots: (phosphor.dot_width(), phosphor.dot_height()),
         models,
+        look: None,
     };
     draw_scene_with(&frame, &mut phosphor, &mut WireScratch::default());
     phosphor

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
 
 use api::snapshot::{ChatLineView, ChatOptionView, WorldTile};
@@ -219,6 +219,12 @@ pub enum AppAction {
     MapWalkGroup,
     /// WASD one-tile walk: a direct one-step move on the focused slot.
     WalkTile(Tile),
+    /// The client's ground click on the focused slot: a scene walk to the
+    /// nearest reachable tile.
+    WalkNearest(Tile),
+    /// Run the 1-based menu slot of an entity on the focused slot; the slot
+    /// resolves it against its own snapshot and says why it refuses.
+    Op(frontend_core::OpRef, u8),
     /// The operator orbited the 3D viewport: write this orbit yaw (0-2047)
     /// and pitch (128-383) to the focused slot's client, whose camera the
     /// viewport follows.
@@ -405,20 +411,6 @@ pub enum CatalogImport {
     Importing(std::path::PathBuf),
 }
 
-/// Adjacent world tile for a WASD step from `here`. +z is north on the
-/// client's axis (the map's north-up camera — see the map pan tests), so
-/// W is +z and S is -z; A is -x (west) and D is +x (east). Level is
-/// carried through unchanged.
-pub fn wasd_target(here: (i32, i32, i32), code: KeyCode) -> Option<(i32, i32, i32)> {
-    match code {
-        KeyCode::Char('w') | KeyCode::Char('W') => Some((here.0, here.1 + 1, here.2)),
-        KeyCode::Char('s') | KeyCode::Char('S') => Some((here.0, here.1 - 1, here.2)),
-        KeyCode::Char('a') | KeyCode::Char('A') => Some((here.0 - 1, here.1, here.2)),
-        KeyCode::Char('d') | KeyCode::Char('D') => Some((here.0 + 1, here.1, here.2)),
-        _ => None,
-    }
-}
-
 /// The chat pane's owned data, copied from the focused snapshot each pump
 /// (the ring is capped at 100 lines, so the copy is small).
 #[derive(Debug, Default)]
@@ -555,6 +547,9 @@ pub struct TuiApp {
     /// bot's snapshot, the client-synced camera and the frame governor. The
     /// phosphor is allocated on the first paint.
     pub scene: crate::vector::scene::SceneState,
+    /// What the pointer names in the viewport, WATCH or CONTROL, and the
+    /// agreed prompts; reset when the BOT changes.
+    pub interact: super::Interaction,
     /// Shared host selection/action model. The TUI owns only this one
     /// application view, never a model per bot.
     pub map_model: frontend_core::walk_map::WalkMap,

@@ -29,6 +29,19 @@ impl GameInputEvent {
         Self::Wire(host_play::WireCmd::Answer(option))
     }
 
+    /// Stage a scene walk the client settles at the nearest reachable tile
+    /// to `(x, z)`: the client's own ground click.
+    pub fn walk_nearest(x: i32, z: i32, level: i32) -> Self {
+        Self::Wire(host_play::WireCmd::WalkNearest { x, z, level })
+    }
+
+    /// Stage the 1-based menu slot `operation` of `target`, resolved on the
+    /// slot's own thread against its current snapshot (a target that left or
+    /// changed is refused there, see [`crate::OperatorSession::take_wire_refusals`]).
+    pub fn op(target: host_play::OpRef, operation: u8) -> Self {
+        Self::Wire(host_play::WireCmd::Op { target, operation })
+    }
+
     /// Stage the client's orbit camera (`yaw` 0-2047, `pitch` 128-383): the
     /// viewport follows the client's camera, so an operator orbit is written
     /// to the client and read back from its snapshot.

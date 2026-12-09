@@ -225,13 +225,15 @@ fn nearest(order: &mut Vec<(f32, usize)>, count: usize) {
     order.truncate(count);
 }
 
-/// A frame's working buffers for placing wireframes: the vertices in the
-/// scene, their projections and the faces' facing.
+/// A frame's working buffers for placing wireframes (the vertices in the
+/// scene, their projections and the faces' facing) and for the pick list.
 #[derive(Default)]
 pub struct WireScratch {
     points: Vec<Pt>,
     projected: Vec<[f32; 2]>,
     front: Vec<u8>,
+    /// The frame's pick shapes, recorded as the scene strokes.
+    pub(super) picks: super::pick::PickList,
 }
 
 impl<B: Beam> Painter<'_, B> {

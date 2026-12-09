@@ -315,4 +315,12 @@ impl<Io> OperatorSession<Io> {
     pub fn has_play(&self) -> bool {
         self.play.is_some()
     }
+    /// The reasons `name`'s slot refused queued target actions and scene
+    /// walks since the last call, oldest first (clears them).
+    pub fn take_wire_refusals(&self, name: &str) -> Vec<String> {
+        self.play
+            .as_ref()
+            .map(|play| play.take_wire_refusals(name))
+            .unwrap_or_default()
+    }
 }

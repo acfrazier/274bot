@@ -1,6 +1,7 @@
 //! The live layers: actors, ground items, projectiles and the armed route.
 
 use api::snapshot::WorldTile;
+use frontend_core::OpRef;
 
 use crate::vector::phosphor::Beam;
 
@@ -20,6 +21,8 @@ const ARMS: f32 = 30.0;
 /// The ring round the local player: radius and sides.
 const RING: f32 = 58.0;
 const RING_SIDES: usize = 16;
+/// Half the width an actor is picked by, per tile of its size.
+const PICK_HALF: f32 = 40.0;
 /// A ground item's diamond radius.
 const ITEM_RADIUS: f32 = 30.0;
 /// A projectile's flight height and the share of its flight its streak spans.
@@ -96,9 +99,13 @@ impl<B: Beam> Painter<'_, B> {
 
     pub(super) fn items(&mut self) {
         let input = self.input;
-        for &(x, z) in &input.items {
+        for (k, &(x, z)) in input.items.iter().enumerate() {
             if self.within(x, z, MESH_RADIUS) {
-                self.diamond(self.on_ground(x, z), ITEM_RADIUS, ITEM);
+                let foot = self.on_ground(x, z);
+                self.diamond(foot, ITEM_RADIUS, ITEM);
+                if let Some(&target) = input.book.items.get(k) {
+                    self.scratch.picks.push_diamond(target, foot, ITEM_RADIUS);
+                }
             }
         }
     }
@@ -126,6 +133,7 @@ impl<B: Beam> Painter<'_, B> {
             if !self.within(pawn.x, pawn.z, MESH_RADIUS) {
                 continue;
             }
+            self.pick_pawn(pawn);
             if let Some(placed) = models.npc(index) {
                 if self.wire(placed, PAWN) {
                     continue;
@@ -146,6 +154,43 @@ impl<B: Beam> Painter<'_, B> {
             painter.pawn(&local, LOCAL);
             painter.ring(painter.on_ground(local.x, local.z));
         });
+    }
+
+    /// Record the box an actor can be pointed at by.
+    fn pick_pawn(&mut self, pawn: &Pawn) {
+        let target = match pawn.kind {
+            PawnKind::Npc => OpRef::Npc {
+                index: pawn.index as i32,
+                type_id: pawn.npc_type.map(|id| id as i32),
+            },
+            PawnKind::Player => OpRef::Player {
+                index: pawn.index as i32,
+            },
+        };
+        let reach = PICK_HALF * f32::from(pawn.size);
+        let foot = self.on_ground(pawn.x, pawn.z);
+        let height = body_height(pawn.kind, pawn.size);
+        self.scratch
+            .picks
+            .push_box(target, foot, (reach, reach), height);
+    }
+
+    /// Record the boxes of the locs that offer a menu action.
+    pub(super) fn pick_locs(&mut self) {
+        let input = self.input;
+        for loc in &input.book.locs {
+            let (cx, cz) = (loc.x + loc.width * 0.5, loc.z + loc.length * 0.5);
+            if !self.within(cx, cz, MESH_RADIUS) {
+                continue;
+            }
+            let foot = self.on_ground(cx, cz);
+            self.scratch.picks.push_box(
+                loc.target,
+                foot,
+                (loc.width * 0.5, loc.length * 0.5),
+                loc.height,
+            );
+        }
     }
 
     /// A stem with a head diamond and a heading tick; players have arms.

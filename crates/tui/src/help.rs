@@ -159,6 +159,26 @@ const VIEW_NAV: &[(&str, &str)] = &[
         "arrows turn the bot's own camera (the one its scripts read), + and - zoom, 0 resets, x shows what walls hide (x-ray); drag and the wheel work too",
     ),
     (
+        ", .",
+        "3D view: step the target nearest-first (the pointer's hover works too); . is not the pane menu here, use :",
+    ),
+    (
+        "Enter m",
+        "3D view: Enter opens the minimenu in WATCH and runs the first action in CONTROL; m always opens it; right click too",
+    ),
+    (
+        "g",
+        "3D view: WATCH (○, sends nothing to the game) or CONTROL (●); back to WATCH when the BOT changes",
+    ),
+    (
+        "left click",
+        "3D view: WATCH selects the target; CONTROL runs its first action, or walks to the ground tile",
+    ),
+    (
+        "w a s d  W",
+        "3D view, CONTROL: step one tile relative to the camera; W arms a routed walk to the target",
+    ),
+    (
         "map keys",
         "while the View pane shows the map: the Map tab's keys (V is the map's cells / radar style)",
     ),
@@ -178,7 +198,7 @@ const LOG_NAV: &[(&str, &str)] = &[
 const MANUAL: &[(&str, &str)] = &[
     (
         "W A S D / arrows",
-        "walk the selected bot one tile (Manual walk only)",
+        "walk the selected bot one tile, relative to the 3D camera (Manual walk only)",
     ),
     ("Esc", "disarm manual walking"),
 ];

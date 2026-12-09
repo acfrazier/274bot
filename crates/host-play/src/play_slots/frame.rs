@@ -99,10 +99,7 @@ pub(super) fn take_slot_frame_input(
         guardian_no_progress_ticks: random_status.no_progress_ticks,
         host_move_owned: false,
         manual_move_intent: input.take_manual_move_intent(),
-        manual_steps: wires
-            .iter()
-            .filter(|cmd| matches!(cmd, WireCmd::Walk { .. }))
-            .count(),
+        manual_steps: wires.iter().filter(|cmd| cmd.is_manual_move()).count(),
     };
     (frame, wires)
 }
@@ -135,3 +132,7 @@ where
     *last = Some(key);
     true
 }
+
+#[cfg(test)]
+#[path = "frame_tests.rs"]
+mod tests;

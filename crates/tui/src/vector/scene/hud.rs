@@ -14,6 +14,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::input::Vitals;
+use super::Reticle;
 use crate::text::{cells, put};
 use crate::vector::phosphor::Phosphor;
 
@@ -52,6 +53,11 @@ pub struct HudText<'a> {
     pub tile: Option<WorldTile>,
     pub fps: u32,
     pub name: &'a str,
+    /// The pointer's target as the client words its first menu row; shown
+    /// in place of the mode line while there is one.
+    pub hover: &'a str,
+    /// `Some(false)` WATCH, `Some(true)` CONTROL; `None` shows neither.
+    pub control: Option<bool>,
 }
 
 /// Draw the rose into `phosphor`: a ring and a needle towards north.
@@ -102,10 +108,48 @@ fn dim() -> Style {
     Style::default().add_modifier(Modifier::DIM)
 }
 
-fn accent() -> Style {
+pub(super) fn accent() -> Style {
     Style::default()
         .fg(Color::Yellow)
         .add_modifier(Modifier::BOLD)
+}
+
+pub(super) fn selected_style() -> Style {
+    Style::default().add_modifier(Modifier::BOLD)
+}
+
+/// Draw `reticle` on the scope in `area`: corners round a box, or one mark,
+/// clipped to the scope.
+pub(super) fn draw_reticle(
+    buf: &mut Buffer,
+    area: Rect,
+    reticle: Reticle,
+    ascii: bool,
+    style: Style,
+) {
+    let mut put_at = |col: i32, row: i32, ch: char| {
+        let (x, y) = (i32::from(area.x) + col, i32::from(area.y) + row);
+        let inside =
+            col >= 0 && row >= 0 && col < i32::from(area.width) && row < i32::from(area.height);
+        if inside {
+            buf[(x as u16, y as u16)].set_char(ch).set_style(style);
+        }
+    };
+    match reticle {
+        Reticle::Mark(col, row) => put_at(col, row, if ascii { 'x' } else { '◇' }),
+        Reticle::Frame(rect) => {
+            let (right, bottom) = (rect.col + rect.cols - 1, rect.row + rect.rows - 1);
+            let corners = if ascii {
+                ['+'; 4]
+            } else {
+                ['┌', '┐', '└', '┘']
+            };
+            put_at(rect.col, rect.row, corners[0]);
+            put_at(right, rect.row, corners[1]);
+            put_at(rect.col, bottom, corners[2]);
+            put_at(right, bottom, corners[3]);
+        }
+    }
 }
 
 /// `value` of `max` as `width` cells of `█` and `░`.
@@ -147,8 +191,39 @@ pub fn draw_text(buf: &mut Buffer, area: Rect, text: &HudText<'_>, marks: Marks)
         return;
     }
     let right = area.x + area.width;
+    let tag = match text.control {
+        Some(true) => "● CONTROL",
+        Some(false) => "○ WATCH",
+        None => "",
+    };
+    let tag_x = right.saturating_sub(cells(tag) as u16 + 1).max(area.x + 1);
     let mut x = area.x + 1;
-    put(buf, &mut x, area.y, right, text.mode, dim());
+    if text.hover.is_empty() {
+        put(
+            buf,
+            &mut x,
+            area.y,
+            tag_x.saturating_sub(1),
+            text.mode,
+            dim(),
+        );
+    } else {
+        put(
+            buf,
+            &mut x,
+            area.y,
+            tag_x.saturating_sub(1),
+            text.hover,
+            Style::default(),
+        );
+    }
+    let mut x = tag_x;
+    let style = if text.control == Some(true) {
+        accent()
+    } else {
+        dim()
+    };
+    put(buf, &mut x, area.y, right, tag, style);
     let bottom = area.y + area.height - 1;
     let line = vitals_line(text, area.width >= BAR_FROM);
     let mut x = area.x + 1;

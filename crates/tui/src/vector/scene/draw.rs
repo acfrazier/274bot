@@ -67,6 +67,9 @@ pub struct SceneFrame<'a> {
     pub dots: (usize, usize),
     /// The cache-model wireframes this frame draws from.
     pub models: &'a ModelSet,
+    /// The point the camera orbits instead of the player, while it follows
+    /// another entity.
+    pub look: Option<Pt>,
 }
 
 impl SceneFrame<'_> {
@@ -87,7 +90,7 @@ impl SceneFrame<'_> {
         } else {
             self.zoom
         };
-        let target = self.focus.up(50.0);
+        let target = self.look.unwrap_or(self.focus).up(50.0);
         let eye = orbit_eye(target, self.angles.yaw, self.angles.pitch, zoom);
         Projector::new(eye, self.angles.yaw, self.angles.pitch, self.aspect())
     }
@@ -125,9 +128,11 @@ impl<'a, B: Beam> Painter<'a, B> {
     ) -> Self {
         let input = frame.input;
         let (width, height) = frame.dots;
+        let proj = frame.projector();
+        scratch.picks.begin(proj, frame.dots);
         Self {
             beam,
-            proj: frame.projector(),
+            proj,
             ground: Ground::of(&input.heights, &input.heights_above, &input.link_below),
             input,
             focus: frame.focus,
@@ -218,6 +223,7 @@ pub fn draw_scene_with(frame: &SceneFrame<'_>, beam: &mut impl Beam, scratch: &m
     painter.route(frame.route);
     painter.shots();
     painter.pawns(frame);
+    painter.pick_locs();
     painter.items();
     painter.walls();
     painter.hulls();

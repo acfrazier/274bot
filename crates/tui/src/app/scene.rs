@@ -87,6 +87,7 @@ impl TuiApp {
 
     /// `0`: the client's initial camera and the default zoom.
     pub(crate) fn reset_view(&mut self) -> AppAction {
+        self.scene.follow(None);
         if !self.scene.input.ready {
             return AppAction::None;
         }
@@ -101,6 +102,7 @@ impl TuiApp {
     /// the button down orbits (`on_scene_drag`).
     pub(crate) fn begin_scene_drag(&mut self, col: u16, row: u16) {
         let over = crate::layout::contains(self.scene.area, col, row);
+        self.scene.dragged = false;
         if over && self.view_shows_scene() && !self.key_scope_is_popup() {
             self.scene.drag = Some((col, row));
         }
@@ -119,12 +121,15 @@ impl TuiApp {
         if dx == 0 && dy == 0 {
             return AppAction::None;
         }
+        self.scene.dragged = true;
         self.orbit_view(-dx * DRAG_YAW, dy * DRAG_PITCH)
     }
 
-    /// The button went up.
-    pub(crate) fn end_scene_drag(&mut self) {
-        self.scene.drag = None;
+    /// The button went up. `true` when the press began in the viewport and
+    /// did not turn the view: it was a click.
+    pub(crate) fn end_scene_drag(&mut self) -> bool {
+        let pressed = self.scene.drag.take().is_some();
+        pressed && !std::mem::take(&mut self.scene.dragged)
     }
 
     /// The wheel over the viewport zooms it.

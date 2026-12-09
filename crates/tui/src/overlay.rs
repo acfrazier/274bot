@@ -133,6 +133,15 @@ pub enum ConfirmKind {
     },
     /// Enable the experimental Luau runtime or disable it.
     Luau(frontend_core::luau_prefs::LuauPrompt),
+    /// A game action asked for in WATCH, or the first one while a script
+    /// runs. Confirm takes control and runs it.
+    TakeControl {
+        act: crate::app::GameAct,
+        /// The bot was only watched.
+        watch: bool,
+        /// What acting interrupts, when a script runs.
+        script: Option<String>,
+    },
     /// A settings write saved successfully but its running script needs a restart.
     RestartSettings {
         op: frontend_core::OperationId,
@@ -159,6 +168,8 @@ pub enum ContextItem {
     /// Select the bot and show one of its tabs.
     Open(String, Screen),
     Run(Command),
+    /// A minimenu row of the 3D viewport.
+    Scene(crate::app::SceneRow),
 }
 
 impl ContextItem {
@@ -170,6 +181,7 @@ impl ContextItem {
             }
             ContextItem::Mark(name) => format!("Select row {name} (group)"),
             ContextItem::Open(name, screen) => format!("{} of {name}", screen.label()),
+            ContextItem::Scene(row) => row.label.clone(),
             ContextItem::Run(command) => {
                 let mut label = command.label(app).to_string();
                 if let Err(reason) = command.availability(app) {
@@ -231,10 +243,12 @@ impl Confirm {
                 frontend_core::luau_prefs::WARNING_TITLE
             }
             ConfirmKind::RestartSettings { .. } => "Restart script settings",
+            ConfirmKind::TakeControl { watch: true, .. } => "Take control",
+            ConfirmKind::TakeControl { .. } => "Interrupt the script",
         }
     }
 
-    fn lines(&self, app: &TuiApp) -> Vec<String> {
+    pub(crate) fn lines(&self, app: &TuiApp) -> Vec<String> {
         let mut lines = self.body_lines(app);
         if let Some(note) = self.note {
             lines.push(note.into());
@@ -264,6 +278,15 @@ impl Confirm {
                         counts.loaded, counts.ready
                     ),
                 ]
+            }
+            ConfirmKind::TakeControl { act, watch, script } => {
+                let mut lines = vec![if *watch {
+                    format!("Take control and {}?", act.label)
+                } else {
+                    format!("{}?", act.label)
+                }];
+                lines.extend(script.clone());
+                lines
             }
             ConfirmKind::RestartSettings { summary, .. } => vec![
                 summary.clone(),
@@ -331,6 +354,8 @@ impl Confirm {
             ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable) => "[Enable y]",
             ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::Disable) => "[Continue y]",
             ConfirmKind::RestartSettings { .. } => "[Restart y]",
+            ConfirmKind::TakeControl { watch: true, .. } => "[Take control y]",
+            ConfirmKind::TakeControl { .. } => "[Continue y]",
         }
     }
 
