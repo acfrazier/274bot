@@ -205,6 +205,11 @@ pub trait Driver {
     fn set_orbit_camera_yaw(&mut self, _yaw: i32) -> bool {
         false
     }
+    /// Host-side orbit pitch write (`Client::orbit_camera_pitch`, clamped to
+    /// the client's 128-383); no opcode. Default no-op for recording stubs.
+    fn set_orbit_camera_pitch(&mut self, _pitch: i32) -> bool {
+        false
+    }
     /// Local amount prompt (`Client.dialog_input_open`). Stubs have none.
     fn count_dialog_open(&self) -> bool {
         false
@@ -444,6 +449,12 @@ impl Driver for Client {
     fn set_orbit_camera_yaw(&mut self, yaw: i32) -> bool {
         self.orbit_camera_yaw = yaw;
         self.orbit_camera_yaw_velocity = 0;
+        true
+    }
+
+    fn set_orbit_camera_pitch(&mut self, pitch: i32) -> bool {
+        self.orbit_camera_pitch = pitch.clamp(128, 383);
+        self.orbit_camera_pitch_velocity = 0;
         true
     }
 

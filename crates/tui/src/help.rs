@@ -155,6 +155,10 @@ const CHAT_NAV: &[(&str, &str)] = &[
 const VIEW_NAV: &[(&str, &str)] = &[
     ("Esc", "leave a zoomed pane; a peeked Inspector closes"),
     (
+        "3D view",
+        "arrows turn the bot's own camera (the one its scripts read), + and - zoom, 0 resets; drag and the wheel work too",
+    ),
+    (
         "map keys",
         "while the View pane shows the map: the Map tab's keys (V is the map's cells / radar style)",
     ),

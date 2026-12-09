@@ -7,7 +7,10 @@ use ratatui::Frame;
 
 use crate::app::TuiApp;
 use crate::layout::Pane;
+use crate::theme::Depth;
 use crate::vector::radar::{view_centre, RadarView};
+use crate::vector::ramp::Ramp;
+use crate::vector::scene::SceneView;
 
 use crate::app::{draw_map_inactive, map_info_lines, render_info};
 
@@ -15,18 +18,42 @@ use super::{dim, mark_focus, CONFIG_BUTTONS, MAP_BUTTONS};
 
 impl TuiApp {
     /// The View pane: the walk map while the Map tab is shown and the mode
-    /// is Map; otherwise a quiet placeholder that projects nothing.
+    /// is Map; the live 3D viewport in mode 3D; otherwise a quiet
+    /// placeholder that projects nothing.
     pub(super) fn draw_view(&mut self, frame: &mut Frame<'_>, area: Rect) {
         if self.map_split() {
             self.draw_map_view(frame, area);
         } else if self.view_hosts_map() {
             self.draw_map(frame, area);
+        } else if self.view_shows_scene() {
+            self.draw_scene_view(frame, area);
         } else {
             self.draw_view_placeholder(frame, area);
         }
         if self.key_focus == Pane::View {
             mark_focus(frame.buffer_mut(), area);
         }
+    }
+
+    /// The 3D viewport: the scene while the bot's scene is ready, else one
+    /// line saying what it waits for. A pane that waits still asks the core
+    /// for the scene.
+    fn draw_scene_view(&mut self, frame: &mut Frame<'_>, area: Rect) {
+        let block = Block::default().borders(Borders::ALL).title(" VIEW · 3D ");
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        if let Some(waiting) = self.scene_waiting(inner) {
+            Paragraph::new(Line::styled(waiting, dim()))
+                .wrap(Wrap { trim: true })
+                .render(inner, frame.buffer_mut());
+            return;
+        }
+        let view = SceneView {
+            world: self.world.as_deref(),
+            route: self.route.as_deref(),
+            ramp: Ramp::for_theme(self.look.theme, Depth::detect()),
+        };
+        self.scene.paint(frame.buffer_mut(), inner, view);
     }
 
     fn draw_view_placeholder(&self, frame: &mut Frame<'_>, area: Rect) {
@@ -43,7 +70,7 @@ impl TuiApp {
             Line::from(selected),
             Line::from("Nothing is drawn here and nothing is requested of the bots."),
             Line::styled(
-                "v switches the View mode (Off, Map); F6 opens the map.",
+                "v switches the View mode (3D, Map, Off); F6 opens the map.",
                 dim(),
             ),
         ];

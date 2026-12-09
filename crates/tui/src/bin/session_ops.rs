@@ -163,24 +163,41 @@ impl TuiSession {
         }
     }
 
+    /// Stage `event` for `name`'s slot and submit it; the failure, if any.
+    fn send_wire(&mut self, name: &str, event: frontend_core::GameInputEvent) -> Option<String> {
+        self.map_desk.begin_game_input_frame();
+        if !self.map_desk.stage_game_input(event) {
+            return Some("game input frame is full".into());
+        }
+        match self.submit(OperatorCommand::GameInput, Targets::Profile(name)) {
+            Err(error) => Some(error),
+            Ok(submitted) => self
+                .core
+                .command_failure(submitted.request())
+                .map(|error| error.to_string()),
+        }
+    }
+
     pub(super) fn submit_wire(
         &mut self,
         app: &mut TuiApp,
         name: &str,
         event: frontend_core::GameInputEvent,
     ) {
-        self.map_desk.begin_game_input_frame();
-        if !self.map_desk.stage_game_input(event) {
-            app.error = Some("game input frame is full".into());
+        app.error = self.send_wire(name, event);
+    }
+
+    /// The operator orbited the viewport: write the camera to the focused
+    /// client. A refusal shows on the message line; a success leaves
+    /// whatever message is up.
+    pub(super) fn orbit_camera(&mut self, app: &mut TuiApp, yaw: i32, pitch: i32) {
+        let Some(name) = app.focused_name() else {
             return;
-        }
-        app.error = match self.submit(OperatorCommand::GameInput, Targets::Profile(name)) {
-            Err(error) => Some(error),
-            Ok(submitted) => self
-                .core
-                .command_failure(submitted.request())
-                .map(|error| error.to_string()),
         };
+        let event = frontend_core::GameInputEvent::camera(yaw, pitch);
+        if let Some(error) = self.send_wire(&name, event) {
+            app.error = Some(error);
+        }
     }
 
     /// Chat modal advance: queue `continue_dialog` / `answer_choice` on

@@ -22,6 +22,7 @@ use super::phosphor::{
     braille_bit, braille_char, phosphor_rgb, tone_map, Phosphor, BLOOM_BG_CAP, BLOOM_BG_FLOOR,
     BLOOM_GAIN,
 };
+use super::ramp::Ramp;
 
 /// Intensity below which a dot never lights (the dim end of a decaying
 /// trail; about tone 0.08).
@@ -71,14 +72,14 @@ impl Palette {
         *DETECTED
     }
 
-    fn background(self) -> Color {
+    pub(super) fn background(self) -> Color {
         match self {
             Palette::TrueColor => SCOPE_BLACK,
             Palette::Ansi256 => Color::Indexed(16),
         }
     }
 
-    fn foreground(self, tone: f32) -> Color {
+    pub(super) fn foreground(self, tone: f32) -> Color {
         let (r, g, b) = phosphor_rgb(tone);
         match self {
             Palette::TrueColor => Color::Rgb(r, g, b),
@@ -103,6 +104,7 @@ fn chan_dist(a: u8, b: u8) -> i32 {
 pub struct VectorWidget<'a> {
     phosphor: &'a Phosphor,
     palette: Palette,
+    ramp: Ramp,
 }
 
 impl<'a> VectorWidget<'a> {
@@ -110,6 +112,7 @@ impl<'a> VectorWidget<'a> {
         Self {
             phosphor,
             palette: Palette::detect(),
+            ramp: Ramp::default(),
         }
     }
 
@@ -117,15 +120,23 @@ impl<'a> VectorWidget<'a> {
         self.palette = palette;
         self
     }
+
+    /// Colour the cells with `ramp` instead of the green phosphor.
+    pub fn ramp(mut self, ramp: Ramp) -> Self {
+        self.ramp = ramp;
+        self
+    }
 }
 
 impl Widget for VectorWidget<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let bg = self.palette.background();
+        let bg = self.ramp.background(self.palette);
         for y in area.top()..area.bottom() {
             for x in area.left()..area.right() {
                 buf[(x, y)].reset();
-                buf[(x, y)].set_bg(bg);
+                if let Some(bg) = bg {
+                    buf[(x, y)].set_bg(bg);
+                }
             }
         }
         let p = self.phosphor;
@@ -150,7 +161,7 @@ impl Widget for VectorWidget<'_> {
                 let cell = &mut buf[(area.x + cx as u16, area.y + cy as u16)];
                 if bits != 0 {
                     cell.set_char(braille_char(bits));
-                    cell.set_fg(self.palette.foreground(lit_tone));
+                    self.ramp.paint(cell, self.palette, lit_tone);
                 }
                 if bloom_t >= BLOOM_BG_FLOOR {
                     let (r, g, b) = phosphor_rgb(bloom_t);

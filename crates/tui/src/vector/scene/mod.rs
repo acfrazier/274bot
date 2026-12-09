@@ -1,0 +1,269 @@
+//! The live 3D vector viewport, stage 1: the focused bot's scene, projected
+//! by the TUI itself from the snapshot the core already publishes and drawn
+//! as phosphor braille. No renderer, no raster, no GPU.
+//!
+//! The camera is the client's (see [`camera`]); the frame rate is governed
+//! (see [`governor`]); the projection scene is demanded from the core only
+//! while the pane is on screen (the core's scene demand gate). Depth-only
+//! hidden-line removal, wireframes from the cache models and the multi-plane
+//! static export are stage 2.
+
+use std::time::{Duration, Instant};
+
+use api::snapshot::{GameSnapshot, WorldTile};
+use nav_planner::router::Route;
+use nav_planner::world::NavWorld;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::widgets::Widget;
+
+use super::phosphor::{Phosphor, TAU_MIN};
+use super::radar::{fill_remaining_route, OutlineCache};
+use super::ramp::Ramp;
+use super::widget::VectorWidget;
+
+mod actors;
+pub mod camera;
+mod draw;
+pub mod governor;
+mod ground;
+mod hud;
+pub mod input;
+mod layers;
+mod locs;
+mod project;
+
+pub use camera::{Angles, CameraSync};
+pub use draw::{draw_scene, SceneFrame};
+pub use governor::FrameGovernor;
+pub use ground::Ground;
+pub use hud::{draw_rose, draw_text, HudText, Marks};
+pub use input::SceneInput;
+pub use project::{Pt, TILE};
+
+/// The scene's phosphor persistence: short, so only what moves leaves a
+/// trail. While the camera turns it is the engine's minimum.
+pub const SCENE_TAU: f32 = 0.05;
+/// The collision outlines are extracted at one tile to a cell, over a
+/// square of this many cells.
+const OUTLINE_ZOOM: usize = 3;
+const OUTLINE_CELLS: u16 = 72;
+/// Time constant of the follow ease, in seconds, and the distance (tiles)
+/// past which the view jumps instead (a teleport).
+const FOCUS_TAU: f32 = 0.2;
+const FOCUS_JUMP_TILES: f32 = 4.0;
+/// How far above its feet the name tag is anchored.
+const TAG_HEIGHT: f32 = 230.0;
+
+/// What a paint needs of the app besides the snapshot copy.
+pub struct SceneView<'a> {
+    /// The nav world whose collision the outlines come from.
+    pub world: Option<&'a NavWorld>,
+    pub route: Option<&'a Route>,
+    pub ramp: Ramp,
+}
+
+/// The viewport's retained state. The phosphor is allocated on the first
+/// paint.
+#[derive(Default)]
+pub struct SceneState {
+    pub input: SceneInput,
+    pub camera: CameraSync,
+    pub governor: FrameGovernor,
+    phosphor: Option<Phosphor>,
+    outlines: OutlineCache,
+    route: Vec<WorldTile>,
+    /// The eased scene position the camera and the local pawn follow.
+    focus: Option<(f32, f32)>,
+    /// The plane and scene base of the last stroke; a change clears.
+    scene_key: Option<(i32, (i32, i32))>,
+    last_angles: Angles,
+    last_stroke: Option<Instant>,
+    marks: Marks,
+    /// The pane the last draw gave the viewport; empty while it is hidden.
+    pub(crate) area: Rect,
+    /// A fresh frame was painted and not yet timed.
+    timing: bool,
+    /// Where a left drag in the pane last was.
+    pub(crate) drag: Option<(u16, u16)>,
+}
+
+impl SceneState {
+    /// Take the snapshot's scene and the client's camera.
+    pub fn absorb(&mut self, snapshot: &GameSnapshot, now: Instant) {
+        self.input.copy_from(snapshot);
+        if self.input.ready {
+            self.camera.observe(self.input.camera, now);
+        }
+    }
+
+    /// Drop the scene and every buffer (the viewport is hidden or no bot is
+    /// shown); a hidden viewport holds nothing. The camera's zoom and the
+    /// governor's rate stay.
+    pub fn release(&mut self) {
+        if self.phosphor.is_none() && !self.input.ready {
+            return;
+        }
+        self.input.release();
+        self.phosphor = None;
+        self.outlines = OutlineCache::default();
+        self.route = Vec::new();
+        self.focus = None;
+        self.scene_key = None;
+        self.last_stroke = None;
+        self.marks = Marks::default();
+    }
+
+    /// Whether the scope's buffers exist (the first visible paint made
+    /// them; a hidden viewport holds none).
+    pub fn allocated(&self) -> bool {
+        self.phosphor.is_some()
+    }
+
+    /// Time one fresh frame's draw and flush for the governor.
+    pub fn frame_done(&mut self, cost: Duration) {
+        if std::mem::take(&mut self.timing) {
+            self.governor.record(cost);
+        }
+    }
+
+    /// The viewport's mode line.
+    pub fn mode_label(&self) -> String {
+        let camera = if self.camera.follows() {
+            "follow"
+        } else {
+            "orbit"
+        };
+        format!("3D · {camera} · zoom {:.1}×", self.camera.zoom())
+    }
+
+    /// Paint the scene into `area`: a fresh frame when the governor says
+    /// one is due, the last frame again otherwise; then the text.
+    pub fn paint(&mut self, buf: &mut Buffer, area: Rect, view: SceneView<'_>) {
+        let mut phosphor = self.phosphor.take().unwrap_or_else(scene_phosphor);
+        phosphor.resize(area.width, area.height);
+        let now = Instant::now();
+        if self.governor.due(now) {
+            self.stroke(&mut phosphor, &view, now);
+            self.governor.painted(now);
+            self.timing = true;
+        }
+        VectorWidget::new(&phosphor)
+            .ramp(view.ramp)
+            .render(area, buf);
+        let text = HudText {
+            mode: &self.mode_label(),
+            vitals: self.input.vitals,
+            tile: self.input.here,
+            fps: self.governor.rate(),
+            name: &self.input.name,
+        };
+        draw_text(buf, area, &text, self.marks);
+        self.phosphor = Some(phosphor);
+    }
+
+    /// One fresh frame into `phosphor`.
+    fn stroke(&mut self, phosphor: &mut Phosphor, view: &SceneView<'_>, now: Instant) {
+        let dt = self.last_stroke.replace(now).map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32()
+        });
+        self.clear_on_new_scene(phosphor);
+        let angles = self.camera.angles();
+        let turning = angles != std::mem::replace(&mut self.last_angles, angles);
+        phosphor.tau = if turning || !self.camera.follows() {
+            TAU_MIN
+        } else {
+            SCENE_TAU
+        };
+        phosphor.decay(dt);
+        self.ease_focus(dt);
+        self.sync_overlays(view);
+        let focus = self.focus_point();
+        let frame = SceneFrame {
+            input: &self.input,
+            outlines: if view.world.is_some() {
+                self.outlines.segments()
+            } else {
+                &[]
+            },
+            route: &self.route,
+            focus,
+            angles,
+            zoom: self.camera.zoom(),
+            dots: (phosphor.dot_width(), phosphor.dot_height()),
+        };
+        draw_scene(&frame, phosphor);
+        self.marks = marks(&frame, phosphor);
+    }
+
+    /// A new plane or scene base clears the old strokes and snaps the view.
+    fn clear_on_new_scene(&mut self, phosphor: &mut Phosphor) {
+        let key = (self.input.level, self.input.base);
+        if self.scene_key.replace(key) != Some(key) {
+            phosphor.clear();
+            self.focus = None;
+        }
+    }
+
+    /// Ease the followed point towards the player's tile centre.
+    fn ease_focus(&mut self, dt: f32) {
+        let Some(here) = self.input.here else {
+            return;
+        };
+        let (x, z) = input::tile_centre(self.input.base, here.x, here.z);
+        let next = match self.focus {
+            Some((fx, fz)) if (x - fx).hypot(z - fz) <= FOCUS_JUMP_TILES * TILE => {
+                let alpha = 1.0 - (-dt / FOCUS_TAU).exp();
+                (fx + (x - fx) * alpha, fz + (z - fz) * alpha)
+            }
+            _ => (x, z),
+        };
+        self.focus = Some(next);
+    }
+
+    /// The followed point on the ground.
+    fn focus_point(&self) -> Pt {
+        let input = &self.input;
+        let ground = Ground::of(&input.heights, &input.heights_above, &input.link_below);
+        let (x, z) = self.focus.unwrap_or_default();
+        Pt::new(x, ground.height(x, z), z)
+    }
+
+    /// The outlines and the remaining route round the player.
+    fn sync_overlays(&mut self, view: &SceneView<'_>) {
+        let here = self.input.here;
+        self.route.clear();
+        if let Some(route) = view.route {
+            fill_remaining_route(&mut self.route, route, here);
+        }
+        if let (Some(world), Some(here)) = (view.world, here) {
+            self.outlines
+                .sync(world, here, OUTLINE_ZOOM, OUTLINE_CELLS, OUTLINE_CELLS);
+        }
+    }
+}
+
+fn scene_phosphor() -> Phosphor {
+    let mut phosphor = Phosphor::new();
+    phosphor.tau = SCENE_TAU;
+    phosphor
+}
+
+/// The compass rose's cells and where the player's name tag goes.
+fn marks(frame: &SceneFrame<'_>, phosphor: &mut Phosphor) -> Marks {
+    let projector = frame.projector();
+    let north = draw_rose(phosphor, projector.compass(0.0, 1.0));
+    let tag = projector.project(frame.focus.up(TAG_HEIGHT)).map(|ndc| {
+        let (x, y) = phosphor.ndc_to_dot(ndc.x, ndc.y);
+        ((x / 2.0).floor() as i32, (y / 4.0).floor() as i32)
+    });
+    let size = (phosphor.cols(), phosphor.rows());
+    let name =
+        tag.and_then(|(col, row)| hud::name_cell(col, row, frame.input.name.chars().count(), size));
+    Marks { north, name }
+}
+
+#[cfg(test)]
+pub(crate) mod fixture;
+#[cfg(test)]
+mod tests;

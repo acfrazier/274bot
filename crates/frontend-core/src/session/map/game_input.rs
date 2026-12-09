@@ -28,6 +28,13 @@ impl GameInputEvent {
     pub fn answer(option: i32) -> Self {
         Self::Wire(host_play::WireCmd::Answer(option))
     }
+
+    /// Stage the client's orbit camera (`yaw` 0-2047, `pitch` 128-383): the
+    /// viewport follows the client's camera, so an operator orbit is written
+    /// to the client and read back from its snapshot.
+    pub fn camera(yaw: i32, pitch: i32) -> Self {
+        Self::Wire(host_play::WireCmd::Camera { yaw, pitch })
+    }
 }
 
 const GAME_INPUT_CAPACITY: usize = 512;

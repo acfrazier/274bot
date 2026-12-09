@@ -1,0 +1,126 @@
+//! The View pane's 3D viewport: when it shows, what it asks of the core,
+//! drawing it, and the operator's camera input.
+//!
+//! The viewport asks the core for the selected bot's projection scene only
+//! while it is on screen ([`TuiApp::scene_demand`]); in the simple layout,
+//! with View set to Map or Off, with no bot selected, or in a pane too small
+//! to draw it, nothing is asked and nothing is allocated.
+
+use std::time::Instant;
+
+use ratatui::layout::Rect;
+
+use crate::arrange::ViewMode;
+
+use super::types::{AppAction, TuiApp};
+
+/// The smallest scope the viewport draws in, in cells.
+pub const MIN_COLS: u16 = 24;
+pub const MIN_ROWS: u16 = 8;
+/// Camera angle units a drag of one cell turns the view by.
+const DRAG_YAW: i32 = 16;
+const DRAG_PITCH: i32 = 8;
+
+impl TuiApp {
+    /// Whether the View pane is the 3D viewport: the full layout, mode 3D.
+    pub(crate) fn view_shows_scene(&self) -> bool {
+        !self.look.simple_mode && self.arrange.view_mode == ViewMode::ThreeD
+    }
+
+    /// Whether the viewport is on screen for a selected bot: it then wants
+    /// that bot's projection scene, and nobody else's.
+    pub fn scene_wanted(&self) -> bool {
+        self.view_shows_scene() && !self.scene.area.is_empty() && self.has_focus()
+    }
+
+    /// The bot whose projection scene the core should build, if any.
+    pub fn scene_demand(&self) -> Option<String> {
+        self.scene_wanted().then(|| self.focused_name()).flatten()
+    }
+
+    /// Whether a scene is drawn (the loop then polls at the governor's
+    /// rate).
+    pub fn scene_visible(&self) -> bool {
+        self.scene_wanted() && self.scene.input.ready
+    }
+
+    /// Why the viewport has nothing to draw in `inner`, if it does not. A
+    /// pane that waits on the scene still asks for it.
+    pub(crate) fn scene_waiting(&mut self, inner: Rect) -> Option<String> {
+        if !self.has_focus() {
+            return Some("No BOT selected: F2, then Enter on a row.".to_owned());
+        }
+        if inner.width < MIN_COLS || inner.height < MIN_ROWS {
+            return Some(format!(
+                "Pane too small for 3D (needs {MIN_COLS}x{MIN_ROWS}); F3 zooms it, v switches the mode."
+            ));
+        }
+        self.scene.area = inner;
+        (!self.scene.input.ready)
+            .then(|| "Waiting for the scene: the BOT must be in game.".to_owned())
+    }
+
+    /// The operator turned the camera by `yaw` and `pitch` client units:
+    /// the new angles go to the client and show at once.
+    pub(crate) fn orbit_view(&mut self, yaw: i32, pitch: i32) -> AppAction {
+        if !self.scene.input.ready {
+            return AppAction::None;
+        }
+        let target = self.scene.camera.orbit(yaw, pitch, Instant::now());
+        AppAction::Camera {
+            yaw: target.yaw,
+            pitch: target.pitch,
+        }
+    }
+
+    /// `0`: the client's initial camera and the default zoom.
+    pub(crate) fn reset_view(&mut self) -> AppAction {
+        if !self.scene.input.ready {
+            return AppAction::None;
+        }
+        let home = self.scene.camera.reset(Instant::now());
+        AppAction::Camera {
+            yaw: home.yaw,
+            pitch: home.pitch,
+        }
+    }
+
+    /// A left press in the viewport starts a drag; moving the pointer with
+    /// the button down orbits (`on_scene_drag`).
+    pub(crate) fn begin_scene_drag(&mut self, col: u16, row: u16) {
+        let over = crate::layout::contains(self.scene.area, col, row);
+        if over && self.view_shows_scene() && !self.key_scope_is_popup() {
+            self.scene.drag = Some((col, row));
+        }
+    }
+
+    /// The pointer moved to `(col, row)` with the left button down.
+    pub(crate) fn on_scene_drag(&mut self, col: u16, row: u16) -> AppAction {
+        let Some((last_col, last_row)) = self.scene.drag else {
+            return AppAction::None;
+        };
+        self.scene.drag = Some((col, row));
+        let (dx, dy) = (
+            i32::from(col) - i32::from(last_col),
+            i32::from(row) - i32::from(last_row),
+        );
+        if dx == 0 && dy == 0 {
+            return AppAction::None;
+        }
+        self.orbit_view(-dx * DRAG_YAW, dy * DRAG_PITCH)
+    }
+
+    /// The button went up.
+    pub(crate) fn end_scene_drag(&mut self) {
+        self.scene.drag = None;
+    }
+
+    /// The wheel over the viewport zooms it.
+    pub(crate) fn scene_wheel(&mut self, col: u16, row: u16, delta: isize) -> bool {
+        if !self.view_shows_scene() || !crate::layout::contains(self.scene.area, col, row) {
+            return false;
+        }
+        self.scene.camera.zoom_by(-delta.signum() as i32);
+        true
+    }
+}

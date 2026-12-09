@@ -24,6 +24,8 @@ mod header;
 mod layout_tests;
 mod panes;
 #[cfg(test)]
+mod scene_tests;
+#[cfg(test)]
 mod tests;
 mod view;
 
@@ -130,6 +132,7 @@ impl TuiApp {
         let full = frame.area();
         self.radar.scope = Rect::default();
         self.minimap_radar.scope = Rect::default();
+        self.scene.area = Rect::default();
         let banner_h = self.capacity_banner_height(full.width, full.height);
         let area = Rect::new(
             full.x,

@@ -348,6 +348,8 @@ impl TuiSession {
     }
 
     fn pump_focused_slot(&mut self, app: &mut TuiApp, focused: Option<&str>) {
+        self.core
+            .set_scene_demand(focused.filter(|_| app.scene_wanted()));
         let Some(name) = focused else {
             clear_unfocused(app);
             return;
@@ -374,6 +376,11 @@ impl TuiSession {
         app.stats_rows = stat_rows(s);
         let here = app.here;
         app.locs_near = near_locations(s, here);
+        if app.scene_wanted() {
+            app.scene.absorb(s, Instant::now());
+        } else {
+            app.scene.release();
+        }
         if app.map_radar_visible() {
             app.radar.copy_actors(
                 s.npcs(),
@@ -518,6 +525,7 @@ fn clear_slot_projection(app: &mut TuiApp, show_game_chat: bool) {
     app.map_observed.clear();
     app.radar.clear_actors();
     app.minimap_radar.clear_actors();
+    app.scene.release();
 }
 
 fn clear_unfocused(app: &mut TuiApp) {
@@ -527,4 +535,5 @@ fn clear_unfocused(app: &mut TuiApp) {
     }
     app.radar.clear_actors();
     app.minimap_radar.clear_actors();
+    app.scene.release();
 }

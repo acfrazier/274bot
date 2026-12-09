@@ -101,6 +101,17 @@ const VIEW: &[Item] = &[
     pair(".", "more", Some(Command::PaneMenu)),
 ];
 
+const VIEW_3D: &[Item] = &[
+    pair("←↑↓→", "orbit", None),
+    pair("+/-", "zoom", None),
+    pair("0", "reset", None),
+    pair("v", "view mode", Some(Command::CycleView)),
+    pair("M", "minimap", Some(Command::ToggleMinimap)),
+    pair("F3", "zoom pane", None),
+    pair("[ ]", "side panes", None),
+    pair(".", "more", Some(Command::PaneMenu)),
+];
+
 const VIEW_MAP: &[Item] = &[
     pair("←↑↓→", "pan", None),
     pair("+/-", "zoom", None),
@@ -189,6 +200,7 @@ pub fn pane_items(app: &TuiApp) -> Option<Vec<Item>> {
         Pane::Drawer => LOG,
         Pane::View if app.map_search_open => return None,
         Pane::View if app.view_hosts_map() => VIEW_MAP,
+        Pane::View if app.view_shows_scene() => VIEW_3D,
         Pane::View => VIEW,
         Pane::Detail => detail_items(app)?,
     };

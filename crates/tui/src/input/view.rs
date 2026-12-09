@@ -3,15 +3,20 @@ use crossterm::event::{KeyCode, KeyEvent};
 use crate::app::{AppAction, TuiApp};
 use crate::commands::{INSPECTOR_KEYS, MAP_KEYS, VIEW_KEYS};
 use crate::layout::Pane;
+use crate::vector::scene::camera::{PITCH_STEP, YAW_STEP};
 
-use super::table_command;
+use super::{is_text, table_command};
 
 impl TuiApp {
-    /// The View pane's keys: its mode and the minimap; while it hosts the
-    /// map, the map's own keys too (`V` is the map's cells/radar style).
+    /// The View pane's keys: its mode and the minimap; in 3D the camera's
+    /// (arrows orbit, `+` `-` zoom, `0` resets); while it hosts the map, the
+    /// map's own keys too (`V` is the map's cells/radar style).
     pub(crate) fn view_key(&mut self, key: KeyEvent) -> AppAction {
         if let Some(command) = table_command(VIEW_KEYS, &key) {
             return self.run_command(command);
+        }
+        if self.view_shows_scene() {
+            return self.scene_key(&key);
         }
         if !self.view_hosts_map() {
             return AppAction::None;
@@ -20,6 +25,29 @@ impl TuiApp {
             return self.run_command(command);
         }
         self.map_pane_key(key)
+    }
+
+    /// The 3D viewport's camera keys. An arrow orbits the client's camera;
+    /// the zoom is the viewport's own.
+    fn scene_key(&mut self, key: &KeyEvent) -> AppAction {
+        if !is_text(key) {
+            return AppAction::None;
+        }
+        match key.code {
+            KeyCode::Left => self.orbit_view(-YAW_STEP, 0),
+            KeyCode::Right => self.orbit_view(YAW_STEP, 0),
+            KeyCode::Up => self.orbit_view(0, PITCH_STEP),
+            KeyCode::Down => self.orbit_view(0, -PITCH_STEP),
+            KeyCode::Char('0') => self.reset_view(),
+            KeyCode::Char('+' | '=') => self.zoom_view(1),
+            KeyCode::Char('-' | '_') => self.zoom_view(-1),
+            _ => AppAction::None,
+        }
+    }
+
+    fn zoom_view(&mut self, steps: i32) -> AppAction {
+        self.scene.camera.zoom_by(steps);
+        AppAction::None
     }
 
     /// The keys every Inspector tab shares.

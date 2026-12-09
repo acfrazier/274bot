@@ -12,7 +12,16 @@ impl TuiApp {
     /// One mouse event from the terminal.
     pub fn on_mouse(&mut self, event: MouseEvent) -> AppAction {
         match event.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.on_click(event.column, event.row),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let action = self.on_click(event.column, event.row);
+                self.begin_scene_drag(event.column, event.row);
+                action
+            }
+            MouseEventKind::Drag(MouseButton::Left) => self.on_scene_drag(event.column, event.row),
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.end_scene_drag();
+                AppAction::None
+            }
             MouseEventKind::Down(MouseButton::Right) => {
                 self.on_right_click(event.column, event.row)
             }
@@ -99,6 +108,8 @@ impl TuiApp {
             self.log.scroll_by(delta * 3);
         } else if contains(self.regions.map, col, row) {
             self.map_pan_rows(-delta as i32);
+        } else {
+            self.scene_wheel(col, row, delta);
         }
         AppAction::None
     }

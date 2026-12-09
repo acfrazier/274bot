@@ -98,7 +98,7 @@ impl TuiApp {
     /// View pane hosts its map) and keeps the keyboard on the View pane.
     pub(crate) fn cycle_view(&mut self) -> AppAction {
         let next = self.arrange.view_mode.next();
-        if next == ViewMode::Off {
+        if next != ViewMode::Map {
             self.arrange.view_mode = next;
             return AppAction::None;
         }

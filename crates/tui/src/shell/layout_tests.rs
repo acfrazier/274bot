@@ -112,7 +112,7 @@ fn the_full_layout_has_fleet_view_and_inspector_left_to_right() {
     );
     assert_eq!([found.fleet.x, found.view.x, found.detail.x], [0, 34, 84]);
     let fleet = col_of(&buf, 2, " FLEET ").expect("the Fleet title");
-    let view = col_of(&buf, 2, " VIEW · off ").expect("the View title");
+    let view = col_of(&buf, 2, " VIEW · 3D ").expect("the View title");
     assert!(fleet < view);
     for rect in [found.fleet, found.view] {
         assert_eq!(buf[(rect.x, rect.y)].symbol(), "┌");
@@ -122,6 +122,7 @@ fn the_full_layout_has_fleet_view_and_inspector_left_to_right() {
 #[test]
 fn the_view_pane_off_says_so_and_asks_for_nothing() {
     let mut app = fleet_app(&["ada"]);
+    app.arrange.view_mode = ViewMode::Off;
     let buf = draw(&mut app, 120, 40);
     let screen: String = (0..40)
         .map(|y| row_text(&buf, y))
@@ -427,7 +428,7 @@ fn the_view_pane_hosts_the_map_while_the_map_tab_holds_its_controls() {
     press(&mut app, f(4));
     assert_eq!(
         app.arrange.view_mode,
-        ViewMode::Off,
+        ViewMode::ThreeD,
         "leaving the tab gives the View back"
     );
     assert!(!app.map_active);

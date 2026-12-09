@@ -219,6 +219,10 @@ pub enum AppAction {
     MapWalkGroup,
     /// WASD one-tile walk: a direct one-step move on the focused slot.
     WalkTile(Tile),
+    /// The operator orbited the 3D viewport: write this orbit yaw (0-2047)
+    /// and pitch (128-383) to the focused slot's client, whose camera the
+    /// viewport follows.
+    Camera { yaw: i32, pitch: i32 },
     /// Local debug teleport is intentionally a separate named action. The
     /// binary/host must authorize it; the TUI never treats a pin as proof.
     MapTeleport(Tile),
@@ -537,6 +541,10 @@ pub struct TuiApp {
     /// The Large minimap's own radar buffers (the View pane's radar is
     /// [`Self::radar`]); allocated on the first minimap paint.
     pub minimap_radar: RadarState,
+    /// The 3D viewport of the View pane: the scene copied from the selected
+    /// bot's snapshot, the client-synced camera and the frame governor. The
+    /// phosphor is allocated on the first paint.
+    pub scene: crate::vector::scene::SceneState,
     /// Shared host selection/action model. The TUI owns only this one
     /// application view, never a model per bot.
     pub map_model: frontend_core::walk_map::WalkMap,

@@ -5,29 +5,33 @@
 
 use crate::layout::{Pane, Zoom};
 
-/// What the centre View pane shows. `Map` hosts the walk map (cells or
-/// radar) while the Map tab is shown; `Off` is the quiet placeholder that
-/// costs nothing.
+/// What the centre View pane shows. `ThreeD` is the live vector viewport
+/// of the selected bot's scene; `Map` hosts the walk map (cells or radar)
+/// while the Map tab is shown; `Off` is the quiet placeholder that costs
+/// nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {
     #[default]
-    Off,
+    ThreeD,
     Map,
+    Off,
 }
 
 impl ViewMode {
-    /// `v`: Off, then Map, then Off again.
+    /// `v`: 3D, then Map, then Off, then 3D again.
     pub fn next(self) -> Self {
         match self {
-            ViewMode::Off => ViewMode::Map,
+            ViewMode::ThreeD => ViewMode::Map,
             ViewMode::Map => ViewMode::Off,
+            ViewMode::Off => ViewMode::ThreeD,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            ViewMode::Off => "off",
+            ViewMode::ThreeD => "3D",
             ViewMode::Map => "map",
+            ViewMode::Off => "off",
         }
     }
 }
@@ -63,7 +67,7 @@ pub struct Arrangement {
 impl Default for Arrangement {
     fn default() -> Self {
         Self {
-            view_mode: ViewMode::Off,
+            view_mode: ViewMode::ThreeD,
             view_before_map: None,
             fleet_hidden: false,
             inspector: None,

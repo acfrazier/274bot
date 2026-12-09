@@ -22,6 +22,9 @@ use nav_planner::WorldState;
 use crate::lock_order::Mutex;
 
 mod audio;
+mod demand;
+#[cfg(test)]
+mod demand_frame_tests;
 
 pub use audio::{AudioChange, AudioGate};
 
@@ -178,6 +181,8 @@ pub(crate) struct FrameShared {
     nav_world: Mutex<Option<Arc<NavWorld>>>,
     map_members: AtomicBool,
     script_nav_paint: Mutex<Option<host_play::ScriptNavPaint>>,
+    /// The slot whose snapshot builds the projection scene (G1).
+    scene_demand: demand::SceneDemand,
 }
 
 impl FrameShared {
@@ -192,6 +197,7 @@ impl FrameShared {
             nav_world: Mutex::new(None),
             map_members: AtomicBool::new(false),
             script_nav_paint: Mutex::new(None),
+            scene_demand: demand::SceneDemand::default(),
         }
     }
 
@@ -237,6 +243,11 @@ impl FrameShared {
             .script_nav_paint
             .lock()
             .expect("script_nav_paint lock poisoned") = Some(paint);
+    }
+
+    /// Demand the projection scene of `slot`'s snapshot, or of none.
+    pub(crate) fn set_scene_demand(&self, slot: Option<&str>) {
+        self.scene_demand.set(slot);
     }
 
     pub(crate) fn take_walk_clear(&self) -> bool {
@@ -613,7 +624,10 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
             gens.remove(name);
         }
         let last = gens.entry(name.to_string()).or_default();
-        shared.publish(name, |snapshot| (ops.publish)(last, snapshot, client))
+        shared.publish(name, |snapshot| {
+            snapshot.set_loc_projection_wanted(shared.scene_demand.wanted(name));
+            (ops.publish)(last, snapshot, client)
+        })
     };
     hook.frame(
         client,

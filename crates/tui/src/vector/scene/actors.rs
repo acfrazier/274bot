@@ -1,0 +1,172 @@
+//! The live layers: actors, ground items, projectiles and the armed route.
+
+use api::snapshot::WorldTile;
+
+use crate::vector::phosphor::Beam;
+
+use super::draw::{Painter, SceneFrame, ITEM, LOCAL, MESH_RADIUS, MIN_DOTS, PAWN, ROUTE, SHOT};
+use super::input::{tile_centre, Pawn, PawnKind, Shot};
+use super::project::{Pt, TILE};
+
+/// A person's height above the ground, scene units; an NPC's grows with its
+/// size.
+const PERSON: f32 = 190.0;
+const NPC_BASE: f32 = 150.0;
+/// The head diamond's radius and the heading tick's length.
+const HEAD: f32 = 26.0;
+const TICK: f32 = 44.0;
+/// Half the span of a player's arms, at 70 % of its height.
+const ARMS: f32 = 30.0;
+/// The ring round the local player: radius and sides.
+const RING: f32 = 58.0;
+const RING_SIDES: usize = 16;
+/// A ground item's diamond radius.
+const ITEM_RADIUS: f32 = 30.0;
+/// A projectile's flight height and the share of its flight its streak spans.
+const SHOT_HEIGHT: f32 = 100.0;
+const STREAK: f32 = 0.12;
+/// Route dashes: the share of each tile drawn, and the longest step drawn.
+const DASH: f32 = 0.6;
+const LONGEST_STEP: f32 = 2.5;
+/// The client's 2048-circle yaw.
+const YAW_FULL: f32 = 2048.0;
+
+/// The ground direction an orientation faces (0 south, 512 west).
+fn facing(yaw: i32) -> (f32, f32) {
+    let (sin, cos) = (yaw as f32 * std::f32::consts::TAU / YAW_FULL).sin_cos();
+    (-sin, -cos)
+}
+
+fn body_height(kind: PawnKind, size: u8) -> f32 {
+    match kind {
+        PawnKind::Player => PERSON,
+        PawnKind::Npc => NPC_BASE * (1.0 + 0.35 * f32::from(size - 1)),
+    }
+}
+
+impl<B: Beam> Painter<'_, B> {
+    /// A bright point; projected, unclipped by the pane edges.
+    fn dot(&mut self, at: Pt, energy: f32) {
+        if let Some(ndc) = self.proj.project(at) {
+            self.beam.point(ndc.x, ndc.y, energy);
+        }
+    }
+
+    /// The armed route as dashes along the ground.
+    pub(super) fn route(&mut self, route: &[WorldTile]) {
+        let base = self.input.base;
+        for pair in route.windows(2) {
+            let from = tile_centre(base, pair[0].x, pair[0].z);
+            let to = tile_centre(base, pair[1].x, pair[1].z);
+            let step = (to.0 - from.0).hypot(to.1 - from.1);
+            if step > LONGEST_STEP * TILE || !self.within(from.0, from.1, MESH_RADIUS) {
+                continue;
+            }
+            let end = (
+                from.0 + (to.0 - from.0) * DASH,
+                from.1 + (to.1 - from.1) * DASH,
+            );
+            self.drape(from, end, ROUTE);
+        }
+    }
+
+    pub(super) fn shots(&mut self) {
+        let input = self.input;
+        for shot in &input.shots {
+            self.shot(shot);
+        }
+    }
+
+    fn shot(&mut self, shot: &Shot) {
+        let at = |t: f32| {
+            let (x, z) = (
+                shot.from.0 + (shot.to.0 - shot.from.0) * t,
+                shot.from.1 + (shot.to.1 - shot.from.1) * t,
+            );
+            self.on_ground(x, z).up(SHOT_HEIGHT)
+        };
+        let (tail, head) = (at((shot.progress - STREAK).max(0.0)), at(shot.progress));
+        self.line(tail, head, SHOT);
+    }
+
+    pub(super) fn items(&mut self) {
+        let input = self.input;
+        for &(x, z) in &input.items {
+            if self.within(x, z, MESH_RADIUS) {
+                self.diamond(self.on_ground(x, z), ITEM_RADIUS, ITEM);
+            }
+        }
+    }
+
+    /// A flat diamond centred on `at`.
+    fn diamond(&mut self, at: Pt, radius: f32, energy: f32) {
+        let corners = [
+            Pt::new(at.x + radius, at.y, at.z),
+            Pt::new(at.x, at.y, at.z + radius),
+            Pt::new(at.x - radius, at.y, at.z),
+            Pt::new(at.x, at.y, at.z - radius),
+        ];
+        for k in 0..4 {
+            self.line(corners[k], corners[(k + 1) % 4], energy);
+        }
+    }
+
+    /// The other actors and, brightest, the local player with its ring.
+    pub(super) fn pawns(&mut self, frame: &SceneFrame<'_>) {
+        let input = self.input;
+        for pawn in &input.pawns {
+            if self.within(pawn.x, pawn.z, MESH_RADIUS) {
+                self.pawn(pawn, PAWN);
+            }
+        }
+        let local = Pawn {
+            kind: PawnKind::Player,
+            index: 0,
+            x: frame.focus.x,
+            z: frame.focus.z,
+            yaw: input.here_yaw,
+            size: 1,
+        };
+        self.pawn(&local, LOCAL);
+        self.ring(self.on_ground(local.x, local.z));
+    }
+
+    /// A stem with a head diamond and a heading tick; players have arms.
+    fn pawn(&mut self, pawn: &Pawn, energy: f32) {
+        let foot = self.on_ground(pawn.x, pawn.z);
+        let height = body_height(pawn.kind, pawn.size);
+        if self.dots_tall(foot, height) < MIN_DOTS {
+            self.dot(foot.up(height * 0.5), energy);
+            return;
+        }
+        let head = foot.up(height);
+        self.line(foot, head, energy);
+        self.diamond(head, HEAD, energy);
+        let (dx, dz) = facing(pawn.yaw);
+        let tip = self.on_ground(pawn.x + dx * TICK, pawn.z + dz * TICK);
+        self.line(foot, tip, energy);
+        if pawn.kind == PawnKind::Player {
+            let shoulder = foot.up(height * 0.7);
+            let (px, pz) = (-dz * ARMS, dx * ARMS);
+            let (left, right) = (
+                Pt::new(shoulder.x + px, shoulder.y, shoulder.z + pz),
+                Pt::new(shoulder.x - px, shoulder.y, shoulder.z - pz),
+            );
+            self.line(left, right, energy);
+        }
+    }
+
+    fn ring_point(&self, at: Pt, k: usize) -> Pt {
+        let angle = k as f32 * std::f32::consts::TAU / RING_SIDES as f32;
+        self.on_ground(at.x + RING * angle.cos(), at.z + RING * angle.sin())
+    }
+
+    fn ring(&mut self, at: Pt) {
+        let mut last = self.ring_point(at, 0);
+        for k in 1..=RING_SIDES {
+            let next = self.ring_point(at, k);
+            self.line(last, next, LOCAL);
+            last = next;
+        }
+    }
+}

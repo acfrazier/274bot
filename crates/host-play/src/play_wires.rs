@@ -22,18 +22,25 @@ pub enum WireCmd {
     /// `Interactions::walk` to an adjacent world tile (WASD one-step, a
     /// direct `try_move` — not a routed walk arm).
     Walk { x: i32, z: i32, level: i32 },
+    /// Write the client's orbit camera (`Driver::set_orbit_camera_yaw` and
+    /// `set_orbit_camera_pitch`, the host-side writes a script's camera
+    /// request uses). The TUI viewport mirrors the client's camera, so an
+    /// operator orbit goes through the client rather than a view-local copy.
+    Camera { yaw: i32, pitch: i32 },
 }
 
 /// Run the queued [`WireCmd`]s through `Interactions` on the slot's own
 /// Driver. `hold` freezes WASD walks (the guardian's hold freezes the
-/// follow too); chat sends still go out so the operator can unstick a
-/// dialog the guardian is not talking through.
+/// follow too); chat sends and camera writes still go out so the operator
+/// can unstick a dialog the guardian is not talking through and look
+/// around. The last camera write of a batch wins.
 pub(super) fn dispatch_wires(
     driver: &mut dyn Driver,
     snapshot: &GameSnapshot,
     cmds: Vec<WireCmd>,
     hold: bool,
 ) {
+    let mut camera = None;
     let mut ix = api::interact::Interactions::new(snapshot, driver);
     for cmd in cmds {
         match cmd {
@@ -48,7 +55,12 @@ pub(super) fn dispatch_wires(
                     ix.walk(WorldTile { x, z, level });
                 }
             }
+            WireCmd::Camera { yaw, pitch } => camera = Some((yaw, pitch)),
         }
+    }
+    if let Some((yaw, pitch)) = camera {
+        driver.set_orbit_camera_yaw(yaw);
+        driver.set_orbit_camera_pitch(pitch);
     }
 }
 
@@ -206,3 +218,7 @@ fn queued_cheat_text(cmd: &str, observe_replies: bool) -> String {
     queued.push_str(cmd);
     queued
 }
+
+#[cfg(test)]
+#[path = "play_wires_tests.rs"]
+mod tests;

@@ -28,7 +28,7 @@ pub enum Command {
     SelectNextBot,
     SelectPrevBot,
     ToggleMouse,
-    /// `v` in the View pane: show the next View mode (Off, Map).
+    /// `v` in the View pane: show the next View mode (3D, Map, Off).
     CycleView,
     /// `M`: the Large layout's minimap above the Inspector tab.
     ToggleMinimap,

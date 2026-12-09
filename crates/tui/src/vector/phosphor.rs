@@ -162,6 +162,17 @@ impl Phosphor {
         self.cell_bloom.fill(0.0);
     }
 
+    /// Zero the dots of the cells in `cols` x `rows` from cell `(col, row)`,
+    /// clipped to the buffer: room for text drawn over the scope.
+    pub fn clear_cells(&mut self, col: u16, row: u16, cols: u16, rows: u16) {
+        let x0 = usize::from(col.min(self.cols)) * 2;
+        let x1 = usize::from(col.saturating_add(cols).min(self.cols)) * 2;
+        let y1 = usize::from(row.saturating_add(rows).min(self.rows)) * 4;
+        for y in usize::from(row.min(self.rows)) * 4..y1 {
+            self.dots[y * self.dot_w + x0..y * self.dot_w + x1].fill(0.0);
+        }
+    }
+
     pub fn intensity_capacity(&self) -> usize {
         self.dots.capacity()
     }

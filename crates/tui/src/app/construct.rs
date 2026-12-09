@@ -41,6 +41,7 @@ impl TuiApp {
             map: state.map,
             radar: state.radar,
             minimap_radar: RadarState::default(),
+            scene: Default::default(),
             map_model: state.map_model,
             map_search_index: state.map_search_index,
             walk_send: state.walk_send,

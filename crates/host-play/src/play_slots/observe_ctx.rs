@@ -229,7 +229,11 @@ impl<'a> SlotObserveCtx<'a> {
         }
         #[cfg(test)]
         record_proof_wires(name, *self.script_tick, nav_snapshot, hold, &wires);
-        let observe_only = hold || exclusive || !wires.is_empty();
+        let observe_only = hold
+            || exclusive
+            || wires
+                .iter()
+                .any(|wire| !matches!(wire, WireCmd::Camera { .. }));
         if !wires.is_empty() {
             dispatch_wires(c, nav_snapshot, wires.into(), hold);
         }

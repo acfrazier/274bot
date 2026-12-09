@@ -17,6 +17,7 @@ mod map_catalog;
 #[cfg(all(test, feature = "js"))]
 mod picker_tests;
 mod prefs;
+mod scene;
 mod script;
 mod script_browse;
 mod types;

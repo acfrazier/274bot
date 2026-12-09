@@ -11,6 +11,11 @@ impl GameSnapshot {
         self.projection_locs_wanted = wanted;
     }
 
+    /// Whether the projection scene and loc list are requested.
+    pub fn loc_projection_wanted(&self) -> bool {
+        self.projection_locs_wanted
+    }
+
     /// Offline fixture seed: an in-game frame. Production rebuilds never
     /// call this; readiness getters then observe empty families instead of
     /// treating a disconnected default as an empty world.

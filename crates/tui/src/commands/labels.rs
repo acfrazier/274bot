@@ -184,8 +184,9 @@ fn look_label(command: Command, app: &TuiApp) -> Option<&'static str> {
 /// The View command's label: the mode shown and the one it shows next.
 fn view_label(mode: crate::arrange::ViewMode) -> &'static str {
     match mode {
-        crate::arrange::ViewMode::Off => "View: off (next: map)",
+        crate::arrange::ViewMode::ThreeD => "View: 3D (next: map)",
         crate::arrange::ViewMode::Map => "View: map (next: off)",
+        crate::arrange::ViewMode::Off => "View: off (next: 3D)",
     }
 }
 

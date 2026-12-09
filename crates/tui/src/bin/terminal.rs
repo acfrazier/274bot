@@ -65,6 +65,7 @@ fn headed_frame<B: ratatui::backend::Backend>(
     let params_data = session.bound().and_then(|profile| profile.game_data());
     session.loadouts_opened(app);
     session.servers_opened(app);
+    let started = Instant::now();
     terminal
         .draw(|frame| {
             let _profile_draw = client::profiling::UI_DRAW.start();
@@ -79,6 +80,7 @@ fn headed_frame<B: ratatui::backend::Backend>(
             );
         })
         .map_err(|e| e.to_string())?;
+    app.scene.frame_done(started.elapsed());
     Ok(None)
 }
 
@@ -163,7 +165,9 @@ fn run_headed_loop<B: ratatui::backend::Backend>(
         if let Some(code) = headed_frame(session, app, terminal, deferred)? {
             return Ok(code);
         }
-        let poll = if app.radar_visible() {
+        let poll = if app.scene_visible() {
+            app.scene.governor.interval()
+        } else if app.radar_visible() {
             Duration::from_millis(20)
         } else {
             Duration::from_millis(50)
