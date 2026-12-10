@@ -23,11 +23,14 @@ const MAX_ATTACKER_CLEARS: u8 = 3;
 /// Bounded combat-tick budget for clearing one unexpected hostile NPC.
 const CLEAR_ATTACKER_BUDGET_TICKS: u16 = 200;
 /// Game ticks a talk waits for the health-bar window of a finished or stale fight to drop before
-/// it opens or reopens the dialogue. The client keeps the window up for 300 cycles (6 s, ten
-/// ticks) after the last hit (`api::snapshot::AttackMarks::fight_going`), and
+/// it opens or reopens the dialogue. The client keeps the window up for 300 cycles (6 s)
+/// after the last hit (`api::snapshot::AttackMarks::fight_going`), and
 /// `DialogueOutcome::combat_interrupted` reads it with the slot's own combat target as attacker
-/// evidence, so a page change inside the window reads as a new fight.
-const COMBAT_SETTLE_TICKS: u32 = 16;
+/// evidence, so a page change inside the window reads as a new fight. Revision 289 keeps the
+/// window up for 300 client cycles (`actor_289.rs:651`) and revision 274 for 400
+/// (`client.rs:10590`), at 50 cycles a second: 6 s to 8 s, 20 to 27 ticks at 300 ms a tick.
+/// The wait ends as soon as the window drops, so a long bound costs no latency.
+const COMBAT_SETTLE_TICKS: u32 = 28;
 /// Settle waits one talk run arms before it surfaces `CombatInterrupted`.
 const MAX_COMBAT_SETTLES: u8 = 3;
 
@@ -332,7 +335,7 @@ impl TalkRun {
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
-        if self.started || self.dialogue.is_some() {
+        if self.walk.is_some() || self.started || self.dialogue.is_some() {
             return None;
         }
         if self.settle_until.is_none()
@@ -428,20 +431,20 @@ impl TalkRun {
             ..CombatRequest::default()
         });
         let pvp = cx.tick.pvp_globals.unwrap_or_else(PvpGlobals::fail_closed);
+        self.dialogue = None;
+        self.walk = None;
         match cx
             .tick
             .actions
             .begin::<Combat>((request, tables, pvp), &mut cx.tick.cx)
         {
             Ok(handle) => {
-                self.dialogue = None;
                 self.pending_clear_attacker = false;
                 self.clear_combat = Some(Box::new(handle));
                 self.attacker_clears = self.attacker_clears.saturating_add(1);
                 Some(self.poll_clear_combat(cx).unwrap_or(Poll::Pending))
             }
             Err(ActionError::BudgetExhausted | ActionError::Busy | ActionError::Held) => {
-                self.dialogue = None;
                 self.pending_clear_attacker = true;
                 Some(Poll::Pending)
             }
@@ -504,12 +507,14 @@ impl StepRun for TalkRun {
             )
         } else {
             self.poll_clear_combat(cx)
-                .or_else(|| self.poll_combat_settle(cx))
         };
         if let Some(poll) = held {
             return poll;
         }
         if let Some(poll) = self.poll_anchor_walk(cx) {
+            return poll;
+        }
+        if let Some(poll) = self.poll_combat_settle(cx) {
             return poll;
         }
         if let Some(poll) = self.start(cx) {

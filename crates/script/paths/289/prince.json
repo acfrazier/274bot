@@ -1262,7 +1262,9 @@
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "keyprint"}}},
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "softclay"}}},
-              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "clay", "qty": 1}}}
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "clay", "qty": 1}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "softclay"}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "clay"}}}
             ]
           },
           "settle": {
@@ -1282,7 +1284,9 @@
             "Any": [
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
-              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "copper_ore", "qty": 1}}}
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "copper_ore", "qty": 1}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "copper_ore"}}}
             ]
           },
           "settle": {
@@ -1302,7 +1306,9 @@
             "Any": [
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
               {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
-              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "tin_ore", "qty": 1}}}
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "tin_ore", "qty": 1}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "tin_ore"}}}
             ]
           },
           "settle": {
