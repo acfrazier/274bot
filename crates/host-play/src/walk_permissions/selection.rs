@@ -5,6 +5,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use nav_planner::zones::ZoneExempt;
 use script::native::{WalkOptions, WalkPermissions};
 
 use super::{native_admission, selection_access_tiles};
@@ -12,7 +13,9 @@ use super::{native_admission, selection_access_tiles};
 /// One callback's borrowed danger authority. Construction only borrows inputs.
 /// The first selection query resolves the same permissions as a native walk.
 /// It answers as a walk with no named crossing; [`crossing`] answers as a walk
-/// whose request names zones to cross (a Quester stage or step `cross`).
+/// whose request names zones to cross (a Quester stage or step `cross`). The
+/// selection does not see those names, so it admits every zone a crossing could
+/// name; the walk's own decision then grants only the named ones.
 ///
 /// [`crossing`]: script::native::WalkDangerQuery::crossing
 pub(crate) struct SelectionDangerQuery<'a> {
@@ -23,7 +26,7 @@ pub(crate) struct SelectionDangerQuery<'a> {
 /// The crossing answer of one [`SelectionDangerQuery`].
 struct CrossingDangerQuery<'a>(SelectionAccess<'a>);
 
-/// The access decision for one value of `crossing_requested`, the argument
+/// The access decision for one named-crossing grant, the argument
 /// [`native_admission`] takes for a walk.
 struct SelectionAccess<'a> {
     navs: &'a Arc<crate::SharedMutex<HashMap<String, crate::NavBot>>>,
@@ -31,7 +34,7 @@ struct SelectionAccess<'a> {
     world: &'a nav_planner::world::NavWorld,
     snapshot: Option<&'a api::snapshot::GameSnapshot>,
     session_permissions: Option<WalkPermissions>,
-    crossing_requested: bool,
+    cross: ZoneExempt,
     resolved: OnceCell<SelectionDanger>,
 }
 
@@ -49,18 +52,18 @@ impl<'a> SelectionDangerQuery<'a> {
         snapshot: Option<&'a api::snapshot::GameSnapshot>,
         session_permissions: Option<WalkPermissions>,
     ) -> Self {
-        let access = |crossing_requested| SelectionAccess {
+        let access = |cross| SelectionAccess {
             navs,
             name,
             world,
             snapshot,
             session_permissions,
-            crossing_requested,
+            cross,
             resolved: OnceCell::new(),
         };
         Self {
-            plain: access(false),
-            crossing: CrossingDangerQuery(access(true)),
+            plain: access(ZoneExempt::NONE),
+            crossing: CrossingDangerQuery(access(ZoneExempt::all())),
         }
     }
 }
@@ -76,7 +79,7 @@ impl SelectionAccess<'_> {
             self.name,
             WalkOptions::default(),
             self.session_permissions,
-            self.crossing_requested,
+            self.cross,
         );
         if options.zones.is_all() {
             return SelectionDanger::Allowed;

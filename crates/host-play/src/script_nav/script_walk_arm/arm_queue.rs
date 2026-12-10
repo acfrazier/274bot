@@ -201,7 +201,7 @@ impl ScriptWalkArm {
     ) -> Result<(ScriptRouteExclusions, FindOptions, DangerDecision), String> {
         let (exclusions, mut options, decision) = native_walk_danger(
             &self.navs,
-            &self.name,
+            (&self.name, Some(world)),
             (&request.avoid, &request.cross, request.options),
             session_permissions,
             None,

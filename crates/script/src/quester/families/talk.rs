@@ -190,6 +190,8 @@ impl TalkPlan {
             settle_rounds: 0,
             started: false,
             open_page,
+            near_walk: false,
+            near_walked: false,
         }))
     }
 }
@@ -231,6 +233,10 @@ pub(super) struct TalkRun {
     pub(super) started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     pub(super) open_page: bool,
+    /// The anchor walk in flight began inside the leash, to cross a barrier.
+    pub(super) near_walk: bool,
+    /// A barrier-crossing anchor walk arrived; the dialogue's own approach takes over.
+    pub(super) near_walked: bool,
 }
 const _: [(); 1] = [(); (std::mem::size_of::<TalkRun>() <= 1072) as usize];
 impl TalkRun {
@@ -248,7 +254,10 @@ impl TalkRun {
                 match settle_approach_walk(&mut self.recovery, receipt, &cx.tick.cx) {
                     Poll::Pending => Some(Poll::Pending),
                     Poll::Ready(Err(error)) => Some(Poll::Ready(Err(error))),
-                    Poll::Ready(Ok(_)) => None,
+                    Poll::Ready(Ok(_)) => {
+                        self.near_walked |= self.near_walk;
+                        None
+                    }
                 }
             }
         }
@@ -257,7 +266,8 @@ impl TalkRun {
     /// The first pass of an unstarted talk: walk to the anchor when the player cannot reach the
     /// NPC from here, otherwise open the dialogue. `None` lets the same poll drive the dialogue.
     /// Chebyshev distance alone does not skip the walk: a player inside the leash but behind a
-    /// closed door or fence walks to the anchor tile itself, so the router crosses the barrier.
+    /// closed door or fence makes one Reach walk to the anchor tile itself, so the router crosses
+    /// the barrier and a solid (seated) anchor is reached from beside it.
     fn start(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -280,10 +290,13 @@ impl TalkRun {
                 (tile, i32::from(self.leash)),
             ));
             let on_anchor = here == Some(tile);
-            if !locally_reachable && !on_anchor && !self.open_page {
-                let radius = if near { 0 } else { self.leash };
-                let mut request = reach::walk_request(tile, radius, None, cx.required_after);
-                request.arrival = nav_planner::contract::ArrivalKind::Area;
+            if !locally_reachable && !on_anchor && !self.open_page && !(near && self.near_walked) {
+                let mut request = reach::walk_request(tile, 0, None, cx.required_after);
+                if !near {
+                    request.radius = self.leash;
+                    request.arrival = nav_planner::contract::ArrivalKind::Area;
+                }
+                self.near_walk = near;
                 let begun = begin_approach_walk(&mut self.recovery, request, cx);
                 return Some(match yielded(begun) {
                     Ok(walk) => {

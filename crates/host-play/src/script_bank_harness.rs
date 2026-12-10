@@ -206,7 +206,7 @@ pub(super) fn request(
             crate::walk_permissions::DangerLevel::Never.decide(
                 Default::default(),
                 Default::default(),
-                false,
+                nav_planner::zones::ZoneExempt::NONE,
             ),
             WalkAllow::default(),
             admission::RiskInput::default(),

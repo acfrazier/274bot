@@ -506,19 +506,17 @@ impl FollowRun {
         }
         use api::selected::Truth;
         let gates = edge.quest_gates.as_ref()?;
-        let verdict = gates.test(evidence);
+        let evidence = evidence?;
+        let verdict = gates.test(Some(evidence));
         if verdict != Truth::False {
             return None;
         }
-        let unresolved = match evidence {
-            None => gates.gates().into(),
-            Some(evidence) => gates
-                .gates()
-                .iter()
-                .filter(|gate| evidence.test(gate) == Truth::Unknown)
-                .cloned()
-                .collect(),
-        };
+        let unresolved = gates
+            .gates()
+            .iter()
+            .filter(|gate| evidence.test(gate) == Truth::Unknown)
+            .cloned()
+            .collect();
         Some(TravelOutcome::EvidenceUnproven {
             at,
             leg: self.leg_index,

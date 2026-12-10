@@ -42,14 +42,17 @@ const _: () = assert!(std::mem::size_of::<[f64; STATE_CELLS]>() == 118_784);
 const _: () = assert!(std::mem::size_of::<[Event; MAX_EVENTS]>() == 16_384);
 const _: () = assert!(SCRATCH_HEAP_BYTES == 253_952);
 
-/// One ordinary food kind available to the calculation.
+/// One ordinary food supply available to the calculation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Food {
     /// Selected item id; the caller guarantees all bites have these facts.
     pub item: i32,
     /// Hitpoints restored by one bite, applied after the conservative delay.
     pub heal: u8,
-    /// Available carried bites of this same food kind.
+    /// The largest heal among the bites: a cautious bite is admitted only when
+    /// it fits the missing HP. Equals `heal` for a single kind.
+    pub fit_heal: u8,
+    /// Available carried bites.
     pub count: u8,
 }
 
@@ -342,6 +345,7 @@ fn guarded_walk(
         hp_max,
         max_food,
         heal: food.heal,
+        fit_heal: food.fit_heal,
         ready_min: if hp < hp_max { hp } else { 0 },
         phase_mask: 0,
         visits: 0,
@@ -370,6 +374,7 @@ struct GuardedWalk<'s> {
     hp_max: u8,
     max_food: u8,
     heal: u8,
+    fit_heal: u8,
     ready_min: u8,
     phase_mask: u8,
     visits: u32,
@@ -444,7 +449,7 @@ impl GuardedWalk<'_> {
             return Ok(());
         }
         let hp_cap = i32::from(self.hp_max);
-        let heal = i32::from(self.heal);
+        let fit_heal = i32::from(self.fit_heal);
         let inputs = policy::EatInputs {
             hp: i32::from(self.ready_min),
             hp_max: hp_cap,
@@ -463,7 +468,7 @@ impl GuardedWalk<'_> {
             &mut self.scratch.next,
             self.hp_max,
             self.max_food,
-            |hp| policy::EatInputs { hp, ..inputs }.accepts(heal),
+            |hp| policy::EatInputs { hp, ..inputs }.accepts(fit_heal),
             &mut self.visits,
         )?;
         std::mem::swap(&mut self.scratch.current, &mut self.scratch.next);

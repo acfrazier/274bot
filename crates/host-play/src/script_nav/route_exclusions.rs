@@ -38,8 +38,8 @@ pub(super) const SCRIPT_DANGER_HINT: &str =
     "to allow it, set Danger routing to Always in Nav config, or allow danger zones in the script's own settings if it has that option";
 
 /// Resolve a walk's frozen avoid rectangles and validate its named crossings.
-/// A non-empty `cross` list reaches the one danger decision as
-/// `crossing_requested`, never here.
+/// A non-empty `cross` list reaches the one danger decision as its named
+/// grant ([`crate::walk_permissions::named_crossings`]), never here.
 pub(crate) fn resolve_route_exclusions(
     world: &NavWorld,
     from: WorldTile,
@@ -244,7 +244,7 @@ pub(super) fn native_route_exclusions(
 /// its original wire entries, and its `crossZones` is the crossing request.
 pub(super) fn native_walk_danger(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    name: &str,
+    (name, world): (&str, Option<&NavWorld>),
     request: (&[Arc<str>], &[Arc<str>], script::native::WalkOptions),
     session_permissions: Option<script::native::WalkPermissions>,
     compat: Option<&ScriptRouteExclusions>,
@@ -256,7 +256,7 @@ pub(super) fn native_walk_danger(
         name,
         walk,
         session_permissions,
-        !exclusions.cross.is_empty(),
+        super::super::walk_permissions::named_crossings(world, &exclusions.cross),
     );
     (exclusions, options, decision)
 }

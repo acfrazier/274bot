@@ -35,6 +35,26 @@ pub(super) struct PuzzleMoveArgs {
     pub(super) generation: u64,
 }
 
+/// The options and danger decision of a compat walk or route inspection: its
+/// teleport, wilderness and bank-fetch flags and its named `crossZones`.
+fn compat_options(
+    context: &InteractContext<'_>,
+    (allow_teleports, allow_wilderness, allow_bank_fetch): (bool, bool, bool),
+    cross: &[String],
+) -> (FindOptions, crate::walk_permissions::DangerDecision) {
+    super::super::walk_permissions::compiled_options(
+        context.navs,
+        context.name,
+        FindOptions {
+            allow_teleports,
+            allow_wilderness,
+            allow_bank_fetch,
+            ..FindOptions::default()
+        },
+        super::super::walk_permissions::named_crossings(context.world.as_deref(), cross),
+    )
+}
+
 pub(super) fn dispatch_walk_request(
     context: &InteractContext<'_>,
     owner_slot: Option<&mut script::SlotScript>,
@@ -50,16 +70,14 @@ pub(super) fn dispatch_walk_request(
         name,
         ..
     } = *context;
-    let (opts, danger) = super::super::walk_permissions::compiled_options(
-        navs,
-        name,
-        FindOptions {
-            allow_teleports: args.allow_teleports,
-            allow_wilderness: args.allow_wilderness,
-            allow_bank_fetch: args.allow_bank_fetch,
-            ..FindOptions::default()
-        },
-        !args.cross.is_empty(),
+    let (opts, danger) = compat_options(
+        context,
+        (
+            args.allow_teleports,
+            args.allow_wilderness,
+            args.allow_bank_fetch,
+        ),
+        &args.cross,
     );
     let key = (
         args.dest,
@@ -174,16 +192,14 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: In
         name,
     );
     let state_capture_failed = route_state.is_none();
-    let (opts, _) = super::super::walk_permissions::compiled_options(
-        navs,
-        name,
-        FindOptions {
-            allow_teleports: args.allow_teleports,
-            allow_wilderness: args.allow_wilderness,
-            allow_bank_fetch: args.allow_bank_fetch,
-            ..FindOptions::default()
-        },
-        !args.cross.is_empty(),
+    let (opts, _) = compat_options(
+        context,
+        (
+            args.allow_teleports,
+            args.allow_wilderness,
+            args.allow_bank_fetch,
+        ),
+        &args.cross,
     );
     let (zones, rects, invalid_args) = inspect_route_zones(
         world.as_ref(),

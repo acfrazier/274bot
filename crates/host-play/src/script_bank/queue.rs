@@ -105,7 +105,7 @@ pub(crate) fn queue_native_bank_pick_scoped(
             ..input.request.options
         },
         session_permissions,
-        false,
+        nav_planner::zones::ZoneExempt::NONE,
     );
     let (condition, off_debt, compat_v1) = navs
         .lock()
@@ -175,7 +175,7 @@ pub(crate) fn queue_native_service_pick_scoped(slot: BankSlot<'_>, input: Native
             ..input.request.options
         },
         session_permissions,
-        false,
+        nav_planner::zones::ZoneExempt::NONE,
     )
     .0;
     options.allow_teleports = false;

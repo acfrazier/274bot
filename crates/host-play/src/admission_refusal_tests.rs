@@ -36,7 +36,11 @@ fn tiny_world() -> NavWorld {
 /// The strict `Never` decision a walk with no explicit crossing runs under.
 fn never_admission() -> Admission {
     Admission::manual(
-        DangerLevel::Never.decide(Default::default(), Default::default(), false),
+        DangerLevel::Never.decide(
+            Default::default(),
+            Default::default(),
+            nav_planner::zones::ZoneExempt::NONE,
+        ),
         RiskInput::default(),
         1,
     )

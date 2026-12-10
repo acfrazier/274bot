@@ -559,6 +559,9 @@ pub(crate) fn permits_view(
         return false;
     }
     assessment.plan.crossings.is_empty()
+        || admission
+            .decision
+            .enters_only_named(&assessment.plan, world, zones)
 }
 
 pub(crate) fn retained_bot_route_view<'a>(

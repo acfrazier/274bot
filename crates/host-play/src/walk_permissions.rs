@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use nav_planner::router::FindOptions;
-use nav_planner::zones::ZoneExempt;
+use nav_planner::zones::{ZoneExempt, ZoneKey};
 use script::native::{BitGrants, PrereqAllow, RiskPolicy, WalkBit, WalkOptions, WalkPermissions};
 
 mod geometry;
@@ -45,29 +45,31 @@ impl DangerLevel {
     /// `Always` grants every zone without admission enforcement. `Never`
     /// leaves zones filtered unless the script or request asks to cross. A
     /// blanket request (the script's card setting or a walk option `Allow`)
-    /// enforces the 1% death bound; a named crossing (`crossing_requested`: a
-    /// Quester stage or step `cross`, or a compat `crossZones`) is the
-    /// author's own call for that zone, so it crosses under the walk guard's
-    /// live eating and prayer without the pre-flight bound.
+    /// grants every zone and enforces the 1% death bound. A named crossing
+    /// (`cross`: a Quester stage or step `cross`, or a compat `crossZones`) is
+    /// the author's own call for those zones only: alone it grants just them,
+    /// without the pre-flight bound; under a blanket request a route that
+    /// enters no other zone skips the bound (`admission::permits_view`).
+    /// Either way the walk crosses under the walk guard's live eating and prayer.
     ///
     /// A walk option `Forbid` does not narrow a grant from another source.
     pub fn decide(
         self,
         script: WalkPermissions,
         walk: WalkOptions,
-        crossing_requested: bool,
+        cross: ZoneExempt,
     ) -> DangerDecision {
         let blanket = script.allow_danger_zones || walk.allow_danger_zones == WalkBit::Allow;
-        let requested = blanket || crossing_requested;
         let overridden = self == Self::Always;
         DangerDecision {
-            permitted: overridden || requested,
+            permitted: overridden || blanket,
+            cross,
             policy: if overridden {
                 RiskPolicy::Proceed
             } else {
                 RiskPolicy::Avoid
             },
-            enforce: !overridden && blanket && !crossing_requested,
+            enforce: !overridden && blanket,
         }
     }
 }
@@ -77,6 +79,8 @@ impl DangerLevel {
 pub struct DangerDecision {
     /// The router may cross any danger zone on this walk.
     pub permitted: bool,
+    /// The zones the request names to cross.
+    pub cross: ZoneExempt,
     /// How admission judges the walk.
     pub policy: RiskPolicy,
     /// Whether the admission verdict has authority.
@@ -84,12 +88,13 @@ pub struct DangerDecision {
 }
 
 impl DangerDecision {
-    /// The zone grant the router uses: every zone when permitted, else none.
+    /// The zone grant the router uses: every zone when permitted, else the
+    /// named crossings (none when the request names none).
     pub const fn zones(self) -> ZoneExempt {
         if self.permitted {
             ZoneExempt::all()
         } else {
-            ZoneExempt::NONE
+            self.cross
         }
     }
 
@@ -98,10 +103,47 @@ impl DangerDecision {
     /// retained admission is refreshed without danger permission (fail closed).
     pub(crate) fn for_refresh(admission: Option<&crate::admission::Admission>) -> Self {
         admission.map_or_else(
-            || DangerLevel::Never.decide(Default::default(), Default::default(), false),
+            || DangerLevel::Never.decide(Default::default(), Default::default(), ZoneExempt::NONE),
             |admission| admission.decision,
         )
     }
+
+    /// Whether every zone the route enters is one the request named to cross:
+    /// the author's own call, so a blanket walk's bound does not hold it back.
+    /// Any other zone it enters keeps the bound in force.
+    pub(crate) fn enters_only_named(
+        self,
+        plan: &script::combat::risk::RoutePlan,
+        world: &nav_planner::world::NavWorld,
+        zones: nav_planner::contract::ZoneTableView<'_>,
+    ) -> bool {
+        let Some(table) = world.graph.zones.as_ref() else {
+            return false;
+        };
+        self.cross != ZoneExempt::NONE
+            && plan
+                .intervals
+                .iter()
+                .filter(|row| !row.escaping())
+                .all(|row| matches!(row.key(zones), Ok(key) if names_key(self.cross, key, table)))
+    }
+}
+
+/// Whether `cross` names every zone of `key`: the zone itself, or each member
+/// of the group.
+fn names_key(cross: ZoneExempt, key: ZoneKey, table: &nav_planner::zones::ZoneTable) -> bool {
+    let group = match key {
+        ZoneKey::Zone(index) => return cross.contains_zone(index, table),
+        ZoneKey::Group(group) => table.groups().get(usize::from(group)),
+    };
+    let Some(group) = group else {
+        return false;
+    };
+    !group.members.is_empty()
+        && group
+            .members
+            .iter()
+            .all(|&member| cross.contains_zone(member, table))
 }
 
 /// Durable global grants published by either frontend.
@@ -185,9 +227,9 @@ impl WalkGlobals {
         self,
         script: WalkPermissions,
         walk: WalkOptions,
-        crossing_requested: bool,
+        cross: ZoneExempt,
     ) -> DangerDecision {
-        self.danger_level().decide(script, walk, crossing_requested)
+        self.danger_level().decide(script, walk, cross)
     }
 
     /// The danger decision of a manual WalkTo. It has no script; the operator's
@@ -199,7 +241,11 @@ impl WalkGlobals {
         } else {
             self.danger_level()
         };
-        level.decide(WalkPermissions::default(), WalkOptions::default(), false)
+        level.decide(
+            WalkPermissions::default(),
+            WalkOptions::default(),
+            ZoneExempt::NONE,
+        )
     }
 
     /// Resolve additive global, script and request grants; only a
@@ -279,7 +325,25 @@ pub(crate) struct FoodGate {
 /// Whether danger upkeep may spend food. Observing does not depend on this
 /// permission and never broadens it.
 pub(crate) fn walk_may_eat(decision: DangerDecision, gate: FoodGate) -> bool {
-    gate.allow_food && !gate.compat_v1 && (decision.permitted || decision.enforce)
+    gate.allow_food && !gate.compat_v1 && decision.zones() != ZoneExempt::NONE
+}
+
+/// The catalog zones a request's `cross` names, as one grant. Empty, or a name
+/// the pack cannot resolve (`check_crossings` refuses that walk), grants none.
+pub(crate) fn named_crossings(
+    world: Option<&nav_planner::world::NavWorld>,
+    cross: &[impl AsRef<str>],
+) -> ZoneExempt {
+    let Some(table) = world.and_then(|world| world.graph.zones.as_ref()) else {
+        return ZoneExempt::NONE;
+    };
+    cross
+        .iter()
+        .try_fold(ZoneExempt::NONE, |grant, name| {
+            let named = ZoneExempt::named(&[table.resolve(name.as_ref())?]).ok()?;
+            grant.union(named).ok()
+        })
+        .unwrap_or(ZoneExempt::NONE)
 }
 
 /// The globals one slot's walks see. A compat v1 slot counts as the global
@@ -301,20 +365,20 @@ pub(crate) fn globals_for(bot: Option<&super::NavBot>) -> WalkGlobals {
 /// Resolve native search options and the danger decision from the cached
 /// durable view. Callback-scoped permissions override the per-bot mirror.
 /// Otherwise, the mirror is the fallback. Load API Gather values come from the
-/// slot lock. `crossing_requested` is true when the request names zones to
-/// cross (a Quester stage or step `cross`, or a compat walk's `crossZones`).
+/// slot lock. `cross` is the zones the request names to cross (a Quester
+/// stage or step `cross`, or a compat walk's `crossZones`; [`named_crossings`]).
 pub(crate) fn native_admission(
     navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
     name: &str,
     walk: WalkOptions,
     session_permissions: Option<script::native::WalkPermissions>,
-    crossing_requested: bool,
+    cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
     let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
     let globals = globals_for(bot);
     let script = effective_permissions(session_permissions, bot);
-    resolve_native_admission(globals, script, walk, crossing_requested)
+    resolve_native_admission(globals, script, walk, cross)
 }
 
 /// Capture effective prerequisite consent for one native admission.
@@ -379,11 +443,9 @@ fn resolve_native_admission(
     globals: WalkGlobals,
     script: WalkPermissions,
     walk: WalkOptions,
-    crossing_requested: bool,
+    cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
-    let decision = globals
-        .danger_level()
-        .decide(script, walk, crossing_requested);
+    let decision = globals.danger_level().decide(script, walk, cross);
     (
         globals.native_options_with_decision(script, walk, decision),
         decision,
@@ -393,14 +455,14 @@ fn resolve_native_admission(
 /// Compiled and compatibility callers on the existing bool wire (Sherlock's
 /// clue machine, watchdog walks, compat Walk/WalkNear and route inspection).
 /// Their danger request is a non-empty `opts.zones` (the wire's `true`) or a
-/// named crossing (`crossing_requested`: a compat `crossZones`); the decision
-/// is the same [`DangerLevel::decide`] as a native walk's, and the returned
-/// zones are that decision's.
+/// named crossing (`cross`: a compat `crossZones`); the decision is the same
+/// [`DangerLevel::decide`] as a native walk's, and the returned zones are that
+/// decision's.
 pub(crate) fn compiled_options(
     navs: &Arc<crate::SharedMutex<HashMap<String, super::NavBot>>>,
     name: &str,
     opts: FindOptions,
-    crossing_requested: bool,
+    cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
     let all = navs.lock().expect("navs mutex poisoned");
     let bot = all.get(name);
@@ -409,14 +471,14 @@ pub(crate) fn compiled_options(
         Some(bot) if !bot.compat_v1 => bot.native_permissions,
         _ => None,
     };
-    resolve_compiled_options(globals, script, opts, crossing_requested)
+    resolve_compiled_options(globals, script, opts, cross)
 }
 
 fn resolve_compiled_options(
     globals: WalkGlobals,
     script: Option<WalkPermissions>,
     opts: FindOptions,
-    crossing_requested: bool,
+    cross: ZoneExempt,
 ) -> (FindOptions, DangerDecision) {
     let bit = |allow| {
         if allow {
@@ -433,10 +495,9 @@ fn resolve_compiled_options(
         allow_prereq_dialogue: WalkBit::Inherit,
         allow_quest_start: WalkBit::Inherit,
     };
-    let decision =
-        globals
-            .danger_level()
-            .decide(script.unwrap_or_default(), walk, crossing_requested);
+    let decision = globals
+        .danger_level()
+        .decide(script.unwrap_or_default(), walk, cross);
     let Some(script) = script else {
         return (
             FindOptions {
