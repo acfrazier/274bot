@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use frontend_core::quester_paths::QuesterPathsView;
 use frontend_core::scripts::{OwnedSchema, ScriptRunState};
 use frontend_core::walk_map::{WalkMap, WalkSearch};
-use frontend_core::{FleetCounts, MapBakeChoice, ResourceView, WalkGlobalsView};
+use frontend_core::{FleetCounts, MapBakeChoice, ResourceView, ViewportResidency, WalkGlobalsView};
 use ratatui::layout::Rect;
 
 use crate::arrange::Arrangement;
@@ -98,6 +98,7 @@ impl TuiApp {
             memory: None,
             settings_memory: None,
             map_bake: MapBakeChoice::Ask,
+            viewport_residency: ViewportResidency::ActiveOnly,
             quester_paths_dirty: false,
             pause_script_on_manual_walk_abort_dirty: false,
             pvp_start_fights_request: None,
@@ -107,6 +108,7 @@ impl TuiApp {
             preferences_refused: None,
             preferences_adopted: false,
             map_bake_dirty: false,
+            viewport_residency_dirty: false,
             script_state: ScriptRunState::Idle,
             script_queued: false,
             script_sel: None,

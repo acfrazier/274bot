@@ -21,6 +21,7 @@ impl<Io> OperatorSession<Io> {
         self.initial_preference_failure = None;
         self.core_version = None;
         self.models_version = None;
+        self.surface_viewport_residency = None;
         self.session_log_wanted = None;
         self.durable_order_doc = None;
         self.session_sink_reported = false;

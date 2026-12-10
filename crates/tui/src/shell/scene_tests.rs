@@ -157,6 +157,92 @@ fn a_bot_whose_scene_is_not_ready_waits_and_still_asks_for_it() {
     assert!(!app.scene_visible() && !app.scene.allocated());
 }
 
+fn inner_pane_text(buf: &ratatui::buffer::Buffer, pane: ratatui::layout::Rect) -> String {
+    let mut words = Vec::new();
+    for y in (pane.y + 1)..pane.y.saturating_add(pane.height).saturating_sub(1) {
+        let row: String = ((pane.x + 1)..pane.x.saturating_add(pane.width).saturating_sub(1))
+            .map(|x| buf[(x, y)].symbol())
+            .collect();
+        words.extend(row.split_whitespace().map(str::to_owned));
+    }
+    words.join(" ")
+}
+
+#[test]
+fn headless_viewport_residency_suppresses_scene_demand_on_f3_view_and_shows_banner() {
+    for (cols, rows) in [(120, 40), (80, 24)] {
+        let mut app = scene_app();
+        app.viewport_residency = frontend_core::ViewportResidency::Headless;
+        draw(&mut app, cols, rows);
+        press(&mut app, KeyCode::F(3));
+        assert_eq!(app.key_focus, Pane::View);
+        let buf = draw(&mut app, cols, rows);
+        let view_text = inner_pane_text(&buf, app.regions.rects.view);
+        assert!(
+            !app.scene_wanted(),
+            "{cols}x{rows}: Headless suppresses scene_wanted"
+        );
+        assert_eq!(
+            app.scene_demand(),
+            None,
+            "{cols}x{rows}: Headless forces SceneDemand = None even on F3 View"
+        );
+        assert!(!app.scene_visible() && !app.scene.allocated());
+        assert_eq!(
+            view_text,
+            crate::app::HEADLESS_VIEWPORT_BANNER,
+            "{cols}x{rows}: missing Headless banner in View pane"
+        );
+    }
+}
+
+#[test]
+fn settings_popup_cycles_viewport_residency_and_restores_3d_demand() {
+    let mut app = with_view_focus(scene_app());
+    assert_eq!(app.scene_demand().as_deref(), Some("bjorn"));
+
+    app.settings_state.open = true;
+    app.settings_state.row = 20;
+    let open_screen = screen_text(&draw(&mut app, 120, 40));
+    assert!(
+        open_screen.contains("viewport residency: Active only"),
+        "{open_screen}"
+    );
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.viewport_residency,
+        frontend_core::ViewportResidency::Pinned
+    );
+    assert!(app.viewport_residency_dirty);
+    app.viewport_residency_dirty = false;
+    assert_eq!(app.scene_demand().as_deref(), Some("bjorn"));
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.viewport_residency,
+        frontend_core::ViewportResidency::Headless
+    );
+    assert!(app.viewport_residency_dirty);
+    let headless_screen = screen_text(&draw(&mut app, 120, 40));
+    assert_eq!(app.scene_demand(), None);
+    assert!(
+        headless_screen.contains("viewport residency: Headless"),
+        "{headless_screen}"
+    );
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.viewport_residency,
+        frontend_core::ViewportResidency::ActiveOnly
+    );
+    press(&mut app, KeyCode::Esc);
+    assert!(!app.settings_state.open);
+    draw(&mut app, 120, 40);
+    assert_eq!(app.scene_demand().as_deref(), Some("bjorn"));
+    assert!(app.scene_visible());
+}
+
 #[test]
 fn an_arrow_orbits_the_clients_camera_from_the_angles_it_reports() {
     let mut app = with_view_focus(scene_app());

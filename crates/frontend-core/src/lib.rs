@@ -111,7 +111,9 @@ pub use marked::{
 pub use models::Models;
 pub use nav_prefs::{nav_preference, NavPreference};
 pub use operations::{ActionKind, MemberOutcome, OperationId, OperationReport, Outcome};
-pub use prefs::UiPreferences;
+pub use prefs::{
+    load_viewport_residency, UiPreferences, ViewportResidency, VIEWPORT_RESIDENCY_KEY,
+};
 pub use profile_draft::{
     guardian_event_help, guardian_fight_applies, CurePoison, GuardianPolicy, ProfileDraft,
     ProfileView, SettingsDraft, SurvivalDraft, SurvivalSettings, GUARDIAN_EVENTS,

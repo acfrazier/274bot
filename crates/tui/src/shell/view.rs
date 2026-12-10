@@ -175,6 +175,10 @@ impl TuiApp {
         let lines = vec![
             Line::from(layout),
             Line::from(format!("Theme: {} (c)", self.look.theme.as_str())),
+            Line::from(format!(
+                "Viewport residency: {} (o settings)",
+                self.viewport_residency.label()
+            )),
             Line::styled("o settings · l loadouts · S servers", dim()),
         ];
         Paragraph::new(lines)

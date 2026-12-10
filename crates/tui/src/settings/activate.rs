@@ -89,11 +89,20 @@ impl SettingsPane<'_> {
     }
 
     pub(super) fn activate_optional_row(&mut self) -> SettingsKey {
-        if self.state.row == 18 {
-            self.activate_pvp_row()
-        } else {
-            self.activate_luau_row()
+        match self.state.row {
+            18 => self.activate_pvp_row(),
+            19 => self.activate_luau_row(),
+            20 => self.activate_viewport_residency_row(),
+            _ => SettingsKey::Consumed,
         }
+    }
+
+    fn activate_viewport_residency_row(&mut self) -> SettingsKey {
+        let Some(residency) = self.viewport_residency.as_deref_mut() else {
+            return SettingsKey::Consumed;
+        };
+        *residency = residency.next();
+        SettingsKey::ViewportResidency
     }
 
     fn activate_pvp_row(&mut self) -> SettingsKey {

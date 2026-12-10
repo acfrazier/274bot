@@ -205,6 +205,7 @@ impl TuiApp {
         .pause_script_on_manual_walk_abort(&mut self.pause_script_on_manual_walk_abort)
         .pvp_start_fights(&mut self.pvp_start_fights)
         .luau_setting(&mut self.luau_setting)
+        .viewport_residency(&mut self.viewport_residency)
         .script_scope_notice_ack(&mut self.script_scope_notice_ack)
         .quester_paths(&mut self.quester_paths);
         pane.memory = self.settings_memory;
@@ -389,6 +390,10 @@ fn settings_memory_relog(app: &mut TuiApp) -> AppAction {
 
 fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
     match outcome {
+        SettingsKey::ViewportResidency => {
+            app.viewport_residency_dirty = true;
+            AppAction::None
+        }
         SettingsKey::PvpStartFights(on) => {
             app.pvp_start_fights_request = Some(on);
             AppAction::None

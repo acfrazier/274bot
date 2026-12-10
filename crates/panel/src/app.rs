@@ -13,7 +13,7 @@ pub use crate::chrome::{
     multibox_tooltip, resolve_heading_order, BUTTON_GAP, CONFIG_HOST_ROW, CONFIG_MIN,
     CONFIG_SCRIPT_ROW, MIN_BUTTON, SCRIPT_ROW,
 };
-pub use crate::focus::{draw_for_slot, should_capture, should_draw};
+pub use crate::focus::{draw_for_slot, should_capture, should_draw, world_wanted_for_slot};
 pub use crate::game_view::GameView;
 pub use crate::grid::grid_cells;
 pub use crate::headed_record::{HeadedRecord, RecordFinish, RecordFrame, SettingState, StepInfo};

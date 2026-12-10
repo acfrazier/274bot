@@ -396,12 +396,18 @@ fn modal_lines(modal: &Modal) -> Vec<String> {
 fn centre(app: &TuiApp, viewport: &Viewport) -> Centre {
     use crate::arrange::ViewMode;
     if app.look.simple_mode {
-        Centre::Simple
-    } else if app.arrange.view_mode != ViewMode::ThreeD {
-        Centre::Off
-    } else if viewport.svg().is_some() {
-        Centre::Scope
-    } else if app.focused_name().is_some() {
+        return Centre::Simple;
+    }
+    if app.arrange.view_mode != ViewMode::ThreeD {
+        return Centre::Off;
+    }
+    if app.viewport_residency == frontend_core::ViewportResidency::Headless {
+        return Centre::Waiting(crate::app::HEADLESS_VIEWPORT_BANNER.to_owned());
+    }
+    if viewport.svg().is_some() {
+        return Centre::Scope;
+    }
+    if app.focused_name().is_some() {
         Centre::Waiting("Waiting for the scene: the BOT must be in game.".to_owned())
     } else {
         Centre::Waiting("No BOT selected: pick a row in the Fleet.".to_owned())

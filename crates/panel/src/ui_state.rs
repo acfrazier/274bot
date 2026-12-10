@@ -95,6 +95,10 @@ pub struct PanelUiState {
     /// with the TUI. Absent or unknown = ask.
     #[serde(default)]
     pub map_bake: frontend_core::MapBakeChoice,
+    /// Shared 3D viewport and world residency across slots. Absent or unknown
+    /// = active only.
+    #[serde(default)]
+    pub viewport_residency: frontend_core::ViewportResidency,
     /// Write a per-session log file under `~/.274bot/logs/` (shared with the
     /// TUI as `frontend_core::log_file::SESSION_LOG_KEY`). Absent = off.
     #[serde(default)]
@@ -176,6 +180,7 @@ impl Default for PanelUiState {
             focused_50: true,
             chrome: crate::theme::ChromeColors::default(),
             map_bake: frontend_core::MapBakeChoice::Ask,
+            viewport_residency: frontend_core::ViewportResidency::ActiveOnly,
             session_log_file: false,
             fleet_columns: HashMap::new(),
             fleet_toolbar_open: true,
@@ -291,6 +296,7 @@ pub(crate) fn rebased<'a>(
         sidecar_50: current.sidecar_50,
         focused_50: current.focused_50,
         map_bake: current.map_bake,
+        viewport_residency: current.viewport_residency,
         session_log_file: current.session_log_file,
         background_bots_ack: current.background_bots_ack,
         render_all_warning_ack: current.render_all_warning_ack,

@@ -53,7 +53,11 @@ impl<Io> OperatorSession<Io> {
     /// the demand. A viewport asks only while it is on screen; every other
     /// slot's frame pays one atomic load and builds nothing.
     pub fn set_scene_demand(&self, name: Option<&str>) {
-        self.frames.set_scene_demand(name);
+        if self.viewport_residency == crate::prefs::ViewportResidency::Headless {
+            self.frames.set_scene_demand(None);
+        } else {
+            self.frames.set_scene_demand(name);
+        }
     }
     /// Read `name`'s latest published snapshot with its navigation world
     /// state (kept when the launch asked for it).

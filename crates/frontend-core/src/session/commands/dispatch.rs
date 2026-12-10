@@ -445,7 +445,7 @@ impl<Io> OperatorSession<Io> {
         if command.subject() != SubjectKind::Application || !self.app_admitted(request) {
             return Applied::NotAdmitted;
         }
-        self.set_capacity_render(if all {
+        self.set_surface_capacity_render(if all {
             crate::capacity::RenderPolicyLabel::RenderAll
         } else {
             crate::capacity::RenderPolicyLabel::OnlySelected

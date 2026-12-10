@@ -27,6 +27,43 @@ pub struct Focus {
     pub wall: Vec<String>,
     /// Per-slot renderer overrides; absent names fall back to `renderer`.
     pub renderer_by: HashMap<String, bool>,
+    residency: frontend_core::ViewportResidency,
+}
+
+impl Default for Focus {
+    fn default() -> Self {
+        Self::with_residency(frontend_core::ViewportResidency::ActiveOnly)
+    }
+}
+
+impl Focus {
+    /// Focus state initialized with `residency` and standard panel defaults.
+    pub fn with_residency(residency: frontend_core::ViewportResidency) -> Self {
+        Self {
+            focused: None,
+            renderer: true,
+            game_pane_open: true,
+            capture: true,
+            only_render_selected: true,
+            sidecar_50: false,
+            live_full_rate: false,
+            focused_50: true,
+            wall_open: false,
+            wall: Vec::new(),
+            renderer_by: HashMap::new(),
+            residency,
+        }
+    }
+
+    /// Active 3D world and render-head residency policy.
+    pub const fn residency(&self) -> frontend_core::ViewportResidency {
+        self.residency
+    }
+
+    /// Apply a durable [`frontend_core::ViewportResidency`]; returns whether it changed.
+    pub fn set_residency(&mut self, residency: frontend_core::ViewportResidency) -> bool {
+        std::mem::replace(&mut self.residency, residency) != residency
+    }
 }
 
 /// Whether this slot has the renderer enabled: per-slot override if present,
@@ -51,17 +88,42 @@ pub fn should_draw(f: &Focus) -> bool {
     }
 }
 
-/// Whether this specific slot draws: the renderer is on and the slot is
-/// either the focused one or, when the wall policy allows it, a wall member.
-/// Unfocused non-wall slots must stay `set_draw(false)`.
+/// Whether this specific slot draws: governed by [`Focus::residency`], the
+/// game pane, the renderer checkbox, focus, and (in `Pinned`) wall membership.
 pub fn draw_for_slot(f: &Focus, name: &str) -> bool {
-    if !f.game_pane_open || !renderer_for(f, name) {
-        return false;
+    use frontend_core::ViewportResidency;
+    match f.residency {
+        ViewportResidency::Headless => false,
+        ViewportResidency::ActiveOnly => {
+            f.game_pane_open && f.renderer && f.focused.as_deref() == Some(name)
+        }
+        ViewportResidency::Pinned => {
+            if !f.game_pane_open || !renderer_for(f, name) {
+                return false;
+            }
+            f.focused.as_deref() == Some(name)
+                || (!f.only_render_selected && f.wall_open && f.wall.iter().any(|n| n == name))
+        }
     }
-    if f.focused.as_deref() == Some(name) {
-        return true;
+}
+
+/// Whether this slot keeps its 3D `World` hydrated (`Client::set_render_world_wanted`).
+pub fn world_wanted_for_slot(f: &Focus, name: &str) -> bool {
+    use frontend_core::ViewportResidency;
+    match f.residency {
+        ViewportResidency::Headless => false,
+        ViewportResidency::ActiveOnly => {
+            f.game_pane_open && f.renderer && f.focused.as_deref() == Some(name)
+        }
+        ViewportResidency::Pinned => {
+            if !renderer_for(f, name) {
+                return false;
+            }
+            f.focused.as_deref() == Some(name)
+                || (f.wall_open && f.wall.iter().any(|n| n == name))
+                || !f.only_render_selected
+        }
     }
-    !f.only_render_selected && f.wall_open && f.wall.iter().any(|n| n == name)
 }
 
 /// Whether this slot owns the renderer's focused reservation priority.
@@ -105,6 +167,14 @@ pub fn memory_draw_policy(
 ) {
     use frontend_core::bench::RenderPolicy;
     f.renderer = true;
+    f.residency = match policy {
+        RenderPolicy::RotatingAll
+        | RenderPolicy::FocusedPlusBackground
+        | RenderPolicy::Stress50Full => frontend_core::ViewportResidency::Pinned,
+        RenderPolicy::FixedOne | RenderPolicy::FocusedOne | RenderPolicy::Stress50 => {
+            frontend_core::ViewportResidency::ActiveOnly
+        }
+    };
     match policy {
         RenderPolicy::RotatingAll => {
             f.only_render_selected = false;
@@ -199,3 +269,7 @@ fn render_members(f: &mut Focus, names: &[String], on: bool) {
         f.renderer_by.insert(name.clone(), on);
     }
 }
+
+#[cfg(test)]
+#[path = "focus_tests.rs"]
+mod tests;

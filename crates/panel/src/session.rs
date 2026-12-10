@@ -39,8 +39,8 @@ pub use frontend_core::walk_map::{
     select_walk_route_source, RouteProjectionView, WalkMapDemand, WalkMapJobState, WalkMapStage,
     WalkRoutePath, WalkRouteSource, WalkSlotStatus, WalkSourceStatus,
 };
-pub use frontend_core::MapBakeChoice;
 pub use frontend_core::{CurePoison, SurvivalEdit};
+pub use frontend_core::{MapBakeChoice, ViewportResidency};
 #[cfg(test)]
 pub use host_play::SlotStatus;
 pub use nav_planner::contract::{LegView, RouteView};
@@ -52,7 +52,7 @@ pub use nav_planner::tile::Tile;
 pub use nav_planner::transport::TransportKind;
 pub use nav_planner::world::NavWorld;
 
-pub use crate::focus::{draw_for_slot, full_rate_for, render_focused_for};
+pub use crate::focus::{draw_for_slot, full_rate_for, render_focused_for, world_wanted_for_slot};
 pub use crate::nav_settings::{from_scenario, parse_html_color, NavSettings};
 pub use crate::wall::Wall;
 pub use frontend_core::{

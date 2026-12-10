@@ -657,19 +657,11 @@ fn boot_inputs(
 /// Shared focus policy seeded from the persisted capture/sidecar prefs; slot
 /// threads read it every frame (observe) to apply `client.set_draw(draw_for_slot(&focus, name))`.
 fn initial_focus(ui: &crate::ui_state::PanelUiState) -> Arc<Mutex<crate::focus::Focus>> {
-    Arc::new(Mutex::new(crate::focus::Focus {
-        focused: None,
-        renderer: true,
-        game_pane_open: true,
-        capture: ui.capture,
-        only_render_selected: true,
-        sidecar_50: ui.sidecar_50,
-        live_full_rate: false,
-        focused_50: ui.focused_50,
-        wall_open: false,
-        wall: Vec::new(),
-        renderer_by: HashMap::new(),
-    }))
+    let mut focus = crate::focus::Focus::with_residency(ui.viewport_residency);
+    focus.capture = ui.capture;
+    focus.sidecar_50 = ui.sidecar_50;
+    focus.focused_50 = ui.focused_50;
+    Arc::new(Mutex::new(focus))
 }
 
 /// BOT_MAINLAND=1 / host-play --mainland; not a panel checkbox.

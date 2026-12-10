@@ -33,6 +33,26 @@ impl Session {
         self.submit_draw(DrawSwitch::FocusedFullRate, on);
     }
 
+    /// Choose how 3D viewport worlds and render heads stay resident across slots.
+    pub fn set_viewport_residency(&mut self, residency: frontend_core::ViewportResidency) {
+        self.setting_drafts.viewport_residency = Some(residency);
+        self.submit(
+            OperatorCommand::SetViewportResidency(residency),
+            Targets::Application,
+        );
+        self.settle_setting_drafts();
+    }
+
+    /// Viewport residency shown by the selector: the pending choice, else the saved value.
+    pub fn viewport_residency_shown(&self) -> frontend_core::ViewportResidency {
+        self.setting_drafts.viewport_residency.unwrap_or_else(|| {
+            self.focus
+                .lock()
+                .expect("focus lock is never poisoned")
+                .residency()
+        })
+    }
+
     /// Submit a saved draw switch. The checkbox shows the pending draft
     /// ([`Self::setting_drafts`]); policy and render mirror change once the saved value does.
     fn submit_draw(&mut self, switch: DrawSwitch, on: bool) {
@@ -89,6 +109,9 @@ impl Session {
     /// Render every wall member (`all`) or only the focused one; the core records the policy and
     /// wakes every slot.
     pub(crate) fn set_render_all(&mut self, all: bool) {
+        if all && self.viewport_residency_shown() == frontend_core::ViewportResidency::ActiveOnly {
+            self.set_viewport_residency(frontend_core::ViewportResidency::Pinned);
+        }
         self.submit(OperatorCommand::SetRenderAll(all), Targets::Application);
         self.focus
             .lock()

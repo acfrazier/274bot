@@ -377,6 +377,7 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
     crate::log_pane::session_log_row(ui, session);
     pvp_start_fights_row(ui, session);
     luau_setting_row(ui, session);
+    viewport_residency_row(ui, session);
     cadence_rows(ui, session);
     ui.spacing();
     panel_heading_toggles(ui, session);
@@ -419,6 +420,31 @@ fn server_revision_combo(ui: &Ui, session: &mut Session) {
         "Restart to apply a revision change; explicit CLI/environment selection still wins.",
     );
     panel_member_feedback_line(ui, session, &["server_revision"]);
+}
+
+/// Selector for how 3D viewport worlds and render heads stay resident across slots.
+fn viewport_residency_row(ui: &Ui, session: &mut Session) {
+    let current = session.viewport_residency_shown();
+    ui.text("Viewport residency");
+    ui.set_next_item_width(-1.0);
+    if let Some(_open) = ui.begin_combo("##viewport_residency", current.label()) {
+        for choice in frontend_core::ViewportResidency::CHOICES {
+            let selected = choice == current;
+            if ui
+                .selectable_config(choice.label())
+                .selected(selected)
+                .build()
+                && !selected
+            {
+                session.set_viewport_residency(choice);
+            }
+            if selected {
+                ui.set_item_default_focus();
+            }
+        }
+    }
+    setting_feedback_line(ui, session, Setting::ViewportResidency);
+    ui.text_wrapped(current.summary());
 }
 
 /// The cadence rows: sidecar 50 fps, only-render-focused, the live run's

@@ -250,6 +250,11 @@ impl FrameShared {
         self.scene_demand.set(slot);
     }
 
+    #[cfg(test)]
+    pub(crate) fn scene_demanded_for_test(&self, slot: &str) -> bool {
+        self.scene_demand.wanted(slot)
+    }
+
     pub(crate) fn take_walk_clear(&self) -> bool {
         self.walk_clear.swap(false, Ordering::Relaxed)
     }

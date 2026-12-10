@@ -477,6 +477,7 @@ pub(crate) struct PendingSettings {
     pub(crate) pause: bool,
     pub(crate) special_areas: bool,
     pub(crate) map_bake: bool,
+    pub(crate) viewport_residency: bool,
     pub(crate) quester: bool,
     /// The saved Load order (it has no popup row: the message line says so).
     pub(crate) load_order: bool,
@@ -617,6 +618,8 @@ pub struct TuiApp {
     pub settings_memory: Option<frontend_core::MemoryNotice>,
     /// Remembered WalkTo terrain-bake choice (shared `panel-ui.json` key).
     pub map_bake: frontend_core::MapBakeChoice,
+    /// Shared 3D viewport and world residency across slots.
+    pub viewport_residency: frontend_core::ViewportResidency,
     /// Shared host/folder source settings for Quester Paths.
     pub quester_paths: frontend_core::quester_paths::QuesterPathsView,
     /// Shared settings persistence, reload worker, and user-visible notice.
@@ -625,6 +628,8 @@ pub struct TuiApp {
     pub(crate) quester_paths_dirty: bool,
     /// The settings popup changed [`Self::map_bake`]; the binary persists it.
     pub map_bake_dirty: bool,
+    /// The settings popup changed [`Self::viewport_residency`]; the binary persists it.
+    pub viewport_residency_dirty: bool,
     /// Global nav preference: pause a script after its owned walk is
     /// cancelled by manual movement.
     pub pause_script_on_manual_walk_abort: bool,

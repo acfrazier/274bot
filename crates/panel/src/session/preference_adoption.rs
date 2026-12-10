@@ -134,6 +134,7 @@ impl Session {
         self.ui.sidecar_50 = self.draw.sidecar_50();
         self.ui.focused_50 = self.draw.focused_50();
         self.ui.map_bake = self.map_desk.bake_gate().choice();
+        self.ui.viewport_residency = self.core.viewport_residency();
         #[cfg(feature = "js")]
         {
             self.script_load_dir = crate::script_picker::default_load_browse_dir(

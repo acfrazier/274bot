@@ -187,6 +187,7 @@ pub(crate) struct SettingDrafts {
     pub(crate) focused_50: Option<bool>,
     pub(crate) quester_enabled: Option<bool>,
     pub(crate) map_bake: Option<MapBakeChoice>,
+    pub(crate) viewport_residency: Option<frontend_core::ViewportResidency>,
     pub(crate) session_log: Option<bool>,
 }
 

@@ -78,10 +78,15 @@ impl frontend_core::frames::FrameHook for PanelFrameHook {
         if session_boundary {
             self.invalidate_slot_paint(name);
         }
-        let (focused, draw) = {
+        let (focused, world_wanted, draw) = {
             let f = self.focus.lock().expect("focus lock is never poisoned");
-            (f.focused.clone(), draw_for_slot(&f, name))
+            (
+                f.focused.clone(),
+                world_wanted_for_slot(&f, name),
+                draw_for_slot(&f, name),
+            )
         };
+        c.set_render_world_wanted(world_wanted);
         c.set_draw(draw);
         let (layers, settings_generation) = self.nav_publish_config();
         let walk = frame.walk_route();

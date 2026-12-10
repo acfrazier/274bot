@@ -178,6 +178,10 @@ pub trait SlotSurface {
     /// saved the new value.
     fn draw_changed(&mut self, switch: crate::command::DrawSwitch, on: bool);
 
+    /// The durable [`crate::ViewportResidency`] changed: update any surface
+    /// render mirror (such as the panel's shared focus).
+    fn residency_changed(&mut self, _residency: crate::ViewportResidency) {}
+
     /// The front end's per-frame client work for the play that
     /// [`crate::OperatorCommand::UnlockVault`] or
     /// [`crate::OperatorCommand::CreateVault`] starts. The session asks for

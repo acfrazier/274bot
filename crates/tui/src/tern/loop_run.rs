@@ -42,6 +42,7 @@ pub(super) fn run_tern(mut session: TuiSession, mut app: TuiApp) -> Result<i32, 
         }
     };
     app.map_bake = session.map_desk.bake_gate().choice();
+    app.viewport_residency = session.core.viewport_residency();
     app.focus_pane(Pane::View);
     crate::stderr_capture::capture();
     let result = Driver::open(tern).and_then(|mut driver| driver.run(&mut session, &mut app));
