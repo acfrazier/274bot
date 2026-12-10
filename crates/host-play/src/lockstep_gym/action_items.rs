@@ -419,7 +419,7 @@ pub(crate) fn stat_effective(snapshot: &GameSnapshot, stat_idx: i32) -> i32 {
         .map_or(0, |s| s.effective)
 }
 
-/// Read base level of skill `stat_idx` (`1` fallback for divisors when absent).
+/// Read base level of skill `stat_idx` (`0` when absent).
 pub(crate) fn stat_base(snapshot: &GameSnapshot, stat_idx: i32) -> i32 {
     snapshot
         .stats()

@@ -10,6 +10,7 @@ mod action;
 mod action_items;
 mod action_mask;
 mod driver;
+mod login;
 mod obs;
 mod obs_actors;
 mod obs_supplies;
@@ -27,8 +28,9 @@ pub use driver::{
 };
 pub use obs::{encode_obs2196, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN};
 pub use observer::{
-    bind_lockstep_observer, flush_outbound_wire, poll_client_until_synced, poll_network,
-    queue_no_timeout, scrub_client_for_reset, LockstepWireObserver, SyncTarget,
+    bind_lockstep_observer, flush_outbound_wire, poll_client_until_logged_out,
+    poll_client_until_synced, poll_network, queue_no_timeout, scrub_client_for_reset,
+    LockstepWireObserver, SyncTarget,
 };
 pub use reward::{
     compute_escape_reward, compute_zero_sum_pvp_rewards, EscapeOutcome, EscapeRewardConfig,

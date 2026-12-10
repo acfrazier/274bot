@@ -23,15 +23,11 @@ use super::action::{
 use super::action_items::{stat_base, stat_effective, varp_value};
 use super::obs::{encode_obs2196, Obs2196, ObsEncodeInput};
 use super::observer::{self, LockstepWireObserver, SyncTarget};
-use super::reward::{
-    compute_zero_sum_pvp_rewards, PvpRewardOutcome, PvpStepMetrics, ZeroSumPvpRewardConfig,
-};
-use super::rpc::{
-    out_bytes_for_slot, InspectReply, LockstepRpcClient, ResetReply, StepReply, WaitLoginReply,
-};
-use super::LockstepGymError;
+use super::rpc::{out_bytes_for_slot, InspectReply, LockstepRpcClient, ResetReply, StepReply};
+use super::{login, reward, LockstepGymError};
 
 const DEFAULT_SYNC_TIMEOUT: Duration = Duration::from_secs(15);
+const UNSOLICITED_DISCONNECT_POLL: Duration = Duration::from_millis(100);
 
 /// Credentials and login identity for one persistent headless `Client` slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,12 +49,14 @@ pub struct SlotObservation {
     pub obs: Obs2196,
     /// `47`-boolean legality mask across `MultiDiscrete([18, 5, 7, 17])`.
     pub action_mask: [bool; ACTION_MASK_LEN],
-    /// Current effective Hitpoints.
+    /// Current effective Hitpoints (preserved at escape HP on clean logout).
     pub hp_eff: i32,
     /// Current ego world tile (`None` only if logged out).
     pub tile: Option<WorldTile>,
     /// Wilderness level at `tile` (`0` outside Wilderness).
     pub wilderness_level: i32,
+    /// True when this slot logged out cleanly during the current episode.
+    pub logged_out: bool,
 }
 
 /// Batch returned by [`LockstepGymEnv::reset`].
@@ -85,14 +83,22 @@ pub struct StepBatch {
     pub outbound_wire_bytes: Vec<u64>,
     /// Per-slot intra-tick serializer reports.
     pub dispatch_reports: Vec<ActionDispatchReport>,
-    /// True when any slot died (`hp_eff == 0 || varp[219] == 1`) or logged out cleanly.
-    pub terminated: bool,
+    /// Ordered per-slot termination flags (`true` when that slot died or logged out cleanly).
+    pub terminated: Vec<bool>,
+}
+
+impl StepBatch {
+    /// True when at least one slot died (`hp_eff == 0 || varp[219] == 1`) or logged out cleanly.
+    pub fn any_terminated(&self) -> bool {
+        self.terminated.iter().copied().any(std::convert::identity)
+    }
 }
 
 /// One connected headless `274bot` `Client` slot inside [`LockstepGymEnv`].
 pub struct LockstepSlot {
     /// Slot username.
     pub username: String,
+    pub(crate) password: String,
     /// 1-based server `NetworkPlayer.slot`.
     pub server_slot: i32,
     /// Real headless rev-289 `Client` (`draw = false`).
@@ -107,20 +113,26 @@ pub struct LockstepSlot {
     pub snapshot: GameSnapshot,
     /// Host-side combat & logout cooldown schedule.
     pub cooldowns: SlotCooldowns,
-    /// Effective HP from the previous tick (for dense zero-sum damage rewards).
+    /// Effective HP from the previous tick (preserved across clean logout for escape rewards).
     pub prev_hp_eff: i32,
+    pub(crate) prev_max_hp: i32,
+    /// True once this slot has logged out cleanly during the active episode.
+    pub logged_out: bool,
+    pub(crate) logged_out_this_step: bool,
 }
 
 /// Multi-slot synchronous lockstep RL-Gym environment driving real `274bot` `Client`s.
 pub struct LockstepGymEnv {
     rpc: LockstepRpcClient,
     slots: Vec<LockstepSlot>,
+    server_loop_order: Vec<i32>,
     tables: Arc<CombatTables>,
     world: Option<Arc<NavWorld>>,
     retreat_anchor: Option<WorldTile>,
     episode_tick: u32,
     sync_timeout: Duration,
-    pvp_reward_cfg: ZeroSumPvpRewardConfig,
+    pvp_reward_cfg: reward::ZeroSumPvpRewardConfig,
+    escape_reward_cfg: reward::EscapeRewardConfig,
 }
 
 impl LockstepGymEnv {
@@ -146,17 +158,29 @@ impl LockstepGymEnv {
         let mut rpc = LockstepRpcClient::connect(sock_path)?;
         rpc.set_timeout(Some(DEFAULT_SYNC_TIMEOUT))?;
 
-        let (clients, login_reply) = login_clients_concurrently(&mut rpc, template, slot_configs)?;
-        let slots = initialize_logged_in_slots(clients, slot_configs, &login_reply)?;
+        let (clients, login_reply) = login::login_clients_concurrently(
+            &mut rpc,
+            template,
+            slot_configs,
+            DEFAULT_SYNC_TIMEOUT,
+        )?;
+        let slots = login::initialize_logged_in_slots(
+            clients,
+            slot_configs,
+            &login_reply,
+            DEFAULT_SYNC_TIMEOUT,
+        )?;
         let mut env = Self {
             rpc,
             slots,
+            server_loop_order: login_reply.slots,
             tables,
             world: template.world(),
             retreat_anchor: None,
             episode_tick: 0,
             sync_timeout: DEFAULT_SYNC_TIMEOUT,
-            pvp_reward_cfg: ZeroSumPvpRewardConfig::default(),
+            pvp_reward_cfg: reward::ZeroSumPvpRewardConfig::default(),
+            escape_reward_cfg: reward::EscapeRewardConfig::default(),
         };
         env.flush_initial_scene_settle()?;
         Ok(env)
@@ -188,27 +212,58 @@ impl LockstepGymEnv {
         self.rpc.state()
     }
 
-    /// Scrub persistent `Client` combat/entity transients, invoke `reset(seed, spec)`, drain the
-    /// settle cycle up to `outBytes[slot]`, and return initial [`Obs2196`] + action masks.
+    /// Re-login any slots that logged out cleanly in the prior episode, scrub persistent `Client`
+    /// transients, invoke `reset(seed, spec)`, drain the settle cycle up to `outBytes[slot]`, and
+    /// return initial [`Obs2196`] + action masks.
     pub fn reset(
         &mut self,
         seed: u64,
         spec: Option<&Value>,
     ) -> Result<ResetBatch, LockstepGymError> {
+        if login::relogin_disconnected_slots(
+            &mut self.rpc,
+            &mut self.slots,
+            &mut self.server_loop_order,
+            self.sync_timeout,
+        )? {
+            self.flush_initial_scene_settle()?;
+        }
         self.episode_tick = 0;
+        let (target_pis, target_nis) = self.scrub_slots_before_reset();
+        let aligned = login::align_spec_players(spec, &self.slots, &self.server_loop_order);
+        let reply = self.rpc.reset(seed, aligned.as_deref())?;
+        self.server_loop_order.clone_from(&reply.slots);
+        self.sync_slots_after_reset(&reply, &target_pis, &target_nis)?;
+        let observations = self.collect_observations();
+        Ok(ResetBatch {
+            rpc: reply,
+            observations,
+        })
+    }
+
+    fn scrub_slots_before_reset(&mut self) -> (Vec<u64>, Vec<u64>) {
         let mut target_pis = Vec::with_capacity(self.slots.len());
         let mut target_nis = Vec::with_capacity(self.slots.len());
         for slot in &mut self.slots {
+            slot.logged_out = false;
+            slot.logged_out_this_step = false;
             observer::scrub_client_for_reset(&mut slot.client);
             slot.cooldowns = SlotCooldowns::default();
             target_pis.push(slot.client.gens.player_info + 1);
             target_nis.push(slot.client.gens.npc_info + 1);
         }
+        (target_pis, target_nis)
+    }
 
-        let reply = self.rpc.reset(seed, spec)?;
+    fn sync_slots_after_reset(
+        &mut self,
+        reply: &ResetReply,
+        target_pis: &[u64],
+        target_nis: &[u64],
+    ) -> Result<(), LockstepGymError> {
         for (idx, slot) in self.slots.iter_mut().enumerate() {
-            if let Some(&srv_slot) = reply.slots.get(idx) {
-                if slot.server_slot <= 0 {
+            if slot.server_slot <= 0 {
+                if let Some(&srv_slot) = reply.slots.get(idx) {
                     slot.server_slot = srv_slot;
                 }
             }
@@ -234,17 +289,14 @@ impl LockstepGymEnv {
                 ..SlotCooldowns::default()
             };
             slot.prev_hp_eff = stat_effective(&slot.snapshot, 3);
+            slot.prev_max_hp = stat_base(&slot.snapshot, 3).max(1);
         }
-        let observations = self.collect_observations();
-        Ok(ResetBatch {
-            rpc: reply,
-            observations,
-        })
+        Ok(())
     }
 
     /// Execute one lockstep RL tick: refresh `last_response`, emit `NO_TIMEOUT` + decoded actions,
-    /// flush exact ISAAC wire bytes into `step(1, expectedBytes)`, drain TCP up to `outBytes`,
-    /// encode `Obs2196`, and compute step rewards.
+    /// flush exact ISAAC wire bytes into `step(1, expectedBytes)`, drain TCP up to `outBytes` (or
+    /// `ServerProt::LOGOUT` on clean logout), encode `Obs2196`, and compute step rewards.
     pub fn step(&mut self, actions: &[GymAction]) -> Result<StepBatch, LockstepGymError> {
         if actions.len() != self.slots.len() {
             return Err(LockstepGymError::SlotCountMismatch {
@@ -288,10 +340,11 @@ impl LockstepGymEnv {
             observer::queue_no_timeout(&mut slot.client)?;
             let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
             expected_map.insert(slot.server_slot.to_string(), flushed);
-            targets.push((
-                slot.client.gens.player_info + 1,
-                slot.client.gens.npc_info + 1,
-            ));
+            targets.push(SlotStepTarget::Active {
+                target_pi: slot.client.gens.player_info + 1,
+                target_ni: slot.client.gens.npc_info + 1,
+                logout_requested: false,
+            });
         }
         let reply = self.rpc.step(1, &expected_map)?;
         self.sync_all_after_step(&reply.out_bytes, &targets)
@@ -306,33 +359,28 @@ impl LockstepGymEnv {
         let mut wire_counts = Vec::with_capacity(self.slots.len());
         let mut reports = Vec::with_capacity(self.slots.len());
         let mut targets = Vec::with_capacity(self.slots.len());
-        let world_ref = self.world.as_deref();
+        let tick_env = ActiveDispatchEnv {
+            loop_cycle,
+            episode_tick: self.episode_tick as u16,
+            tables: &self.tables,
+            world_ref: self.world.as_deref(),
+            retreat_anchor: self.retreat_anchor,
+        };
 
         for (slot, &action) in self.slots.iter_mut().zip(actions.iter()) {
-            observer::refresh_watchdog_timestamps(&mut slot.client);
-            slot.client.loop_cycle = loop_cycle;
-            slot.cooldowns.episode_tick = self.episode_tick as u16;
-            targets.push((
-                slot.client.gens.player_info + 1,
-                slot.client.gens.npc_info + 1,
-            ));
-            let wild = wilderness_level_for(world_ref, &slot.snapshot);
-            let report = decode_and_dispatch_action(
-                action,
-                ActionDispatchCtx {
-                    client: &mut slot.client,
-                    snapshot: &slot.snapshot,
-                    tables: &self.tables,
-                    cooldowns: &mut slot.cooldowns,
-                    wilderness_level: wild,
-                    world: world_ref,
-                    retreat_anchor: self.retreat_anchor,
-                },
-            )?;
-            let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
+            slot.logged_out_this_step = false;
+            if slot.logged_out || !slot.client.ingame || slot.client.stream.is_none() {
+                slot.logged_out = true;
+                wire_counts.push(0);
+                reports.push(ActionDispatchReport::default());
+                targets.push(SlotStepTarget::AlreadyLoggedOut);
+                continue;
+            }
+            let (flushed, report, target) = dispatch_one_active_slot(slot, action, tick_env)?;
             expected_map.insert(slot.server_slot.to_string(), flushed);
             wire_counts.push(flushed);
             reports.push(report);
+            targets.push(target);
         }
         Ok(DispatchedTickBatch {
             expected_map,
@@ -345,25 +393,10 @@ impl LockstepGymEnv {
     fn sync_all_after_step(
         &mut self,
         out_bytes: &BTreeMap<String, u64>,
-        targets: &[(u64, u64)],
+        targets: &[SlotStepTarget],
     ) -> Result<(), LockstepGymError> {
-        for (slot, &(target_pi, target_ni)) in self.slots.iter_mut().zip(targets.iter()) {
-            let target_bytes = out_bytes_for_slot(out_bytes, slot.server_slot)?;
-            observer::poll_client_until_synced(
-                &slot.username,
-                &mut slot.client,
-                &mut slot.pump,
-                &mut slot.snapshot,
-                SyncTarget {
-                    target_out_bytes: target_bytes,
-                    target_player_info: target_pi,
-                    target_npc_info: target_ni,
-                    require_scene_ready: true,
-                },
-                self.sync_timeout,
-            )?;
-            slot.cooldowns
-                .observe_post_tick(&slot.snapshot, &self.tables);
+        for (slot, &target) in self.slots.iter_mut().zip(targets.iter()) {
+            sync_one_slot_after_step(slot, out_bytes, target, &self.tables, self.sync_timeout)?;
         }
         Ok(())
     }
@@ -376,47 +409,232 @@ impl LockstepGymEnv {
             .collect()
     }
 
-    fn evaluate_step_rewards(&mut self) -> (Vec<f32>, bool) {
+    fn evaluate_step_rewards(&mut self) -> (Vec<f32>, Vec<bool>) {
         if self.slots.len() == 2 {
-            let m0 = slot_pvp_metrics(&self.slots[0]);
-            let m1 = slot_pvp_metrics(&self.slots[1]);
-            let dead0 = slot_is_dead(&self.slots[0].snapshot);
-            let dead1 = slot_is_dead(&self.slots[1].snapshot);
-            let outcome = match (dead0, dead1) {
-                (true, true) => PvpRewardOutcome::DoubleKo,
-                (false, true) => PvpRewardOutcome::Slot0Won,
-                (true, false) => PvpRewardOutcome::Slot1Won,
-                (false, false) => PvpRewardOutcome::Ongoing,
-            };
-            let pair = compute_zero_sum_pvp_rewards(&self.pvp_reward_cfg, [m0, m1], outcome);
-            self.slots[0].prev_hp_eff = m0.hp;
-            self.slots[1].prev_hp_eff = m1.hp;
-            return (vec![pair[0], pair[1]], dead0 || dead1);
+            return self.evaluate_two_slot_rewards();
         }
-
         let mut rewards = Vec::with_capacity(self.slots.len());
-        let mut any_dead = false;
+        let mut terminated = Vec::with_capacity(self.slots.len());
         for slot in &mut self.slots {
-            let hp = stat_effective(&slot.snapshot, 3);
-            let delta = (hp - slot.prev_hp_eff) as f32 / 99.0;
-            slot.prev_hp_eff = hp;
-            let dead = slot_is_dead(&slot.snapshot);
-            any_dead |= dead;
-            rewards.push(if dead { -1.0 } else { 0.1 * delta });
+            let (rew, term) = evaluate_single_slot_reward(slot, &self.escape_reward_cfg);
+            rewards.push(rew);
+            terminated.push(term);
         }
-        (rewards, any_dead)
+        (rewards, terminated)
     }
+
+    fn evaluate_two_slot_rewards(&mut self) -> (Vec<f32>, Vec<bool>) {
+        let m0 = slot_pvp_metrics(&self.slots[0]);
+        let m1 = slot_pvp_metrics(&self.slots[1]);
+        let dead0 = slot_is_dead(&self.slots[0]);
+        let dead1 = slot_is_dead(&self.slots[1]);
+        let out0 = self.slots[0].logged_out;
+        let out1 = self.slots[1].logged_out;
+        let outcome = match (dead0, dead1) {
+            (true, true) => reward::PvpRewardOutcome::DoubleKo,
+            (false, true) => reward::PvpRewardOutcome::Slot0Won,
+            (true, false) => reward::PvpRewardOutcome::Slot1Won,
+            (false, false) => reward::PvpRewardOutcome::Ongoing,
+        };
+        let mut pair =
+            reward::compute_zero_sum_pvp_rewards(&self.pvp_reward_cfg, [m0, m1], outcome);
+        if !dead0 && !dead1 {
+            pair = apply_zero_sum_escape_bonus(
+                pair,
+                [
+                    self.slots[0].logged_out_this_step,
+                    self.slots[1].logged_out_this_step,
+                ],
+                self.pvp_reward_cfg.win_terminal,
+            );
+        }
+        if !out0 {
+            self.slots[0].prev_hp_eff = m0.hp;
+            self.slots[0].prev_max_hp = m0.max_hp;
+        }
+        if !out1 {
+            self.slots[1].prev_hp_eff = m1.hp;
+            self.slots[1].prev_max_hp = m1.max_hp;
+        }
+        (vec![pair[0], pair[1]], vec![dead0 || out0, dead1 || out1])
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SlotStepTarget {
+    AlreadyLoggedOut,
+    Active {
+        target_pi: u64,
+        target_ni: u64,
+        logout_requested: bool,
+    },
 }
 
 struct DispatchedTickBatch {
     expected_map: BTreeMap<String, u64>,
     wire_counts: Vec<u64>,
     reports: Vec<ActionDispatchReport>,
-    targets: Vec<(u64, u64)>,
+    targets: Vec<SlotStepTarget>,
 }
 
-fn slot_pvp_metrics(slot: &LockstepSlot) -> PvpStepMetrics {
-    PvpStepMetrics {
+#[derive(Clone, Copy)]
+struct ActiveDispatchEnv<'a> {
+    loop_cycle: i32,
+    episode_tick: u16,
+    tables: &'a CombatTables,
+    world_ref: Option<&'a NavWorld>,
+    retreat_anchor: Option<WorldTile>,
+}
+
+fn dispatch_one_active_slot(
+    slot: &mut LockstepSlot,
+    action: GymAction,
+    env: ActiveDispatchEnv<'_>,
+) -> Result<(u64, ActionDispatchReport, SlotStepTarget), LockstepGymError> {
+    observer::refresh_watchdog_timestamps(&mut slot.client);
+    slot.client.loop_cycle = env.loop_cycle;
+    slot.cooldowns.episode_tick = env.episode_tick;
+    let target_pi = slot.client.gens.player_info + 1;
+    let target_ni = slot.client.gens.npc_info + 1;
+    let wild = wilderness_level_for(env.world_ref, &slot.snapshot);
+    let report = decode_and_dispatch_action(
+        action,
+        ActionDispatchCtx {
+            client: &mut slot.client,
+            snapshot: &slot.snapshot,
+            tables: env.tables,
+            cooldowns: &mut slot.cooldowns,
+            wilderness_level: wild,
+            world: env.world_ref,
+            retreat_anchor: env.retreat_anchor,
+        },
+    )?;
+    let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
+    let target = SlotStepTarget::Active {
+        target_pi,
+        target_ni,
+        logout_requested: action.combat_op == 16 && report.terminal_op_sent,
+    };
+    Ok((flushed, report, target))
+}
+
+fn sync_one_slot_after_step(
+    slot: &mut LockstepSlot,
+    out_bytes: &BTreeMap<String, u64>,
+    target: SlotStepTarget,
+    tables: &CombatTables,
+    sync_timeout: Duration,
+) -> Result<(), LockstepGymError> {
+    let SlotStepTarget::Active {
+        target_pi,
+        target_ni,
+        logout_requested,
+    } = target
+    else {
+        slot.logged_out = true;
+        return Ok(());
+    };
+    if let Some(&target_bytes) = out_bytes.get(&slot.server_slot.to_string()) {
+        observer::poll_client_until_synced(
+            &slot.username,
+            &mut slot.client,
+            &mut slot.pump,
+            &mut slot.snapshot,
+            SyncTarget {
+                target_out_bytes: target_bytes,
+                target_player_info: target_pi,
+                target_npc_info: target_ni,
+                require_scene_ready: true,
+            },
+            sync_timeout,
+        )?;
+        if !slot.client.ingame {
+            slot.logged_out = true;
+            slot.logged_out_this_step = true;
+        } else {
+            slot.cooldowns.observe_post_tick(&slot.snapshot, tables);
+        }
+        return Ok(());
+    }
+    let wait = if logout_requested {
+        sync_timeout
+    } else {
+        UNSOLICITED_DISCONNECT_POLL
+    };
+    if observer::poll_client_until_logged_out(
+        &mut slot.client,
+        &mut slot.pump,
+        &mut slot.snapshot,
+        wait,
+    )? {
+        slot.logged_out = true;
+        slot.logged_out_this_step = true;
+        Ok(())
+    } else {
+        Err(LockstepGymError::MissingSlotOutBytes {
+            server_slot: slot.server_slot,
+        })
+    }
+}
+
+fn apply_zero_sum_escape_bonus(
+    base_pair: [f32; 2],
+    escaped: [bool; 2],
+    escape_bonus: f32,
+) -> [f32; 2] {
+    let delta = match escaped {
+        [true, false] => escape_bonus,
+        [false, true] => -escape_bonus,
+        [true, true] => return [0.0, 0.0],
+        [false, false] => 0.0,
+    };
+    let r0 = base_pair[0] + delta;
+    if r0 == 0.0 {
+        [0.0, 0.0]
+    } else {
+        [r0, -r0]
+    }
+}
+
+fn evaluate_single_slot_reward(
+    slot: &mut LockstepSlot,
+    esc_cfg: &reward::EscapeRewardConfig,
+) -> (f32, bool) {
+    if slot.logged_out {
+        if slot.logged_out_this_step {
+            let rew = reward::compute_escape_reward(
+                esc_cfg,
+                reward::EscapeStepMetrics {
+                    prev_dist: 0,
+                    dist: 0,
+                    hp: slot.prev_hp_eff,
+                    max_hp: slot.prev_max_hp.max(1),
+                },
+                reward::EscapeOutcome::Escaped,
+            );
+            return (rew, true);
+        }
+        return (0.0, true);
+    }
+    let hp = stat_effective(&slot.snapshot, 3);
+    let delta = (hp - slot.prev_hp_eff) as f32 / 99.0;
+    slot.prev_hp_eff = hp;
+    slot.prev_max_hp = stat_base(&slot.snapshot, 3).max(1);
+    let dead = slot_is_dead(slot);
+    (if dead { -1.0 } else { 0.1 * delta }, dead)
+}
+
+fn slot_pvp_metrics(slot: &LockstepSlot) -> reward::PvpStepMetrics {
+    if slot.logged_out {
+        return reward::PvpStepMetrics {
+            prev_hp: slot.prev_hp_eff,
+            hp: slot.prev_hp_eff,
+            max_hp: slot.prev_max_hp.max(1),
+            prayer: 0,
+            max_prayer: 1,
+        };
+    }
+    reward::PvpStepMetrics {
         prev_hp: slot.prev_hp_eff,
         hp: stat_effective(&slot.snapshot, 3),
         max_hp: stat_base(&slot.snapshot, 3).max(1),
@@ -425,8 +643,11 @@ fn slot_pvp_metrics(slot: &LockstepSlot) -> PvpStepMetrics {
     }
 }
 
-fn slot_is_dead(snapshot: &GameSnapshot) -> bool {
-    !snapshot.ingame() || stat_effective(snapshot, 3) <= 0 || varp_value(snapshot, 219) == 1
+fn slot_is_dead(slot: &LockstepSlot) -> bool {
+    !slot.logged_out
+        && (!slot.snapshot.ingame()
+            || stat_effective(&slot.snapshot, 3) <= 0
+            || varp_value(&slot.snapshot, 219) == 1)
 }
 
 fn wilderness_level_for(world: Option<&NavWorld>, snapshot: &GameSnapshot) -> i32 {
@@ -466,152 +687,18 @@ fn build_slot_observation(
         .snapshot
         .tile()
         .map(|(x, z, l)| WorldTile::new(x, z, l));
+    let hp_eff = if slot.logged_out {
+        slot.prev_hp_eff
+    } else {
+        stat_effective(&slot.snapshot, 3)
+    };
     SlotObservation {
         server_slot: slot.server_slot,
         obs,
         action_mask,
-        hp_eff: stat_effective(&slot.snapshot, 3),
+        hp_eff,
         tile,
         wilderness_level: wild,
+        logged_out: slot.logged_out,
     }
-}
-
-fn login_clients_concurrently(
-    rpc: &mut LockstepRpcClient,
-    template: &SharedClientTemplate,
-    slot_configs: &[LockstepSlotConfig],
-) -> Result<(Vec<Client>, WaitLoginReply), LockstepGymError> {
-    let mut prepared = prepare_headless_clients(template, slot_configs)?;
-    let total = slot_configs.len();
-    let mut login_error: Option<String> = None;
-    let wait_res = std::thread::scope(|scope| {
-        run_scoped_login(
-            scope,
-            rpc,
-            &mut prepared,
-            slot_configs,
-            total,
-            &mut login_error,
-        )
-    });
-
-    if let Some(err) = login_error {
-        return Err(LockstepGymError::Setup(err));
-    }
-    Ok((prepared, wait_res?))
-}
-
-fn prepare_headless_clients(
-    template: &SharedClientTemplate,
-    slot_configs: &[LockstepSlotConfig],
-) -> Result<Vec<Client>, LockstepGymError> {
-    let mut prepared = Vec::with_capacity(slot_configs.len());
-    for cfg in slot_configs {
-        let mut client = template
-            .prepare_client(cfg.uid, false)
-            .map_err(LockstepGymError::Setup)?;
-        client.set_draw(false);
-        client.set_external_reconnect_owner(true);
-        client.maininit();
-        if client.error_loading {
-            return Err(LockstepGymError::Setup(format!(
-                "client maininit failed for `{}`: {}",
-                cfg.username, client.last_progress_message
-            )));
-        }
-        prepared.push(client);
-    }
-    Ok(prepared)
-}
-
-fn run_scoped_login<'scope, 'env>(
-    scope: &'scope std::thread::Scope<'scope, 'env>,
-    rpc: &'env mut LockstepRpcClient,
-    prepared: &mut [Client],
-    slot_configs: &[LockstepSlotConfig],
-    total: usize,
-    login_error: &mut Option<String>,
-) -> Result<WaitLoginReply, LockstepGymError> {
-    let waiter = scope.spawn(move || wait_login_sequence(rpc, total));
-    for (client, cfg) in prepared.iter_mut().zip(slot_configs.iter()) {
-        if let Err(err) = client.login(&cfg.username, &cfg.password, false) {
-            *login_error = Some(format!("login `{}` failed: {err:?}", cfg.username));
-            break;
-        }
-    }
-    match waiter.join() {
-        Ok(res) => res,
-        Err(_) => Err(LockstepGymError::Setup(
-            "wait_login worker panicked".to_owned(),
-        )),
-    }
-}
-
-fn wait_login_sequence(
-    rpc: &mut LockstepRpcClient,
-    total: usize,
-) -> Result<WaitLoginReply, LockstepGymError> {
-    let mut last = None;
-    for count in 1..=total {
-        last = Some(rpc.wait_login(count)?);
-    }
-    match last {
-        Some(reply) => Ok(reply),
-        None => Err(LockstepGymError::Setup("empty wait_login batch".to_owned())),
-    }
-}
-
-fn initialize_logged_in_slots(
-    clients: Vec<Client>,
-    slot_configs: &[LockstepSlotConfig],
-    login_reply: &WaitLoginReply,
-) -> Result<Vec<LockstepSlot>, LockstepGymError> {
-    let mut slots = Vec::with_capacity(clients.len());
-    for (idx, (mut client, cfg)) in clients.into_iter().zip(slot_configs.iter()).enumerate() {
-        let slot_input = SlotInput::new();
-        let wire_observer = observer::bind_lockstep_observer(&mut client, &slot_input);
-        let mut pump = Pump::from_gens(client.session_start_gens());
-        let mut snapshot = GameSnapshot::new();
-        let fallback_slot = login_reply
-            .slots
-            .get(idx)
-            .copied()
-            .unwrap_or((idx as i32) + 1);
-        let target_bytes = login_reply
-            .out_bytes
-            .get(&fallback_slot.to_string())
-            .copied()
-            .unwrap_or(0);
-        observer::poll_client_until_synced(
-            &cfg.username,
-            &mut client,
-            &mut pump,
-            &mut snapshot,
-            SyncTarget {
-                target_out_bytes: target_bytes,
-                target_player_info: 1,
-                target_npc_info: 1,
-                require_scene_ready: true,
-            },
-            DEFAULT_SYNC_TIMEOUT,
-        )?;
-        let server_slot = if snapshot.self_slot() > 0 {
-            snapshot.self_slot()
-        } else {
-            fallback_slot
-        };
-        let prev_hp_eff = stat_effective(&snapshot, 3);
-        slots.push(LockstepSlot {
-            username: cfg.username.clone(),
-            server_slot,
-            client,
-            slot_input,
-            wire_observer,
-            pump,
-            snapshot,
-            cooldowns: SlotCooldowns::default(),
-            prev_hp_eff,
-        });
-    }
-    Ok(slots)
 }

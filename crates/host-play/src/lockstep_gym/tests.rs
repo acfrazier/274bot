@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 #[cfg(unix)]
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use api::obj_names::ItemDefView;
 use api::selected::ClientRevision;
@@ -525,7 +525,6 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
     assert!(client
         .last_response
         .is_some_and(|t| t.elapsed() < Duration::from_secs(1)));
-    let _ = Instant::now();
 }
 
 #[test]

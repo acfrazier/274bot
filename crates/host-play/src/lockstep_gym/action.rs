@@ -300,13 +300,12 @@ fn dispatch_terminal_phase(
     ctx: &mut ActionDispatchCtx<'_>,
     report: &mut ActionDispatchReport,
 ) {
-    if matches!(action.consume_op, 3 | 4) {
-        if report.user_events_emitted < MAX_USER_EVENTS_PER_TICK
-            && dispatch_potion(action.consume_op, ctx)
-        {
-            report.consume_sent += 1;
-            report.user_events_emitted += 1;
-        }
+    if matches!(action.consume_op, 3 | 4)
+        && report.user_events_emitted < MAX_USER_EVENTS_PER_TICK
+        && dispatch_potion(action.consume_op, ctx)
+    {
+        report.consume_sent += 1;
+        report.user_events_emitted += 1;
         return;
     }
 

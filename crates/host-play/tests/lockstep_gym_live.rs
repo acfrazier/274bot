@@ -1,14 +1,13 @@
-#![cfg(all(feature = "live-harness", feature = "test-support"))]
+#![cfg(all(unix, feature = "live-harness", feature = "test-support"))]
 
 //! Live E2E proof for [`host_play::lockstep_gym`] over a real lockstep-patched Lost City 289
 //! engine and two persistent headless `274bot` Rust `Client` + `GameSnapshot` slots.
 //!
-//! Run explicitly via `lab-run` with `LOCKSTEP_ENGINE_DIR` and `BOT_EVIDENCE_DIR`:
-//! `LOCKSTEP_ENGINE_DIR=/path/to/lockstep-engine-289 BOT_EVIDENCE_DIR=/path/to/evidence LIVE=1 BOT_CPU=1 BOT_NAV_BUILD=skip cargo test --locked -p host-play --features "live-harness test-support" --test lockstep_gym_live -- --ignored --nocapture --test-threads=1`
+//! Run explicitly via `lab-run` with `LOCKSTEP_ENGINE_DIR` and `LIVE_EVIDENCE_DIR` (or `BOT_EVIDENCE_DIR`):
+//! `LOCKSTEP_ENGINE_DIR=/path/to/lockstep-engine-289 LIVE_EVIDENCE_DIR=/path/to/evidence LIVE=1 BOT_CPU=1 BOT_NAV_BUILD=skip cargo test --locked -p host-play --features "live-harness test-support" --test lockstep_gym_live -- --ignored --nocapture --test-threads=1`
 
 use std::fs::{self, File};
 use std::net::{SocketAddr, TcpStream};
-#[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -95,6 +94,16 @@ struct ThroughputReceipt {
 }
 
 #[derive(Debug, Clone, Serialize)]
+struct LogoutRecoveryReceipt {
+    logout_step_ok: bool,
+    slot0_terminated: bool,
+    slot1_terminated: bool,
+    slot0_escape_reward: f32,
+    relogin_reset_ok: bool,
+    post_relogin_step_tick: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 struct LockstepGymReceipt {
     schema: &'static str,
     engine_pid: u32,
@@ -105,6 +114,7 @@ struct LockstepGymReceipt {
     ports_free_before_boot: bool,
     ports_free_after_teardown: bool,
     determinism: DeterminismReceipt,
+    logout_recovery: LogoutRecoveryReceipt,
     throughput: ThroughputReceipt,
 }
 
@@ -125,7 +135,7 @@ impl StagedLockstepEngine {
         let runtime_dir = evidence_dir.join("runtime-engine");
         stage_runtime_engine_dir(source_engine_dir, &runtime_dir, ports);
 
-        let sock_path = evidence_dir.join("lockstep.sock");
+        let sock_path = std::env::temp_dir().join(format!("lg-{}.sock", std::process::id()));
         let _ = fs::remove_file(&sock_path);
         let stdout_log = evidence_dir.join("engine.stdout.log");
         let stderr_log = evidence_dir.join("engine.stderr.log");
@@ -233,7 +243,6 @@ fn assert_ports_free(ports: PortSet, phase: &str) {
     }
 }
 
-#[cfg(unix)]
 fn symlink_if_exists(src: &Path, dst: &Path) {
     if src.exists() {
         symlink(src, dst).expect("create runtime-engine symlink");
@@ -512,6 +521,53 @@ fn run_policy_episode(
     }
 }
 
+fn verify_clean_logout_and_relogin_reset(
+    env: &mut LockstepGymEnv,
+    spec: &Value,
+) -> LogoutRecoveryReceipt {
+    let pre = env.reset(2026, Some(spec)).expect("pre-logout reset");
+    assert!(
+        pre.observations[0].action_mask[46],
+        "clean logout action must be unmasked out of combat"
+    );
+    let logout_action = GymAction::new(0, 0, 0, 16).expect("clean logout GymAction");
+    let logout_batch = env
+        .step(&[logout_action, GymAction::NOOP])
+        .expect("clean logout step must return Ok(batch), not Err(missing outBytes)");
+    assert!(logout_batch.terminated[0]);
+    assert!(!logout_batch.terminated[1]);
+    assert!(logout_batch.any_terminated());
+    assert!(logout_batch.observations[0].logged_out);
+    assert!(logout_batch.observations[0].tile.is_none());
+    assert!(!logout_batch.observations[1].logged_out);
+    assert!(logout_batch.observations[1].tile.is_some());
+    assert!(logout_batch.rewards[0] > 0.0);
+
+    let relog = env
+        .reset(2027, Some(spec))
+        .expect("reset after clean logout must re-login disconnected slot");
+    assert!(!relog.observations[0].logged_out && relog.observations[0].tile.is_some());
+    assert_eq!(relog.observations[0].hp_eff, 42);
+    assert_eq!(relog.observations[1].hp_eff, 44);
+
+    let resume_action = GymAction::new(1, 0, 1, 0).expect("post-relogin move+pray action");
+    let post_step = env
+        .step(&[resume_action, GymAction::NOOP])
+        .expect("step after relogin reset must succeed");
+    assert_eq!(post_step.terminated, vec![false, false]);
+    assert!(post_step.dispatch_reports[0].pray_sent);
+    assert!(post_step.dispatch_reports[0].terminal_op_sent);
+
+    LogoutRecoveryReceipt {
+        logout_step_ok: true,
+        slot0_terminated: logout_batch.terminated[0],
+        slot1_terminated: logout_batch.terminated[1],
+        slot0_escape_reward: logout_batch.rewards[0],
+        relogin_reset_ok: true,
+        post_relogin_step_tick: post_step.engine_tick,
+    }
+}
+
 fn measure_throughput_and_resets(env: &mut LockstepGymEnv, spec: &Value) -> ThroughputReceipt {
     let mut reset_wall_samples = Vec::with_capacity(RESET_BENCH_SAMPLES);
     let mut reset_engine_samples = Vec::with_capacity(RESET_BENCH_SAMPLES);
@@ -585,17 +641,22 @@ fn read_port_env(key: &str, default_port: u16) -> u16 {
         .unwrap_or(default_port)
 }
 
-fn resolve_paths() -> (PathBuf, PathBuf) {
-    let engine_dir = std::env::var_os("LOCKSTEP_ENGINE_DIR")
+fn non_empty_env_path(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .filter(|val| !val.is_empty())
         .map(PathBuf::from)
+}
+
+fn resolve_paths() -> (PathBuf, PathBuf) {
+    let engine_dir = non_empty_env_path("LOCKSTEP_ENGINE_DIR")
         .expect("LOCKSTEP_ENGINE_DIR must point to a lockstep-patched Lost City 289 engine");
     assert!(
         engine_dir.join("src/app.ts").exists(),
         "LOCKSTEP_ENGINE_DIR missing src/app.ts: {}",
         engine_dir.display()
     );
-    let evidence_dir = std::env::var_os("BOT_EVIDENCE_DIR")
-        .map(PathBuf::from)
+    let evidence_dir = non_empty_env_path("LIVE_EVIDENCE_DIR")
+        .or_else(|| non_empty_env_path("BOT_EVIDENCE_DIR"))
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/lockstep-gym-evidence")
         });
@@ -632,7 +693,7 @@ fn lockstep_gym_live_determinism_and_throughput() {
     ];
 
     let spec = arena_spec();
-    let (ep_a, ep_chaos, ep_b, throughput) = {
+    let (ep_a, ep_chaos, ep_b, logout_recovery, throughput) = {
         let mut env = LockstepGymEnv::connect_slots(&engine.sock_path, &template, &slot_configs)
             .expect("connect 2 real Rust Client slots to lockstep engine");
         let inspect = env.state().expect("lockstep inspect RPC");
@@ -641,8 +702,9 @@ fn lockstep_gym_live_determinism_and_throughput() {
         let ep_a = run_policy_episode(&mut env, 42, DETERMINISM_TICKS, &spec, false);
         let ep_chaos = run_policy_episode(&mut env, 9999, CHAOS_TICKS, &spec, true);
         let ep_b = run_policy_episode(&mut env, 42, DETERMINISM_TICKS, &spec, false);
+        let logout_recovery = verify_clean_logout_and_relogin_reset(&mut env, &spec);
         let throughput = measure_throughput_and_resets(&mut env, &spec);
-        (ep_a, ep_chaos, ep_b, throughput)
+        (ep_a, ep_chaos, ep_b, logout_recovery, throughput)
     };
 
     engine.shutdown_and_verify_ports_free();
@@ -702,6 +764,7 @@ fn lockstep_gym_live_determinism_and_throughput() {
             food_consumptions_observed: ep_a.food_consumptions_observed,
             tile_moves_observed: ep_a.tile_moves_observed,
         },
+        logout_recovery,
         throughput,
     };
 
