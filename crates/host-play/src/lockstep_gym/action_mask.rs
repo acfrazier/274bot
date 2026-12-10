@@ -1,0 +1,164 @@
+//! `47`-boolean legality mask (`[move(18), consume(5), pray(7), combat(17)]`) over [`GameSnapshot`],
+//! [`CombatTables`], and [`SlotCooldowns`].
+
+use api::snapshot::{GameSnapshot, PlayerView};
+use script::combat::tables::PrayerRole;
+use script::combat::{attack_label, CombatTables};
+
+use super::action::{SlotCooldowns, ACTION_MASK_LEN};
+use super::action_items::{
+    available_escape_teleport, best_melee_switch, best_ranged_switch, best_spec_switch,
+    best_standard_food, first_charged_glory, first_combo_food, first_cure_or_boost_potion,
+    first_prayer_potion, npc_is_attackable, sorted_nearby_npcs, sorted_nearby_players, stat_base,
+    stat_effective, varp_value,
+};
+
+/// Compute the 47-boolean legality mask `[move(18), consume(5), pray(7), combat(17)]`.
+pub fn compute_action_mask(
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    cooldowns: &SlotCooldowns,
+    wilderness_level: i32,
+) -> [bool; ACTION_MASK_LEN] {
+    let mut mask = [false; ACTION_MASK_LEN];
+    mask[0] = true;
+    mask[18] = true;
+    mask[23] = true;
+    mask[30] = true;
+    if !snapshot.ingame() || snapshot.scene_state() != 2 {
+        return mask;
+    }
+    let locked = cooldowns.input_lock_rem() > 0;
+    if !locked {
+        fill_move_mask(&mut mask[0..18], snapshot);
+    }
+    fill_consume_mask(&mut mask[18..23], snapshot, tables, cooldowns, locked);
+    fill_pray_mask(&mut mask[23..30], snapshot, tables);
+    fill_combat_mask(
+        &mut mask[30..47],
+        snapshot,
+        tables,
+        cooldowns,
+        wilderness_level,
+        locked,
+    );
+    mask
+}
+
+fn fill_move_mask(slice: &mut [bool], snapshot: &GameSnapshot) {
+    if snapshot.tile().is_none() || !snapshot.scene().available {
+        return;
+    }
+    for bit in slice.iter_mut().skip(1) {
+        *bit = true;
+    }
+}
+
+fn fill_consume_mask(
+    slice: &mut [bool],
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    cooldowns: &SlotCooldowns,
+    locked: bool,
+) {
+    if locked {
+        return;
+    }
+    let std_ready = cooldowns.eat_rem() == 0 && best_standard_food(snapshot, tables).is_some();
+    let has_combo = first_combo_food(snapshot, tables).is_some();
+    slice[1] = std_ready;
+    slice[2] = has_combo && (std_ready || cooldowns.eat_rem() == 0);
+    slice[3] = first_prayer_potion(snapshot, tables).is_some();
+    slice[4] = first_cure_or_boost_potion(snapshot, tables).is_some();
+}
+
+fn fill_pray_mask(slice: &mut [bool], snapshot: &GameSnapshot, tables: &CombatTables) {
+    let pray_eff = stat_effective(snapshot, 5);
+    let pray_base = stat_base(snapshot, 5);
+    if pray_eff > 0 {
+        slice[1] = pray_base >= prayer_req(tables, PrayerRole::Protect, 2, 43);
+        slice[2] = pray_base >= prayer_req(tables, PrayerRole::Protect, 1, 40);
+        slice[3] = pray_base >= prayer_req(tables, PrayerRole::Protect, 0, 37);
+        slice[5] = pray_base >= 25;
+        slice[6] = best_offensive_prayer(tables, pray_base).is_some();
+    }
+    slice[4] = active_protect_varp(snapshot).is_some();
+}
+
+fn fill_combat_mask(
+    slice: &mut [bool],
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    cooldowns: &SlotCooldowns,
+    wilderness_level: i32,
+    locked: bool,
+) {
+    if locked {
+        return;
+    }
+    let players = sorted_nearby_players(snapshot);
+    for (idx, p) in players.iter().enumerate() {
+        slice[1 + idx] = player_attackable(snapshot, p, wilderness_level);
+    }
+    let npcs = sorted_nearby_npcs(snapshot, tables);
+    for (idx, n) in npcs.iter().enumerate() {
+        slice[5 + idx] = npc_is_attackable(n, tables);
+    }
+    slice[11] = best_melee_switch(snapshot, tables).is_some();
+    slice[12] = best_ranged_switch(snapshot, tables).is_some();
+    slice[13] = spec_switch_ready(snapshot, tables);
+    slice[14] = wilderness_level <= 20 && available_escape_teleport(snapshot, tables).is_some();
+    slice[15] = wilderness_level <= 30 && first_charged_glory(snapshot, tables).is_some();
+    slice[16] = cooldowns.logout_lock_rem() == 0;
+}
+
+fn spec_switch_ready(snapshot: &GameSnapshot, tables: &CombatTables) -> bool {
+    let Some((_, sp)) = best_spec_switch(snapshot, tables) else {
+        return false;
+    };
+    varp_value(snapshot, 300) >= i32::from(sp.energy)
+}
+
+pub(crate) fn player_attackable(
+    snapshot: &GameSnapshot,
+    target: &PlayerView,
+    wilderness_level: i32,
+) -> bool {
+    if attack_label(&target.actor.actions).is_none() {
+        return false;
+    }
+    if wilderness_level <= 0 {
+        return true;
+    }
+    let my_lvl = snapshot
+        .local_player()
+        .map_or(target.combat_level, |lp| lp.player.combat_level);
+    (my_lvl - target.combat_level).abs() <= wilderness_level
+}
+
+fn prayer_req(tables: &CombatTables, role: PrayerRole, tier: u8, fallback: i32) -> i32 {
+    tables.prayer(role, tier).map_or(fallback, |p| p.level)
+}
+
+pub(crate) fn active_protect_varp(snapshot: &GameSnapshot) -> Option<(i32, u8)> {
+    if varp_value(snapshot, 97) == 1 {
+        Some((97, 2))
+    } else if varp_value(snapshot, 96) == 1 {
+        Some((96, 1))
+    } else if varp_value(snapshot, 95) == 1 {
+        Some((95, 0))
+    } else {
+        None
+    }
+}
+
+pub(crate) fn best_offensive_prayer(tables: &CombatTables, pray_base: i32) -> Option<(i32, i32)> {
+    for tier in [2u8, 1, 0] {
+        if let Some(p) = tables.prayer(PrayerRole::Strength, tier) {
+            if pray_base >= p.level {
+                return Some((p.button_com, p.varp));
+            }
+        }
+    }
+    None
+}
