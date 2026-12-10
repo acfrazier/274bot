@@ -1,8 +1,109 @@
+use std::sync::Arc;
+
+use api_read::prereq_knowledge::Observation;
+use api_read::quest_progress::{EvidenceProvider, EvidenceStamp};
+use api_read::selected::{InclusiveRange, QuestGate, RunKey};
 use api_read::snapshot::WorldTile;
+use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{find_first_with, find_with, FindOptions, Leg, RouteError};
 use nav_planner::transport::{EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
+
+/// Answers Dwarf Cannon stage windows from the held stage; every other gate stays unknown.
+struct McannonStage(i32);
+
+impl EvidenceProvider for McannonStage {
+    fn observe_gate(&self, gate: &QuestGate, required_after: EvidenceStamp) -> Option<Observation> {
+        let QuestGate::Window(window) = gate else {
+            return None;
+        };
+        (&*window.signal.0 == "mcannon").then(|| Observation {
+            truth: window.values.test(&InclusiveRange {
+                min: Some(self.0),
+                max: Some(self.0),
+            }),
+            observed: Some(required_after),
+        })
+    }
+}
+
+fn at_mcannon_stage(stage: i32) -> WorldState {
+    WorldState::empty()
+        .with_map_members(true)
+        .with_quest_evidence(QuestEvidence::new(
+            Arc::new(McannonStage(stage)),
+            EvidenceStamp {
+                run: RunKey {
+                    slot: 1,
+                    run: 1,
+                    session: 1,
+                },
+                tick: 0,
+                sequence: 0,
+            },
+        ))
+}
+
+/// `ladders.rs2` hands the guard tower ladder at `0_40_53_10_49` to
+/// `@ladder_to_dwarf_remains`, which climbs only at or after stage
+/// `^mcannon_tasked_with_checking_guard_tower` (2)
+/// (`quest_mcannon/scripts/locs/mcannon_ladders.rs2:1-8`).
+#[test]
+#[ignore = "requires NAV_SCRIPTED_LADDERS_PACK pointing to a real 289 pack; absence fails"]
+fn guard_tower_ladder_climbs_only_once_the_tower_check_is_tasked() {
+    let path = std::env::var_os("NAV_SCRIPTED_LADDERS_PACK")
+        .expect("NAV_SCRIPTED_LADDERS_PACK must name the real 289 pack");
+    let world = NavWorld::load_pack(std::path::Path::new(&path)).expect("decode real 289 pack");
+    let below = WorldTile {
+        x: 2572,
+        z: 3463,
+        level: 0,
+    };
+    let remains = WorldTile {
+        x: 2567,
+        z: 3444,
+        level: 2,
+    };
+    let foot = WorldTile {
+        x: 2570,
+        z: 3441,
+        level: 0,
+    };
+    let options = FindOptions {
+        allow_teleports: false,
+        allow_bank_fetch: false,
+        ..FindOptions::default()
+    };
+    let route = find_with(
+        &world.collision,
+        &world.graph,
+        below,
+        remains,
+        options,
+        &at_mcannon_stage(2),
+    )
+    .expect("a tasked player climbs the guard tower to the dwarf remains");
+    assert!(
+        route.legs.iter().any(|leg| matches!(leg,
+            Leg::Transport { edge }
+                if edge.loc_id == 1747 && edge.at == foot && edge.to.level == 1)),
+        "route must climb the handed-off ground-floor ladder: {route:?}"
+    );
+    assert_eq!(
+        find_with(
+            &world.collision,
+            &world.graph,
+            below,
+            remains,
+            options,
+            &at_mcannon_stage(1),
+        )
+        .unwrap_err(),
+        RouteError::NoPath,
+        "the trap door stays shut before the tower check is tasked"
+    );
+}
 
 #[test]
 #[ignore = "requires NAV_SCRIPTED_LADDERS_PACK pointing to a real 289 pack; absence fails"]

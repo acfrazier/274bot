@@ -341,6 +341,7 @@ impl<'a> EdgeScan<'a> {
                 needs: Needs::default(),
                 relative_landing_safe: false,
                 jumps: 0,
+                vertical_handoff: false,
             },
             facts: loc_facts,
             proofs: self.proofs,

@@ -52,6 +52,9 @@ impl Eval<'_> {
         args: &[Expr],
         env: &Env,
     ) -> Option<Val> {
+        if self.vertical_handoff && args.is_empty() && matches!(name, "coord" | "loc_coord") {
+            return self.literal_word(name);
+        }
         let vals: Option<Vec<Val>> = args.iter().map(|a| self.value(a, env)).collect();
         let vals = vals?;
         if let Some(value) = self.axis_call(name, &vals) {
