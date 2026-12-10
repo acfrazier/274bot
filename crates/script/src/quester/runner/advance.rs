@@ -544,6 +544,7 @@ impl Quester {
                 );
                 self.fail_step(tick, error);
                 if restock && !self.parked {
+                    self.provisioner.rearm_survival_stage();
                     self.survival_deferred = true;
                     self.dirty = true;
                 }

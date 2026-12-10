@@ -237,7 +237,7 @@ impl SurvivalStep {
             .hazard
             .zip(facts.hp)
             .map(|(hazard, hp)| hazard.max_damage(hp, facts.hp_max));
-        let danger = base.map(|danger| danger.saturating_add(hazard.unwrap_or(0)));
+        let danger = with_hazard(base, hazard);
         let burst = self
             .threats
             .burst(
@@ -257,12 +257,12 @@ impl SurvivalStep {
             poison_math::remaining(condition.poison, exposure, facts.tick, q_unknown)
         });
         let poison_fire = outlook.map_or(0, |outlook| i32::from(outlook.per_fire_now));
-        let hazard_floor = hazard.map_or(0, |damage| {
-            select::lines(Some(damage), facts.hp_max)
-                .with_poison(poison_fire)
-                .eat
-        });
-        let eat_floor = upkeep.eat_floor.max(hazard_floor);
+        let eat_floor = upkeep.eat_floor.max(hazard_floor(
+            hazard,
+            base.is_some(),
+            facts.hp_max,
+            poison_fire,
+        ));
         let (cure, why) = Self::cure_for(cx, facts, schedule, danger, exposure, eat_floor);
         let eat_line = select::lines(danger, facts.hp_max)
             .with_poison(poison_fire)
@@ -278,6 +278,7 @@ impl SurvivalStep {
             },
             None,
             eat_line,
+            survivable_at_full(hazard, facts.hp_max),
         );
         Assessed {
             danger,
@@ -597,6 +598,35 @@ impl Assessed {
             owner: Owner::Step,
         }
     }
+}
+
+/// The danger with a selected step's hit added. The hit is a known damage even when the live
+/// threats are unreadable, so the critical tier sees it.
+fn with_hazard(base: Option<i32>, hazard: Option<i32>) -> Option<i32> {
+    base.or(hazard.map(|_| 0))
+        .map(|danger| danger.saturating_add(hazard.unwrap_or(0)))
+}
+
+/// The eating floor a selected step's hit sets: its own eat line, and the unknown-danger line
+/// when the live threats cannot be read.
+fn hazard_floor(hazard: Option<i32>, base_known: bool, hp_max: i32, poison_fire: i32) -> i32 {
+    let Some(damage) = hazard else {
+        return 0;
+    };
+    let line = select::lines(Some(damage), hp_max)
+        .with_poison(poison_fire)
+        .eat;
+    if base_known {
+        line
+    } else {
+        line.max(select::lines(None, hp_max).eat)
+    }
+}
+
+/// Whether a selected step's hit leaves the player alive at full Hitpoints, so healing to
+/// full is the way to survive it.
+fn survivable_at_full(hazard: Option<i32>, hp_max: i32) -> bool {
+    hazard.is_some_and(|damage| damage < hp_max)
 }
 
 /// The bite the policy would choose on the frame under `schedule`.

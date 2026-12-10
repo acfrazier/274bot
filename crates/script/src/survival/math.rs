@@ -128,13 +128,17 @@ pub struct PoisonView {
 /// Return the additional held supplies needed to satisfy the current condition.
 ///
 /// `eat_line` is the caller's effective line. It may include a caller-specific
-/// floor in addition to the poison-adjusted combat line.
+/// floor in addition to the poison-adjusted combat line. `heal_to_full` is set
+/// while a selected step's own hit is survivable at full Hitpoints: the line
+/// may then reach the Hitpoints maximum, where no food fits above it, and
+/// healing to full is still the need.
 pub fn survival_need(
     condition: Option<&BotCondition>,
     danger: Option<i32>,
     poison: PoisonView,
     bank_best_heal: Option<u8>,
     eat_line: i32,
+    heal_to_full: bool,
 ) -> Option<SurvivalNeed> {
     let condition = condition
         .filter(|condition| condition.session == SessionMark::Live && condition.hp_known)?;
@@ -160,9 +164,17 @@ pub fn survival_need(
             why,
         });
     }
-    if hp <= eat_line && condition.food.ordinary_count == 0 && unit > 0 {
+    if hp <= eat_line && condition.food.ordinary_count == 0 {
+        let hp_max = i32::from(condition.hp_max);
+        let (deficit, unit) = if unit > 0 {
+            (eat_line.saturating_sub(hp).saturating_add(1), unit)
+        } else if heal_to_full && hp < hp_max {
+            (hp_max - hp, i32::from(ref_heal))
+        } else {
+            return None;
+        };
         return Some(SurvivalNeed::Food {
-            count: quantity(eat_line.saturating_sub(hp).saturating_add(1), unit),
+            count: quantity(deficit, unit),
             ref_heal,
         });
     }

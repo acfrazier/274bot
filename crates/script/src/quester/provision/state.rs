@@ -33,6 +33,15 @@ impl Provisioner {
         );
     }
 
+    /// A fight ended for want of food: the stage's survival supplies are
+    /// planned and withdrawn again. A stage whose bank was refused stays
+    /// final, so an unreachable bank never restarts the trip.
+    pub fn rearm_survival_stage(&mut self) {
+        if self.preparation.survival_refused_stage != self.survival_stage {
+            self.survival_stage = usize::MAX;
+        }
+    }
+
     pub fn reset(&mut self, actions: &mut NativeActions) {
         if let Some(mut run) = self.bank_run.take() {
             run.cancel(actions);

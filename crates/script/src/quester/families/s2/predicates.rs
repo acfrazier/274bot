@@ -2,6 +2,7 @@
 
 use super::super::NoArgs;
 use super::*;
+use api::stock::Stock;
 
 pub(in crate::quester::families) fn compile_bank_known(
     _args: NoArgs,
@@ -107,6 +108,45 @@ fn worn_by_some_slot(worn: &[Arc<[i32]>], id: i32) -> bool {
     worn.iter().any(|ids| ids.contains(&id))
 }
 
+/// The item names the loadout plan resolves tiers from, and the items they name.
+pub(super) struct TierPool {
+    names: Arc<[String]>,
+    items: Arc<[BankItem]>,
+}
+
+impl TierPool {
+    fn compile(
+        cx: &CompileContext<'_>,
+        row: &api::loadout::Loadout,
+        carry: &[CompiledCarry],
+    ) -> Result<Self, CompileError> {
+        let items = resolve_loadout_items(cx, row, carry)?;
+        let names = items
+            .iter()
+            .map(|candidate| candidate.name.to_string())
+            .collect();
+        Ok(Self {
+            names,
+            items: Arc::from(items),
+        })
+    }
+
+    fn id(&self, name: &str) -> Option<i32> {
+        self.items
+            .iter()
+            .find(|item| item.name.eq_ignore_ascii_case(name))
+            .map(|item| item.id)
+    }
+}
+
+/// The `(slot, wanted item)` of each worn slot, in the order of the loadout row.
+fn worn_slots(row: &api::loadout::Loadout) -> Arc<[(String, String)]> {
+    row.worn
+        .iter()
+        .map(|(slot, wanted)| (slot.clone(), wanted.clone()))
+        .collect()
+}
+
 pub(in crate::quester::families) fn compile_loadout_ready(
     args: LoadoutArgs,
     cx: &CompileContext<'_>,
@@ -126,6 +166,7 @@ pub(in crate::quester::families) fn compile_loadout_ready(
         .row();
     let carry = compile_loadout_carry(&qualified, row, cx)?;
     let doses = dose_families(cx, &carry);
+    let pool = TierPool::compile(cx, row, &carry)?;
     let mut flexible = Vec::with_capacity(row.worn.len());
     let worn = row
         .worn
@@ -147,6 +188,9 @@ pub(in crate::quester::families) fn compile_loadout_ready(
         doses,
         flexible: Arc::from(flexible),
         worn: Arc::from(worn),
+        slots: worn_slots(row),
+        pool,
+        melee_family: melee_family(cx),
         keep_ids: Arc::from(cx.keep_ids),
         strip: args.strip,
         exclusive: args.exclusive,
@@ -161,6 +205,11 @@ pub(super) struct LoadoutReady {
     /// no tier of it is carried or banked.
     pub(super) flexible: Arc<[bool]>,
     pub(super) worn: Arc<[Arc<[i32]>]>,
+    /// The `(slot, wanted item)` of each worn slot, parallel to `worn`.
+    pub(super) slots: Arc<[(String, String)]>,
+    /// The items the loadout plan resolves tiers from.
+    pub(super) pool: TierPool,
+    pub(super) melee_family: Arc<[api::game_data::EquipmentNameEntry]>,
     pub(super) strip: bool,
     pub(super) keep_ids: Arc<[i32]>,
     pub(super) exclusive: bool,
@@ -186,12 +235,17 @@ impl PredicatePlan for LoadoutReady {
                 .iter()
                 .all(|row| row.count <= 0 || self.keep_ids.contains(&row.def.id))
         } else {
+            let facts = tier_facts(snapshot);
             self.worn
                 .iter()
                 .zip(self.flexible.iter())
-                .all(|(ids, &flex)| {
-                    stock.wears_any(ids) == Truth::True
-                        || (flex && slot_unobtainable(&stock, ids.iter().copied()))
+                .zip(self.slots.iter())
+                .all(|((ids, &flex), (slot, wanted))| {
+                    if flex {
+                        self.flexible_slot_ready(&stock, facts, slot, wanted)
+                    } else {
+                        stock.wears_any(ids) == Truth::True
+                    }
                 })
         };
         let no_extra_equipment = !self.exclusive
@@ -204,6 +258,34 @@ impl PredicatePlan for LoadoutReady {
         } else {
             Truth::False
         }
+    }
+}
+
+impl LoadoutReady {
+    /// Whether a flexible metal armor slot is settled: no tier the player may wear is left to
+    /// wear, one is worn, or none is carried or banked. The tiers are the plan's own, from the
+    /// same stat and quest facts, so the plan skips exactly the slots this accepts.
+    fn flexible_slot_ready(
+        &self,
+        stock: &Stock<'_>,
+        facts: crate::quester::loadouts::TierFacts,
+        slot: &str,
+        wanted: &str,
+    ) -> bool {
+        let names = crate::quester::loadouts::tier_candidates(
+            slot,
+            wanted,
+            &self.pool.names,
+            facts,
+            &self.melee_family,
+        );
+        let ids = names
+            .iter()
+            .filter_map(|name| self.pool.id(name))
+            .collect::<Vec<_>>();
+        ids.is_empty()
+            || stock.wears_any(&ids) == Truth::True
+            || slot_unobtainable(stock, ids.iter().copied())
     }
 }
 

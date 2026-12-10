@@ -49,14 +49,9 @@ pub(in crate::quester::families) fn compile_loadout(
         .resolve(&qualified)
         .ok_or_else(|| CompileError::code("unknown-loadout"))?
         .row();
-    let mut resolved = Vec::new();
     let carry = compile_loadout_carry(&qualified, row, cx)?;
-    for entry in carry.iter() {
-        push_unique(&mut resolved, &entry.item);
-    }
-    let worn_items = resolve_worn_items(cx, row, &mut resolved)?;
+    let resolved = resolve_loadout_items(cx, row, &carry)?;
     let melee_family = melee_family(cx);
-    add_matching_candidates(cx, &carry, &worn_items, &mut resolved);
     let doses = dose_families(cx, &carry);
     Ok(Arc::new(LoadoutPlan {
         bank: cx.bank,
@@ -71,6 +66,23 @@ pub(in crate::quester::families) fn compile_loadout(
         strip: args.strip,
         exclusive: args.exclusive,
     }))
+}
+
+/// Every item a loadout names or may substitute: its carried items, its worn items and the
+/// matching canonical candidates. The plan and the ready predicate share this list, so the
+/// tiers they accept cannot differ.
+pub(super) fn resolve_loadout_items(
+    cx: &CompileContext<'_>,
+    row: &api::loadout::Loadout,
+    carry: &[CompiledCarry],
+) -> Result<Vec<BankItem>, CompileError> {
+    let mut resolved = Vec::new();
+    for entry in carry {
+        push_unique(&mut resolved, &entry.item);
+    }
+    let worn_items = resolve_worn_items(cx, row, &mut resolved)?;
+    add_matching_candidates(cx, carry, &worn_items, &mut resolved);
+    Ok(resolved)
 }
 
 /// The loadout's worn items by slot, each added to `resolved`.
@@ -89,7 +101,7 @@ fn resolve_worn_items(
 }
 
 /// The equipment melee-weapon families the content names, for tier resolution.
-fn melee_family(cx: &CompileContext<'_>) -> Arc<[api::game_data::EquipmentNameEntry]> {
+pub(super) fn melee_family(cx: &CompileContext<'_>) -> Arc<[api::game_data::EquipmentNameEntry]> {
     Arc::from(
         cx.selected
             .equipment_names()
@@ -203,14 +215,7 @@ impl LoadoutPlan {
         cx: &mut StepContext<'_, '_>,
     ) -> Result<LoadoutRun, ActionError> {
         let snapshot = cx.tick.cx.snapshot();
-        let facts = crate::quester::loadouts::TierFacts {
-            attack: skill_base(snapshot, "attack").unwrap_or(0),
-            defence: skill_base(snapshot, "defence").unwrap_or(0),
-            ranged: skill_base(snapshot, "ranged").unwrap_or(0),
-            lost_city: quest_complete(snapshot, "Lost City"),
-            heroes: quest_complete(snapshot, "Heroes' Quest"),
-            dragon_slayer: quest_complete(snapshot, "Dragon Slayer"),
-        };
+        let facts = tier_facts(snapshot);
         let available = self
             .resolved
             .iter()
@@ -499,6 +504,18 @@ pub(super) fn slot_unobtainable(stock: &Stock<'_>, ids: impl Iterator<Item = i32
     }
     let mut ids = ids;
     ids.all(|id| stock.carried(id) == Some(0) && stock.banked(id) == Some(0))
+}
+
+/// The stat and quest facts that gate which loadout tiers the player may wear.
+pub(super) fn tier_facts(snapshot: SnapshotView<'_>) -> crate::quester::loadouts::TierFacts {
+    crate::quester::loadouts::TierFacts {
+        attack: skill_base(snapshot, "attack").unwrap_or(0),
+        defence: skill_base(snapshot, "defence").unwrap_or(0),
+        ranged: skill_base(snapshot, "ranged").unwrap_or(0),
+        lost_city: quest_complete(snapshot, "Lost City"),
+        heroes: quest_complete(snapshot, "Heroes' Quest"),
+        dragon_slayer: quest_complete(snapshot, "Dragon Slayer"),
+    }
 }
 
 /// The base level of the named skill, when the stats are observed.
