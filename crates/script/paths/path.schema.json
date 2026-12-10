@@ -2580,7 +2580,7 @@
           },
           "minItems": 3,
           "maxItems": 3,
-          "description": "Exact loc tile: this specific loc. Without it, any matching loc in the\nanchor's area may be chosen. The source field is required with this tile.",
+          "description": "Exact loc or NPC tile: this specific loc, or the NPC standing there. Without it, any\nmatching loc or NPC in the anchor's area may be chosen. The source field is required with\nthis tile.",
           "default": null
         },
         "source": {
@@ -2588,7 +2588,7 @@
             "string",
             "null"
           ],
-          "description": "Provenance for an explicit loc tile.",
+          "description": "Provenance for an explicit loc or NPC tile.",
           "default": null
         }
       },

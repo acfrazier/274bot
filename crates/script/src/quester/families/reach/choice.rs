@@ -322,7 +322,14 @@ pub fn target_available(cx: &ActionContext<'_>, query: AvailabilityQuery<'_>) ->
         .usable()
         .is_some(),
         ReachKind::Npc { id, .. } => near_pick_available(
-            choose_npc(cx, *id, Some(op), Area::new(anchor, radius), &none),
+            choose_npc_at(
+                cx,
+                *id,
+                Some(op),
+                target_tile,
+                Area::new(anchor, radius),
+                &none,
+            ),
             approach,
         ),
     }
