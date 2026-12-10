@@ -425,6 +425,10 @@ impl TuiSession {
         );
         let here = app.here;
         near_locations(&mut app.locs_near, s, here);
+        self.project_slot_scene_and_map(app, s);
+    }
+
+    fn project_slot_scene_and_map(&self, app: &mut TuiApp, s: &api::snapshot::GameSnapshot) {
         if app.scene_wanted() {
             app.scene.absorb(s, Instant::now());
         } else {
@@ -572,9 +576,9 @@ fn near_locations(
             continue;
         };
         let distance = near_distance(loc, here);
-        let slot = best
-            .iter()
-            .position(|kept| kept.is_none_or(|(kept_distance, _)| kept_distance > distance));
+        let slot = best.iter().position(
+            |kept| !matches!(kept, Some((kept_distance, _)) if *kept_distance <= distance),
+        );
         if let Some(at) = slot {
             best[at..].rotate_right(1);
             best[at] = Some((distance, name));
