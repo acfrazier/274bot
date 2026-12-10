@@ -1,5 +1,5 @@
 use super::super::*;
-use super::{entity_network_tile, entity_world_tile, npc_menu_form};
+use super::{entity_network_tile, entity_world_tile, npc_menu_form, ActorText};
 
 /// Sample one armed actor without copying text or rebuilding actor families.
 /// `None`, logout, an unloaded scene, and an absent published slot yield no view.
@@ -97,8 +97,30 @@ pub(in crate::snapshot) struct NpcSlot<'a> {
     pub(in crate::snapshot) client: &'a Client,
 }
 
+impl ActorText {
+    /// Take the text buffers of a previous NPC row, or start empty.
+    fn of_npc(row: Option<&mut NpcView>) -> Self {
+        row.map_or_else(Self::default, |row| Self {
+            name: std::mem::take(&mut row.name),
+            actions: std::mem::take(&mut row.actions),
+            overhead_text: std::mem::take(&mut row.overhead_text),
+        })
+    }
+
+    /// Take the text buffers of a previous actor row, or start empty.
+    fn of_actor(row: Option<&mut ActorView>) -> Self {
+        row.map_or_else(Self::default, |row| Self {
+            name: std::mem::take(&mut row.name),
+            actions: std::mem::take(&mut row.actions),
+            overhead_text: std::mem::take(&mut row.overhead_text),
+        })
+    }
+}
+
 impl NpcView {
-    pub(in crate::snapshot) fn from_slot(slot: NpcSlot<'_>) -> Self {
+    /// The view of one NPC slot. `reuse` is the row it replaces: its text
+    /// buffers receive the current name, ops and overhead text in place.
+    pub(in crate::snapshot) fn from_slot(slot: NpcSlot<'_>, reuse: Option<&mut NpcView>) -> Self {
         let entity = &slot.npc.entity;
         let cache = &slot.client.cache;
         let placed = slot.npc.r#type.and_then(|id| cache.npcs.get(id));
@@ -107,10 +129,11 @@ impl NpcView {
             .npc
             .r#type
             .and_then(|id| npc_menu_form(slot.client, id));
-        let (name, actions) = match form {
-            Some(form) => (Some(form.name.clone()), form.op.clone()),
-            None => (None, Vec::new()),
-        };
+        let text = ActorText::of_npc(reuse).fill(
+            form.map(|form| form.name.as_str()),
+            form.map_or(&[], |form| form.op.as_slice()),
+            entity.chat_message.as_deref(),
+        );
         let (npc_level, size) = if is_377 {
             (
                 form.map(|form| form.vislevel.max(0)).unwrap_or(0),
@@ -124,8 +147,8 @@ impl NpcView {
         NpcView {
             index: slot.index,
             r#type: slot.npc.r#type,
-            name,
-            actions,
+            name: text.name,
+            actions: text.actions,
             tile: entity_world_tile(entity, slot.base, slot.level),
             distance: slot.distance,
             animation: entity.primary_anim,
@@ -133,7 +156,7 @@ impl NpcView {
             pose_animation: entity.secondary_anim,
             orientation: entity.yaw,
             target_orientation: entity.dst_yaw,
-            overhead_text: entity.chat_message.clone(),
+            overhead_text: text.overhead_text,
             spot_animation: entity.spotanim_id,
             spot_animation_stamp: entity.spotanim_last_cycle,
             health: entity.health,
@@ -238,15 +261,19 @@ pub(in crate::snapshot) struct ActorViewSource<'a> {
 }
 
 /// The shared actor fields from one entity, as the m8aq `ActorSnapshot`.
+/// `reuse` is the row it replaces: its text buffers receive `name`,
+/// `actions` and the entity's overhead text in place.
 pub(in crate::snapshot) fn actor_view(
     source: ActorViewSource<'_>,
-    name: Option<String>,
-    actions: Vec<Option<String>>,
+    reuse: Option<&mut ActorView>,
+    name: Option<&str>,
+    actions: &[Option<String>],
 ) -> ActorView {
     let entity = source.entity;
+    let text = ActorText::of_actor(reuse).fill(name, actions, entity.chat_message.as_deref());
     ActorView {
-        name,
-        actions,
+        name: text.name,
+        actions: text.actions,
         tile: entity_world_tile(entity, source.base, source.level),
         distance: source.distance,
         animation: entity.primary_anim,
@@ -254,7 +281,7 @@ pub(in crate::snapshot) fn actor_view(
         pose_animation: entity.secondary_anim,
         orientation: entity.yaw,
         target_orientation: entity.dst_yaw,
-        overhead_text: entity.chat_message.clone(),
+        overhead_text: text.overhead_text,
         spot_animation: entity.spotanim_id,
         spot_animation_stamp: entity.spotanim_last_cycle,
         health: entity.health,

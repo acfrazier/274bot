@@ -18,7 +18,7 @@ pub use actors::{actor_observation, attacked_by_player, PLAYER_FACE_BASE};
 pub(super) use bank::BankInvSession;
 pub use inventory::{cache_held_ops, tab_inv_component};
 pub use menu::menu_entries;
-pub(super) use scene::{empty_loc_model_stamp, loc_dirty_bits};
+pub(super) use scene::{empty_loc_model_stamp, loc_dirty_bits, ProjectionDefCache};
 
 /// The two-counter gate of the item-bearing iface families: rebuild when
 /// either the iface or the inv gen moved (component ids on the iface gen,
@@ -47,6 +47,53 @@ pub(super) fn track(world: u64, tracked: &mut u64) -> bool {
     }
     *tracked = world;
     true
+}
+
+/// Overwrite row `at` of `rows`, or append it. `make` receives the old row
+/// so the new one can reuse its text buffers; steady rebuilds then copy
+/// unchanged names and ops without allocating.
+fn write_row<T>(rows: &mut Vec<T>, at: usize, make: impl FnOnce(Option<&mut T>) -> T) {
+    match rows.get_mut(at) {
+        Some(row) => {
+            let fresh = make(Some(&mut *row));
+            *row = fresh;
+        }
+        None => rows.push(make(None)),
+    }
+}
+
+/// Copy `src` into `dst`, reusing `dst`'s buffer when both hold text.
+fn copy_text(dst: &mut Option<String>, src: Option<&str>) {
+    match (dst.as_mut(), src) {
+        (Some(buffer), Some(text)) => {
+            buffer.clear();
+            buffer.push_str(text);
+        }
+        _ => *dst = src.map(str::to_owned),
+    }
+}
+
+/// An actor row's text, taken from its previous row for reuse.
+#[derive(Default)]
+struct ActorText {
+    name: Option<String>,
+    actions: Vec<Option<String>>,
+    overhead_text: Option<String>,
+}
+
+impl ActorText {
+    /// Refill the kept buffers from the current definition and entity.
+    fn fill(
+        mut self,
+        name: Option<&str>,
+        actions: &[Option<String>],
+        overhead: Option<&str>,
+    ) -> Self {
+        copy_text(&mut self.name, name);
+        actions.clone_into(&mut self.actions);
+        copy_text(&mut self.overhead_text, overhead);
+        self
+    }
 }
 
 /// The local player's world tile `(x, z)` from the live client (build

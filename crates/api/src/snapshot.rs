@@ -35,7 +35,9 @@ pub use decode::{
 };
 mod varbit;
 pub(crate) use decode::npc_menu_form;
-use decode::{empty_loc_model_stamp, loc_dirty_bits, track, BankInvSession, InvIfaceGate};
+use decode::{
+    empty_loc_model_stamp, loc_dirty_bits, track, BankInvSession, InvIfaceGate, ProjectionDefCache,
+};
 use login_quest_colours::LoginQuestColours;
 pub use varbit::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
 mod context;
@@ -197,6 +199,10 @@ pub struct GameSnapshot {
     /// The wanted state the projection scene was last published for.
     #[serde(skip)]
     projection_scene_wanted: bool,
+    /// Loc names and model extents the projection rows reuse within a scene;
+    /// allocated only while the projection is wanted.
+    #[serde(skip)]
+    projection_def_cache: Option<Box<ProjectionDefCache>>,
     /// The client's world scalars from the last world rebuild.
     world: WorldStateView,
     /// The camera state from the last camera rebuild.
@@ -459,6 +465,7 @@ impl Default for GameSnapshot {
             projection_locs_wanted: false,
             projection_locs_built: false,
             projection_scene_wanted: false,
+            projection_def_cache: None,
             world: views.5,
             camera: views.6,
             map_flag: None,

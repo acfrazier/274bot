@@ -1,7 +1,8 @@
 use super::super::*;
-use super::{chebyshev, item_def_view, local_world_tile, track};
+use super::{chebyshev, copy_text, item_def_view, local_world_tile, track, write_row};
 use client::config::LocType;
 use client::dash3d::MapFlag;
+pub(in crate::snapshot) use projection::ProjectionDefCache;
 use projection::{projection_loc_view, ProjectionLocSource};
 
 mod projection;
@@ -169,13 +170,13 @@ impl GameSnapshot {
         let base = (client.map_build_base_x, client.map_build_base_z);
         let level = client.minusedlevel;
         let local_tile = local_world_tile(client);
-        self.loc.clear();
-        self.projection_scene.locs = Default::default();
         self.push_layer_locs(client, base, level, local_tile);
         self.rebuild_projection_locs(client);
         dirty
     }
 
+    /// Rewrite the loc rows of `level` in sweep order, reusing each kept
+    /// row's name, description and op buffers.
     fn push_layer_locs(
         &mut self,
         client: &Client,
@@ -183,169 +184,153 @@ impl GameSnapshot {
         level: i32,
         local_tile: Option<(i32, i32)>,
     ) {
+        let mut rows = 0;
         for sx in 0..104 {
             for sz in 0..104 {
-                if let Some(wall) = client.world.get_wall(level, sx, sz) {
-                    self.loc.push(loc_view(LocViewRequest {
-                        word: LocWord {
-                            typecode: wall.typecode,
-                            info: wall.typecode2 & 0xff,
-                        },
-                        layer: LocLayer::Wall,
+                for (word, layer) in square_loc_words(client, level, sx, sz)
+                    .into_iter()
+                    .flatten()
+                {
+                    let request = LocViewRequest {
+                        word,
+                        layer,
                         base,
                         level,
                         square: SceneSquare { sx, sz },
                         local_tile,
                         client,
-                    }));
-                }
-                if let Some(sprite) = client.world.get_scene(level, sx, sz) {
-                    self.loc.push(loc_view(LocViewRequest {
-                        word: LocWord {
-                            typecode: sprite.typecode,
-                            info: sprite.typecode2 & 0xff,
-                        },
-                        layer: LocLayer::Ground,
-                        base,
-                        level,
-                        square: SceneSquare { sx, sz },
-                        local_tile,
-                        client,
-                    }));
-                }
-                if let Some(gd) = client.world.get_gd(level, sx, sz) {
-                    self.loc.push(loc_view(LocViewRequest {
-                        word: LocWord {
-                            typecode: gd.typecode,
-                            info: gd.typecode2 & 0xff,
-                        },
-                        layer: LocLayer::GroundDecoration,
-                        base,
-                        level,
-                        square: SceneSquare { sx, sz },
-                        local_tile,
-                        client,
-                    }));
-                }
-                if let Some(decor) = client.world.get_decor(level, sx, sz) {
-                    self.loc.push(loc_view(LocViewRequest {
-                        word: LocWord {
-                            typecode: decor.typecode,
-                            info: decor.typecode2 & 0xff,
-                        },
-                        layer: LocLayer::WallDecoration,
-                        base,
-                        level,
-                        square: SceneSquare { sx, sz },
-                        local_tile,
-                        client,
-                    }));
+                    };
+                    write_row(&mut self.loc, rows, |row| loc_view(request, row));
+                    rows += 1;
                 }
             }
         }
+        self.loc.truncate(rows);
     }
 
+    /// Rebuild the projection loc rows. Names and model extents come from
+    /// the per-scene definition cache, and an unchanged row list keeps the
+    /// published `Arc`.
     fn rebuild_projection_locs(&mut self, client: &Client) {
         if !(self.projection_scene.available && self.projection_locs_wanted) {
-            self.projection_scene.locs = std::sync::Arc::from([]);
+            if !self.projection_scene.locs.is_empty() {
+                self.projection_scene.locs = std::sync::Arc::from([]);
+            }
+            self.projection_def_cache = None;
             self.projection_locs_built = self.projection_locs_wanted;
             return;
         }
-        let mut locs = Vec::new();
+        let defs = self.projection_def_cache.get_or_insert_with(Box::default);
+        defs.enter_scene((client.map_build_base_x, client.map_build_base_z));
+        let mut locs = Vec::with_capacity(self.projection_scene.locs.len());
         let cache = &client.cache;
         for plane in 0..4 {
             let level = plane;
             for sx in 0..104 {
                 for sz in 0..104 {
                     if let Some(wall) = client.world.get_wall(level, sx, sz) {
-                        locs.push(projection_loc_view(ProjectionLocSource {
-                            cache,
-                            word: LocWord {
-                                typecode: wall.typecode,
-                                info: wall.typecode2 & 0xff,
+                        locs.push(projection_loc_view(
+                            defs,
+                            ProjectionLocSource {
+                                cache,
+                                word: LocWord {
+                                    typecode: wall.typecode,
+                                    info: wall.typecode2 & 0xff,
+                                },
+                                layer: LocLayer::Wall,
+                                level,
+                                pos: ScenePos {
+                                    scene_x: wall.x,
+                                    scene_z: wall.z,
+                                },
+                                extent: LocExtent {
+                                    tiles: (sx, sx, sz, sz),
+                                    wall_angle: Some(wall.angle1),
+                                    heights: [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw],
+                                },
                             },
-                            layer: LocLayer::Wall,
-                            level,
-                            pos: ScenePos {
-                                scene_x: wall.x,
-                                scene_z: wall.z,
-                            },
-                            extent: LocExtent {
-                                tiles: (sx, sx, sz, sz),
-                                wall_angle: Some(wall.angle1),
-                                heights: [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw],
-                            },
-                        }));
+                        ));
                     }
                     if let Some(sprite) = client.world.get_scene(level, sx, sz) {
-                        locs.push(projection_loc_view(ProjectionLocSource {
-                            cache,
-                            word: LocWord {
-                                typecode: sprite.typecode,
-                                info: sprite.typecode2 & 0xff,
+                        locs.push(projection_loc_view(
+                            defs,
+                            ProjectionLocSource {
+                                cache,
+                                word: LocWord {
+                                    typecode: sprite.typecode,
+                                    info: sprite.typecode2 & 0xff,
+                                },
+                                layer: LocLayer::Ground,
+                                level,
+                                pos: ScenePos {
+                                    scene_x: sprite.x,
+                                    scene_z: sprite.z,
+                                },
+                                extent: LocExtent {
+                                    tiles: (
+                                        sprite.min_tile_x,
+                                        sprite.max_tile_x,
+                                        sprite.min_tile_z,
+                                        sprite.max_tile_z,
+                                    ),
+                                    wall_angle: None,
+                                    heights: [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
+                                },
                             },
-                            layer: LocLayer::Ground,
-                            level,
-                            pos: ScenePos {
-                                scene_x: sprite.x,
-                                scene_z: sprite.z,
-                            },
-                            extent: LocExtent {
-                                tiles: (
-                                    sprite.min_tile_x,
-                                    sprite.max_tile_x,
-                                    sprite.min_tile_z,
-                                    sprite.max_tile_z,
-                                ),
-                                wall_angle: None,
-                                heights: [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
-                            },
-                        }));
+                        ));
                     }
                     if let Some(gd) = client.world.get_gd(level, sx, sz) {
-                        locs.push(projection_loc_view(ProjectionLocSource {
-                            cache,
-                            word: LocWord {
-                                typecode: gd.typecode,
-                                info: gd.typecode2 & 0xff,
+                        locs.push(projection_loc_view(
+                            defs,
+                            ProjectionLocSource {
+                                cache,
+                                word: LocWord {
+                                    typecode: gd.typecode,
+                                    info: gd.typecode2 & 0xff,
+                                },
+                                layer: LocLayer::GroundDecoration,
+                                level,
+                                pos: ScenePos {
+                                    scene_x: gd.x,
+                                    scene_z: gd.z,
+                                },
+                                extent: LocExtent {
+                                    tiles: (sx, sx, sz, sz),
+                                    wall_angle: None,
+                                    heights: [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
+                                },
                             },
-                            layer: LocLayer::GroundDecoration,
-                            level,
-                            pos: ScenePos {
-                                scene_x: gd.x,
-                                scene_z: gd.z,
-                            },
-                            extent: LocExtent {
-                                tiles: (sx, sx, sz, sz),
-                                wall_angle: None,
-                                heights: [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
-                            },
-                        }));
+                        ));
                     }
                     if let Some(decor) = client.world.get_decor(level, sx, sz) {
-                        locs.push(projection_loc_view(ProjectionLocSource {
-                            cache,
-                            word: LocWord {
-                                typecode: decor.typecode,
-                                info: decor.typecode2 & 0xff,
+                        locs.push(projection_loc_view(
+                            defs,
+                            ProjectionLocSource {
+                                cache,
+                                word: LocWord {
+                                    typecode: decor.typecode,
+                                    info: decor.typecode2 & 0xff,
+                                },
+                                layer: LocLayer::WallDecoration,
+                                level,
+                                pos: ScenePos {
+                                    scene_x: decor.x,
+                                    scene_z: decor.z,
+                                },
+                                extent: LocExtent {
+                                    tiles: (sx, sx, sz, sz),
+                                    wall_angle: None,
+                                    heights: [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
+                                },
                             },
-                            layer: LocLayer::WallDecoration,
-                            level,
-                            pos: ScenePos {
-                                scene_x: decor.x,
-                                scene_z: decor.z,
-                            },
-                            extent: LocExtent {
-                                tiles: (sx, sx, sz, sz),
-                                wall_angle: None,
-                                heights: [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
-                            },
-                        }));
+                        ));
                     }
                 }
             }
         }
-        self.projection_scene.locs = locs.into();
+        if *self.projection_scene.locs != *locs {
+            self.projection_scene.locs = locs.into();
+        }
         self.projection_locs_built = self.projection_locs_wanted && self.projection_scene.available;
     }
 
@@ -496,8 +481,8 @@ struct LocViewRequest<'a> {
 /// One `LocView` from a placed layer: decode the loc id and the
 /// shape/angle info byte, then resolve the definition from the loc table.
 /// An unloaded loc id reads the `LocType` defaults (the m8aq `LocType.list`
-/// dummy type).
-fn loc_view(request: LocViewRequest<'_>) -> LocView {
+/// dummy type). `reuse` is the row it replaces; its text buffers are kept.
+fn loc_view(request: LocViewRequest<'_>, reuse: Option<&mut LocView>) -> LocView {
     let id = (request.word.typecode >> 14) & 0x7fff;
     let shape = request.word.info & 0x1f;
     let angle = (request.word.info >> 6) & 0x3;
@@ -512,7 +497,7 @@ fn loc_view(request: LocViewRequest<'_>) -> LocView {
     } else {
         base_loc
     };
-    let (name, description, actions) = loc_texts(display_loc);
+    let (name, description, actions) = loc_texts(display_loc, reuse);
     let placement = loc_placement(base_loc);
     LocView {
         typecode: request.word.typecode,
@@ -555,16 +540,55 @@ fn loc_view(request: LocViewRequest<'_>) -> LocView {
     }
 }
 
-/// The loc's published name, description and menu ops.
-fn loc_texts(loc: Option<&LocType>) -> (Option<String>, Option<String>, Vec<Option<String>>) {
-    match loc {
-        Some(loc) => (
-            (!loc.name.is_empty()).then(|| loc.name.clone()),
-            (!loc.desc.is_empty()).then(|| loc.desc.clone()),
-            loc.op.clone(),
-        ),
-        None => (None, None, Vec::new()),
-    }
+/// The loc's published name, description and menu ops, written into the
+/// buffers of the row they replace.
+fn loc_texts(
+    loc: Option<&LocType>,
+    reuse: Option<&mut LocView>,
+) -> (Option<String>, Option<String>, Vec<Option<String>>) {
+    let (mut name, mut description, mut actions) = reuse.map_or_else(Default::default, |row| {
+        (
+            std::mem::take(&mut row.name),
+            std::mem::take(&mut row.description),
+            std::mem::take(&mut row.actions),
+        )
+    });
+    let text = |field: fn(&LocType) -> &str| loc.map(field).filter(|text| !text.is_empty());
+    copy_text(&mut name, text(|loc| &loc.name));
+    copy_text(&mut description, text(|loc| &loc.desc));
+    loc.map_or(&[][..], |loc| &loc.op).clone_into(&mut actions);
+    (name, description, actions)
+}
+
+/// The four loc layers on one scene square, in sweep order.
+fn square_loc_words(
+    client: &Client,
+    level: i32,
+    sx: i32,
+    sz: i32,
+) -> [Option<(LocWord, LocLayer)>; 4] {
+    let world = &client.world;
+    let word = |typecode: i32, typecode2: i32| LocWord {
+        typecode,
+        info: typecode2 & 0xff,
+    };
+    [
+        world
+            .get_wall(level, sx, sz)
+            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::Wall)),
+        world
+            .get_scene(level, sx, sz)
+            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::Ground)),
+        world.get_gd(level, sx, sz).map(|loc| {
+            (
+                word(loc.typecode, loc.typecode2),
+                LocLayer::GroundDecoration,
+            )
+        }),
+        world
+            .get_decor(level, sx, sz)
+            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::WallDecoration)),
+    ]
 }
 
 /// The collision/animation fields one loc's definition contributes; an

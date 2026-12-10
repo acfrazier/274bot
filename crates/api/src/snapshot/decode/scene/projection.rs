@@ -2,6 +2,79 @@ use super::super::*;
 use super::{LocExtent, LocWord, ScenePos};
 use client::config::LocType;
 use client::dash3d::LocShape;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Definition-derived projection facts: the published name per loc id and
+/// the model extent per model variant. The rows of a loc rebuild then read
+/// each model once per scene instead of rebuilding (and hill-skewing) it for
+/// every placed loc. Entries depend only on the loaded config tables; the
+/// scene base only bounds how long they are kept.
+#[derive(Default)]
+pub(in crate::snapshot) struct ProjectionDefCache {
+    base: Option<(i32, i32)>,
+    names: HashMap<i32, Option<Arc<str>>>,
+    models: HashMap<ModelKey, Option<ModelExtent>>,
+}
+
+impl ProjectionDefCache {
+    /// Keep the entries while the scene base is unchanged; drop them when
+    /// the scene moves.
+    pub(super) fn enter_scene(&mut self, base: (i32, i32)) {
+        if self.base != Some(base) {
+            self.base = Some(base);
+            self.names.clear();
+            self.models.clear();
+        }
+    }
+
+    fn name(&mut self, id: i32, def: Option<&LocType>) -> Option<Arc<str>> {
+        self.names
+            .entry(id)
+            .or_insert_with(|| projected_loc_name(def))
+            .clone()
+    }
+
+    /// `projected_model`'s extent for `def`. Corner heights only reach the
+    /// model through hill skew, so other models share one entry.
+    fn model(&mut self, source: &ProjectionLocSource<'_>, def: &LocType) -> Option<ModelExtent> {
+        let key = ModelKey {
+            id: (source.word.typecode >> 14) & 0x7fff,
+            rank: loc_layer_rank(source.layer),
+            info: source.word.info & 0xdf,
+            heights: if def.hillskew {
+                source.extent.heights
+            } else {
+                [0; 4]
+            },
+        };
+        *self.models.entry(key).or_insert_with(|| {
+            projected_model(source, def).map(|model| ModelExtent {
+                min_y: model.min_y,
+                max_y: model.max_y,
+                radius: model.radius,
+            })
+        })
+    }
+}
+
+/// Every input of `projected_model`: the loc id, its layer, the shape and
+/// angle bits of the info byte, and the corner heights when they apply.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ModelKey {
+    id: i32,
+    rank: i32,
+    info: i32,
+    heights: [i32; 4],
+}
+
+/// The render-model bounds a projected loc reads.
+#[derive(Clone, Copy)]
+struct ModelExtent {
+    min_y: i32,
+    max_y: i32,
+    radius: i32,
+}
 
 /// Borrowed decode context for one projected loc layer.
 #[derive(Clone, Copy)]
@@ -14,10 +87,13 @@ pub(super) struct ProjectionLocSource<'a> {
     pub(super) extent: LocExtent,
 }
 
-pub(super) fn projection_loc_view(source: ProjectionLocSource<'_>) -> ProjectionLocView {
+pub(super) fn projection_loc_view(
+    defs: &mut ProjectionDefCache,
+    source: ProjectionLocSource<'_>,
+) -> ProjectionLocView {
     let id = (source.word.typecode >> 14) & 0x7fff;
     let def = source.cache.locs.get(id as usize);
-    let name = projected_loc_name(def);
+    let name = defs.name(id, def);
     let used_scene_footprint = source.layer == LocLayer::Ground;
     let (mut half_width, mut half_length) = projected_half_extents(
         source.extent.tiles,
@@ -35,7 +111,7 @@ pub(super) fn projection_loc_view(source: ProjectionLocSource<'_>) -> Projection
                 half_width = thin;
             }
         }
-        let model = projected_model(&source, def);
+        let model = defs.model(&source, def);
         if let Some(model) = model {
             top_height = if model.min_y > 0 {
                 model.min_y
@@ -76,9 +152,9 @@ pub(super) fn projection_loc_view(source: ProjectionLocSource<'_>) -> Projection
     }
 }
 
-fn projected_loc_name(def: Option<&LocType>) -> Option<std::sync::Arc<str>> {
+fn projected_loc_name(def: Option<&LocType>) -> Option<Arc<str>> {
     match def {
-        Some(def) if !def.name.is_empty() => Some(std::sync::Arc::<str>::from(def.name.as_str())),
+        Some(def) if !def.name.is_empty() => Some(Arc::<str>::from(def.name.as_str())),
         _ => None,
     }
 }
