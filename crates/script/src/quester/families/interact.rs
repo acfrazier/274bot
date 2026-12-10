@@ -140,11 +140,11 @@ pub(crate) fn compile_interact(
     {
         return Err(CompileError::code("invalid-args"));
     }
-    let modal_root = book_modal_root(&kind, &arg.op, cx);
+    let modal_roots = read_modal_roots(&kind, &arg.op, cx);
     Ok(Arc::new(InteractPlan {
         kind,
         op: Arc::from(arg.op),
-        modal_root,
+        modal_roots,
         tile,
         radius: arg.radius.max(1),
         wait_if_missing: arg.wait_if_missing,
@@ -329,10 +329,21 @@ fn interact_target_tile(
     }))
 }
 
-/// The book interface root a held book's `Read` closes, from the selected cache.
-fn book_modal_root(kind: &reach::ReachKind, op: &str, cx: &CompileContext<'_>) -> Option<i32> {
-    if matches!(kind, reach::ReachKind::Held { .. }) && op.eq_ignore_ascii_case("Read") {
-        cx.selected.dialogue_ui().map(|ids| ids.book_root)
+/// The book and scroll interface roots a `Read` operation can open (`scroll.rs2:26`,
+/// `interface.pack:1136`), from the selected cache.
+fn read_modal_roots(
+    kind: &reach::ReachKind,
+    op: &str,
+    cx: &CompileContext<'_>,
+) -> Option<[i32; 2]> {
+    if matches!(
+        kind,
+        reach::ReachKind::Held { .. } | reach::ReachKind::Loc { .. }
+    ) && op.eq_ignore_ascii_case("Read")
+    {
+        cx.selected
+            .dialogue_ui()
+            .map(|ids| [ids.book_root, ids.scroll_root])
     } else {
         None
     }
@@ -341,7 +352,7 @@ fn book_modal_root(kind: &reach::ReachKind, op: &str, cx: &CompileContext<'_>) -
 pub(super) struct InteractPlan {
     pub(super) kind: reach::ReachKind,
     pub(super) op: Arc<str>,
-    pub(super) modal_root: Option<i32>,
+    pub(super) modal_roots: Option<[i32; 2]>,
     pub(super) tile: Option<WorldTile>,
     pub(super) radius: i32,
     pub(super) wait_if_missing: bool,
@@ -362,16 +373,27 @@ impl StepPlan for InteractPlan {
     }
 
     fn append_modal_roots(&self, roots: &mut Vec<i32>) {
-        if let Some(root) = self.modal_root {
-            roots.push(root);
+        if let Some(read_roots) = self.modal_roots {
+            roots.extend(read_roots);
         }
     }
 
-    /// A dialogue page that is already up when the step begins (the retry of a failed round, or a
-    /// page the previous attempt's operation opened after the step had ended, as the delayed
-    /// message box of `[opnpc1,kittens_mew]`, quest_fluffs.rs2:271-276) is continued from the
-    /// current tile before the target is clicked again.
+    /// Fresh starts do not adopt a dialogue page left behind by a prior step (such as the
+    /// trailing `~objbox` of `search-panning-tray`, `area_digsite.rs2:48-68`).
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
+        Ok(Box::new(InteractRun::new(
+            self,
+            begin_until(self.until.as_ref(), cx)?,
+        )))
+    }
+
+    /// A retry whose dialogue page is still open (such as the delayed message box of
+    /// `[opnpc1,kittens_mew]`, `quest_fluffs.rs2:271-276`) continues that page from the current
+    /// tile before clicking the target again.
+    fn begin_open_page(
+        &self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Result<Box<dyn StepRun>, ActionError> {
         let drives_dialogue = self.default_dialogue || self.dialogue_options.is_some();
         let mut run = InteractRun::new(self, begin_until(self.until.as_ref(), cx)?);
         run.open_page = drives_dialogue && dialogue::page_open(&cx.tick.cx);

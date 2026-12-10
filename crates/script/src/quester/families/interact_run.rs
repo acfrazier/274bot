@@ -117,7 +117,7 @@ impl InteractRun {
                     name: None,
                 },
                 op,
-                modal_root: None,
+                modal_roots: None,
                 tile: Some(crossing.at),
                 radius: 1,
                 wait_if_missing: false,

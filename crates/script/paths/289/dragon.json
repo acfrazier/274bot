@@ -681,6 +681,34 @@
               "advances": true
             },
             {
+              "id": "withdraw-oracle-items", "kind": "bank", "version": 1, "advances": false,
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "wizards_mind_bomb", "qty": 1}, {"obj": "bowl_unfired", "qty": 1}, {"obj": "lobster_pot", "qty": 1}, {"obj": "silk", "qty": 1}, {"obj": "coins", "qty": 100}], "partial_ok": true},
+              "skip_if": {"Any": [{"Fact": {"kind": "in_area", "version": 1, "args": {"area": "oracle_chamber"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mappart3"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "dragonmap"}}}, {"All": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "wizards_mind_bomb"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bowl_unfired"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "lobster_pot"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "silk"}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "wizards_mind_bomb"}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "wizards_mind_bomb"}}}}]}, {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bowl_unfired"}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "bowl_unfired"}}}}]}, {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "lobster_pot"}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster_pot"}}}}]}, {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "silk"}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "silk"}}}}]}, {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 100}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "coins"}}}}]}]}]},
+              "settle": {"All": []},
+              "comment": "owns_inventory: content/scripts/quests/quest_dragon/scripts/magic_door.rs2:10 requires wizards_mind_bomb, bowl_unfired, lobster_pot and silk in inventory; withdraw any banked Oracle items plus 100 gp for shop purchases."
+            },
+            {
+              "id": "buy-lobster-pot", "kind": "buy", "version": 1, "advances": false,
+              "args": {"shop": {"npc": "gerrant", "anchor": {"tile": [3013, 3225, 0], "source": "content/maps/m47_50.jm2:10003; content/pack/npc.pack:559"}}, "obj": "lobster_pot", "qty": 1, "est_gp": 30},
+              "skip_if": {"Any": [{"Fact": {"kind": "in_area", "version": 1, "args": {"area": "oracle_chamber"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mappart3"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "dragonmap"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "lobster_pot"}}}]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "lobster_pot"}}},
+              "comment": "content/scripts/areas/area_port_sarim/configs/port_sarim.inv:91; content/scripts/skill_fishing/configs/fishing.obj:1-8 (base cost 20)."
+            },
+            {
+              "id": "buy-wizards-mind-bomb", "kind": "talk", "version": 1, "advances": false,
+              "args": {"npc": "risingsun_barmaid", "anchor": {"tile": [2957, 3370, 0], "source": "content/maps/m46_52.jm2:11959; content/pack/npc.pack:737"}, "leash": 8, "prefer": ["I'll try the Mind Bomb."], "strict": true},
+              "skip_if": {"Any": [{"Fact": {"kind": "in_area", "version": 1, "args": {"area": "oracle_chamber"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mappart3"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "dragonmap"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "wizards_mind_bomb"}}}]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "wizards_mind_bomb"}}},
+              "comment": "content/scripts/areas/area_falador/scripts/barmaid.rs2:49-72 sells wizards_mind_bomb for 2 gp."
+            },
+            {
+              "id": "buy-silk", "kind": "buy", "version": 1, "advances": false,
+              "args": {"shop": {"npc": "thessalia", "anchor": {"tile": [3204, 3417, 0], "source": "content/maps/m50_53.jm2:12897; content/pack/npc.pack:549"}}, "obj": "silk", "qty": 1, "est_gp": 40},
+              "skip_if": {"Any": [{"Fact": {"kind": "in_area", "version": 1, "args": {"area": "oracle_chamber"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mappart3"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "dragonmap"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "silk"}}}]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "silk"}}},
+              "comment": "content/scripts/areas/area_varrock/configs/varrock.inv:175; content/scripts/_unpack/225/all.obj:27-30 (base cost 30)."
+            },
+            {
               "id": "open-oracle-door",
               "kind": "interact",
               "version": 1,

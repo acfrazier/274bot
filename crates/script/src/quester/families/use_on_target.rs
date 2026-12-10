@@ -66,9 +66,8 @@ impl UseOnRun {
             || crate::reach_rules::loc_walk_id(loc).is_some()
         {
             self.target_tile = Some(tile);
-            let reachable = !matches!(pick, reach::Pick::Unreachable(_));
-            let stand = self.stand_walk(cx, loc, serve, reachable);
-            let operable = Target::loc(loc).operable(cx.tick.cx.snapshot());
+            let (stand, operable) =
+                self.loc_stand(cx, loc, serve, !matches!(pick, reach::Pick::Unreachable(_)));
             self.begin_stand(cx, stand, operable)?;
         }
         Ok(SelectedUseOnTarget {
@@ -77,6 +76,44 @@ impl UseOnRun {
             target_item_slot: None,
             target_name: self.target_name.as_deref().map(str::to_owned),
             dispatched: None,
+        })
+    }
+
+    fn loc_stand(
+        &self,
+        cx: &StepContext<'_, '_>,
+        loc: &api::snapshot::LocView,
+        serve: Serve,
+        reachable: bool,
+    ) -> (Option<Approach>, bool) {
+        let wall_decor = self.wall_decor_stand(cx, loc);
+        let stand = wall_decor
+            .clone()
+            .or_else(|| self.stand_walk(cx, loc, serve, reachable));
+        let operable = wall_decor.is_none() && Target::loc(loc).operable(cx.tick.cx.snapshot());
+        (stand, operable)
+    }
+    /// Engine `ReachStrategy.reachWallDecor1` (`ReachStrategy.ts:254-280`): straight wall
+    /// decorations (shapes 4 and 5, such as `garlicpipe` at `m41_53.jm2:4815`) are only operable
+    /// from their own origin tile, not from an adjacent tile.
+    fn wall_decor_stand(
+        &self,
+        cx: &StepContext<'_, '_>,
+        loc: &api::snapshot::LocView,
+    ) -> Option<Approach> {
+        if loc.layer != api::snapshot::LocLayer::WallDecoration || !matches!(loc.shape, 4 | 5) {
+            return None;
+        }
+        let here = cx.tick.cx.snapshot().here()?.value;
+        if here == loc.tile {
+            return None;
+        }
+        let mut request = reach::walk_request(loc.tile, 0, None, cx.required_after);
+        request.arrival = nav_planner::contract::ArrivalKind::Area;
+        Some(Approach {
+            request,
+            wall_fallback: None,
+            steps: None,
         })
     }
 
@@ -92,7 +129,6 @@ impl UseOnRun {
             .then(|| Target::loc(loc).walk(cx.tick.cx.snapshot(), serve, cx.required_after))
             .flatten()
     }
-
     /// Starts the stand a loc needs, when one is needed; otherwise the loc is operable from here
     /// and the round goes on.
     fn begin_stand(

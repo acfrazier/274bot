@@ -245,6 +245,13 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "withdraw-troll-provisions", "kind": "bank", "version": 1, "advances": false,
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "lobster", "qty": 10}, {"obj": "coins", "qty": 12}], "partial_ok": true},
+              "comment": "owns_inventory: Troll Stronghold trolls attack on the walk to Ug and Aga and back to Tenzing, and death_sherpa.rs2:18-25 charges 12 coins for Climbing boots.",
+              "skip_if": {"Any": [{"All": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 6}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 6}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}, {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "coins"}}}}]}]}]},
+              "settle": {"All": []}
+            },
+            {
               "id": "start",
               "kind": "talk",
               "version": 1,
@@ -338,6 +345,13 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "withdraw-boots-coins", "kind": "bank", "version": 1, "advances": false,
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "coins", "qty": 12}]},
+              "comment": "owns_inventory: content/scripts/quests/quest_death/scripts/death_sherpa.rs2:18-25 requires 12 held coins to buy Climbing boots.",
+              "skip_if": {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "death_climbingboots"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "death_climbingboots"}}}]},
+              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}
+            },
             {
               "id": "buy-climbing-boots", "kind": "talk", "version": 1, "advances": false,
               "args": {"npc": "death_sherpa", "anchor": {"tile": [2820,3556,0], "source": "content/maps/m44_55.jm2:6372; content/pack/npc.pack:1072"}, "leash": 8, "prefer": ["Can I buy some Climbing boots?", "OK, sounds good.", "Nothing, thanks!"], "strict": true, "answer_once": true},

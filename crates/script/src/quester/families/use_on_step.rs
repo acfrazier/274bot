@@ -490,7 +490,7 @@ impl UseOnRun {
         {
             return self.refuse_attempt(&cx.tick.cx);
         }
-        if self.accepted && !self.dialogue_completed {
+        if self.accepted && !self.dialogue_completed && dialogue::page_open(&cx.tick.cx) {
             let page = self
                 .dialogue_options
                 .clone()
@@ -567,6 +567,9 @@ impl UseOnRun {
         let scene_target = matches!(self.kind.as_ref(), "loc" | "npc");
         self.scene_activity_observed |=
             scene_target && player_activity_after(&cx.tick.cx, self.accepted_tick);
+        if self.dialogue_options.is_some() && !self.dialogue_completed {
+            return Some(UseOnLoopStep::Return(Poll::Pending));
+        }
         if !progressed
             && self.default_dialogue
             && !self.dialogue_completed

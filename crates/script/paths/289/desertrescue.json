@@ -2651,11 +2651,11 @@
                 "npc": "mining_slave_male",
                 "anchor": {
                   "tile": [
-                    3302,
-                    3028,
+                    3293,
+                    3016,
                     0
                   ],
-                  "source": "C maps/m51_47.jm2:5049,5051 (mining_slave_male 825 at 3302,3030 and 3303,3025, east end of the camp; wander 1)"
+                  "source": "C maps/m51_47.jm2:5043 (mining_slave_male 825 at 3293,3016, south end of the camp, 10 tiles south of all three rowdymineguard spawns at 3280,3026 / 3287,3030 / 3296,3026; wander 1)"
                 },
                 "leash": 5,
                 "strict": true,
@@ -3379,11 +3379,11 @@
                 "npc": "mining_slave_male",
                 "anchor": {
                   "tile": [
-                    3302,
-                    3028,
+                    3293,
+                    3016,
                     0
                   ],
-                  "source": "C maps/m51_47.jm2:5049,5051 (mining_slave_male 825 at 3302,3030 and 3303,3025, east end of the camp; wander 1)"
+                  "source": "C maps/m51_47.jm2:5043 (mining_slave_male 825 at 3293,3016, south end of the camp, 10 tiles south of all three rowdymineguard spawns at 3280,3026 / 3287,3030 / 3296,3026; wander 1)"
                 },
                 "leash": 5,
                 "strict": true,
@@ -3493,11 +3493,11 @@
                 "npc": "mining_slave_male",
                 "anchor": {
                   "tile": [
-                    3302,
-                    3028,
+                    3293,
+                    3016,
                     0
                   ],
-                  "source": "C maps/m51_47.jm2:5049,5051 (mining_slave_male 825 at 3302,3030 and 3303,3025, east end of the camp; wander 1)"
+                  "source": "C maps/m51_47.jm2:5043 (mining_slave_male 825 at 3293,3016, south end of the camp, 10 tiles south of all three rowdymineguard spawns at 3280,3026 / 3287,3030 / 3296,3026; wander 1)"
                 },
                 "leash": 5,
                 "strict": true,

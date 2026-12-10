@@ -32,6 +32,8 @@ pub(in crate::quester::families) enum Phase {
     WaitMainCloseAck,
     WaitMainCloseTick,
     WaitGap,
+    /// Waiting for an in-flight tabs-hidden travel/cutscene main modal (`sail.rs2:5-26`) to close.
+    WaitCutscene,
     Failed,
 }
 
@@ -48,6 +50,7 @@ impl Phase {
                 | Phase::WaitMainForwardAck
                 | Phase::WaitMainCloseAck
                 | Phase::WaitGap
+                | Phase::WaitCutscene
         )
     }
 }

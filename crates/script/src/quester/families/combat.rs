@@ -263,6 +263,12 @@ struct CombatRun {
     phase: Phase,
     loot_index: usize,
     loot_wait_deadline: Option<u64>,
+    /// Engaged target's last seen tile, for detecting when the kill's death drop has landed.
+    last_target_tile: Option<api::WorldTile>,
+    /// `(kill_tile, ground_item_count)` captured on entering `Phase::Loot`: when a fresh drop
+    /// (such as guaranteed `bones` in `hobgoblin.rs2:7`) lands without our wanted loot, the
+    /// kill's drop tick has already settled.
+    loot_drop_baseline: Option<(api::WorldTile, usize)>,
     loot_missing_this_kill: bool,
     /// First rebuilt-scene failure tick for the current row. `Some` also
     /// marks its one retake as spent; every row advancement clears it.

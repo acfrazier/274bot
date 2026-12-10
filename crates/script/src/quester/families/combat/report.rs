@@ -20,6 +20,28 @@ impl CombatRun {
         }
     }
 
+    /// Track the tile of the engaged NPC while fighting so `enter_loot` can observe when its
+    /// death drop lands.
+    pub(super) fn observe_engaged_tile(&mut self, cx: &StepContext<'_, '_>) {
+        if !matches!(self.phase, Phase::Combat) {
+            return;
+        }
+        let snapshot = cx.tick.cx.snapshot();
+        let Some(target) = snapshot
+            .in_combat()
+            .and_then(|combat| combat.value.target)
+            .filter(|target| target.kind == api::snapshot::ActorKind::Npc)
+        else {
+            return;
+        };
+        let Some(npcs) = snapshot.npcs() else {
+            return;
+        };
+        if let Some(npc) = npcs.value.iter().find(|npc| npc.index == target.index) {
+            self.last_target_tile = Some(npc.network);
+        }
+    }
+
     pub(super) fn capture_prayer_cleanup(&mut self) {
         match self.action.as_ref() {
             Some(Action::Combat(handle)) => {
@@ -86,6 +108,7 @@ impl CombatRun {
         self.finish_target_index = None;
         self.finish_ticks_elapsed = 0;
         self.finish_last_tick = None;
+        self.last_target_tile = None;
         let request = self.request_for_attempt(cx);
         let handle = cx.tick.actions.begin::<Combat>(
             (

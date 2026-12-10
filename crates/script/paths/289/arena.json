@@ -180,18 +180,43 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "withdraw-arena-kit", "kind": "bank", "version": 1, "advances": false,
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}, {"obj": "rune_platelegs", "qty": 1}, {"obj": "rune_kiteshield", "qty": 1}, {"obj": "lobster", "qty": 16}], "partial_ok": true},
+              "skip_if": {"Any": [{"All": [{"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}]}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}]},
+              "settle": {"All": []},
+              "comment": "owns_inventory: Fight Arena locks the player inside the arena from arena:6 onward with no reachable bank (quest_arena.rs2:93-174); khazard_guard.rs2:7,45,73 checks only worn khazard_helmet and khazard_platemail, leaving weapon, legs and shield free."
+            },
+            {
+              "id": "equip-arena-weapon", "kind": "equip", "version": 1, "advances": false,
+              "args": {"obj": "rune_scimitar"},
+              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}}]},
+              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}
+            },
+            {
+              "id": "equip-arena-legs", "kind": "equip", "version": 1, "advances": false,
+              "args": {"obj": "rune_platelegs"},
+              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_platelegs"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_platelegs"}}}}]},
+              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_platelegs"}}}
+            },
+            {
+              "id": "equip-arena-shield", "kind": "equip", "version": 1, "advances": false,
+              "args": {"obj": "rune_kiteshield"},
+              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_kiteshield"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_kiteshield"}}}}]},
+              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_kiteshield"}}}
+            },
+            {
               "id": "buy-fight-food", "kind": "buy", "version": 1, "advances": false,
               "args": {"shop": {"npc": "baker_merchant", "anchor": {"tile": [2654, 3311, 0], "source": "content/maps/m41_51.jm2:10991"}}, "obj": "bread", "qty": 10, "est_gp": 126},
-              "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]},
               "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}},
-              "comment": "Buy provisions before the arena sequence: content/scripts/areas/area_ardougne_east/configs/ardougne_east.inv:15-25; content/scripts/shop/scripts/shop.rs2:59-68,131-147,182-187."
+              "comment": "Buy provisions before the arena sequence when bank food is absent: content/scripts/areas/area_ardougne_east/configs/ardougne_east.inv:15-25; content/scripts/shop/scripts/shop.rs2:59-68,131-147,182-187."
             },
             {
               "id": "pick-fight-food", "kind": "interact", "version": 1, "advances": false,
               "args": {"target": {"loc": "cabbage"}, "op": "Pick", "anchor": {"tile": [3046, 3287, 0], "source": "content/maps/m47_51.jm2:5743-5756"}, "radius": 12, "wait_if_missing": true, "until": {"obj": "cabbage", "qty": 10}, "settle_ms": 180000},
-              "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "cabbage", "qty": 10}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "cabbage", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]},
               "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "cabbage", "qty": 10}}},
-              "comment": "Pick extra provisions before the chained fights: content/scripts/general_use/scripts/pickables.rs2:42-51; content/scripts/player/configs/consumption/consume_normal.dbrow:32-38."
+              "comment": "Pick extra provisions before the chained fights when bank food is absent: content/scripts/general_use/scripts/pickables.rs2:42-51; content/scripts/player/configs/consumption/consume_normal.dbrow:32-38."
             },
             {
               "id": "start",

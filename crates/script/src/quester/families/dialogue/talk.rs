@@ -280,6 +280,7 @@ impl Dialogue {
             | Phase::WaitChoiceAck
             | Phase::WaitChoiceTicks
             | Phase::WaitGap
+            | Phase::WaitCutscene
             | Phase::Failed => Poll::Ready(Ok(DialogueOutcome::Failed)),
         }
     }

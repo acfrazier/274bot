@@ -11,6 +11,10 @@ pub(super) enum LootStart {
     Complete,
 }
 
+struct LootWait {
+    deadline_expired: bool,
+    drop_landed: bool,
+}
 /// Waiting for the loot evidence; once the wait expires the missing evidence is a failure.
 fn loot_waiting(wait_expired: bool) -> Result<LootStart, ActionError> {
     if wait_expired {
@@ -20,8 +24,22 @@ fn loot_waiting(wait_expired: bool) -> Result<LootStart, ActionError> {
     }
 }
 
+fn ground_count_near(
+    snapshot: &api::snapshot::SnapshotView<'_>,
+    tile: api::WorldTile,
+) -> Option<usize> {
+    let rows = snapshot.ground_items()?;
+    Some(
+        rows.value
+            .iter()
+            .filter(|row| tile_distance(row.tile, tile) <= 1)
+            .count(),
+    )
+}
+
 impl CombatRun {
-    /// Begins the loot pass of a kill: each row has until `LOOT_ITEM_WAIT_TICKS` to appear.
+    /// Begins the loot pass of a kill: each row has until `LOOT_ITEM_WAIT_TICKS` to appear, or
+    /// ends early once a fresh death drop lands on the kill tile without the wanted item.
     pub(super) fn enter_loot(
         &mut self,
         cx: &StepContext<'_, '_>,
@@ -35,9 +53,21 @@ impl CombatRun {
                 .tick
                 .saturating_add(LOOT_ITEM_WAIT_TICKS),
         );
+        let snapshot = cx.tick.cx.snapshot();
+        self.loot_drop_baseline = match self.last_target_tile {
+            Some(tile) => ground_count_near(&snapshot, tile).map(|count| (tile, count)),
+            None => None,
+        };
         self.loot_missing_this_kill = false;
         self.loot_retake_tick = None;
         Poll::Pending
+    }
+
+    fn drop_landed(&self, snapshot: &api::snapshot::SnapshotView<'_>) -> bool {
+        let Some((tile, before)) = self.loot_drop_baseline else {
+            return false;
+        };
+        ground_count_near(snapshot, tile).is_some_and(|now| now > before)
     }
 
     pub(super) fn begin_loot(
@@ -49,11 +79,14 @@ impl CombatRun {
         }
         let snapshot = cx.tick.cx.snapshot();
         let tick = cx.tick.cx.evidence().tick;
-        let wait_expired = self
-            .loot_wait_deadline
-            .is_some_and(|deadline| tick > deadline);
+        let wait = LootWait {
+            deadline_expired: self
+                .loot_wait_deadline
+                .is_some_and(|deadline| tick > deadline),
+            drop_landed: self.drop_landed(&snapshot),
+        };
         let Some(inventory) = snapshot.inventory() else {
-            return loot_waiting(wait_expired);
+            return loot_waiting(wait.deadline_expired);
         };
         let radius = reach::ground_area(self.request.stand, i32::from(self.request.lost_radius))
             .radius
@@ -71,7 +104,7 @@ impl CombatRun {
                 self.skip_loot_row();
                 continue;
             }
-            if let Some(started) = self.begin_loot_row(cx, item, area, radius, wait_expired) {
+            if let Some(started) = self.begin_loot_row(cx, item, area, radius, &wait) {
                 return started;
             }
         }
@@ -79,23 +112,23 @@ impl CombatRun {
     }
 
     /// Starts the take of one loot row. `None` moves on to the next row.
-    pub(super) fn begin_loot_row(
+    fn begin_loot_row(
         &mut self,
         cx: &mut StepContext<'_, '_>,
         item: &LootItem,
         area: reach::Area,
         radius: i32,
-        wait_expired: bool,
+        wait: &LootWait,
     ) -> Option<Result<LootStart, ActionError>> {
         let target_tile = match self.ground_loot_tile(cx, item, area) {
             Some(Some(tile)) => tile,
-            Some(None) if wait_expired => {
+            Some(None) if wait.deadline_expired || wait.drop_landed => {
                 self.loot_missing_this_kill = true;
                 self.skip_loot_row();
                 return None;
             }
             Some(None) => return Some(Ok(LootStart::Waiting)),
-            None => return Some(loot_waiting(wait_expired)),
+            None => return Some(loot_waiting(wait.deadline_expired)),
         };
         Some(self.take_ground_item(cx, item, radius, target_tile))
     }
@@ -172,6 +205,7 @@ impl CombatRun {
                 .as_ref()
                 .is_some_and(|predicate| self.evaluate_predicate(predicate, cx) == Truth::False);
         self.loot_wait_deadline = None;
+        self.loot_drop_baseline = None;
         self.loot_missing_this_kill = false;
         if should_stop {
             return self.finish(cx);

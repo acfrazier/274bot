@@ -315,6 +315,8 @@ impl StepPlan for CombatPlan {
             phase: Phase::Combat,
             loot_index: 0,
             loot_wait_deadline: None,
+            last_target_tile: None,
+            loot_drop_baseline: None,
             loot_missing_this_kill: false,
             loot_retake_tick: None,
             last_report: None,

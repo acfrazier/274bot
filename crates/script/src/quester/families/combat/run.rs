@@ -258,6 +258,7 @@ impl StepRun for CombatRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
         self.capture_prayer_cleanup();
         self.observe_stand_walks();
+        self.observe_engaged_tile(cx);
         if let Some(gated) = self.poll_gate(cx) {
             return gated;
         }

@@ -174,6 +174,7 @@ impl TalkPlan {
             clear_combat: None,
             raised_prayers: RaisedPrayers::empty(),
             attacker_clears: 0,
+            pending_clear_attacker: false,
             started: false,
             open_page,
         }))
@@ -209,6 +210,8 @@ pub(super) struct TalkRun {
     pub(super) clear_combat: Option<Box<ActionHandle<Combat>>>,
     pub(super) raised_prayers: RaisedPrayers,
     pub(super) attacker_clears: u8,
+    /// Attacker-clear combat deferred until the next tick after a same-tick budget exhaustion.
+    pub(super) pending_clear_attacker: bool,
     pub(super) started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     pub(super) open_page: bool,
@@ -337,22 +340,24 @@ impl TalkRun {
         }
     }
 
-    /// Starts a bounded defensive `Combat` run when an unexpected attackable NPC
-    /// interrupted the dialogue; returns `true` when the fight began.
-    fn try_begin_clear_attacker(&mut self, cx: &mut StepContext<'_, '_>) -> bool {
+    /// Starts a bounded defensive `Combat` run when an unexpected attackable NPC interrupted the
+    /// dialogue. Defers to the next tick if the current tick's action budget was already spent by
+    /// the dialogue packet that observed the interruption.
+    fn try_begin_clear_attacker(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
         if self.attacker_clears >= MAX_ATTACKER_CLEARS {
-            return false;
+            return None;
         }
         let partner_type = match &self.target {
             dialogue::DialogueTarget::Npc { id, .. } => Some(*id),
             dialogue::DialogueTarget::Continuation => None,
         };
         if !has_attackable_unexpected_attacker(&cx.tick.cx, partner_type) {
-            return false;
+            return None;
         }
-        let Some(tables) = crate::combat::guard::shared_tables_for(cx.tick.cx.revision()) else {
-            return false;
-        };
+        let tables = crate::combat::guard::shared_tables_for(cx.tick.cx.revision())?;
         let request = Arc::new(CombatRequest {
             target: Target::Attacker {
                 npcs: true,
@@ -373,11 +378,17 @@ impl TalkRun {
         {
             Ok(handle) => {
                 self.dialogue = None;
+                self.pending_clear_attacker = false;
                 self.clear_combat = Some(Box::new(handle));
                 self.attacker_clears = self.attacker_clears.saturating_add(1);
-                true
+                Some(self.poll_clear_combat(cx).unwrap_or(Poll::Pending))
             }
-            Err(_) => false,
+            Err(ActionError::BudgetExhausted | ActionError::Busy | ActionError::Held) => {
+                self.dialogue = None;
+                self.pending_clear_attacker = true;
+                Some(Poll::Pending)
+            }
+            Err(_) => None,
         }
     }
 
@@ -407,8 +418,8 @@ impl TalkRun {
                         receipt: Some(Arc::new(TalkReceipt::HandedToCombat { npc_type })),
                     }));
                 }
-                if self.try_begin_clear_attacker(cx) {
-                    return self.poll_clear_combat(cx).unwrap_or(Poll::Pending);
+                if let Some(poll) = self.try_begin_clear_attacker(cx) {
+                    return poll;
                 }
                 Poll::Ready(Err(error))
             }
@@ -422,6 +433,13 @@ impl TalkRun {
 
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        if self.pending_clear_attacker {
+            self.pending_clear_attacker = false;
+            if let Some(poll) = self.try_begin_clear_attacker(cx) {
+                return poll;
+            }
+            return Poll::Ready(Err(ActionError::CombatInterrupted));
+        }
         if let Some(poll) = self.poll_clear_combat(cx) {
             return poll;
         }

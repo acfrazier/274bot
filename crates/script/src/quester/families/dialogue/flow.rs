@@ -26,7 +26,7 @@ impl Dialogue {
                 WaitBound::AwaitingDispatch
             }
             Phase::Open | Phase::WaitContinueAck => WaitBound::Tick(self.content_deadline_tick),
-            Phase::WaitGap => WaitBound::Tick(self.due_tick),
+            Phase::WaitGap | Phase::WaitCutscene => WaitBound::Tick(self.due_tick),
             _ => WaitBound::ActiveMs(self.deadline_ms),
         };
         if self.modal_wait.is_none() || self.modal_wait_epoch != epoch {
@@ -119,16 +119,15 @@ impl Dialogue {
         main.open() && main.kind == MainKind::Unsupported && cx.snapshot().inventory().is_none()
     }
 
-    /// Waits for a tabs-hidden cutscene modal opened from chat (`sail.rs2:22`
-    /// max `p_delay(14)` = 15 engine ticks plus 1 observation tick) before
-    /// draining any arrival message box or completing.
+    /// Waits for a tabs-hidden cutscene modal (`sail.rs2:22` max `p_delay(14)` = 15 engine ticks
+    /// plus open/reload margin) before draining any arrival message box or completing.
     fn poll_cutscene_gap(
         &mut self,
         obs: &ChatObs<'_>,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
-        const CUTSCENE_WAIT_TICKS: u64 = 16;
-        if self.phase != Phase::WaitGap {
-            self.phase = Phase::WaitGap;
+        const CUTSCENE_WAIT_TICKS: u64 = 18;
+        if self.phase != Phase::WaitCutscene {
+            self.phase = Phase::WaitCutscene;
             self.due_tick = obs
                 .tick
                 .saturating_add(self.gap_ticks().max(CUTSCENE_WAIT_TICKS));
@@ -138,6 +137,23 @@ impl Dialogue {
         } else {
             Poll::Ready(Ok(DialogueOutcome::Completed))
         }
+    }
+
+    /// The cutscene modal has closed: drive any arrival message box (such as `sail.rs2:29`) or
+    /// finish through the normal post-dialogue gap.
+    fn poll_cutscene_finish(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        obs: &ChatObs<'_>,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        if obs.ready {
+            self.surface = Surface::Chat;
+            self.phase = Phase::Drive;
+            return self.drive(cx, obs);
+        }
+        self.phase = Phase::WaitGap;
+        self.due_tick = obs.tick.saturating_add(self.gap_ticks());
+        Poll::Pending
     }
 
     fn poll_chat_surface(
@@ -199,8 +215,8 @@ impl Dialogue {
                 self.surface = Surface::Main;
                 return Some(self.poll_main(cx, main, now));
             }
-            if Self::is_cutscene_modal(cx, main) && obs.tick < self.content_deadline_tick {
-                return Some(Poll::Pending);
+            if Self::is_cutscene_modal(cx, main) {
+                return Some(self.poll_cutscene_gap(obs));
             }
             return Some(Poll::Ready(Ok(DialogueOutcome::Failed)));
         }
@@ -229,6 +245,7 @@ impl Dialogue {
                 }
             }
             Phase::WaitGap => self.poll_gap(cx, obs),
+            Phase::WaitCutscene => self.poll_cutscene_finish(cx, obs),
             Phase::Drive => self.drive(cx, obs),
             Phase::WaitMainForwardAck
             | Phase::WaitMainForwardTick
