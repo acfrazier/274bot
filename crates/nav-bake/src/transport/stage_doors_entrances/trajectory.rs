@@ -132,6 +132,7 @@ fn entrance_motion<'a>(
             needs: Needs::default(),
             relative_landing_safe: false,
             jumps: 0,
+            vertical_handoff: false,
         },
         facts: input.loc_facts,
         proofs: input.proofs,

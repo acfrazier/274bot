@@ -15,7 +15,7 @@
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
-    "areas": { "closet": { "boxes": [[3108, 3366, 3112, 3368, 0]], "source": "content/maps/m48_52.jm2:2344-2346,2408-2410,2472-2474,2536-2538,2600-2602,6998-7000,7022-7023,7063-7065,7124-7125,7187-7190" } },
+    "areas": { "closet": { "boxes": [[3108, 3366, 3112, 3368, 0]], "source": "content/maps/m48_52.jm2:2344-2346,2408-2410,2472-2474,2536-2538,2600-2602,6998-7000,7022-7023,7063-7065,7124-7125,7187-7190" }, "secret_room": { "boxes": [[3091, 3357, 3096, 3363, 0], [3095, 3354, 3096, 3356, 0]], "source": "content/maps/m48_52.jm2:6194,6374,6428-6429; content/scripts/quests/quest_haunted/scripts/quest_haunted.rs2:95-98,139-140" } },
     "tools": ["obj:iron_mace", "obj:cabbage", "obj:spade", "obj:closet_key", "obj:fish_food", "obj:poison", "obj:poisoned_fish_food", "obj:pressure_gauge", "obj:rubber_tube", "obj:oil_can"],
     "owns_inventory": true
   },
@@ -272,6 +272,11 @@
             "skip_if": { "All": [ { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "oil_can" } } }, { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3092, 3361, 0], "radius": 5 } } } ] },
             "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3092, 3361, 0], "radius": 3 } } },
             "comment": "quest_haunted.rs2:115-118: [oploc1,puzzle_ladder] climbs to 0_48_52_20_33 = (3092,3361) and ~reset_haunted_levers clears %ernestlever bits 0-5, so the maze resets behind the trip." },
+          { "id": "pull-exit-lever", "kind": "interact", "version": 1, "advances": false,
+            "args": { "target": { "loc": "hauntedleverup" }, "op": "Pull", "anchor": { "tile": [3096, 3357, 0], "source": "content/maps/m48_52.jm2:6374; content/pack/loc.pack:160" }, "radius": 2 },
+            "skip_if": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "secret_room" } } } },
+            "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3098, 3358, 0], "radius": 1 } } },
+            "comment": "The puzzle ladder lands in the room behind the bookcases (quest_haunted.rs2:139-140), and the bookcases only open from the east (quest_haunted.rs2:95-98). The lever is the room's only exit: [oploc1,hauntedleverup] steps the player north, then @manor_bookcase_door teleports them two tiles east to (3098,3358) (quest_haunted.rs2:102-112,116-134)." },
           {
             "id": "finish-with-all-parts", "kind": "talk", "version": 1, "advances": true,
             "args": { "npc": "professor_oddenstein", "anchor": { "tile": [3110, 3367, 2], "source": "content/maps/m48_52.jm2:9461; content/pack/npc.pack:287" }, "leash": 8, "prefer": [], "gap_ticks": 3 },

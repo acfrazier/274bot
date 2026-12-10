@@ -42,6 +42,7 @@ impl Eval<'_> {
             Stmt::Def(var, value) => self.bind(var, value, env),
             Stmt::Assign(lhs, value) => self.rebind(lhs, value, env),
             Stmt::Call(name, args) => self.call_stmt(name, args, env),
+            Stmt::Switch(on, arms) if self.vertical_handoff => self.switch(on, arms, env),
             Stmt::While(..) | Stmt::Switch(..) | Stmt::Other(_) => Flow::Refused,
         }
     }
@@ -100,6 +101,33 @@ impl Eval<'_> {
             Some(body) => self.run(body, env),
             None => Flow::Next,
         }
+    }
+
+    /// A `switch_*` on a placement value (`loc_coord`, `loc_angle`): the arm
+    /// whose key equals it runs, else the `default` arm; no arm falls
+    /// through to the next statement. A value that is not a coordinate or an
+    /// integer, or a key that does not evaluate to the same kind, refuses.
+    fn switch(&mut self, on: &Expr, arms: &[(Vec<Expr>, Vec<Stmt>)], env: &mut Env) -> Flow {
+        let value = match self.value(on, env) {
+            Some(value @ (Val::Coord(_) | Val::Int(_))) => value,
+            _ => return Flow::Refused,
+        };
+        let mut default = None;
+        for (keys, body) in arms {
+            for key in keys {
+                if matches!(key, Expr::Word(word) if word == "default") {
+                    default = Some(body);
+                    continue;
+                }
+                match self.value(key, env) {
+                    Some(case) if case == value => return self.run(body, env),
+                    Some(case)
+                        if std::mem::discriminant(&case) == std::mem::discriminant(&value) => {}
+                    _ => return Flow::Refused,
+                }
+            }
+        }
+        default.map_or(Flow::Next, |body| self.run(body, env))
     }
 
     fn bind(&mut self, var: &str, value: &Option<Expr>, env: &mut Env) -> Flow {

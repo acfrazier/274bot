@@ -19,6 +19,10 @@ struct ResolvedOpener<'b> {
     handler: &'b Block,
     member_path: bool,
     stage_owned: bool,
+    /// A vertical rule names the loc: the ladder and stair producer owns its
+    /// placements, and one it left without an edge (a `switch_coord` case
+    /// that jumps to a quest label) is climbed here.
+    vertical: bool,
     stage: Option<i32>,
 }
 
@@ -57,6 +61,7 @@ impl LocOpener<'_> {
             needs: Needs::default(),
             relative_landing_safe: true,
             jumps: 0,
+            vertical_handoff: !self.stage_owned,
         };
         match eval.run(&self.handler.body, &mut Env::new()) {
             Flow::Crossed(arrival, _) => Some((arrival, eval.needs, eval.relative_landing_safe)),
@@ -130,6 +135,7 @@ pub(in crate::transport) fn stage_door_edges(args: StageDoorArgs<'_>) {
             positions: content.positions,
             loc_ids: &setup.loc_ids,
             covered: &setup.covered,
+            placed: &setup.placed,
             lookups: &lookups,
             collision: gates.collision,
             observable: gates.observable,
@@ -162,10 +168,11 @@ pub(in crate::transport) fn stage_door_edges(args: StageDoorArgs<'_>) {
     }
 }
 
-/// The per-loc lookup tables and the covered/ordered-loc lists the opener
-/// loop reads.
+/// The per-loc lookup tables and the covered/placed/ordered-loc lists the
+/// opener loop reads.
 struct DoorSetup<'a> {
     covered: HashSet<i32>,
+    placed: HashSet<(i32, WorldTile)>,
     loc_ids: Vec<i32>,
     names: HashMap<i32, Vec<&'a str>>,
     facts: HashMap<i32, (Option<String>, Option<i32>)>,
@@ -173,8 +180,8 @@ struct DoorSetup<'a> {
 }
 
 /// Builds the opener lookup tables: the loc-backed kinds already covered by
-/// the graph, the sorted loc ids, the per-loc names, the category facts and
-/// the vertical-rule names.
+/// the graph, the placements that already have an edge, the sorted loc ids,
+/// the per-loc names, the category facts and the vertical-rule names.
 fn door_setup<'a>(
     content_root: &Path,
     ids: &'a HashMap<String, i32>,
@@ -196,6 +203,7 @@ fn door_setup<'a>(
         })
         .map(|e| e.loc_id)
         .collect();
+    let placed = graph.edges.iter().map(|e| (e.loc_id, e.at)).collect();
     let vertical = vertical_rule_names(content_root);
     let mut names: HashMap<i32, Vec<&'a str>> = HashMap::new();
     for (name, &id) in ids {
@@ -206,6 +214,7 @@ fn door_setup<'a>(
     loc_ids.sort_unstable();
     DoorSetup {
         covered,
+        placed,
         loc_ids,
         names,
         facts,
@@ -220,6 +229,8 @@ struct LocEmitCtx<'a> {
     positions: &'a HashMap<i32, Vec<Placement>>,
     loc_ids: &'a [i32],
     covered: &'a HashSet<i32>,
+    /// `(loc id, loc tile)` of every placement an earlier producer gave an edge.
+    placed: &'a HashSet<(i32, WorldTile)>,
     lookups: &'a OpenerLookups<'a>,
     collision: &'a WorldCollision,
     observable: &'a ObservableGates,
@@ -278,7 +289,10 @@ fn emit_loc_edges(
                     proven |= cross_wall(&mut opener, p, at, angle_dir, shadow.as_deref_mut());
                 }
                 Some(Role::Ladder) => {
-                    proven |= climb_ladder_placement(&mut opener, p, at, shadow.as_deref_mut());
+                    let owned = opener.stage_owned
+                        || (resolved.vertical && !ctx.placed.contains(&(*id, at)));
+                    proven |=
+                        climb_ladder_placement(&mut opener, p, at, owned, shadow.as_deref_mut());
                 }
                 None => {}
             }
@@ -313,7 +327,8 @@ fn resolve_opener<'a>(
     skipped: &mut HashMap<&'static str, usize>,
 ) -> Option<ResolvedOpener<'a>> {
     let machine_only = machine_only_name(lookups.names, id);
-    let stage_owned = !covered && !machine_only && !has_vertical_name(lookups, id);
+    let vertical = !machine_only && has_vertical_name(lookups, id);
+    let stage_owned = !covered && !machine_only && !vertical;
     let placements = &positions[&id];
     if !placements.iter().any(|p| placement_role(p).is_some()) {
         return None;
@@ -350,6 +365,7 @@ fn resolve_opener<'a>(
         handler,
         member_path,
         stage_owned,
+        vertical,
         stage,
     })
 }
@@ -442,24 +458,25 @@ fn admit_door_edge(
     true
 }
 
-/// One ladder placement: a proven climb emits a Ladder edge, and the shadow
-/// candidate still runs.
+/// One ladder placement: a proven climb emits a Ladder edge when the
+/// placement is `owned`, and the shadow candidate still runs.
 fn climb_ladder_placement(
     opener: &mut LocOpener<'_>,
     p: &Placement,
     at: WorldTile,
+    owned: bool,
     shadow: Option<&mut super::nav_shadow::NavShadow>,
 ) -> bool {
     let stand_edge_start = opener.edges_len();
     let mut proven = false;
-    if opener.stage_owned {
+    if owned {
         if let Some((Arrival::Climb { to, player_delta }, needs, relative_landing_safe)) =
             opener.eval(None, p, at)
         {
             proven |= admit_ladder_edge(opener, at, to, needs, player_delta, relative_landing_safe);
         }
     }
-    run_ladder_candidate(opener, p, stand_edge_start, shadow);
+    run_ladder_candidate(opener, p, stand_edge_start, owned, shadow);
     proven
 }
 
@@ -533,12 +550,13 @@ fn run_ladder_candidate(
     opener: &LocOpener<'_>,
     p: &Placement,
     stand_edge_start: usize,
+    owned: bool,
     shadow: Option<&mut super::nav_shadow::NavShadow>,
 ) {
     let Some(shadow) = shadow else {
         return;
     };
-    let baseline = if opener.stage_owned {
+    let baseline = if owned {
         &opener.graph.edges[stand_edge_start..]
     } else {
         &[]
@@ -550,7 +568,7 @@ fn run_ladder_candidate(
             role_name: "ladder",
             direction: None,
             stand: None,
-            stage_owned: opener.stage_owned,
+            stage_owned: owned,
             legacy_handler: opener
                 .legacy_handler
                 .as_deref()

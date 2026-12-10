@@ -227,6 +227,55 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "walk-to-narnode",
+              "kind": "walk",
+              "version": 1,
+              "args": {
+                "tile": [
+                  2466,
+                  3497,
+                  0
+                ],
+                "radius": 3,
+                "source": "content/maps/m38_54.jm2:8820; content/maps/m38_52.jm2:4801,5846",
+                "dialogue": {
+                  "prefer": [
+                    "OK then"
+                  ]
+                }
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2466,
+                      3497,
+                      0
+                    ],
+                    "radius": 3
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2466,
+                      3497,
+                      0
+                    ],
+                    "radius": 3
+                  }
+                }
+              },
+              "comment": "The first entry through the Gnome Stronghold gate from the south, with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846), opens her box dialogue instead (gnome_gate.rs2:21-23; femi.rs2:75-112); both answers set %femi_help and the gate must be clicked again. \"OK then.\" (%femi_help = 2) is the one that keeps Femi's later sneak-in free: %femi_help = 1 makes her ask 1000 coins (femi.rs2:23-46).",
+              "advances": false
+            },
+            {
               "id": "start",
               "kind": "talk",
               "version": 1,

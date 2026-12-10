@@ -69,6 +69,11 @@ pub(in crate::transport) struct Eval<'s> {
     /// side-effect-free player-relative landing.
     pub(in crate::transport) relative_landing_safe: bool,
     pub(in crate::transport) jumps: usize,
+    /// The placement is one the ladder and stair producer handed to another
+    /// script: its `ladders.rs2` dispatch (`switch_coord(loc_coord)`,
+    /// `coord()`) is evaluated here. Other openers keep refusing both, so
+    /// the entrance producer keeps their per-stand player-relative climbs.
+    pub(in crate::transport) vertical_handoff: bool,
 }
 
 pub(in crate::transport) type Env = HashMap<String, Val>;
