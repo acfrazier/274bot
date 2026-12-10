@@ -579,7 +579,7 @@
                   }
                 }
               },
-              "comment": "content/scripts/areas/area_ardougne_west/scripts/omart.rs2:10-20,35-37; scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:79-93. At biohazard:4 the conversation closes the chat (if_close), prints 'Omart calls to his associate.' and p_delay(5) before the 'Kilron!' page (omart.rs2:21-26): the page resumes six ticks after the message, so a 6-tick gap ends the talk the same tick the page opens, leaving the engine script suspended and the stage unmoved. 9 ticks leaves observation slack.",
+              "comment": "content/scripts/areas/area_ardougne_west/scripts/omart.rs2:10-20,35-37; scripts/quests/quest_biohazard/scripts/quest_biohazard.rs2:79-93. At biohazard:4 the conversation closes the chat (if_close), prints 'Omart calls to his associate.' and p_delay(5) before the 'Kilron!' page (omart.rs2:12-15): the page resumes six ticks after the message, so a 6-tick gap ends the talk the same tick the page opens, leaving the engine script suspended and the stage unmoved. 9 ticks leaves observation slack.",
               "advances": true
             }
           ]

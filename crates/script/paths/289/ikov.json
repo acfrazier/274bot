@@ -1000,7 +1000,7 @@
               "args": {"loadout": "melee", "at": "nearest"},
               "skip_if": {"Any": [{"Fact": {"kind": "loadout_ready", "version": 1, "args": {"loadout": "melee"}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "limpwurt_root", "qty": 20}}}]},
               "settle": {"Fact": {"kind": "loadout_ready", "version": 1, "args": {"loadout": "melee"}}},
-              "comment": "content/scripts/_unpack/225/all.npc:3141-3148: the hobgoblin is combat 28 (hitpoints 29) and the roots drop on 22 of 128 rolls (content/scripts/drop tables/scripts/hobgoblin.rs2:12-33), about 117 kills for 20. The sweep fought them with an empty equipment slot list and no food (hp 4/60 at tick 1109, 'would die: needs 1 food'). The Path wears its own melee kit and carries six lobster (20 roots plus six leaves two free slots), as demon.json does; owns_inventory means the generic provisioner draws no gear."
+              "comment": "content/scripts/_unpack/225/all.npc:3141-3148: the hobgoblin is combat 28 (hitpoints 29) and the roots drop on 22 of 128 rolls (content/scripts/drop tables/scripts/hobgoblin.rs2:63-65), about 117 kills for 20. The sweep fought them with an empty equipment slot list and no food (hp 4/60 at tick 1109, 'would die: needs 1 food'). The Path wears its own melee kit and carries six lobster (20 roots plus six leaves two free slots), as demon.json does; owns_inventory means the generic provisioner draws no gear."
             },
             {
               "id": "gather-limpwurt-roots", "kind": "combat", "version": 1, "advances": false,

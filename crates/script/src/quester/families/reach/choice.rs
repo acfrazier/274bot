@@ -1,5 +1,5 @@
 use super::args::{Choice, ReachKind};
-use super::chooser::{choose_loc, choose_npc, Area, Avoid, AvoidKey, LocQuery, Pick};
+use super::chooser::{choose_loc, choose_npc_at, Area, Avoid, AvoidKey, LocQuery, Pick};
 use super::ground::{choose_ground, held_count, selected_ground_area};
 use super::machine::Reach;
 use super::walk::walk_request;
@@ -96,10 +96,11 @@ impl Reach {
         let op = self.args.op.as_ref();
         let ap = self.args.approach;
         let snapshot = cx.snapshot();
-        let pick = choose_npc(
+        let pick = choose_npc_at(
             cx,
             id,
             Some(op),
+            self.args.target_tile,
             Area::new(self.args.anchor, self.args.radius),
             avoid,
         );

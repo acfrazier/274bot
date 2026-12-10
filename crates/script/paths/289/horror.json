@@ -52,7 +52,8 @@
         "rules": [
           {"stage":"horror:4","all":["i must search this place"],"any":[],"not":[],"varp":4},
           {"stage":"horror:2","all":["lighthouse lamp"],"any":[],"not":[],"varp":2},
-          {"stage":"horror:2","all":["i have relit the lighthouse torch"],"any":[],"not":["i managed to repair"],"varp":2}
+          {"stage":"horror:2","all":["i have relit the lighthouse torch"],"any":[],"not":["i managed to repair"],"varp":2},
+          {"stage":"horror:1","all":["larrissa is very worried about her boyfriend jossik"],"any":[],"not":[],"varp":1}
         ],
         "flags": [],
         "monotonic": false

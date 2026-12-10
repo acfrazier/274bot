@@ -1,7 +1,7 @@
 {
   "$schema": "../path.schema.json", "schema": 3,
   "id": "waterfall", "display_name": "Waterfall Quest", "required": [], "tested_stats": null, "partner": null,
-  "quest": { "members": true, "quest_points": 1, "requirements": [], "items": [], "acquire": {}, "bank": "nearest", "coin_float": 0, "loadouts": {}, "areas": {}, "tools": ["obj:rope", "obj:baxtorian_book_waterfall_quest", "obj:golrie_key_waterfall_quest", "obj:glarials_pebble_waterfall_quest", "obj:glarials_amulet_waterfall_quest", "obj:glarials_urn_full_waterfall_quest", "obj:baxtorian_key_waterfall_quest", "obj:airrune", "obj:earthrune", "obj:waterrune"], "owns_inventory": true },
+  "quest": { "members": true, "quest_points": 1, "requirements": [], "items": [], "acquire": {}, "bank": "nearest", "coin_float": 0, "loadouts": {}, "areas": { "golrie_cell": { "boxes": [[2509, 9576, 2519, 9584, 0]], "source": "C:maps/m39_149.jm2:4720,7246; 274bot.navflags walk-BFS from [2515,9576,0] reaches exactly 44 tiles inside x2509-2519 z9576-9584, none of the 265 tiles reachable from the gate's south side" } }, "tools": ["obj:rope", "obj:baxtorian_book_waterfall_quest", "obj:golrie_key_waterfall_quest", "obj:glarials_pebble_waterfall_quest", "obj:glarials_amulet_waterfall_quest", "obj:glarials_urn_full_waterfall_quest", "obj:baxtorian_key_waterfall_quest", "obj:airrune", "obj:earthrune", "obj:waterrune"], "owns_inventory": true },
   "roles": [{ "role": null, "progress_binding": "journal:waterfall",
     "progress": { "colour": { "not_started": "waterfall:0", "in_progress": "waterfall:1", "complete": "waterfall:complete" },
       "rules": [
@@ -68,7 +68,7 @@
           "comment": "C:scripts/quests/quest_waterfall/scripts/baxtorian_book.rs2:1-9 sets stage 3 when the book is opened.",
           "skip_if": { "Any": [] }, "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "waterfall", "any": ["waterfall:3"] } } } }
       ] },
-      { "stage": "waterfall:3", "required": [], "terminal": false, "recovery_entry": null, "steps": [
+      { "stage": "waterfall:3", "required": [], "terminal": false, "recovery_entry": null, "order": "ordered", "steps": [
         { "id": "find-golrie-key", "kind": "interact", "version": 1, "advances": false,
           "args": { "target": { "loc": "golrie_crate_waterfall_quest" }, "op": "Search", "anchor": { "tile": [2548, 9565, 0], "source": "C:maps/m39_149.jm2:6432; C:pack/loc.pack:1991" }, "radius": 2 },
           "comment": "C:scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:314-327 gives the Golrie key after reading the book.",
@@ -77,8 +77,8 @@
         { "id": "open-golrie-gate", "kind": "use_on", "version": 1, "advances": false,
           "args": { "item": "golrie_key_waterfall_quest", "target": { "loc": "golrie_gate_waterfall_quest" }, "anchor": { "tile": [2515, 9575, 0], "source": "C:maps/m39_149.jm2:4720; C:pack/loc.pack:1992" }, "radius": 2 },
           "comment": "C:scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:352-367 opens the gate with Golrie's key.",
-          "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "glarials_pebble_waterfall_quest" } } }, { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2515, 9581, 0], "radius": 2 } } }] },
-          "settle": { "Fact": { "kind": "message", "version": 1, "args": { "any": ["you open the gate and walk through"] } } } },
+          "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "glarials_pebble_waterfall_quest" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "golrie_cell" } } }] },
+          "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "golrie_cell" } } } },
         { "id": "get-pebble", "kind": "talk", "version": 1, "advances": false,
           "args": { "npc": "golrie_waterfall_quest", "anchor": { "tile": [2515, 9581, 0], "source": "C:maps/m39_149.jm2:7246; C:pack/npc.pack:307" }, "leash": 5, "prefer": [], "gap_ticks": 3 },
           "comment": "C:scripts/quests/quest_waterfall/scripts/golrie.rs2:1-21 gives the pebble, takes the key and has a p_delay(2) gap after if_close.",
