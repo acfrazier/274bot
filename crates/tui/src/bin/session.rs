@@ -57,6 +57,7 @@ impl TuiSession {
             map_catalogue_failed_inputs: None,
             map_catalogue_probe: None,
             last_focused: None,
+            focus_scratch: String::new(),
             walk_reset: false,
             live_name: None,
             #[cfg(feature = "scenario-luau")]

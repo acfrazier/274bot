@@ -2,10 +2,19 @@
 //! dispatch, lifecycle pumps and the memory-profile counters. Every slot
 //! read below takes the slot lock once and returns the row's value, so a
 //! retiring worker's poisoned lock reads as absent.
+use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::script_runtime::{script_paint_of, script_paint_select_advertised, script_slot};
+use crate::script_runtime::{
+    script_paint_of, script_paint_select_advertised, script_slot, ScriptSlot,
+};
 use crate::Play;
+
+thread_local! {
+    /// The slots one lifecycle pump visits, kept so the per-frame pump
+    /// allocates nothing once its buffer has grown.
+    static PUMPED_SLOTS: RefCell<Vec<ScriptSlot>> = const { RefCell::new(Vec::new()) };
+}
 
 /// Whether `name`'s paint frame advertises paint button `id`.
 fn script_paint_click_advertised(paint: &script::paint::ScriptPaint, id: &str) -> bool {
@@ -210,19 +219,21 @@ impl Play {
     /// the panel and the TUI. A slot its own thread holds is skipped: that
     /// thread is observing it right now.
     pub fn pump_script_lifecycles(&self) {
-        let slots: Vec<_> = self
-            .scripting
-            .scripts
-            .lock()
-            .expect("scripts mutex poisoned")
-            .values()
-            .cloned()
-            .collect();
-        for slot in slots {
+        let mut slots = PUMPED_SLOTS.take();
+        slots.extend(
+            self.scripting
+                .scripts
+                .lock()
+                .expect("scripts mutex poisoned")
+                .values()
+                .cloned(),
+        );
+        for slot in slots.drain(..) {
             if let Ok(mut slot) = slot.try_lock() {
                 slot.observe_lifecycle();
             }
         }
+        PUMPED_SLOTS.set(slots);
     }
 
     #[cfg(feature = "memory-profile")]

@@ -336,12 +336,18 @@ impl FrameShared {
     ) -> bool {
         let session_boundary = {
             let mut snapshots = self.snapshots.lock().expect("snapshots lock poisoned");
+            if !snapshots.contains_key(name) {
+                snapshots.insert(
+                    name.to_owned(),
+                    SlotSnapshot {
+                        snapshot: GameSnapshot::new(),
+                        world_state: None,
+                    },
+                );
+            }
             let slot = snapshots
-                .entry(name.to_string())
-                .or_insert_with(|| SlotSnapshot {
-                    snapshot: GameSnapshot::new(),
-                    world_state: None,
-                });
+                .get_mut(name)
+                .expect("the slot's snapshot was just ensured");
             let publication = publish(&mut slot.snapshot);
             if self.keep_world_state.load(Ordering::Relaxed)
                 && (publication.changed || slot.world_state.is_none())
@@ -623,7 +629,12 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
         if shared.take_lifetime_reset(name) {
             gens.remove(name);
         }
-        let last = gens.entry(name.to_string()).or_default();
+        if !gens.contains_key(name) {
+            gens.insert(name.to_owned(), G::default());
+        }
+        let last = gens
+            .get_mut(name)
+            .expect("the slot's gens were just ensured");
         shared.publish(name, |snapshot| {
             snapshot.set_loc_projection_wanted(shared.scene_demand.wanted(name));
             (ops.publish)(last, snapshot, client)

@@ -173,6 +173,9 @@ pub struct TuiSession {
     /// The username the settings popup currently edits; reload
     /// `ProfileSettings` into the app when it changes.
     last_focused: Option<String>,
+    /// The focused name copied once per pump, so the pump holds it without
+    /// borrowing the app; kept to reuse its buffer.
+    focus_scratch: String,
     /// A slot lifetime reset ended an armed walk: the picked walk
     /// destination clears on the next pump.
     walk_reset: bool,

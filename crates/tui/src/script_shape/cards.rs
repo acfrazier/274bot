@@ -104,6 +104,26 @@ impl BrowseCard {
         }
     }
 
+    /// Whether this row is exactly what [`Self::from_core`] builds for a
+    /// compiled `card`. A File or Catalog card's origin is formatted from
+    /// its card each time, so such a row never counts as shown.
+    pub fn shows(&self, card: frontend_core::scripts::BrowseCard<'_>, shared_name: bool) -> bool {
+        #[cfg(feature = "js")]
+        let no_status = self.status.is_none();
+        #[cfg(not(feature = "js"))]
+        let no_status = true;
+        card.compiled_id().is_some()
+            && self.origin.is_none()
+            && no_status
+            && self.tags.is_empty()
+            && self.shared_name == shared_name
+            && self.kind == card.kind()
+            && self.source == card.source()
+            && self.name == card.display_name()
+            && self.description == card.description()
+            && self.category == card.category()
+    }
+
     /// The card's identity token: its origin's `identity_id`, or its name
     /// for a compiled card (whose id is its name).
     pub fn identity(&self) -> &str {
