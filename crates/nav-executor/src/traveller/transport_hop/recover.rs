@@ -31,9 +31,8 @@ fn occupied_leg_facts(hop: &TransportHop) -> Option<(TransportKind, i32, u32)> {
 
 /// Observed ticks a displaced player must stand on one tile before its
 /// crossing counts as ended off the landing. A failure arm's forcemove steps
-/// the player one tile per tick (289 `skill_agility/scripts/agility.rs2:18-43,125-128`);
-/// an interaction sent while the content still delays the player is dropped
-/// (289 engine `OpLocHandler.ts:14-18`), so an early resend costs only a try.
+/// the player one tile per tick (289 `skill_agility/scripts/agility.rs2:18-43,125-128`),
+/// so a player on one tile for two observed ticks is no longer being moved.
 const FAILED_CROSSING_STILL_TICKS: u32 = 2;
 
 fn emit_transport_busy(
@@ -346,17 +345,18 @@ impl FollowRun {
         Some(poll)
     }
 
-    /// Send an agility crossing again after its failure arm ended with the
-    /// player off the landing and away from the send tile: the crossing's
+    /// End the follow as [`TravelOutcome::Relocated`] when an agility
+    /// crossing's failure arm moved the player off the route: the crossing's
     /// measured ticks have passed since the latest send, and the player has
-    /// stood still for [`FAILED_CROSSING_STILL_TICKS`]. 289
+    /// stood still for [`FAILED_CROSSING_STILL_TICKS`] away from both the send
+    /// tile and the landing. 289
     /// `quests/quest_horror/scripts/basalt_rocks.rs2:37-52` rolls
-    /// `stat_random(agility, 5, 255)` and forcemoves a slipped player four
-    /// tiles back to shore. A player still on the send tile is the occupied
-    /// recovery's case. Every retry draws on the one hop budget.
-    pub(crate) fn recover_failed_crossing<D: Driver>(
+    /// `stat_random(agility, 5, 255)` and forcemoves a slipped player four or
+    /// five tiles back, behind the previous rock jump, so the crossing cannot
+    /// be sent again from there; the owner plans a new route from the new
+    /// tile. A player still on the send tile is the occupied recovery's case.
+    pub(crate) fn relocated_by_failed_crossing(
         &mut self,
-        d: &mut D,
         snapshot: &GameSnapshot,
         hop: &mut TransportHop,
         options: &mut TravelOptions<'_>,
@@ -365,13 +365,11 @@ impl FollowRun {
         let here = here(snapshot);
         let landed = hop.to.level == here.level
             && (hop.to.x - here.x).abs().max((hop.to.z - here.z).abs()) <= self.close_enough;
-        if landed
-            || hop.occupied.resume_tick.is_some()
-            || !hop.sent_tile.is_some_and(|sent| sent != here)
-        {
+        let from = hop.sent_tile.filter(|sent| *sent != here);
+        let (false, None, Some(from)) = (landed, hop.occupied.resume_tick, from) else {
             hop.occupied.still = None;
             return None;
-        }
+        };
         let spent = hop.ticks_waited.observe(snapshot.tick());
         let since = match hop.occupied.still {
             Some((tile, since)) if tile == here => since,
@@ -385,22 +383,7 @@ impl FollowRun {
         {
             return None;
         }
-        let edge = transport_edge_of(hop).clone();
-        let target = find_transport_target_instance(snapshot, &edge, hop.npc_index)?;
-        let poll = self.resend_transport(
-            d,
-            snapshot,
-            hop,
-            options,
-            ResendOp {
-                target,
-                action: &edge,
-            },
-        );
-        if matches!(poll, Poll::Watching) {
-            hop.occupied.mark = spent;
-            hop.occupied.still = None;
-        }
-        Some(poll)
+        fire_leg(options, &hop.leg, LegPhase::Failed);
+        Some(Poll::Terminal(TravelOutcome::Relocated { from, at: here }))
     }
 }

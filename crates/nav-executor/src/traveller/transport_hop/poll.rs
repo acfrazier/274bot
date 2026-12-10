@@ -278,7 +278,7 @@ impl FollowRun {
         if let Some(poll) = self.recover_occupied(d, snapshot, hop, options) {
             return Some(poll);
         }
-        if let Some(poll) = self.recover_failed_crossing(d, snapshot, hop, options) {
+        if let Some(poll) = self.relocated_by_failed_crossing(snapshot, hop, options) {
             return Some(poll);
         }
         None

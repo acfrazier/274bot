@@ -150,7 +150,7 @@ pub(crate) enum LastRefusal {
 /// Recovery state for an agility crossing that did not land: the server
 /// refused it because another player holds the obstacle (see
 /// [`FollowRun::recover_occupied`]), or its failure arm left the player off
-/// the landing (see [`FollowRun::recover_failed_crossing`]).
+/// the landing (see [`FollowRun::relocated_by_failed_crossing`]).
 #[derive(Debug, Default)]
 pub(crate) struct OccupiedRetry {
     /// The hop clock's reading when the latest send, or the landing delay,

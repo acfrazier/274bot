@@ -166,8 +166,11 @@ pub enum TravelOutcome {
     /// that wake a human in the jail (`mm_archer.rs2:66-91`,
     /// `aa_monkey_guard.rs2:58-76`). The route belongs to the old position,
     /// so the follow ends and its owner decides what the new position means.
-    /// A transport hop of this follow never ends this way: its landing is
-    /// the hop's own arrival.
+    /// A transport hop's landing is the hop's own arrival; the one transport
+    /// hop that ends this way is an agility crossing whose failure arm moved
+    /// the player off the route instead: `from` is the send tile and `at`
+    /// the tile the failure arm left the player on
+    /// (`FollowRun::relocated_by_failed_crossing`).
     Relocated { from: WorldTile, at: WorldTile },
 }
 
