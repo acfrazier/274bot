@@ -250,6 +250,24 @@ pub fn choose_npc<'a>(
     choose_npc_sticky(cx, area, avoid, |npc| npc_matches(npc, id, op))
 }
 
+/// The NPC of type `id` standing exactly on `tile`, wherever it is in the scene, since the tile
+/// names it and the sticky pin must not swap it for a sibling; without a tile, `choose_npc`.
+pub fn choose_npc_at<'a>(
+    cx: &'a ActionContext<'_>,
+    id: i32,
+    op: Option<&str>,
+    tile: Option<WorldTile>,
+    area: Area,
+    avoid: &Avoid,
+) -> Pick<&'a api::snapshot::NpcView> {
+    match tile {
+        Some(tile) => choose_npc_matching(cx, Area::new(None, 0), avoid, |npc| {
+            npc.network == tile && npc_matches(npc, id, op)
+        }),
+        None => choose_npc(cx, id, op, area, avoid),
+    }
+}
+
 /// Whether `npc` is of type `id` and, when `op` is set, offers that operation.
 fn npc_matches(npc: &api::snapshot::NpcView, id: i32, op: Option<&str>) -> bool {
     npc.r#type == Some(id as usize) && op.is_none_or(|op| npc_offers(npc, op))

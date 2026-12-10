@@ -60,11 +60,12 @@ pub(crate) struct InteractTarget {
     /// Selected inventory item config for an operation on its observed slot.
     #[serde(default)]
     pub(crate) held: Option<String>,
-    /// Exact loc tile: this specific loc. Without it, any matching loc in the
-    /// anchor's area may be chosen. The source field is required with this tile.
+    /// Exact loc or NPC tile: this specific loc, or the NPC standing there. Without it, any
+    /// matching loc or NPC in the anchor's area may be chosen. The source field is required with
+    /// this tile.
     #[serde(default)]
     pub(crate) tile: Option<[i32; 3]>,
-    /// Provenance for an explicit loc tile.
+    /// Provenance for an explicit loc or NPC tile.
     #[serde(default)]
     pub(crate) source: Option<String>,
 }
@@ -318,7 +319,7 @@ fn interact_target_tile(
     };
     if !matches!(
         kind,
-        reach::ReachKind::Loc { .. } | reach::ReachKind::Name { .. }
+        reach::ReachKind::Loc { .. } | reach::ReachKind::Name { .. } | reach::ReachKind::Npc { .. }
     ) {
         return Err(CompileError::code("invalid-args"));
     }

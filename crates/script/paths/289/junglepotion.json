@@ -739,7 +739,13 @@
                 "radius": 2,
                 "dialogue": { "prefer": ["Yes, I'll enter the cave."] }
               },
-              "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "caves" } } },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "caves" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "unidentified_rogues_purse" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rogues_purse" } } }
+                ]
+              },
               "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "caves" } } }
             },
             {
@@ -777,7 +783,7 @@
               "id": "pick-rogues",
               "kind": "interact",
               "version": 1,
-              "advances": true,
+              "advances": false,
               "args": {
                 "target": { "loc": "rogues_purse_cave_full" },
                 "op": "Search",

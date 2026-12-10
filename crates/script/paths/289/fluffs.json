@@ -1689,7 +1689,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3298,
+                    3514,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7751 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -1968,7 +1974,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3307,
+                    3507,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7754 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -2079,7 +2091,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3311,
+                    3511,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7756 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -2190,7 +2208,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3303,
+                    3506,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7752 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -2301,7 +2325,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3305,
+                    3500,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7753 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -2412,7 +2442,13 @@
               "advances": false,
               "args": {
                 "target": {
-                  "npc": "kittens_mew"
+                  "npc": "kittens_mew",
+                  "tile": [
+                    3310,
+                    3499,
+                    0
+                  ],
+                  "source": "C maps/m51_54.jm2:7755 (kittens_mew 767); C quest_fluffs.rs2:222-227,271-280"
                 },
                 "op": "Search",
                 "anchor": {
@@ -2634,13 +2670,11 @@
                 "settle_ms": 12000
               },
               "skip_if": {
-                "Not": {
-                  "Fact": {
-                    "kind": "has_item",
-                    "version": 1,
-                    "args": {
-                      "obj": "gertrudekittens"
-                    }
+                "Fact": {
+                  "kind": "npc_absent",
+                  "version": 1,
+                  "args": {
+                    "npc": "gertrudescat"
                   }
                 }
               },

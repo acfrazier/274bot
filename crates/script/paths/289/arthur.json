@@ -13,7 +13,7 @@
     "items": [],
     "acquire": {},
     "bank": "nearest",
-    "coin_float": 12,
+    "coin_float": 15,
     "loadouts": {},
     "areas": {
       "keep": { "boxes": [[2764, 3392, 2785, 3418, 0], [2764, 3392, 2785, 3418, 1], [2764, 3392, 2785, 3418, 2]], "source": "289 maps/m43_53.jm2:5050-5051,7281; scripts/quests/quest_arthur/configs/quest_arthur.constant:15-17" }
@@ -177,6 +177,13 @@
           "args": { "npc": "candle_maker", "anchor": { "tile": [2800, 3439, 0], "source": "289 maps/m43_53.jm2:7268" }, "leash": 8, "prefer": [] },
           "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "unlit_black_candle" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "lit_black_candle" } } }] },
           "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "unlit_black_candle" } } }
+        },
+        {
+          "id": "buy-tinderbox", "kind": "buy", "version": 1,
+          "args": {"shop": {"npc": "arhein", "anchor": {"tile": [2803, 3430, 0], "source": "289 maps/m43_53.jm2:7269; pack/npc.pack:564"}}, "obj": "tinderbox", "qty": 1, "est_gp": 3},
+          "comment": "light-black-candle needs a tinderbox and nothing in the quest grants one. Arhein's Catherby store stocks it (stock5). 289 scripts/areas/area_catherby/configs/catherby.inv:67,79; scripts/areas/area_catherby/configs/catherby.npc:1-37; maps/m43_53.jm2:7269.",
+          "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "tinderbox"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "lit_black_candle"}}}]},
+          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "tinderbox"}}}
         },
         {
           "id": "light-black-candle", "kind": "use_on", "version": 1, "advances": false,
