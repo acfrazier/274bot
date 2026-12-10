@@ -31,12 +31,7 @@ fn ground_count_on(
     tile: api::WorldTile,
 ) -> Option<usize> {
     let rows = snapshot.ground_items()?;
-    Some(
-        rows.value
-            .iter()
-            .filter(|row| tile_distance(row.tile, tile) <= 1)
-            .count(),
-    )
+    Some(rows.value.iter().filter(|row| row.tile == tile).count())
 }
 
 impl CombatRun {
