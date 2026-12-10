@@ -33,6 +33,10 @@ impl Eval<'_> {
         if super::forced::obstacles::pinned_inert(stmt) {
             return Flow::Next;
         }
+        self.eval_stmt(stmt, env)
+    }
+
+    fn eval_stmt(&mut self, stmt: &Stmt, env: &mut Env) -> Flow {
         match stmt {
             Stmt::Block(body) => self.run(body, env),
             Stmt::Return(calls) => return_flow(calls.is_empty()),
@@ -42,8 +46,8 @@ impl Eval<'_> {
             Stmt::Def(var, value) => self.bind(var, value, env),
             Stmt::Assign(lhs, value) => self.rebind(lhs, value, env),
             Stmt::Call(name, args) => self.call_stmt(name, args, env),
-            Stmt::Switch(on, arms) if self.vertical_handoff => self.switch(on, arms, env),
-            Stmt::While(..) | Stmt::Switch(..) | Stmt::Other(_) => Flow::Refused,
+            Stmt::Switch(on, arms) => self.switch(on, arms, env),
+            Stmt::While(..) | Stmt::Other(_) => Flow::Refused,
         }
     }
 
@@ -108,6 +112,9 @@ impl Eval<'_> {
     /// through to the next statement. A value that is not a coordinate or an
     /// integer, or a key that does not evaluate to the same kind, refuses.
     fn switch(&mut self, on: &Expr, arms: &[(Vec<Expr>, Vec<Stmt>)], env: &mut Env) -> Flow {
+        if !self.vertical_handoff {
+            return Flow::Refused;
+        }
         let value = match self.value(on, env) {
             Some(value @ (Val::Coord(_) | Val::Int(_))) => value,
             _ => return Flow::Refused,
