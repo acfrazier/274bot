@@ -4,8 +4,9 @@ use super::actors::{
 };
 use super::{
     chebyshev, entity_network_tile, entity_world_tile, local_world_tile, player_weapon,
-    projectile_source_tile, track,
+    projectile_source_tile, track, write_row,
 };
+use client::client::ClientPlayer;
 
 impl GameSnapshot {
     pub(in crate::snapshot) fn rebuild_stat(&mut self, client: &Client) -> bool {
@@ -13,16 +14,10 @@ impl GameSnapshot {
             return false;
         }
         self.runenergy = client.runenergy;
-        self.stats = (0..Skill::count)
-            .map(|i| StatView {
-                index: i as i32,
-                name: Skill::names[i].to_string(),
-                effective: client.stat_effective_level[i],
-                base: client.stat_base_level[i],
-                xp: client.stat_xp[i],
-                used: Skill::used[i],
-            })
-            .collect();
+        self.stats.truncate(Skill::count);
+        for i in 0..Skill::count {
+            write_row(&mut self.stats, i, |row| stat_view(client, i, row));
+        }
         self.stats_ready = false;
         true
     }
@@ -33,12 +28,12 @@ impl GameSnapshot {
         if !track(client.gens.varp, &mut self.gens.varp) {
             return false;
         }
-        self.varps = (0..client.cache.varps.len())
-            .map(|i| VarpView {
+        self.varps.clear();
+        self.varps
+            .extend((0..client.cache.varps.len()).map(|i| VarpView {
                 index: i as i32,
                 value: client.var.get(i).copied().unwrap_or(0),
-            })
-            .collect();
+            }));
         true
     }
 
@@ -73,9 +68,7 @@ impl GameSnapshot {
         let tile = local_player_tile(client, base);
         self.note_server_movement(client, player_info_ticks, tile);
         self.tile = tile;
-        self.player = local_player_view(client, base);
-        self.players.clear();
-        self.players.reserve(client.player_count as usize);
+        self.player = local_player_view(client, base, self.player.as_mut());
         remote_player_views(client, base, &mut self.players);
         self.refresh_scene_distances(client);
         true
@@ -131,11 +124,10 @@ impl GameSnapshot {
             return false;
         }
         self.gens.npc_info = client.gens.npc_info;
-        self.npc.clear();
-        self.npc.reserve(client.npc_count as usize);
         let base = (client.map_build_base_x, client.map_build_base_z);
         let level = client.minusedlevel;
         let local_tile = local_world_tile(client);
+        let mut rows = 0;
         for i in 0..client.npc_count as usize {
             let index = client.npc_ids[i] as usize;
             if let Some(npc) = client.npc.get(index).and_then(|n| n.as_ref()) {
@@ -143,7 +135,7 @@ impl GameSnapshot {
                 let distance = local_tile
                     .map(|(lx, lz)| chebyshev(tile.x, tile.z, lx, lz))
                     .unwrap_or(0);
-                self.npc.push(NpcView::from_slot(NpcSlot {
+                let slot = NpcSlot {
                     index,
                     npc,
                     base,
@@ -151,9 +143,12 @@ impl GameSnapshot {
                     distance,
                     loop_cycle: client.loop_cycle,
                     client,
-                }));
+                };
+                write_row(&mut self.npc, rows, |row| NpcView::from_slot(slot, row));
+                rows += 1;
             }
         }
+        self.npc.truncate(rows);
         true
     }
 
@@ -250,7 +245,11 @@ fn local_player_tile(client: &Client, base: (i32, i32)) -> Option<(i32, i32, i32
     })
 }
 
-fn local_player_view(client: &Client, base: (i32, i32)) -> Option<LocalPlayerView> {
+fn local_player_view(
+    client: &Client,
+    base: (i32, i32),
+    reuse: Option<&mut LocalPlayerView>,
+) -> Option<LocalPlayerView> {
     let lp = client.local_player.as_ref()?;
     let level = client.minusedlevel;
     Some(LocalPlayerView {
@@ -265,8 +264,9 @@ fn local_player_view(client: &Client, base: (i32, i32)) -> Option<LocalPlayerVie
                     distance: 0,
                     loop_cycle: client.loop_cycle,
                 },
-                lp.name.clone(),
-                client.player_op.to_vec(),
+                reuse.map(|view| &mut view.player.actor),
+                lp.name.as_deref(),
+                &client.player_op,
             ),
             combat_level: lp.combat_level,
             skill_level: lp.skill_level,
@@ -284,9 +284,12 @@ fn local_player_view(client: &Client, base: (i32, i32)) -> Option<LocalPlayerVie
     })
 }
 
+/// Rewrite `out` with the visible remote players, reusing each kept row's
+/// text buffers.
 fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerView>) {
     let level = client.minusedlevel;
     let local_tile = local_world_tile(client);
+    let mut rows = 0;
     for i in 0..client.player_count as usize {
         let index = client.player_ids[i] as usize;
         if let Some(player) = client.players.get(index).and_then(|p| p.as_ref()) {
@@ -294,26 +297,60 @@ fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerVi
             let distance = local_tile
                 .map(|(lx, lz)| chebyshev(tile.x, tile.z, lx, lz))
                 .unwrap_or(0);
-            out.push(PlayerView {
-                index,
-                network: entity_network_tile(&player.entity, base, level),
-                actor: actor_view(
-                    ActorViewSource {
-                        entity: &player.entity,
-                        base,
-                        level,
-                        distance,
-                        loop_cycle: client.loop_cycle,
-                    },
-                    player.name.clone(),
-                    client.player_op.to_vec(),
-                ),
-                combat_level: player.combat_level,
-                skill_level: player.skill_level,
-                headicons: i32::from(player.headicons),
-                weapon: player_weapon(&player.appearance),
+            let source = ActorViewSource {
+                entity: &player.entity,
+                base,
+                level,
+                distance,
+                loop_cycle: client.loop_cycle,
+            };
+            write_row(out, rows, |row| {
+                remote_player_view(client, player, index, source, row)
             });
+            rows += 1;
         }
+    }
+    out.truncate(rows);
+}
+
+/// One remote player's view; `reuse` is the row it replaces.
+fn remote_player_view(
+    client: &Client,
+    player: &ClientPlayer,
+    index: usize,
+    source: ActorViewSource<'_>,
+    reuse: Option<&mut PlayerView>,
+) -> PlayerView {
+    PlayerView {
+        index,
+        network: entity_network_tile(&player.entity, source.base, source.level),
+        actor: actor_view(
+            source,
+            reuse.map(|row| &mut row.actor),
+            player.name.as_deref(),
+            &client.player_op,
+        ),
+        combat_level: player.combat_level,
+        skill_level: player.skill_level,
+        headicons: i32::from(player.headicons),
+        weapon: player_weapon(&player.appearance),
+    }
+}
+
+/// Stat slot `index`; `reuse` is the row it replaces, whose name buffer is kept.
+fn stat_view(client: &Client, index: usize, reuse: Option<&mut StatView>) -> StatView {
+    let mut name = reuse
+        .map(|row| std::mem::take(&mut row.name))
+        .unwrap_or_default();
+    name.clear();
+    name.push_str(Skill::names[index]);
+    StatView {
+        index: index as i32,
+        name,
+        effective: client.stat_effective_level[index],
+        base: client.stat_base_level[index],
+        xp: client.stat_xp[index],
+        used: Skill::used[index],
     }
 }
 
