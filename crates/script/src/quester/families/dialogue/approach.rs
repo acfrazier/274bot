@@ -198,16 +198,14 @@ pub(in crate::quester::families) fn approach_end_error(
 pub(in crate::quester::families) fn locally_reachable(
     cx: &ActionContext<'_>,
     wanted: i32,
-    anchor: Option<(api::WorldTile, i32)>,
+    anchor: (api::WorldTile, i32),
 ) -> bool {
     let Some(target) = nearest_talk(cx, wanted) else {
         return false;
     };
-    let within_anchor = match anchor {
-        Some((tile, leash)) => reach::within(target.tile, tile, leash),
-        None => true,
-    };
-    within_anchor && Target::npc(target.npc).steps(cx.snapshot()).is_some()
+    let (tile, leash) = anchor;
+    reach::within(target.tile, tile, leash)
+        && Target::npc(target.npc).steps(cx.snapshot()).is_some()
 }
 
 pub(in crate::quester::families) fn nearest_talk<'a>(

@@ -912,14 +912,21 @@
       "hobgoblin_peninsula": {
         "boxes": [
           [
-            2903,
+            2904,
+            3280,
+            2912,
+            3291,
+            0
+          ],
+          [
+            2911,
             3272,
             2918,
-            3291,
+            3279,
             0
           ]
         ],
-        "source": "content/maps/m45_51.jm2:6200-6204 (six hobgoblin_unarmed spawns, excluding hobgoblin_armed id 123 at 2909,3294,0 on line 6205)"
+        "source": "content/maps/m45_51.jm2:6201-6204, 6206-6207 (six hobgoblin_unarmed spawns, excluding hobgoblin_armed id 123 at 2909,3294,0 on line 6205)"
       }
     },
     "tools": [

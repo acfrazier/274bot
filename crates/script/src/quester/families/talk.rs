@@ -257,7 +257,7 @@ impl TalkRun {
                 if dialogue::locally_reachable(
                     &cx.tick.cx,
                     *id,
-                    Some((tile, i32::from(self.leash))),
+                    (tile, i32::from(self.leash)),
                 ));
             if !near && !locally_reachable && !self.open_page {
                 let mut request = reach::walk_request(tile, self.leash, None, cx.required_after);

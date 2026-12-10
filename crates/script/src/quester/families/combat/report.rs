@@ -32,10 +32,13 @@ impl CombatRun {
         }
     }
 
-    /// For open-field fights (`Tactic::Open`), once the player is already inside
-    /// the stand/search area with a matching target visible, omit `stand` for
-    /// this fight attempt so post-kill re-engagements attack directly instead of
-    /// walking back to the single stand tile between kills. `self.request.stand`
+    /// For open-field fights (`Tactic::Open`) bounded by an explicit `area`
+    /// (`search_bounds`), once the player is already inside that area and
+    /// `engage_radius` of `stand` with a matching in-area target visible, omit
+    /// `stand` for this fight attempt so post-kill re-engagements attack
+    /// directly instead of walking back to the single stand tile between kills.
+    /// Steps without `search_bounds` keep `stand` intact so stand-relative
+    /// target picking and leashing stay unchanged; `self.request.stand` also
     /// remains intact for loot bounds, `on_target_gone`, and abort recovery.
     fn request_for_attempt(&self, cx: &StepContext<'_, '_>) -> Arc<CombatRequest> {
         let Some(stand) = self.request.stand else {
@@ -60,12 +63,14 @@ impl CombatRun {
         stand: api::WorldTile,
         types: &[i32],
     ) -> bool {
+        let Some(bounds) = self.request.search_bounds.as_deref() else {
+            return false;
+        };
         let snapshot = cx.tick.cx.snapshot();
         let Some(here) = snapshot.local_player().map(|row| row.value.player.network) else {
             return false;
         };
         let radius = i32::from(self.request.engage_radius);
-        let bounds = self.request.search_bounds.as_deref();
         if !reach::within(here, stand, radius) || !tile_in_bounds(bounds, here) {
             return false;
         }
@@ -252,7 +257,7 @@ fn matching_in_area_npc(
     types: &[i32],
     stand: api::WorldTile,
     radius: i32,
-    bounds: Option<&[api::gather_methods::SceneRegionInput]>,
+    bounds: &[api::gather_methods::SceneRegionInput],
 ) -> bool {
     let Some(id) = npc.r#type.and_then(|id| i32::try_from(id).ok()) else {
         return false;
@@ -262,14 +267,8 @@ fn matching_in_area_npc(
         && tile_in_bounds(bounds, npc.network)
 }
 
-fn tile_in_bounds(
-    bounds: Option<&[api::gather_methods::SceneRegionInput]>,
-    tile: api::WorldTile,
-) -> bool {
-    let Some(boxes) = bounds else {
-        return true;
-    };
-    boxes.iter().any(|b| {
+fn tile_in_bounds(bounds: &[api::gather_methods::SceneRegionInput], tile: api::WorldTile) -> bool {
+    bounds.iter().any(|b| {
         b.level == tile.level
             && tile.x >= b.min_x
             && tile.x <= b.max_x
