@@ -93,35 +93,12 @@ impl Dialogue {
             return Ok(());
         }
         if main_open {
-            if main
-                .as_ref()
-                .is_some_and(|obs| obs.kind == MainKind::Unsupported)
-                && cx.snapshot().inventory().is_none()
-                && !matches!(&self.args.target, DialogueTarget::Continuation)
-            {
-                self.surface = Surface::Unselected;
-                self.phase = Phase::Open;
-                self.content_deadline_tick =
-                    cx.evidence().tick.saturating_add(self.gap_ticks().max(16));
-                return Ok(());
-            }
-            self.adopt_open_main();
+            self.adopt_or_wait_main(cx, main.as_ref());
             return Ok(());
         }
-        let mut talk_approach_budget_ticks = DIALOGUE_APPROACH_SLACK_TICKS;
-        let npc_id = self.npc_id();
-        if let Some(target) = npc_id.and_then(|id| nearest_talk(cx, id)) {
-            let goal = approach_goal(cx, &target, self.args.options.local_approach);
-            if !goal.close {
-                return self.start_route(cx, goal);
-            }
-            self.npc_index = target.index;
-            self.npc_action = Arc::from(target.action);
-            talk_approach_budget_ticks = goal
-                .route_steps
-                .unwrap_or(0)
-                .saturating_add(DIALOGUE_APPROACH_SLACK_TICKS);
-        }
+        let Some(talk_approach_budget_ticks) = self.prepare_npc_approach(cx)? else {
+            return Ok(());
+        };
         let DialogueTarget::Npc { name, .. } = &self.args.target else {
             self.surface = Surface::Unselected;
             self.phase = Phase::Open;
@@ -133,6 +110,44 @@ impl Dialogue {
             PageAcknowledgement::capture(obs.modal, obs.r#continue, obs.page_fingerprint())
         });
         self.start_talk(cx, name, talk_baseline, talk_approach_budget_ticks)
+    }
+
+    /// Waits through a tabs-hidden cutscene/travel main modal or adopts/fails on a regular one.
+    fn adopt_or_wait_main(&mut self, cx: &ActionContext<'_>, main: Option<&MainObs>) {
+        if main.is_some_and(|obs| obs.kind == MainKind::Unsupported)
+            && cx.snapshot().inventory().is_none()
+            && !matches!(&self.args.target, DialogueTarget::Continuation)
+        {
+            self.surface = Surface::Unselected;
+            self.phase = Phase::Open;
+            self.content_deadline_tick =
+                cx.evidence().tick.saturating_add(self.gap_ticks().max(16));
+            return;
+        }
+        self.adopt_open_main();
+    }
+
+    /// Approaches a visible NPC target if out of range, returning the talk approach budget once
+    /// ready to click (or `None` when a route was started).
+    fn prepare_npc_approach(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<Option<u32>, ActionError> {
+        let Some(target) = self.npc_id().and_then(|id| nearest_talk(cx, id)) else {
+            return Ok(Some(DIALOGUE_APPROACH_SLACK_TICKS));
+        };
+        let goal = approach_goal(cx, &target, self.args.options.local_approach);
+        if !goal.close {
+            self.start_route(cx, goal)?;
+            return Ok(None);
+        }
+        self.npc_index = target.index;
+        self.npc_action = Arc::from(target.action);
+        Ok(Some(
+            goal.route_steps
+                .unwrap_or(0)
+                .saturating_add(DIALOGUE_APPROACH_SLACK_TICKS),
+        ))
     }
 
     /// Adopts an open chat page that no Talk-to of this dialogue opened.

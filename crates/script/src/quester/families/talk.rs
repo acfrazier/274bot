@@ -5,7 +5,7 @@ use super::common::{anchor_tile, completed_step, offered, resolve_npc, yielded, 
 use super::dialogue;
 use super::dialogue_plan::{compile_dialogue_options, DialogueOptionsDocument, LineRuleDocument};
 use super::reach;
-use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, RaisedPrayers, Target};
+use crate::combat::{Combat, CombatEnd, CombatRequest, RaisedPrayers, Target};
 use crate::dialogue_outcome::DialogueOutcome;
 use crate::native::{ActionError, ActionHandle, NativeActions, PvpGlobals};
 use crate::quester::compile::{
@@ -172,6 +172,7 @@ impl TalkPlan {
             recovery: ApproachRecovery::default(),
             dialogue: None,
             clear_combat: None,
+            raised_prayers: RaisedPrayers::empty(),
             attacker_clears: 0,
             started: false,
             open_page,
@@ -206,6 +207,7 @@ pub(super) struct TalkRun {
     pub(super) recovery: ApproachRecovery,
     pub(super) dialogue: Option<ActionHandle<dialogue::Dialogue>>,
     pub(super) clear_combat: Option<Box<ActionHandle<Combat>>>,
+    pub(super) raised_prayers: RaisedPrayers,
     pub(super) attacker_clears: u8,
     pub(super) started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
@@ -290,16 +292,25 @@ impl TalkRun {
         }
     }
 
+    /// Mirrors live prayer-cleanup debt before a poll or cancel can drop the combat machine.
+    fn capture_prayer_cleanup(&mut self) {
+        if let Some(handle) = self.clear_combat.as_deref() {
+            self.raised_prayers = handle.prayer_cleanup();
+        }
+    }
+
     /// Polls a defensive clear fight against an unexpected NPC that interrupted the dialogue.
     fn poll_clear_combat(
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
+        self.capture_prayer_cleanup();
         let handle = self.clear_combat.as_deref()?;
         match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
             Poll::Pending => Some(Poll::Pending),
             Poll::Ready(Ok(report)) => {
                 self.clear_combat = None;
+                self.raised_prayers = RaisedPrayers::empty();
                 match report.end {
                     CombatEnd::Killed | CombatEnd::TargetGone | CombatEnd::NoTarget => {
                         self.started = false;
@@ -335,10 +346,7 @@ impl TalkRun {
         if !has_attackable_unexpected_attacker(&cx.tick.cx, partner_type) {
             return false;
         }
-        let Ok(selected) = api::game_data::for_revision(cx.tick.cx.revision()) else {
-            return false;
-        };
-        let Ok(tables) = CombatTables::build(selected) else {
+        let Some(tables) = crate::combat::guard::shared_tables_for(cx.tick.cx.revision()) else {
             return false;
         };
         let request = Arc::new(CombatRequest {
@@ -419,6 +427,7 @@ impl StepRun for TalkRun {
     }
 
     fn cancel(&mut self, _actions: &mut NativeActions) {
+        self.capture_prayer_cleanup();
         self.walk = None;
         self.dialogue = None;
         self.clear_combat = None;
@@ -427,7 +436,7 @@ impl StepRun for TalkRun {
     fn prayer_cleanup(&self) -> RaisedPrayers {
         self.clear_combat
             .as_deref()
-            .map_or_else(RaisedPrayers::empty, ActionHandle::prayer_cleanup)
+            .map_or(self.raised_prayers, ActionHandle::prayer_cleanup)
     }
 }
 
@@ -486,18 +495,28 @@ fn has_attackable_unexpected_attacker(
     let Some(npcs) = snapshot.npcs() else {
         return false;
     };
-    npcs.value.iter().any(|npc| {
-        let is_partner = partner_type.is_some_and(|id| npc.r#type == Some(id as usize));
-        if is_partner {
-            return false;
-        }
-        let attackable = npc.actions.iter().any(|action| {
-            action
-                .as_deref()
-                .is_some_and(|op| op.eq_ignore_ascii_case("Attack"))
-        });
-        attackable
-            && (dialogue::npc_actor(npc, local_target, -1).attacks()
-                || (in_combat && npc.target == Some(local_target)))
-    })
+    npcs.value
+        .iter()
+        .any(|npc| is_unexpected_attacker(npc, partner_type, local_target, in_combat))
+}
+
+fn npc_has_attack_op(npc: &api::snapshot::NpcView) -> bool {
+    npc.actions
+        .iter()
+        .flatten()
+        .any(|op| op.eq_ignore_ascii_case("Attack"))
+}
+
+fn is_unexpected_attacker(
+    npc: &api::snapshot::NpcView,
+    partner_type: Option<i32>,
+    local_target: api::snapshot::ActorTargetView,
+    in_combat: bool,
+) -> bool {
+    if partner_type.is_some_and(|id| npc.r#type == Some(id as usize)) {
+        return false;
+    }
+    npc_has_attack_op(npc)
+        && (dialogue::npc_actor(npc, local_target, -1).attacks()
+            || (in_combat && npc.target == Some(local_target)))
 }

@@ -9,8 +9,9 @@ use crate::bank::ops;
 use crate::native::{ActionContext, ActionError};
 use crate::native_bank::BankItem;
 use crate::quester::compile::{CompiledGatherToolNeed, CompiledItemKind, CompiledProvisioning};
+use crate::quester::families::gather_tool::{select_gather_tool, GatherToolSelection};
 use crate::quester::survival::SurvivalNeed;
-use api::selected::{FactKey, Truth};
+use api::selected::FactKey;
 use api::stock::Stock;
 use std::sync::Arc;
 
@@ -377,47 +378,20 @@ fn require_gather_need(
     need: &CompiledGatherToolNeed,
     needs: &mut Planner<'_>,
 ) -> Result<(), ActionError> {
-    let snapshot = cx.snapshot();
-    let Some(stats) = snapshot.stats() else {
+    let GatherToolSelection::NeedTool {
+        banked,
+        first_legal,
+    } = select_gather_tool(
+        cx.snapshot(),
+        stock,
+        &need.catalog,
+        &need.methods,
+        &need.tools,
+    )
+    else {
         return Ok(());
     };
-    let mut ready = false;
-    let mut first_tool = None;
-    let mut banked_tool = None;
-    for &index in need.methods.iter() {
-        let Some(method) = need.catalog.methods().get(index) else {
-            continue;
-        };
-        match crate::gatherer::supply::method_ready(snapshot, method, true) {
-            Ok(true) => {
-                ready = true;
-                break;
-            }
-            Err("gather usable tool missing") => {
-                for candidate in
-                    crate::gatherer::supply::method_tool_candidates(method, stats.value)
-                {
-                    let Some(item) = need.tools.iter().find(|item| item.id == candidate.item)
-                    else {
-                        continue;
-                    };
-                    first_tool.get_or_insert(item);
-                    if stock.bank_has(candidate.item, 1) == Truth::True {
-                        banked_tool = Some(item);
-                        break;
-                    }
-                }
-            }
-            Ok(false) | Err(_) => {}
-        }
-        if banked_tool.is_some() {
-            break;
-        }
-    }
-    if ready {
-        return Ok(());
-    }
-    if let Some(item) = banked_tool.or(first_tool) {
+    if let Some(item) = banked.or(first_legal) {
         needs.require(&bank_need(
             item.id,
             &item.name,

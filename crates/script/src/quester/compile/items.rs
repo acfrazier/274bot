@@ -72,57 +72,58 @@ fn bump_reserve(reserved: &mut BTreeMap<i32, u32>, id: i32, qty: u32) {
 /// (`buy` / `interact(loc)` with `item_count_at_least` and `bank.keep`).
 fn scan_step_quest_consumables(step: &StepDocument, add: &mut impl FnMut(&str, u32)) {
     match step.kind.as_str() {
-        "interact" => {
-            if let Some(ground) = step
-                .args
-                .get("target")
-                .and_then(|target| target.get("ground"))
-                .and_then(serde_json::Value::as_str)
-            {
-                add(ground, 1);
-            }
-        }
-        "use_on" => {
-            if let Some(item) = step.args.get("item").and_then(serde_json::Value::as_str) {
-                add(item, 1);
-            }
-            if let Some(item) = step
-                .args
-                .get("target")
-                .and_then(|target| target.get("item"))
-                .and_then(serde_json::Value::as_str)
-            {
-                add(item, 1);
-            }
-            if let Some(product) = step.args.get("product").and_then(serde_json::Value::as_str) {
-                add(product, 1);
-            }
-        }
-        "make" => {
-            if let Some(product) = step.args.get("product").and_then(serde_json::Value::as_str) {
-                add(product, 1);
-            }
-            if let Some(inputs) = step
-                .args
-                .get("inputs")
-                .and_then(serde_json::Value::as_array)
-            {
-                for input in inputs {
-                    if let Some(obj) = input.get("obj").and_then(serde_json::Value::as_str) {
-                        let qty = input
-                            .get("qty")
-                            .and_then(serde_json::Value::as_u64)
-                            .and_then(|value| u32::try_from(value).ok())
-                            .unwrap_or(1);
-                        add(obj, qty);
-                    }
-                }
-            }
-        }
+        "interact" => scan_interact_consumables(&step.args, add),
+        "use_on" => scan_use_on_consumables(&step.args, add),
+        "make" => scan_make_consumables(&step.args, add),
         _ => {}
     }
     scan_predicate_has_item(&step.skip_if, add);
     scan_predicate_has_item(&step.settle, add);
+}
+
+fn scan_interact_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(ground) = args
+        .get("target")
+        .and_then(|target| target.get("ground"))
+        .and_then(serde_json::Value::as_str)
+    {
+        add(ground, 1);
+    }
+}
+
+fn scan_use_on_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(item) = args.get("item").and_then(serde_json::Value::as_str) {
+        add(item, 1);
+    }
+    if let Some(item) = args
+        .get("target")
+        .and_then(|target| target.get("item"))
+        .and_then(serde_json::Value::as_str)
+    {
+        add(item, 1);
+    }
+    if let Some(product) = args.get("product").and_then(serde_json::Value::as_str) {
+        add(product, 1);
+    }
+}
+
+fn scan_make_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(product) = args.get("product").and_then(serde_json::Value::as_str) {
+        add(product, 1);
+    }
+    let Some(inputs) = args.get("inputs").and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for input in inputs {
+        if let Some(obj) = input.get("obj").and_then(serde_json::Value::as_str) {
+            let qty = input
+                .get("qty")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .unwrap_or(1);
+            add(obj, qty);
+        }
+    }
 }
 
 fn scan_predicate_has_item(predicate: &PredicateDocument, add: &mut impl FnMut(&str, u32)) {

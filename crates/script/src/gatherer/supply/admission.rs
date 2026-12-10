@@ -11,31 +11,59 @@ use api::selected::{Knowledge, Requirement, RequirementKind, SkillMinimum, Truth
 use api::snapshot::{ItemView, SnapshotView, StatView};
 use api::stock::Stock;
 
+/// Reason string returned when a gather method has no carried or worn usable tool.
+pub(crate) const MISSING_USABLE_TOOL: &str = "gather usable tool missing";
+
+/// Structured readiness outcome for one gather method on the current snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MethodReadiness {
+    Ready,
+    Unobserved,
+    MissingTool,
+    Refused(&'static str),
+}
+
 /// Admission shares supply planning's tool and effective-stat rules. Quest Paths
 /// own their selected quest-state gates; ordinary Gatherer revalidates on refusal.
 /// A required item counts worn (`Stock::has`); consumed bait comes from the
 /// pack (`Stock::holds`).
-pub(crate) fn method_ready(
+pub(crate) fn method_readiness(
     snapshot: SnapshotView<'_>,
     method: &GatherMethod,
     quest_owned: bool,
-) -> Result<bool, &'static str> {
+) -> MethodReadiness {
     let (Some(stats), Some(inventory), Some(equipment), Some(world)) = (
         snapshot.stats(),
         snapshot.inventory(),
         snapshot.equipment(),
         snapshot.world(),
     ) else {
-        return Ok(false);
+        return MethodReadiness::Unobserved;
     };
     let stock = snapshot.stock();
     let Some(requirements) = method_requirements(method, quest_owned) else {
-        return Err("gather requirements are incomplete");
+        return MethodReadiness::Refused("gather requirements are incomplete");
     };
-    if !requirements_ready(requirements, stats.value, world.value.members, stock)? {
-        return Ok(false);
+    match requirements_ready(requirements, stats.value, world.value.members, stock) {
+        Ok(true) => {
+            tools_and_bait_ready(method, stats.value, inventory.value, equipment.value, stock)
+        }
+        Ok(false) => MethodReadiness::Unobserved,
+        Err(reason) => MethodReadiness::Refused(reason),
     }
-    tools_and_bait_ready(method, stats.value, inventory.value, equipment.value, stock)
+}
+
+pub(crate) fn method_ready(
+    snapshot: SnapshotView<'_>,
+    method: &GatherMethod,
+    quest_owned: bool,
+) -> Result<bool, &'static str> {
+    match method_readiness(snapshot, method, quest_owned) {
+        MethodReadiness::Ready => Ok(true),
+        MethodReadiness::Unobserved => Ok(false),
+        MethodReadiness::MissingTool => Err(MISSING_USABLE_TOOL),
+        MethodReadiness::Refused(reason) => Err(reason),
+    }
 }
 
 /// Each observed requirement in order: a skill must be present at its level,
@@ -83,23 +111,23 @@ fn tools_and_bait_ready(
     inventory: &[ItemView],
     equipment: &[ItemView],
     stock: Stock<'_>,
-) -> Result<bool, &'static str> {
+) -> MethodReadiness {
     let (Knowledge::Known(tools), Knowledge::Known(consumes)) = (&method.tools, &method.consumes)
     else {
-        return Err("gather supplies are incomplete");
+        return MethodReadiness::Refused("gather supplies are incomplete");
     };
     if !tools.is_empty()
         && best_method_tool(method, stats, |id| carried_tool(inventory, equipment, id)).is_none()
     {
-        return Err("gather usable tool missing");
+        return MethodReadiness::MissingTool;
     }
     if consumes
         .iter()
         .any(|item| stock.holds(item.item, amount(item.count)) != Truth::True)
     {
-        return Err("gather bait missing");
+        return MethodReadiness::Refused("gather bait missing");
     }
-    Ok(true)
+    MethodReadiness::Ready
 }
 
 /// A selected item amount as a stock quantity; an amount no `i32` stack can

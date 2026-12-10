@@ -118,6 +118,32 @@
           ]
         ],
         "source": "C maps/m45_55.jm2:5286-5420 castlewall ring around the pedestals 5332-5372; east column x=2896 open to the hall"
+      },
+      "gnome_stronghold": {
+        "boxes": [
+          [
+            2458,
+            3385,
+            2465,
+            3391,
+            0
+          ],
+          [
+            2368,
+            3392,
+            2495,
+            3519,
+            0
+          ],
+          [
+            2432,
+            3392,
+            2495,
+            3519,
+            1
+          ]
+        ],
+        "source": "content/maps/m38_52.jm2:4801 (gnome_areagate at 2459,3383; gnome_gate.rs2:26 north landing 2461,3385); content/maps/m38_53.jm2; content/maps/m38_54.jm2:8820,8879,8882 (Grand Tree and Blurberry Bar)"
       }
     },
     "tools": [
@@ -1953,6 +1979,90 @@
               },
               "settle": {
                 "All": []
+              }
+            },
+            {
+              "id": "walk-to-blurberry-bar",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2480,
+                  3490,
+                  1
+                ],
+                "radius": 4,
+                "source": "content/maps/m38_54.jm2:8879,8882; content/maps/m38_52.jm2:4801,5846",
+                "dialogue": {
+                  "prefer": [
+                    "OK then"
+                  ]
+                }
+              },
+              "comment": "The first entry through the Gnome Stronghold gate from the south with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846) opens her 2-answer box dialogue (gnome_gate.rs2:21-23; femi.rs2:75-112). Shop steps pass no crossing-dialogue preference, so walk into the Stronghold to Blurberry Bar first with \"OK then\" (%femi_help = 2, keeping Femi's Grand Tree sneak-in free).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "premade_blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_iou"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "gnome_stronghold"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2480,
+                      3490,
+                      1
+                    ],
+                    "radius": 4
+                  }
+                }
               }
             },
             {
