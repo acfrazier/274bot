@@ -291,7 +291,7 @@ impl TalkRun {
             ));
             let on_anchor = here == Some(tile);
             if !locally_reachable && !on_anchor && !self.open_page && !(near && self.near_walked) {
-                let mut request = reach::walk_request(tile, 0, None, cx.required_after);
+                let mut request = reach::walk_request(tile, 1, None, cx.required_after);
                 if !near {
                     request.radius = self.leash;
                     request.arrival = nav_planner::contract::ArrivalKind::Area;
