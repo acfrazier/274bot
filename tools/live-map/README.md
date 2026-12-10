@@ -6,8 +6,9 @@ Run the tool from the repository root:
 
 ```sh
 python3 -B tools/live-map/live_map.py --diff BASE..HEAD
+python3 -B tools/live-map/live_map.py --paths crates/script/src/clue/talk.rs --json
+python3 -B tools/live-map/live_map.py --list e2e.
 ```
-
 The tool reads paths with `git diff --name-only` and expands changes to the
 `vendor/fr-client-rust` gitlink into paths changed between its old and new
 commits. If either commit is missing locally, the tool prints a fetch command
@@ -83,25 +84,24 @@ binding `WORLD_ENGINE_DIR` for that endpoint requires an explicit caller
 `ENGINE_B_DIR` (or a caller `WORLD_ENGINE_DIR` override).
 
 Print one JSON record per selected cell without starting cells or creating
-evidence directories:
+evidence directories (`--repo` defaults to this checkout and `--prefix`
+auto-generates a 3-character base-36 prefix when omitted):
 
 ```sh
 env -u WORLD_ENGINE_DIR python3 -B tools/live-map/run_cells.py \
-  --repo /path/to/clone --cells host.prereq-manual-denial \
-  --prefix base --evidence /path/to/evidence --dry-run
+  --suite e2e. --evidence /path/to/evidence --dry-run
 ```
 
 ## Parallel cell runs
 
-Live-cell runs are serial by default. Pass `--jobs N` to the `run` command to
-run independent cells concurrently:
+Live-cell runs are serial and single-pass (`--passes 1`) by default. Pass
+`--passes N` for multi-pass soak runs, `--suite PREFIX[,PREFIX...]` to select a
+suite by prefix, or `--jobs N` to run independent cells concurrently:
 
 ```sh
 python3 -B tools/live-map/live_map.py run \
-  --repo /path/to/clone --cells host.cell-one,host.cell-two \
-  --prefix base --jobs 4 --evidence /path/to/evidence
+  --suite e2e. --jobs 4 --evidence /path/to/evidence
 ```
-
 The runner starts quest, multi-account, upstream, and other heavy cells first.
 Each independent cell gets a distinct four-character base-36 primary prefix.
 Paired cells also get a distinct partner prefix.
@@ -206,13 +206,14 @@ native errors still fail, and a one-shot evaluation never repeats an expression.
 
 ## Validate test selectors
 
-Before using a map, list the tests selected by every unique cell command:
+Before using a map, list the tests selected by every unique cell command (or a
+filtered subset such as `e2e.`):
 
 ```sh
 : "${ISOHOME:?set ISOHOME in your local lab.env}"
 python3 -B tools/live-map/live_map.py --verify-cells
+python3 -B tools/live-map/live_map.py --verify-cells e2e.
 ```
-
 The verifier extracts a cargo-test selector and runs `cargo test ... -- --list`.
 The cell format is `name|command|selector`. A `cargo test` command may omit the
 third field because the map derives it from the command. A `cargo run` command

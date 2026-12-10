@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Print live cells that cover changed paths in a Git diff."""
+"""Discover, plan, validate, and run live E2E cells listed in map.toml."""
 from __future__ import annotations
 
-import argparse
 import importlib
 import json
 import os
@@ -16,6 +15,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from live_map_lib import cli as _cli
 from live_map_lib import selftest_fixtures as _fixtures
 
 
@@ -531,6 +531,29 @@ class LiveMapTests(unittest.TestCase):
                 ["one|LIVE=1 cargo test --locked -p nav --lib router::tests:: -- --ignored"],
             )
 
+    def test_cli_list_paths_and_json(self) -> None:
+        list_out = StringIO()
+        with redirect_stdout(list_out):
+            self.assertEqual(main(["--list", "e2e.", "--json"]), 0)
+        payload = json.loads(list_out.getvalue())
+        self.assertEqual(payload["count"], 9)
+        self.assertEqual(payload["by_prefix"], {"e2e": 9})
+
+        paths_out = StringIO()
+        with redirect_stdout(paths_out):
+            code = main([
+                "--paths",
+                "crates/script/src/clue/talk.rs",
+                "crates/script/src/gatherer/runner.rs",
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        plan_payload = json.loads(paths_out.getvalue())
+        names = {cell["name"] for cell in plan_payload["cells"]}
+        self.assertEqual(len([name for name in names if name.startswith("e2e.")]), 9)
+        self.assertEqual(plan_payload["uncovered"], [])
+        self.assertEqual(plan_payload["unclassified"], [])
+
 
 def self_test() -> int:
     with tempfile.TemporaryDirectory(
@@ -546,7 +569,11 @@ def self_test() -> int:
                 "LIVE_MAP_TEST_TMPDIR": str(test_tmpdir),
             },
         ):
-            suite = unittest.defaultTestLoader.loadTestsFromTestCase(LiveMapTests)
+            suite = unittest.TestSuite()
+            loader = unittest.defaultTestLoader
+            suite.addTests(loader.loadTestsFromTestCase(LiveMapTests))
+            ux_module = importlib.import_module("live_map_lib.selftest_ux")
+            suite.addTests(loader.loadTestsFromTestCase(ux_module.LiveMapUxTests))
             result = unittest.TextTestRunner(verbosity=2).run(suite)
             return 0 if result.wasSuccessful() else 1
 
@@ -560,45 +587,11 @@ def _run_cells_subcommand(raw: list[str]) -> int:
     return run_cells.main(raw[1:])
 
 
-def _verify_cells_or_error() -> int:
-    try:
-        return verify_cells(load_map())
-    except (MapError, OSError) as error:
-        print(f"live-map: {error}", file=sys.stderr)
-        return 2
-
-
-def _plan_for_diff(diff_range: str):
-    try:
-        config = load_map()
-        manifest = load_upstream_manifest()
-        paths = diff_paths(diff_range)
-        return make_plan(paths, config, manifest)
-    except (MapError, OSError) as error:
-        print(f"live-map: {error}", file=sys.stderr)
-        return None
-
-
 def main(argv: list[str] | None = None) -> int:
     raw = list(argv) if argv is not None else sys.argv[1:]
     if raw and raw[0] == "run":
         return _run_cells_subcommand(raw)
-    parser = argparse.ArgumentParser(description=__doc__)
-    group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--diff", metavar="BASE..HEAD")
-    group.add_argument("--self-test", action="store_true")
-    group.add_argument("--verify-cells", action="store_true")
-    args = parser.parse_args(argv)
-    if args.verify_cells:
-        return _verify_cells_or_error()
-    if args.self_test:
-        return self_test()
-    plan = _plan_for_diff(args.diff)
-    if plan is None:
-        return 2
-    print(format_plan(plan))
-    return 1 if plan.uncovered or plan.unclassified else 0
-
+    return _cli.dispatch(argv, __doc__, self_test)
 
 _LIB_MODULES = (
     "live_map_lib.cells",
