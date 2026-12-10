@@ -21,7 +21,7 @@ pub(super) fn call_interruptible<T, E>(
 /// Whether the active execution must start no further script phase: teardown or a budget interrupt
 /// claimed it, or its runtime reached the heap limit and ends the run.
 pub(super) fn execution_halted(
-    heap: &crate::runtime::v8_runtime::HeapLatch,
+    heap: &crate::runtime::engine::HeapLatch,
     teardown: &Mutex<Teardown>,
 ) -> bool {
     heap.exhausted() || machines_halted(teardown)

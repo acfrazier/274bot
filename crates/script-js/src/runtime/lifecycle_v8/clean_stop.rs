@@ -15,8 +15,7 @@ pub(super) struct CleanStopRequest {
 /// Whether the script asked its run to stop; the isolate tick loop retires the run cleanly.
 pub(crate) fn clean_stop_requested(runtime: &mut Runtime) -> bool {
     runtime
-        .isolate()
-        .get_slot::<Rc<RegistryState>>()
+        .slot::<RegistryState>()
         .is_some_and(|state| state.clean_stop.borrow().is_some())
 }
 

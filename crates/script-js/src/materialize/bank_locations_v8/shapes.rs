@@ -251,7 +251,7 @@ pub(super) fn install_bank_result_shapes(runtime: &mut Runtime) -> Result<(), St
         crate::runtime::v8_runtime::scope!(scope, runtime);
         Rc::new(RefCell::new(BankResultShapes::create(scope)?))
     };
-    if runtime.isolate().set_slot(shapes) {
+    if runtime.set_slot(shapes) {
         Ok(())
     } else {
         Err("bank result shape cache already installed".into())

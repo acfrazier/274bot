@@ -79,6 +79,10 @@ name = "crypto_stub"
 name = "v8_builder_memory"
 harness = false
 required-features = ["test-hooks"]
+[[test]]
+name = "v8_pool_ab"
+harness = false
+required-features = ["test-hooks"]
 
 [[example]]
 name = "catalog_inventory"

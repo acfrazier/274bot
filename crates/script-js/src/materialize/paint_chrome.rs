@@ -73,7 +73,7 @@ pub(super) fn rail_select(
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let shapes = state::build_shapes(runtime)?;
-    if !runtime.isolate().set_slot(shapes) {
+    if !runtime.set_slot(shapes) {
         return Err("paint chrome object shape cache already installed".to_string());
     }
     install_callback(runtime)

@@ -19,7 +19,7 @@ pub(super) struct SettingsState {
 }
 
 pub(super) fn settings_state_for_scope(scope: &v8::PinScope) -> Option<Rc<SettingsState>> {
-    scope.get_slot::<Rc<SettingsState>>().cloned()
+    crate::runtime::v8_runtime::slot::<SettingsState>(scope)
 }
 
 pub(super) fn settings_fallback_namespace(name: &str) -> Option<&'static str> {

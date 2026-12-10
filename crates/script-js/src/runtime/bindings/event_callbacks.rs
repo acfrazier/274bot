@@ -345,7 +345,7 @@ fn emit_value<'s>(
     let mut index = 0;
     let _dispatch = DispatchGuard::enter();
     loop {
-        if crate::runtime::v8_runtime::heap_exhausted(scope) {
+        if crate::runtime::engine::heap_exhausted(scope) {
             return Err("event listeners skipped: heap exhausted".to_string());
         }
         let Some((callback, activity_id)) = next_listener_for(&mut index, scope, event_key) else {

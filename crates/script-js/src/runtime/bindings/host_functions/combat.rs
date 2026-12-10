@@ -24,7 +24,7 @@ pub(super) fn spell_button_row<'s>(
     mut rv: v8::ReturnValue,
 ) {
     let spell = text(scope, &args, 0);
-    rv.set_int32(posted_spell_button_com(&spell, selected(scope)));
+    rv.set_int32(posted_spell_button_com(&spell, selected(scope).as_deref()));
 }
 
 pub(super) fn combat_style_row<'s>(
@@ -82,7 +82,7 @@ pub(super) fn has_entrana_restricted_gear<'s>(
         for (items, pack) in [(obs.inv(), true), (obs.equipment(), false)] {
             for item in items.into_iter().flatten() {
                 if item.count > 0
-                    && script::clue::entrana::restricted_item(Some(data), item.id, pack)
+                    && script::clue::entrana::restricted_item(Some(&data), item.id, pack)
                 {
                     return true;
                 }

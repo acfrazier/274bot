@@ -43,7 +43,7 @@ pub(crate) fn install(
     runtime: &mut Runtime,
     loc_projection_interest: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    if !runtime.isolate().set_slot(loc_projection_interest) {
+    if !runtime.set_slot(Rc::new(loc_projection_interest)) {
         return Err("loc projection interest already installed".to_string());
     }
     let object_shapes = {
@@ -55,7 +55,7 @@ pub(crate) fn install(
             obj_records: RefCell::new(None),
         })
     };
-    if !runtime.isolate().set_slot(object_shapes) {
+    if !runtime.set_slot(object_shapes) {
         return Err("selected facts object shape cache already installed".to_string());
     }
     client_adapter_v8::install(runtime)?;

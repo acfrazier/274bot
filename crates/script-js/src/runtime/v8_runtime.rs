@@ -1,17 +1,28 @@
-//! The isolate's JavaScript engine: one owned V8 isolate and its one context.
+//! One script's JavaScript engine: one context on a V8 isolate.
 //!
 //! [`Runtime`] is how the isolate thread enters JavaScript from outside a
 //! native callback: evaluate a script ([`Runtime::eval`]), call a global
 //! function ([`Runtime::call_global`]), run the queued microtasks
 //! ([`Runtime::checkpoint`]) and load the card's modules
-//! ([`Runtime::load_modules`], `module_loader.rs`). Native callbacks reach
-//! per-isolate state through isolate slots, as the materializers do.
+//! ([`Runtime::load_modules`], `module_loader.rs`). The isolate itself is an
+//! [`Engine`] (`engine.rs`): [`Runtime::new`] creates one for this runtime
+//! alone, [`Runtime::open`] adds a runtime to an engine that hosts others.
+//!
+//! # Per-script state
+//!
+//! Everything a script owns belongs to its context, never to the isolate:
+//! the global object, the module registry, the microtask queue, the uncaught
+//! report and the native state of the materializers. Native state lives in
+//! context slots ([`Runtime::set_slot`], [`slot`]); a native callback reads
+//! the slot of the context V8 runs it in, so a callback of one script cannot
+//! reach the state of another script on the same isolate.
 //!
 //! # Scheduling
 //!
-//! There is no event loop. The microtask policy is V8's automatic one: the
-//! queue runs when the outermost call into JavaScript returns, so a
-//! continuation an entry made ready has run when the entry returns.
+//! There is no event loop. Each context has its own microtask queue with
+//! V8's automatic policy: the queue runs when the outermost call into that
+//! context returns, so a continuation an entry made ready has run when the
+//! entry returns, and an entry never runs another context's continuations.
 //! [`Runtime::checkpoint`] runs the queue once more on request and reports
 //! what the queue left behind. It first runs the work V8 itself queued for
 //! the isolate's thread (collection steps, finalization callbacks), which
@@ -32,29 +43,30 @@
 //! - `TerminateExecution` unwinds the entry it interrupts and is
 //!   [`JsError::Terminated`]. The request is consumed by that unwind; the
 //!   teardown protocol (`isolate/teardown.rs`) cancels a request no entry
-//!   consumed.
+//!   consumed, and the fence of a pool (`pool.rs`) does the same between its
+//!   slots.
 //! - Reaching the heap limit terminates the running entry and latches the
-//!   runtime: every later entry is refused with [`JsError::HeapExhausted`]
-//!   without running JavaScript, so the heap budget is a bound, not a hint.
-//!   Code that enters JavaScript from a scope asks [`heap_exhausted`] first.
-//!   The isolate thread retires a latched runtime (`isolate/thread.rs`).
+//!   engine: every later entry of every runtime on it is refused with
+//!   [`JsError::HeapExhausted`] without running JavaScript, so the heap
+//!   budget is a bound, not a hint. Code that enters JavaScript from a scope
+//!   asks [`heap_exhausted`](super::engine::heap_exhausted) first. The owner
+//!   retires a latched engine (`isolate/thread.rs`).
 //!
 //! # Ownership
 //!
 //! Only [`v8::IsolateHandle`] leaves the isolate thread. Every `v8::Global`
-//! lives in this struct or in an isolate slot, and both are dropped before
-//! the isolate is disposed.
+//! lives in this struct or in a context slot. Dropping the runtime clears
+//! both, which leaves its context to the collector; the engine is disposed
+//! with its last runtime.
 
+use super::engine::{Engine, HeapLatch};
 use super::exception_text::located_message;
 pub(crate) use super::exception_text::{error_message, exception_message, render_exception};
 use crate::materialize::value_v8;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use std::cell::RefCell;
-use std::ffi::c_void;
+use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::task::Poll;
 
 /// Open a handle scope in the runtime's context and bind `&mut` of it to
@@ -62,14 +74,27 @@ use std::task::Poll;
 /// runtime stays mutably borrowed while the scope lives.
 macro_rules! scope {
     ($scope:ident, $runtime:expr) => {
-        let (isolate, context) =
-            $crate::runtime::v8_runtime::Runtime::isolate_and_context($runtime);
-        v8::scope!(let handle_scope, isolate);
+        let (mut isolate, context) = $crate::runtime::v8_runtime::Runtime::enter($runtime);
+        v8::scope!(let handle_scope, &mut *isolate);
         let context = v8::Local::new(handle_scope, context);
         let $scope = &mut v8::ContextScope::new(handle_scope, context);
     };
 }
 pub(crate) use scope;
+
+/// The `T` of the context `scope` runs in: per-script native state, set
+/// with [`Runtime::set_slot`].
+pub(crate) fn slot<T: 'static>(scope: &v8::PinScope) -> Option<Rc<T>> {
+    scope.get_current_context().get_slot::<T>()
+}
+
+/// Run the microtask queue of the context `scope` runs in.
+pub(crate) fn microtask_checkpoint(scope: &mut v8::PinScope) {
+    let context = scope.get_current_context();
+    if let Some(queue) = context.get_microtask_queue() {
+        queue.perform_checkpoint(scope);
+    }
+}
 
 /// Why an entry into JavaScript failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -147,49 +172,6 @@ call_args! {
     (A: 0, B: 1, C: 2)
 }
 
-/// Shared with V8's near-heap-limit callback.
-struct HeapGuard {
-    terminate: v8::IsolateHandle,
-    exhausted: AtomicBool,
-}
-
-/// The heap latch of a runtime, for a holder that cannot borrow the runtime
-/// (a scope borrows it, or a closure runs while it is lent). Also the
-/// isolate slot [`heap_exhausted`] reads.
-pub(super) struct HeapLatch(Arc<HeapGuard>);
-
-impl HeapLatch {
-    /// Whether the runtime reached its heap limit.
-    pub(super) fn exhausted(&self) -> bool {
-        self.0.exhausted.load(Ordering::Acquire)
-    }
-}
-
-/// Whether `isolate` reached its heap limit. It then runs no JavaScript
-/// again: an entry that holds only a scope asks here before it calls.
-pub(crate) fn heap_exhausted(isolate: &v8::Isolate) -> bool {
-    isolate
-        .get_slot::<HeapLatch>()
-        .is_some_and(HeapLatch::exhausted)
-}
-
-/// Terminate the running entry and latch the runtime. The limit is raised
-/// for the unwind only: V8 aborts the process if the termination itself
-/// cannot allocate.
-extern "C" fn near_heap_limit(data: *mut c_void, current: usize, _initial: usize) -> usize {
-    // SAFETY: `data` points into the `Arc<HeapGuard>` allocation that
-    // `Runtime::heap` owns, which never moves. V8 holds the pointer only
-    // while this callback is registered: `Runtime::new` registers it on the
-    // assembled `Runtime`, and `Runtime::drop` removes it before any field
-    // is released, on an unwind out of `new` as well. So `Runtime::heap`
-    // keeps the guard alive for every call. `HeapGuard` is `Sync`, so the
-    // shared borrow is sound on any thread V8 reports from.
-    let guard = unsafe { &*data.cast::<HeapGuard>() };
-    guard.exhausted.store(true, Ordering::Release);
-    guard.terminate.terminate_execution();
-    current.saturating_mul(5)
-}
-
 /// What one turn left for the next checkpoint to report.
 #[derive(Default)]
 pub(super) struct Uncaught {
@@ -224,15 +206,20 @@ impl Uncaught {
     }
 }
 
-extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
+/// V8's report of a promise rejected with no handler, for the context that
+/// created the promise.
+pub(super) extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
     // SAFETY: V8 calls this on the isolate's own thread while that thread is
     // inside the isolate, and the message's handles are rooted by the caller
     // for the whole call. The scope does not outlive the call.
     v8::callback_scope!(unsafe scope, &message);
-    let Some(uncaught) = scope.get_slot::<Rc<Uncaught>>().cloned() else {
+    let promise = message.get_promise();
+    let Some(uncaught) = promise
+        .get_creation_context(scope)
+        .and_then(|context| context.get_slot::<Uncaught>())
+    else {
         return;
     };
-    let promise = message.get_promise();
     match message.get_event() {
         v8::PromiseRejectEvent::PromiseRejectWithNoHandler => {
             let reason = message
@@ -249,64 +236,74 @@ extern "C" fn promise_rejected(message: v8::PromiseRejectMessage) {
     }
 }
 
-/// One V8 isolate with its context.
+/// One script: a context of a V8 isolate, with its own globals, modules and
+/// microtask queue.
 pub(crate) struct Runtime {
     context: v8::Global<v8::Context>,
     uncaught: Rc<Uncaught>,
     pub(super) loader: Rc<super::module_loader::Loader>,
-    isolate: v8::OwnedIsolate,
-    heap: Arc<HeapGuard>,
-    /// The process platform, which queues V8's own tasks for this isolate.
-    platform: v8::SharedRef<v8::Platform>,
+    /// The root of the context's microtask queue; released before the
+    /// isolate, which the engine below disposes.
+    _microtasks: v8::MicrotaskQueueHandle,
+    engine: Rc<Engine>,
 }
 
 impl Runtime {
-    /// Create the isolate and its context with the host globals installed.
+    /// Create an isolate for this runtime alone and open the runtime on it.
     /// `heap_limit` caps the V8 heap in bytes; `None` keeps V8's own cap.
     /// Reaching the cap latches the runtime.
     pub(crate) fn new(heap_limit: Option<usize>) -> Result<Self, String> {
-        let mut isolate = new_isolate(heap_limit);
-        let heap = Arc::new(HeapGuard {
-            terminate: isolate.thread_safe_handle(),
-            exhausted: AtomicBool::new(false),
-        });
-        let uncaught = Rc::new(Uncaught::default());
-        let loader = Rc::new(super::module_loader::Loader::default());
-        isolate.set_slot(Rc::clone(&uncaught));
-        isolate.set_slot(Rc::clone(&loader));
-        isolate.set_slot(HeapLatch(Arc::clone(&heap)));
-        let context = create_context(&mut isolate);
+        Self::open(Engine::new(heap_limit))
+    }
+
+    /// Open a script on `engine`: a fresh context with the host globals
+    /// installed, sharing nothing with the engine's other runtimes but the
+    /// heap budget.
+    pub(crate) fn open(engine: Rc<Engine>) -> Result<Self, String> {
+        let (context, microtasks) = create_context(&mut engine.isolate());
         let mut runtime = Self {
             context,
-            uncaught,
-            loader,
-            isolate,
-            heap,
-            platform: v8::V8::get_current_platform(),
+            uncaught: Rc::default(),
+            loader: Rc::default(),
+            _microtasks: microtasks,
+            engine,
         };
-        runtime.isolate.add_near_heap_limit_callback(
-            near_heap_limit,
-            Arc::as_ptr(&runtime.heap).cast_mut().cast(),
-        );
+        let (uncaught, loader) = (Rc::clone(&runtime.uncaught), Rc::clone(&runtime.loader));
+        runtime.set_slot(uncaught);
+        runtime.set_slot(loader);
         super::host_globals::install(&mut runtime)?;
         Ok(runtime)
     }
 
-    pub(crate) fn isolate(&mut self) -> &mut v8::Isolate {
-        &mut self.isolate
+    /// The isolate outside any entry: its handle, statistics and collection
+    /// requests.
+    pub(crate) fn isolate(&mut self) -> RefMut<'_, v8::OwnedIsolate> {
+        self.engine.isolate()
     }
 
-    /// The parts a handle scope in the runtime's context borrows ([`scope!`]).
-    pub(crate) fn isolate_and_context(
-        &mut self,
-    ) -> (&mut v8::OwnedIsolate, &v8::Global<v8::Context>) {
-        (&mut self.isolate, &self.context)
+    /// The parts a handle scope in the runtime's context borrows ([`scope!`]):
+    /// the isolate for this one entry, and the context.
+    pub(crate) fn enter(&mut self) -> (RefMut<'_, v8::OwnedIsolate>, &v8::Global<v8::Context>) {
+        (self.engine.isolate(), &self.context)
+    }
+
+    /// Give the runtime's context its `T`: per-script native state a
+    /// callback reads with [`slot`]. `false` when it replaced an earlier `T`.
+    pub(crate) fn set_slot<T: 'static>(&mut self, value: Rc<T>) -> bool {
+        scope!(scope, self);
+        scope.get_current_context().set_slot(value).is_none()
+    }
+
+    /// The runtime's `T`, as [`slot`] answers inside its context.
+    pub(crate) fn slot<T: 'static>(&mut self) -> Option<Rc<T>> {
+        scope!(scope, self);
+        slot(scope)
     }
 
     /// Whether the heap limit was reached. The runtime then refuses every
     /// entry, and its owner retires it.
     pub(crate) fn heap_exhausted(&self) -> bool {
-        self.heap.exhausted.load(Ordering::Acquire)
+        self.engine.heap().exhausted()
     }
 
     /// Refuse an entry once the heap limit was reached.
@@ -325,12 +322,12 @@ impl Runtime {
         terminated: bool,
         exception: Option<v8::Local<v8::Value>>,
     ) -> JsError {
-        failure(&heap.0, scope, terminated, exception)
+        failure(heap, scope, terminated, exception)
     }
 
     /// The heap latch, for an entry that holds a scope on the runtime.
     pub(super) fn heap_latch(&self) -> HeapLatch {
-        HeapLatch(Arc::clone(&self.heap))
+        self.engine.heap().clone()
     }
 
     /// What the turn leaves for a checkpoint, for an entry that holds a
@@ -345,7 +342,7 @@ impl Runtime {
     /// after the microtask queue ran cannot settle inside this call.
     pub(crate) fn eval<T: DeserializeOwned>(&mut self, source: &str) -> Result<T, JsError> {
         self.admit()?;
-        let heap = Arc::clone(&self.heap);
+        let heap = self.heap_latch();
         let uncaught = Rc::clone(&self.uncaught);
         scope!(scope, self);
         v8::tc_scope!(let tc, scope);
@@ -358,7 +355,7 @@ impl Runtime {
             promise.mark_as_handled();
             uncaught.withdraw(promise);
         }
-        tc.perform_microtask_checkpoint();
+        microtask_checkpoint(tc);
         if tc.has_terminated() {
             return Err(failure(&heap, tc, true, None));
         }
@@ -399,7 +396,7 @@ impl Runtime {
         read: impl for<'s> FnOnce(&v8::PinScope<'s, '_>, v8::Local<'s, v8::Value>) -> Result<R, JsError>,
     ) -> Result<R, JsError> {
         self.admit()?;
-        let heap = Arc::clone(&self.heap);
+        let heap = self.heap_latch();
         scope!(scope, self);
         let function = global_function(scope, name)?;
         v8::tc_scope!(let tc, scope);
@@ -407,7 +404,7 @@ impl Runtime {
         let result = args.with(tc, |args| function.call(tc, receiver, args))?;
         match result {
             Some(value) => read(tc, value),
-            None if heap.exhausted.load(Ordering::Acquire) => Err(JsError::HeapExhausted),
+            None if heap.exhausted() => Err(JsError::HeapExhausted),
             None if tc.has_terminated() => Err(JsError::Terminated),
             None => Err(JsError::Exception(match tc.message() {
                 Some(message) => located_message(tc, message),
@@ -421,18 +418,18 @@ impl Runtime {
     /// the first error a `queueMicrotask` callback threw.
     pub(crate) fn checkpoint(&mut self) -> Result<(), JsError> {
         self.admit()?;
-        let heap = Arc::clone(&self.heap);
+        let heap = self.heap_latch();
         let uncaught = Rc::clone(&self.uncaught);
-        let platform = self.platform.clone();
+        let platform = self.engine.platform().clone();
         scope!(scope, self);
         while v8::Platform::pump_message_loop(&platform, scope, false) {
-            if heap.exhausted.load(Ordering::Acquire) {
+            if heap.exhausted() {
                 return Err(JsError::HeapExhausted);
             }
         }
         v8::tc_scope!(let tc, scope);
-        tc.perform_microtask_checkpoint();
-        if tc.has_terminated() || heap.exhausted.load(Ordering::Acquire) {
+        microtask_checkpoint(tc);
+        if tc.has_terminated() || heap.exhausted() {
             return Err(failure(&heap, tc, true, None));
         }
         match take_uncaught(&uncaught, tc) {
@@ -442,29 +439,19 @@ impl Runtime {
     }
 }
 
-/// A V8 isolate with its heap cap and the promise, dynamic-import, and
-/// `import.meta` hooks installed.
-fn new_isolate(heap_limit: Option<usize>) -> v8::OwnedIsolate {
-    let mut params = v8::CreateParams::default();
-    if let Some(limit) = heap_limit {
-        params = params.heap_limits(0, limit);
-    }
-    let mut isolate = v8::Isolate::new(params);
-    isolate.set_microtasks_policy(v8::MicrotasksPolicy::Auto);
-    isolate.set_capture_stack_trace_for_uncaught_exceptions(true, 10);
-    isolate.set_promise_reject_callback(promise_rejected);
-    isolate.set_host_import_module_dynamically_callback(super::module_loader::dynamic_import);
-    isolate.set_host_initialize_import_meta_object_callback(
-        super::module_loader::initialize_import_meta,
-    );
-    isolate
-}
-
-/// The one context every entry of the runtime runs in.
-fn create_context(isolate: &mut v8::OwnedIsolate) -> v8::Global<v8::Context> {
+/// A fresh context with a microtask queue of its own, so its continuations
+/// run in its own entries only.
+fn create_context(
+    isolate: &mut v8::OwnedIsolate,
+) -> (v8::Global<v8::Context>, v8::MicrotaskQueueHandle) {
+    let microtasks = v8::MicrotaskQueue::new(isolate, v8::MicrotasksPolicy::Auto);
     v8::scope!(let scope, isolate);
-    let context = v8::Context::new(scope, v8::ContextOptions::default());
-    v8::Global::new(scope, context)
+    let options = v8::ContextOptions {
+        microtask_queue: Some(std::ptr::from_ref::<v8::MicrotaskQueue>(&microtasks).cast_mut()),
+        ..Default::default()
+    };
+    let context = v8::Context::new(scope, options);
+    (v8::Global::new(scope, context), microtasks)
 }
 
 /// Compiles and runs `source` as a classic script in the global scope. `None`
@@ -538,10 +525,10 @@ fn global_function<'s>(
 
 impl Drop for Runtime {
     fn drop(&mut self) {
-        self.isolate
-            .remove_near_heap_limit_callback(near_heap_limit, 0);
         self.uncaught.clear();
         self.loader.clear();
+        scope!(scope, self);
+        scope.get_current_context().clear_all_slots();
     }
 }
 
@@ -592,12 +579,12 @@ pub(super) fn take_uncaught(uncaught: &Uncaught, scope: &mut v8::PinScope) -> Op
 }
 
 fn failure(
-    heap: &HeapGuard,
+    heap: &HeapLatch,
     scope: &mut v8::PinScope,
     terminated: bool,
     exception: Option<v8::Local<v8::Value>>,
 ) -> JsError {
-    if heap.exhausted.load(Ordering::Acquire) {
+    if heap.exhausted() {
         return JsError::HeapExhausted;
     }
     if terminated {

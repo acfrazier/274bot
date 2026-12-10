@@ -32,23 +32,29 @@ use self::loadout::*;
 use self::walk::*;
 use super::CLOCK_START;
 use crate::materialize::{callback_v8, value_v8};
-use crate::runtime::v8_runtime::Runtime;
+use crate::runtime::v8_runtime::{slot, Runtime};
 use api::game_data::SelectedGameData;
 use serde::Serialize;
 use serde_json::Value;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 type Args<'s> = v8::FunctionCallbackArguments<'s>;
 
-/// The selected facts the host functions answer from (an isolate slot).
+/// The selected facts the host functions answer from (a context slot).
 struct HostFacts {
     game_data: Option<Arc<SelectedGameData>>,
     wilderness: Arc<dyn script::surface::WildernessLevels>,
 }
 
-fn selected<'a>(scope: &'a v8::PinScope) -> Option<&'a SelectedGameData> {
-    scope.get_slot::<HostFacts>()?.game_data.as_deref()
+/// The facts of the script `scope` runs.
+fn facts(scope: &v8::PinScope) -> Option<Rc<HostFacts>> {
+    slot(scope)
+}
+
+fn selected(scope: &v8::PinScope) -> Option<Arc<SelectedGameData>> {
+    facts(scope)?.game_data.clone()
 }
 
 pub(super) fn install(
@@ -56,10 +62,10 @@ pub(super) fn install(
     game_data: Option<Arc<SelectedGameData>>,
     wilderness: Arc<dyn script::surface::WildernessLevels>,
 ) -> Result<(), String> {
-    runtime.isolate().set_slot(HostFacts {
+    runtime.set_slot(Rc::new(HostFacts {
         game_data,
         wilderness,
-    });
+    }));
     crate::runtime::v8_runtime::scope!(scope, runtime);
     macro_rules! install {
         ($($name:literal => $function:expr,)+) => {
@@ -225,7 +231,7 @@ fn dispatch<'s>(
     let Some(request) = payload(scope, args.get(0)) else {
         return;
     };
-    let answer = answer(selected(scope), &request);
+    let answer = answer(selected(scope).as_deref(), &request);
     reply(scope, rv, &answer);
 }
 

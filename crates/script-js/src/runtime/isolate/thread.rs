@@ -188,7 +188,11 @@ pub(super) fn isolate_main(load: IsolateLoad, host: IsolateHost) {
     host.counters
         .heap_live
         .store(1, std::sync::atomic::Ordering::Relaxed);
-    match wire_isolate(&mut runtime, load, &host) {
+    let demand = WireDemand {
+        frame_interest: std::sync::Arc::clone(&host.frame_interest),
+        loc_projection_interest: std::sync::Arc::clone(&host.loc_projection_interest),
+    };
+    match wire_isolate(&mut runtime, load, demand) {
         Ok(()) => {}
         Err(WireFailure::Carrier(e)) => {
             let _ = host.setup.send(SetupMessage::Ready(Err(e)));
@@ -245,11 +249,17 @@ fn announce_interrupt(runtime: &mut Runtime, host: &IsolateHost) {
     }
 }
 
+/// The demand cells a wired script raises for its host.
+struct WireDemand {
+    frame_interest: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    loc_projection_interest: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// Installs the lineage carrier, then wires the script's runtime from its load.
 fn wire_isolate(
     runtime: &mut Runtime,
     load: IsolateLoad,
-    host: &IsolateHost,
+    demand: WireDemand,
 ) -> Result<(), WireFailure> {
     install_carrier(runtime, load.execution.is_some()).map_err(WireFailure::Carrier)?;
     let IsolateLoad {
@@ -274,8 +284,8 @@ fn wire_isolate(
                 named_banks,
                 wilderness_rules,
                 local_state,
-                frame_interest: std::sync::Arc::clone(&host.frame_interest),
-                loc_projection_interest: std::sync::Arc::clone(&host.loc_projection_interest),
+                frame_interest: demand.frame_interest,
+                loc_projection_interest: demand.loc_projection_interest,
                 card_name: card_name.as_ref(),
             },
         )
@@ -305,17 +315,43 @@ fn publish_machine_state(host: &IsolateHost, execution: Option<api::identity::Ex
     crate::machine::set_execution(execution);
 }
 
-/// Runs the startup evals and reports the wiring ready to setup. Returns whether the native-event
-/// consumer ships with this runner.
-fn announce_ready(runtime: &mut Runtime, host: &IsolateHost) -> bool {
+/// Runs the startup evals of a wired runtime. Returns whether the native-event consumer ships with
+/// this runner.
+fn run_startup_evals(runtime: &mut Runtime) -> bool {
     let events_consumed = crate::materialize::lineage_v8::eval::<bool>(
         runtime,
         "typeof globalThis.__rs2b0t_flush_native_events === 'function'",
     )
     .unwrap_or(false);
     let _ = crate::materialize::lineage_v8::eval::<serde_json::Value>(runtime, INSTALL_HOST_HOOKS);
+    events_consumed
+}
+
+/// Runs the startup evals and reports the wiring ready to setup. Returns whether the native-event
+/// consumer ships with this runner.
+fn announce_ready(runtime: &mut Runtime, host: &IsolateHost) -> bool {
+    let events_consumed = run_startup_evals(runtime);
     host.frame_ready
         .store(true, std::sync::atomic::Ordering::Release);
     let _ = host.setup.send(SetupMessage::Ready(Ok(())));
     events_consumed
+}
+
+/// Test seam: wire `load` into a runtime the caller opened, as the isolate thread wires its own
+/// (the carrier, the host surface, the card's modules, the startup evals). The wiring configures
+/// this thread's bot state, which every runtime wired on the thread then shares.
+#[cfg(feature = "test-hooks")]
+pub(in crate::runtime) fn wire_for_test(
+    runtime: &mut Runtime,
+    load: IsolateLoad,
+) -> Result<(), String> {
+    crate::compat::hunt_host::install();
+    let demand = WireDemand {
+        frame_interest: std::sync::Arc::default(),
+        loc_projection_interest: super::spawn::projection_interest(&load),
+    };
+    wire_isolate(runtime, load, demand)
+        .map_err(|(WireFailure::Carrier(error) | WireFailure::Wire(error))| error)?;
+    run_startup_evals(runtime);
+    Ok(())
 }

@@ -46,8 +46,7 @@ pub(super) fn run_queued_microtask<'s>(
     if callback.call(tc, receiver, &[]).is_some() || tc.has_terminated() {
         return;
     }
-    let (Some(error), Some(uncaught)) = (tc.exception(), tc.get_slot::<Rc<Uncaught>>().cloned())
-    else {
+    let (Some(error), Some(uncaught)) = (tc.exception(), slot::<Uncaught>(tc)) else {
         return;
     };
     uncaught.report(tc, error);

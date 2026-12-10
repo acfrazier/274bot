@@ -159,7 +159,7 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
             .collect::<Result<Vec<_>, _>>()?;
         Rc::new(RefCell::new(ClientAdapterObjectShapes { templates }))
     };
-    if runtime.isolate().set_slot(shapes) {
+    if runtime.set_slot(shapes) {
         Ok(())
     } else {
         Err("ClientAdapter object shape cache already installed".to_string())

@@ -29,9 +29,7 @@ mod value_objects;
 use value_objects::{value_to_v8, ValueShapes};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    runtime
-        .isolate()
-        .set_slot(Rc::new(RefCell::new(ValueShapes::default())));
+    runtime.set_slot(Rc::new(RefCell::new(ValueShapes::default())));
     callback_v8::install(runtime, "__rs2b0t_machine_start", start_callback)?;
     #[cfg(feature = "test-hooks")]
     callback_v8::install(runtime, "__rs2b0t_test_machine_host", test_host_callback)?;
@@ -376,7 +374,7 @@ fn call_hook(
     args: &[Value],
     drain_microtasks: bool,
 ) -> Called {
-    if crate::runtime::v8_runtime::heap_exhausted(scope) {
+    if crate::runtime::engine::heap_exhausted(scope) {
         return Called::Terminated;
     }
     let Some(hook) = hook else {
@@ -478,7 +476,7 @@ fn settle_value(
 /// [`RuntimeJs`] reports that case from the host's halt flag.
 fn checkpoint_terminated(scope: &mut v8::PinScope, drain_microtasks: bool) -> bool {
     if drain_microtasks {
-        scope.perform_microtask_checkpoint();
+        crate::runtime::v8_runtime::microtask_checkpoint(scope);
     }
     scope.is_execution_terminating()
 }

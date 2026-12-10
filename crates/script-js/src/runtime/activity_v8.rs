@@ -62,7 +62,7 @@ impl ActivityState {
 /// Install the isolate-local activity dispatcher.
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let state = Rc::new(ActivityState::new());
-    if !runtime.isolate().set_slot(state) {
+    if !runtime.set_slot(state) {
         return Err("activity state already installed".into());
     }
     cb::install(runtime, DISPATCHER, activity_callback)
@@ -74,9 +74,7 @@ pub(crate) fn bind_runtime_context(
     context: Arc<ScriptRuntimeContext>,
 ) -> Result<(), String> {
     let state = runtime
-        .isolate()
-        .get_slot::<Rc<ActivityState>>()
-        .cloned()
+        .slot::<ActivityState>()
         .ok_or_else(|| "activity state is not installed".to_string())?;
     state.active.borrow_mut().take();
     state.last_owner.borrow_mut().take();
@@ -87,7 +85,7 @@ pub(crate) fn bind_runtime_context(
 
 /// Release V8 handles before the isolate is retired.
 pub(crate) fn clear_all(runtime: &mut Runtime) {
-    if let Some(state) = runtime.isolate().get_slot::<Rc<ActivityState>>().cloned() {
+    if let Some(state) = runtime.slot::<ActivityState>() {
         state.active.borrow_mut().take();
         state.last_owner.borrow_mut().take();
         state.pending_outer.borrow_mut().take();
@@ -97,7 +95,7 @@ pub(crate) fn clear_all(runtime: &mut Runtime) {
 }
 
 fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<ActivityState>> {
-    scope.get_slot::<Rc<ActivityState>>().cloned()
+    crate::runtime::v8_runtime::slot::<ActivityState>(scope)
 }
 
 fn context_for_generation(

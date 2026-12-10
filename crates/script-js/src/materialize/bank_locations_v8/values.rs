@@ -2,7 +2,7 @@
 use super::shape_index::bank_result_shape_index;
 use super::shapes::{BankResultKeyLocals, BankResultShapeLocals, BankResultShapes};
 use crate::materialize::callback_v8::{self, JsResult};
-use std::{cell::RefCell, rc::Rc};
+use std::cell::RefCell;
 
 pub(super) fn bank_array<'s>(
     scope: &mut v8::PinScope<'s, '_>,
@@ -73,7 +73,7 @@ fn cached_shape<'s>(
     value: &serde_json::Value,
     shape_index: usize,
 ) -> JsResult<'s, (BankResultShapeLocals<'s>, BankResultKeyLocals<'s>)> {
-    let Some(cache) = scope.get_slot::<Rc<RefCell<BankResultShapes>>>().cloned() else {
+    let Some(cache) = crate::runtime::v8_runtime::slot::<RefCell<BankResultShapes>>(scope) else {
         return Err(callback_v8::type_error(
             scope,
             "bank result shape cache is not installed",
