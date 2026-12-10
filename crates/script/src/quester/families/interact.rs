@@ -356,20 +356,6 @@ pub(super) struct InteractPlan {
     pub(super) approach: reach::ApproachMode,
 }
 
-impl InteractPlan {
-    /// `open_page`: the step's retry found its dialogue page still open; the
-    /// run continues that page from the current tile (`InteractRun::poll_round`).
-    pub(super) fn run(
-        &self,
-        cx: &mut StepContext<'_, '_>,
-        open_page: bool,
-    ) -> Result<Box<dyn StepRun>, ActionError> {
-        let mut run = InteractRun::new(self, begin_until(self.until.as_ref(), cx)?);
-        run.open_page = open_page;
-        Ok(Box::new(run))
-    }
-}
-
 impl StepPlan for InteractPlan {
     fn anchor(&self) -> Option<WorldTile> {
         self.tile
@@ -381,16 +367,15 @@ impl StepPlan for InteractPlan {
         }
     }
 
+    /// A dialogue page that is already up when the step begins (the retry of a failed round, or a
+    /// page the previous attempt's operation opened after the step had ended, as the delayed
+    /// message box of `[opnpc1,kittens_mew]`, quest_fluffs.rs2:271-276) is continued from the
+    /// current tile before the target is clicked again.
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
-        self.run(cx, false)
-    }
-
-    fn begin_open_page(
-        &self,
-        cx: &mut StepContext<'_, '_>,
-    ) -> Result<Box<dyn StepRun>, ActionError> {
         let drives_dialogue = self.default_dialogue || self.dialogue_options.is_some();
-        self.run(cx, drives_dialogue && dialogue::page_open(&cx.tick.cx))
+        let mut run = InteractRun::new(self, begin_until(self.until.as_ref(), cx)?);
+        run.open_page = drives_dialogue && dialogue::page_open(&cx.tick.cx);
+        Ok(Box::new(run))
     }
 
     fn settle_timeout(&self) -> Duration {

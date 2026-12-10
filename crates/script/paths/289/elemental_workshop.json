@@ -255,6 +255,11 @@
           "recovery_entry": null,
           "order": "authored",
           "steps": [
+            {"id":"withdraw-knife-and-needle","kind":"bank","version":1,"advances":false,
+             "args":{"op":"withdraw","at":"nearest","items":[{"obj":"knife","qty":1},{"obj":"needle","qty":1}],"partial_ok":true},
+             "comment":"owns_inventory: the generic provisioner draws no tools for this Path. C scripts/quests/quest_elemental_workshop/scripts/elemental_workshop_shield_book.rs2:12-22: the key is cut from the book by using a knife from the pack. quest_elemental_workshop.rs2:172-175: fixing the bellows needs a needle, leather and thread in the pack. Both tools are drawn from the bank before the cut. Skipped once both are held, and when the bank is known to hold neither.",
+             "skip_if":{"Any":[{"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"knife"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"needle"}}}]},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"knife"}}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"needle"}}}}]}]},
+             "settle":{"All":[]}},
             {
               "id": "cut-book",
               "kind": "use_on",

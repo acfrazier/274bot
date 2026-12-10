@@ -180,13 +180,29 @@ impl InteractRun {
         None
     }
 
-    /// An accepted default-dialogue click waits for its observed effect. An accepted click with no
+    /// Whether the round's `until` item count rose since the round began: the click's observed
+    /// effect, whether or not the player was seen moving or animating after it.
+    fn round_grew(&self, cx: &crate::native::ActionContext<'_>) -> bool {
+        let Some((id, _)) = self.until else {
+            return false;
+        };
+        inventory_count(cx, id)
+            .zip(self.round_before)
+            .is_some_and(|(count, before)| count > before)
+    }
+
+    /// An accepted default-dialogue click waits for its observed effect: player activity, an
+    /// idle player already in range, or growth of the `until` count. An accepted click with no
     /// `until` ends the round.
     fn accepted_settle(
         &mut self,
         cx: &crate::native::ActionContext<'_>,
     ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
-        if self.round_accepted && !self.dialogue_completed && self.default_dialogue {
+        if self.round_accepted
+            && !self.dialogue_completed
+            && self.default_dialogue
+            && !self.round_grew(cx)
+        {
             let scene_target = matches!(
                 &self.kind,
                 reach::ReachKind::Loc { .. }

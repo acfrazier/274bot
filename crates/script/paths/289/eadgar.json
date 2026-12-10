@@ -238,6 +238,11 @@
           "recovery_entry": null,
           "order": "ordered",
           "steps": [
+            {"id":"withdraw-boot-money","kind":"bank","version":1,"advances":false,
+             "args":{"op":"withdraw","at":"nearest","items":[{"obj":"coins","qty":12}],"partial_ok":true},
+             "comment":"owns_inventory: the generic provisioner draws no coins for this Path. content/scripts/quests/quest_death/scripts/death_sherpa.rs2:11-20: Tenzing sells the Climbing boots for 12 coins from held coins only; with fewer the answer is 'I don't have the money on me.' and no boots are sold, so the 12 coins are drawn from the bank before the walk to him. Skipped once 12 coins or the boots are held or worn, and when the bank is known to hold no coins.",
+             "skip_if":{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":12}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"death_climbingboots"}}},{"Fact":{"kind":"worn","version":1,"args":{"obj":"death_climbingboots"}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"coins","qty":1}}}}]}]},
+             "settle":{"All":[]}},
             {
               "id": "buy-climbing-boots", "kind": "talk", "version": 1, "advances": false,
               "args": {"npc": "death_sherpa", "anchor": {"tile": [2820,3556,0], "source": "content/maps/m44_55.jm2:6372; content/pack/npc.pack:1072"}, "leash": 8, "prefer": ["Can I buy some Climbing boots?", "OK, sounds good.", "Nothing, thanks!"], "strict": true, "answer_once": true},
