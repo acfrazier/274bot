@@ -188,7 +188,11 @@ impl PredicatePlan for LoadoutReady {
         } else {
             self.worn
                 .iter()
-                .all(|ids| stock.wears_any(ids) == Truth::True)
+                .zip(self.flexible.iter())
+                .all(|(ids, &flex)| {
+                    stock.wears_any(ids) == Truth::True
+                        || (flex && slot_unobtainable(&stock, ids.iter().copied()))
+                })
         };
         let no_extra_equipment = !self.exclusive
             || equipment

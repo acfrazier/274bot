@@ -38,10 +38,7 @@ fn frame_observation(
 }
 
 impl PrereqRun {
-    pub(super) fn step_resolve(
-        &mut self,
-        row: &PrereqStep,
-    ) -> StepOutcome {
+    pub(super) fn step_resolve(&mut self, row: &PrereqStep) -> StepOutcome {
         let switch = match row.consent {
             ConsentSwitch::PrereqDialogue => PrereqSwitch::Dialogue,
             ConsentSwitch::QuestStart => PrereqSwitch::QuestStart,

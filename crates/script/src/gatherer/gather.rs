@@ -389,8 +389,7 @@ fn admit_target(args: &GatherRunArgs, snapshot: SnapshotView<'_>) -> Result<(), 
         ));
     };
     if args.quest_owned
-        && !method_ready(snapshot, method, true)
-            .map_err(|reason| ActionError::Unavailable(reason.into()))?
+        && !method_ready(snapshot, method, true).map_err(ActionError::Unavailable)?
     {
         return Err(ActionError::Unavailable(
             "gather prerequisites are not observed".into(),

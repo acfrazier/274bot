@@ -229,6 +229,11 @@ impl Quester {
         include_outcome: bool,
     ) {
         let user_input = matches!(&error, ActionError::UserInput);
+        let chance_floor = if include_outcome {
+            CHANCE_RETRY_FLOOR
+        } else {
+            0
+        };
         if !user_input {
             self.fail_streak = self.fail_streak.saturating_add(1);
         }
@@ -246,7 +251,9 @@ impl Quester {
                 {
                     self.park_at_run_retry_limit();
                 }
-            } else if self.fail_streak >= UNBUDGETED_STEP_FAILURES {
+            } else if u32::from(self.fail_streak)
+                >= u32::from(UNBUDGETED_STEP_FAILURES).max(chance_floor)
+            {
                 self.parked = true;
             }
         }

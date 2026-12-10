@@ -201,8 +201,11 @@ impl Quester {
         self.record_failure(ActionError::Relocated(relocation));
         let count = self.count_relocation();
         let (limit, stop) = match self.current_attempt_budget() {
-            Some(budget) => (budget.max_attempts, Some(budget.stop)),
-            None => (u32::from(UNBUDGETED_STEP_FAILURES), None),
+            Some(budget) => (
+                budget.max_attempts.max(CHANCE_RETRY_FLOOR),
+                Some(budget.stop),
+            ),
+            None => (CHANCE_RETRY_FLOOR, None),
         };
         if count >= limit {
             self.step = None;

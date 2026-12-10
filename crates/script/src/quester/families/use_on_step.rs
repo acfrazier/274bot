@@ -324,9 +324,7 @@ impl UseOnRun {
                 }
             }
         } else if source.is_none() {
-            return Err(UseOnLoopStep::Return(Poll::Ready(Err(
-                ActionError::Failed(Arc::from("use_on source missing")),
-            ))));
+            return Err(self.source_missing(cx));
         }
         Ok((source.map(|row| row.def.id), source.map(|row| row.slot)))
     }

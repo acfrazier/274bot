@@ -350,6 +350,157 @@ impl LoadoutPlan {
     }
 }
 
+/// The withdrawal that supplies one worn piece: the tier the session bank holds, any permitted
+/// tier when lower tiers are allowed, otherwise the wanted item.
+fn slot_withdrawal(stock: &Stock<'_>, items: &[BankItem], lower_tier: bool) -> BankAction {
+    let banked = items
+        .iter()
+        .find(|item| stock.bank_has(item.id, 1) == Truth::True)
+        .filter(|_| stock.banked_origin() == Origin::Session);
+    match banked {
+        Some(item) => BankAction::Withdraw {
+            item: item.clone(),
+            qty: 1,
+        },
+        None if lower_tier => BankAction::WithdrawAny {
+            items: Arc::from(items),
+            qty: 1,
+        },
+        None => BankAction::Withdraw {
+            item: items[0].clone(),
+            qty: 1,
+        },
+    }
+}
+
+/// The doses of one potion-like item (`Prayer potion(4)`): the lower-dose items
+/// whose doses add up to the same total.
+#[derive(Clone)]
+pub(super) struct DoseFamily {
+    full: i32,
+    /// `(item id, doses)` of each lower-dose item.
+    lower: Arc<[(i32, i32)]>,
+}
+
+/// The dose family of each carried item.
+pub(super) fn dose_families(
+    cx: &CompileContext<'_>,
+    carry: &[CompiledCarry],
+) -> Arc<[Option<DoseFamily>]> {
+    carry
+        .iter()
+        .map(|entry| dose_family(cx, &entry.item))
+        .collect()
+}
+
+/// The dose family of `item` when its name ends in a dose count of two or more.
+fn dose_family(cx: &CompileContext<'_>, item: &BankItem) -> Option<DoseFamily> {
+    let (base, full) = dose_split(&item.name)?;
+    let mut lower = Vec::new();
+    for dose in 1..full {
+        let name = format!("{base}({dose})");
+        let Some(found) = cx.selected.resolve_item_name(&name) else {
+            continue;
+        };
+        if found
+            .name
+            .as_deref()
+            .is_some_and(|found| found.eq_ignore_ascii_case(&name))
+        {
+            lower.push((found.id, dose));
+        }
+    }
+    Some(DoseFamily {
+        full,
+        lower: Arc::from(lower),
+    })
+}
+
+/// `Prayer potion(4)` into its base name and dose count, when two or more.
+fn dose_split(name: &str) -> Option<(&str, i32)> {
+    let open = name.rfind('(')?;
+    let doses: i32 = name[open + 1..].strip_suffix(')')?.parse().ok()?;
+    (doses >= 2).then(|| (&name[..open], doses))
+}
+
+impl DoseFamily {
+    /// The doses of the family in the pack, when the pack is observed.
+    fn held_doses(&self, stock: &Stock<'_>, full_id: i32) -> Option<i32> {
+        let mut doses = stock.held(full_id)?.saturating_mul(self.full);
+        for &(id, dose) in self.lower.iter() {
+            doses = doses.saturating_add(stock.held(id)?.saturating_mul(dose));
+        }
+        Some(doses)
+    }
+
+    /// The held count of the full-dose item to withdraw up to: what makes the
+    /// doses up to `carry.qty` full items, capped at what the bank holds.
+    fn withdraw_target(&self, stock: &Stock<'_>, carry: &CompiledCarry) -> i32 {
+        let held_full = stock.held(carry.item.id).unwrap_or(0);
+        let Some(doses) = self.held_doses(stock, carry.item.id) else {
+            return carry.qty;
+        };
+        let missing = carry
+            .qty
+            .saturating_mul(self.full)
+            .saturating_sub(doses)
+            .max(0);
+        let wanted = held_full.saturating_add((missing + self.full - 1) / self.full);
+        match stock.banked(carry.item.id) {
+            Some(banked) if stock.banked_origin() == Origin::Session && banked > 0 => {
+                wanted.min(held_full.saturating_add(banked))
+            }
+            _ => wanted,
+        }
+    }
+}
+
+/// Whether a carried item is met: held in full count, or as dose-equivalent
+/// potions, or as the doses held when the bank has no full-dose item to add.
+pub(super) fn carry_met(
+    stock: &Stock<'_>,
+    carry: &CompiledCarry,
+    family: Option<&DoseFamily>,
+) -> Truth {
+    let exact = stock.holds(carry.item.id, carry.qty);
+    let Some(family) = family else {
+        return exact;
+    };
+    if exact == Truth::True {
+        return Truth::True;
+    }
+    let Some(doses) = family.held_doses(stock, carry.item.id) else {
+        return exact;
+    };
+    let wanted = carry.qty.saturating_mul(family.full);
+    if doses >= wanted {
+        return Truth::True;
+    }
+    let bank_dry =
+        stock.banked_origin() == Origin::Session && stock.banked(carry.item.id) == Some(0);
+    if doses > 0 && bank_dry {
+        Truth::True
+    } else {
+        Truth::False
+    }
+}
+
+/// Whether the slot's wanted item is non-quest metal armor (not a weapon): a
+/// piece the fight can do without, or wear at a lower tier.
+pub(super) fn armor_flexible(slot: &str, wanted: &str) -> bool {
+    !slot.eq_ignore_ascii_case("righthand")
+        && crate::melee_weapons::metal_tier_rank(wanted).is_some()
+}
+
+/// Whether the known bank memory shows none of the items carried or banked.
+pub(super) fn slot_unobtainable(stock: &Stock<'_>, ids: impl Iterator<Item = i32>) -> bool {
+    if stock.banked_origin() != Origin::Session {
+        return false;
+    }
+    let mut ids = ids;
+    ids.all(|id| stock.carried(id) == Some(0) && stock.banked(id) == Some(0))
+}
+
 /// The base level of the named skill, when the stats are observed.
 fn skill_base(snapshot: SnapshotView<'_>, name: &str) -> Option<i32> {
     let stats = snapshot.stats()?;

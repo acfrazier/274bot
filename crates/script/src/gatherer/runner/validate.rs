@@ -202,7 +202,13 @@ impl Gatherer {
                     level: level as u16,
                 },
             ) {
-                self.fail("level-too-low", format!("level-too-low:{}", method.id.0));
+                self.fail(
+                    "level-too-low",
+                    format!(
+                        "level-too-low:{}: {} have {} (base {}), need {level}",
+                        method.id.0, inputs.skill.name, inputs.skill.effective, inputs.skill.base
+                    ),
+                );
                 return false;
             }
             if !inputs.members && has_members_requirement(method) {
