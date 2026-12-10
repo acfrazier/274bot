@@ -148,6 +148,14 @@ pub(super) const PROFESSOR_OPTIONS: [&str; 2] = [
 pub(super) const CONTINUE: &str = "continue";
 pub(super) const ANSWER: &str = "answer";
 
+/// Post-dialog / post-countdialog settle window for talk steps.
+/// `trail_clue_medium.rs2:190-199` executes `if_close; p_delay(0); p_countdialog;`
+/// and `p_delay(0); ~chatnpc($correct_chat);` with a 1-tick (600 ms) modal-free gap
+/// on each side; sending `OpNpc` during that gap clears the active `COUNTDIALOG`
+/// or reply script (`OpNpcHandler.ts:47`). Three ticks (1,800 ms) bridge the
+/// packet turnaround plus `p_delay(0)` without stalling a genuine re-talk.
+pub(super) const TALK_SETTLE_MS: u64 = 1_800;
+
 /// Frozen `food.js` option keys fed to `food_policy::food_forms_for`; only the
 /// returned forms are compared to posted names.
 pub(super) const FOOD_OPTION_KEYS: [&str; 25] = [
