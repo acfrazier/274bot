@@ -45,9 +45,11 @@ pub(crate) struct DialogueOptionsDocument {
     pub(super) gap_ticks: Option<u16>,
 }
 
-/// The longest authored end gap: above the longest shipped hole (Harold's
-/// Blurberry Special, 10 ticks) with room, short of hiding a stuck page.
-pub(super) const MAX_GAP_TICKS: u16 = 30;
+/// The longest authored end gap: above the longest shipped hole (Hengrad's
+/// escort from the Fight Arena jail to its closing mesbox, 41 ticks,
+/// 289 `quests/quest_arena/scripts/hengrad.rs2:18-69`) with room, short of
+/// hiding a stuck page.
+pub(super) const MAX_GAP_TICKS: u16 = 45;
 
 /// Unconfigured continuation policy for an operation-started dialogue.
 #[derive(Debug, Deserialize)]

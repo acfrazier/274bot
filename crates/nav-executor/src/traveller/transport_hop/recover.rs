@@ -31,9 +31,15 @@ fn occupied_leg_facts(hop: &TransportHop) -> Option<(TransportKind, i32, u32)> {
 
 /// Observed ticks a displaced player must stand on one tile before its
 /// crossing counts as ended off the landing. A failure arm's forcemove steps
-/// the player one tile per tick (289 `skill_agility/scripts/agility.rs2:18-43,125-128`),
-/// so a player on one tile for two observed ticks is no longer being moved.
-const FAILED_CROSSING_STILL_TICKS: u32 = 2;
+/// the player one tile per tick (289 `skill_agility/scripts/agility.rs2:18-43,125-128`).
+/// A success arm stands longest on its exactmove end tile:
+/// `~agility_exactmove(.., 2, ..)` ends in `p_delay(2)` (`agility.rs2:94-100`),
+/// three observed ticks before `p_teleport($walk_coord)` lands
+/// (`skill_agility/scripts/shortcuts.rs2:198-226` fullstyle,
+/// `quests/quest_death/scripts/quest_death.rs2:103-118` death_fullstyle).
+/// Their packed `ticks` (2) end before that stop when the send was adjacent,
+/// so this count alone keeps them alive: the three ticks plus two of slack.
+const FAILED_CROSSING_STILL_TICKS: u32 = 5;
 
 fn emit_transport_busy(
     options: &mut TravelOptions<'_>,
@@ -349,7 +355,8 @@ impl FollowRun {
     /// crossing's failure arm moved the player off the route: the crossing's
     /// measured ticks have passed since the latest send, and the player has
     /// stood still for [`FAILED_CROSSING_STILL_TICKS`] away from both the send
-    /// tile and the landing. 289
+    /// tile and the landing. A takeoff edge lands on its exact tile, as its
+    /// arrival arm reads it (`arrival.rs` `takeoff_arm`). 289
     /// `quests/quest_horror/scripts/basalt_rocks.rs2:37-52` rolls
     /// `stat_random(agility, 5, 255)` and forcemoves a slipped player four or
     /// five tiles back, behind the previous rock jump, so the crossing cannot
@@ -363,8 +370,13 @@ impl FollowRun {
     ) -> Option<Poll> {
         let (_, _, crossing_ticks) = occupied_leg_facts(hop)?;
         let here = here(snapshot);
+        let close_enough = if transport_edge_of(hop).takeoff.is_some() {
+            0
+        } else {
+            self.close_enough
+        };
         let landed = hop.to.level == here.level
-            && (hop.to.x - here.x).abs().max((hop.to.z - here.z).abs()) <= self.close_enough;
+            && (hop.to.x - here.x).abs().max((hop.to.z - here.z).abs()) <= close_enough;
         let from = hop.sent_tile.filter(|sent| *sent != here);
         let (false, None, Some(from)) = (landed, hop.occupied.resume_tick, from) else {
             hop.occupied.still = None;

@@ -713,7 +713,7 @@ script opens. These are packed identities, not a general mapping for custom
 scroll variants.
 
 Closed chat completes after one quiet game tick, counted from the observation of
-the close, unless the step authors `gap_ticks` (1–30) for an NPC script that
+the close, unless the step authors `gap_ticks` (1–45) for an NPC script that
 closes the chat and delays before its next page. Observed inventory changes,
 server-driven player movement, new game messages (scripted `mes` output) and
 active scripted animation extend that gap by the same amount, using the same
