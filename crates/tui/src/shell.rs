@@ -5,6 +5,8 @@
 //! Every draw records the hit regions the router reads, so a resize never
 //! leaves a stale click target.
 
+use std::fmt::Write as _;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -19,6 +21,8 @@ use crate::layout::{shell_rects, Pane, Screen, ShellRects, SizeClass};
 use crate::settings::SettingsPane;
 use crate::text::put;
 
+#[cfg(test)]
+mod frame_budget_tests;
 mod header;
 #[cfg(test)]
 mod interact_tests;
@@ -186,8 +190,8 @@ impl TuiApp {
         self.regions.begin(area, class, rects);
         self.chat_area = Rect::default();
         self.script_area = Rect::default();
-        let focused = self.focused_name();
-        self.log.refresh(focused.as_deref());
+        let focused = self.focused.and_then(|i| self.names.get(i));
+        self.log.refresh(focused.map(String::as_str));
         if self.screen == Screen::Logs && self.key_focus == Pane::Detail {
             self.log.mark_seen();
         }
@@ -261,40 +265,48 @@ impl TuiApp {
     }
 
     /// `BOT <name> | world | phase | script …`, the line above the detail
-    /// (compact: `BOT <name> @world <status>`).
-    pub(crate) fn bot_line(&self, compact: bool) -> String {
+    /// (compact: `BOT <name> @world <status>`), appended to `out`.
+    pub(crate) fn write_bot_line(&self, out: &mut String, compact: bool) {
         let Some(index) = self.focused.filter(|&i| i < self.names.len()) else {
-            return "BOT none: select one in the Fleet (F2, Enter)".into();
+            out.push_str("BOT none: select one in the Fleet (F2, Enter)");
+            return;
         };
         let name = &self.names[index];
         let row = self
             .fleet_model
             .index_of_name(name)
             .map(|index| &self.fleet_model.rows()[index]);
-        let world = row
-            .and_then(|row| row.world())
-            .map_or("local".to_string(), |w| format!("w{w}"));
-        let mut line = if compact {
-            format!("BOT {name} @{world} {}", state_label(row))
+        let _ = write!(out, "BOT {name} ");
+        let world_sep = if compact { "@" } else { "│ " };
+        match row.and_then(|row| row.world()) {
+            Some(world) => {
+                let _ = write!(out, "{world_sep}w{world}");
+            }
+            None => {
+                let _ = write!(out, "{world_sep}local");
+            }
+        }
+        if compact {
+            let _ = write!(out, " {}", state_label(row));
         } else {
-            format!(
-                "BOT {name} │ {world} │ {} │ script {}",
+            let _ = write!(
+                out,
+                " │ {} │ script {}",
                 row.map_or(Phase::Offline, |row| row.phase()).label(),
                 script_status_label(
                     self.script_state,
                     self.focused_detail()
                         .and_then(|detail| detail.native_status())
                 )
-            )
-        };
+            );
+        }
         if self.chat_data.is_modal_open() {
-            line.push_str(if compact {
+            out.push_str(if compact {
                 " DIALOGUE"
             } else {
                 " │ DIALOGUE open (Chat F6)"
             });
         }
-        line
     }
 
     /// Map buttons over the map info rows (the second, explicit step after

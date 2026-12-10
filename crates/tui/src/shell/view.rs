@@ -1,12 +1,14 @@
 //! The View pane (centre), the Large minimap and the Config tab.
 
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 use ratatui::Frame;
 
 use crate::app::{Control, TuiApp};
 use crate::layout::Pane;
+use crate::text::put;
 use crate::theme::Depth;
 use crate::vector::radar::{view_centre, RadarView};
 use crate::vector::ramp::Ramp;
@@ -40,9 +42,7 @@ impl TuiApp {
     /// line saying what it waits for. A pane that waits still asks the core
     /// for the scene.
     fn draw_scene_view(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let block = Block::default().borders(Borders::ALL).title(" VIEW · 3D ");
-        let inner = block.inner(area);
-        block.render(area, frame.buffer_mut());
+        let inner = crate::text::bordered(frame.buffer_mut(), area, " VIEW · 3D ");
         if let Some(waiting) = self.scene_waiting(inner) {
             Paragraph::new(Line::styled(waiting, dim()))
                 .wrap(Wrap { trim: true })
@@ -97,14 +97,20 @@ impl TuiApp {
     /// The Large minimap: the radar centred on the selected bot, above the
     /// Inspector tab (`M` hides it).
     pub(super) fn draw_minimap(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title(" MINIMAP · M hides ");
-        let scope = block.inner(area);
-        block.render(area, frame.buffer_mut());
+        let scope = crate::text::bordered(frame.buffer_mut(), area, " MINIMAP · M hides ");
         let Some(world) = self.world.clone() else {
-            Paragraph::new("collision unavailable (nav pack not loaded)")
-                .render(scope, frame.buffer_mut());
+            if scope.is_empty() {
+                return;
+            }
+            let mut x = scope.x;
+            put(
+                frame.buffer_mut(),
+                &mut x,
+                scope.y,
+                scope.right(),
+                "collision unavailable (nav pack not loaded)",
+                Style::default(),
+            );
             return;
         };
         let mut centre = view_centre(self.here, (0, 0));

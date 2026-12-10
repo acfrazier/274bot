@@ -15,7 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Widget;
 
-use crate::text::put;
+use crate::text::{put, put_fmt};
 
 use super::model::{draw_wireframe_in, Scratch, Wireframe};
 use super::phosphor::{Beam, Phosphor};
@@ -84,22 +84,23 @@ impl InventoryGrid {
     /// Draw the slots into `area`. Returns the rows used, or `None` when
     /// nothing was drawn: the area is too narrow or short, or no slot has a
     /// wireframe yet (the buffer is then untouched).
-    pub fn paint(
+    pub fn paint<'s>(
         &mut self,
         buf: &mut Buffer,
         area: Rect,
-        slots: &[Slot<'_>],
+        slots: impl ExactSizeIterator<Item = Slot<'s>> + Clone,
         style: GridStyle,
         feed: &mut ModelFeed<'_>,
     ) -> Option<u16> {
         let across = slots_across(area.width)?;
-        let lines = (area.height / SLOT_ROWS)
-            .min(u16::try_from(slots.len().div_ceil(usize::from(across))).ok()?);
+        let count = slots.len();
+        let lines =
+            (area.height / SLOT_ROWS).min(u16::try_from(count.div_ceil(usize::from(across))).ok()?);
         if lines == 0 {
             return None;
         }
-        let shown = &slots[..slots.len().min(usize::from(lines * across))];
-        self.resolve(shown, feed);
+        let shown = slots.take(count.min(usize::from(lines * across)));
+        self.resolve(shown.clone(), feed);
         if self.wires.iter().all(Option::is_none) {
             return None;
         }
@@ -107,17 +108,7 @@ impl InventoryGrid {
         let mut phosphor = self.phosphor.take().unwrap_or_default();
         phosphor.resize(grid.width, grid.height);
         phosphor.clear();
-        for (index, wire) in self.wires.iter().enumerate() {
-            if let Some(wire) = wire {
-                let (col, row) = slot_origin(index, across);
-                let rect = thumb_rect(col, row);
-                let mut beam = Thumb {
-                    phosphor: &mut phosphor,
-                    rect,
-                };
-                draw_wireframe_in(wire, &mut self.scratch, YAW, PITCH, &mut beam);
-            }
-        }
+        self.stroke_thumbs(&mut phosphor, across);
         VectorWidget::new(&phosphor)
             .ramp(style.ramp)
             .glyphs(style.glyphs)
@@ -127,39 +118,61 @@ impl InventoryGrid {
         Some(lines * SLOT_ROWS)
     }
 
+    /// Stroke each resolved wireframe into its slot's thumbnail.
+    fn stroke_thumbs(&mut self, phosphor: &mut Phosphor, across: u16) {
+        for (index, wire) in self.wires.iter().enumerate() {
+            if let Some(wire) = wire {
+                let (col, row) = slot_origin(index, across);
+                let rect = thumb_rect(col, row);
+                let mut beam = Thumb { phosphor, rect };
+                draw_wireframe_in(wire, &mut self.scratch, YAW, PITCH, &mut beam);
+            }
+        }
+    }
+
     /// The wireframe of each shown slot's item, `None` where it is not
     /// available (yet).
-    fn resolve(&mut self, slots: &[Slot<'_>], feed: &mut ModelFeed<'_>) {
+    fn resolve<'s>(&mut self, slots: impl Iterator<Item = Slot<'s>>, feed: &mut ModelFeed<'_>) {
         let now = Instant::now();
         feed.cache.begin_frame();
         self.wires.clear();
         for slot in slots {
-            self.wires.push(slot_wire(feed, slot, now));
+            self.wires.push(slot_wire(feed, &slot, now));
         }
     }
 
     /// The count and short name in the columns beside each thumbnail.
-    fn label(&self, buf: &mut Buffer, grid: Rect, slots: &[Slot<'_>], across: u16) {
+    fn label<'s>(
+        &self,
+        buf: &mut Buffer,
+        grid: Rect,
+        slots: impl Iterator<Item = Slot<'s>>,
+        across: u16,
+    ) {
         let dim = Style::default().add_modifier(Modifier::DIM);
-        for (index, slot) in slots.iter().enumerate() {
+        for (index, slot) in slots.enumerate() {
             let (col, row) = slot_origin(index, across);
             let x0 = grid.x + col * SLOT_COLS + THUMB_COLS;
             let right = grid.x + (col + 1) * SLOT_COLS;
             let y = grid.y + row * SLOT_ROWS;
             if slot.count > 1 {
                 let mut x = x0;
-                put(
+                let count = CountText(slot.count);
+                put_fmt(
                     buf,
-                    &mut x,
-                    y,
+                    (&mut x, y),
                     right,
-                    &count_text(slot.count),
                     Style::default(),
+                    format_args!("{count}"),
                 );
             }
-            let name: String = slot.name.chars().take(NAME_CHARS).collect();
+            let end = slot
+                .name
+                .char_indices()
+                .nth(NAME_CHARS)
+                .map_or(slot.name.len(), |(at, _)| at);
             let mut x = x0;
-            put(buf, &mut x, y + 1, right, &name, dim);
+            put(buf, &mut x, y + 1, right, &slot.name[..end], dim);
         }
     }
 }
@@ -191,10 +204,19 @@ fn thumb_rect(col: u16, row: u16) -> (f32, f32, f32, f32) {
 
 /// A stack count in at most four characters: `999`, `9999`, `125k`, `12M`.
 pub fn count_text(count: i32) -> String {
-    match count {
-        ..=9_999 => count.to_string(),
-        10_000..=999_999 => format!("{}k", count / 1000),
-        _ => format!("{}M", (count / 1_000_000).min(999)),
+    CountText(count).to_string()
+}
+
+/// [`count_text`] as a value that formats without allocating.
+struct CountText(i32);
+
+impl std::fmt::Display for CountText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            count @ ..=9_999 => write!(f, "{count}"),
+            count @ 10_000..=999_999 => write!(f, "{}k", count / 1000),
+            count => write!(f, "{}M", (count / 1_000_000).min(999)),
+        }
     }
 }
 

@@ -7,6 +7,7 @@
 //! stroke. Anything the cache cannot give yet is drawn as the stage 1 pawn or
 //! hull box, so a missing model costs nothing but detail.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -101,6 +102,16 @@ pub struct ModelSet {
     npcs: Vec<(usize, Placed)>,
     locs: Vec<(usize, Placed)>,
     order: Vec<(f32, usize)>,
+    /// The model ids of each NPC type and loc shape asked for while this
+    /// scene shows, so a frame does not ask the source again.
+    ids: HashMap<Uses, Box<[i32]>>,
+}
+
+/// What a list of model ids is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Uses {
+    Npc(usize),
+    Loc(usize, i32),
 }
 
 impl ModelSet {
@@ -121,6 +132,12 @@ impl ModelSet {
         self.npcs.clear();
         self.locs.clear();
         self.order.clear();
+    }
+
+    /// Forget the model ids asked for: the next scene may come from another
+    /// cache.
+    pub fn forget_ids(&mut self) {
+        self.ids.clear();
     }
 
     /// Choose and fetch this frame's models around `focus`.
@@ -154,8 +171,12 @@ impl ModelSet {
         nearest(&mut self.order, MAX_NPC_MODELS);
         for &(_, index) in &self.order {
             let pawn = &input.pawns[index];
-            let models = feed.source.npc(pawn.npc_type.unwrap_or_default());
-            let wire = feed.cache.get(&models, now, |m| feed.source.build(m));
+            let npc = pawn.npc_type.unwrap_or_default();
+            let models = self
+                .ids
+                .entry(Uses::Npc(npc))
+                .or_insert_with(|| feed.source.npc(npc).into());
+            let wire = feed.cache.get(models, now, |m| feed.source.build(m));
             if let Some(wire) = wire {
                 self.npcs.push((
                     index,
@@ -194,8 +215,12 @@ impl ModelSet {
         nearest(&mut self.order, MAX_LOC_MODELS);
         for &(_, index) in &self.order {
             let hull = &input.shapes.hulls[index];
-            let models = feed.source.loc(hull.loc.id.max(0) as usize, hull.loc.shape);
-            let wire = feed.cache.get(&models, now, |m| feed.source.build(m));
+            let (id, shape) = (hull.loc.id.max(0) as usize, hull.loc.shape);
+            let models = self
+                .ids
+                .entry(Uses::Loc(id, shape))
+                .or_insert_with(|| feed.source.loc(id, shape).into());
+            let wire = feed.cache.get(models, now, |m| feed.source.build(m));
             if let Some(wire) = wire {
                 self.locs.push((
                     index,

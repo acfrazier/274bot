@@ -72,15 +72,13 @@ pub fn draw_rose(phosphor: &mut Phosphor, north: (f32, f32)) -> Option<(u16, u16
     phosphor.clear_cells(cols.saturating_sub(ROSE_COLS), 1, ROSE_COLS, ROSE_ROWS);
     let centre = (width as f32 - ROSE_FROM_RIGHT, ROSE_FROM_TOP);
     let at = |x: f32, y: f32| phosphor.dot_to_ndc(x, y);
-    let ring: Vec<(f32, f32)> = (0..=ROSE_SIDES)
-        .map(|k| {
-            let angle = k as f32 * std::f32::consts::TAU / ROSE_SIDES as f32;
-            at(
-                centre.0 + ROSE_RADIUS * angle.cos(),
-                centre.1 + ROSE_RADIUS * angle.sin(),
-            )
-        })
-        .collect();
+    let ring: [(f32, f32); ROSE_SIDES + 1] = std::array::from_fn(|k| {
+        let angle = k as f32 * std::f32::consts::TAU / ROSE_SIDES as f32;
+        at(
+            centre.0 + ROSE_RADIUS * angle.cos(),
+            centre.1 + ROSE_RADIUS * angle.sin(),
+        )
+    });
     let length = north.0.hypot(north.1).max(1.0e-6);
     let (nx, ny) = (north.0 / length, -north.1 / length);
     let tip = at(
@@ -162,31 +160,36 @@ fn bar(out: &mut String, value: i32, max: i32, width: usize) {
     out.extend((0..width).map(|k| if k < filled { '█' } else { '░' }));
 }
 
-/// The vitals strip: `HP 10/10 ████████ Run 92% ███████░ x,z,level`.
-fn vitals_line(text: &HudText<'_>, wide: bool) -> String {
-    let mut line = String::new();
+/// The vitals strip into `line`: `HP 10/10 ████████ Run 92% ███████░ x,z,level`.
+fn vitals_line(line: &mut String, text: &HudText<'_>, wide: bool) {
     if let Some((now, max)) = text.vitals.hitpoints {
         let _ = write!(line, "HP {now}/{max} ");
         if wide {
-            bar(&mut line, now, max, BAR_CELLS);
+            bar(line, now, max, BAR_CELLS);
             line.push(' ');
         }
     }
     if let Some(run) = text.vitals.run {
         let _ = write!(line, "Run {run}% ");
         if wide {
-            bar(&mut line, run, 100, BAR_CELLS);
+            bar(line, run, 100, BAR_CELLS);
             line.push(' ');
         }
     }
     if let Some(tile) = text.tile {
         let _ = write!(line, "{},{},{}", tile.x, tile.z, tile.level);
     }
-    line
 }
 
-/// Write the text rows and marks over the scope drawn in `area`.
-pub fn draw_text(buf: &mut Buffer, area: Rect, text: &HudText<'_>, marks: Marks) {
+/// Write the text rows and marks over the scope drawn in `area`. `line` is
+/// the caller's buffer for the formatted rows, kept from paint to paint.
+pub fn draw_text(
+    buf: &mut Buffer,
+    area: Rect,
+    text: &HudText<'_>,
+    marks: Marks,
+    line: &mut String,
+) {
     if area.is_empty() {
         return;
     }
@@ -225,13 +228,15 @@ pub fn draw_text(buf: &mut Buffer, area: Rect, text: &HudText<'_>, marks: Marks)
     };
     put(buf, &mut x, area.y, right, tag, style);
     let bottom = area.y + area.height - 1;
-    let line = vitals_line(text, area.width >= BAR_FROM);
+    line.clear();
+    vitals_line(line, text, area.width >= BAR_FROM);
     let mut x = area.x + 1;
-    put(buf, &mut x, bottom, right, &line, Style::default());
-    let rate = format!("{} fps", text.fps);
-    let rate_x = right.saturating_sub(cells(&rate) as u16 + 1).max(x + 1);
+    put(buf, &mut x, bottom, right, line, Style::default());
+    line.clear();
+    let _ = write!(line, "{} fps", text.fps);
+    let rate_x = right.saturating_sub(cells(line) as u16 + 1).max(x + 1);
     let mut x = rate_x;
-    put(buf, &mut x, bottom, right, &rate, dim());
+    put(buf, &mut x, bottom, right, line, dim());
     if let Some((col, row)) = marks.north {
         put(buf, &mut (area.x + col), area.y + row, right, "N", accent());
     }

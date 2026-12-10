@@ -115,7 +115,7 @@ pub fn blobs(
     app.wires.begin_frame();
     let mut feed = ModelFeed {
         cache: &mut app.wires,
-        source: source.as_ref(),
+        source: &*source,
     };
     slots
         .iter()

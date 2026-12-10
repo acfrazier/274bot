@@ -12,7 +12,7 @@ impl TuiApp {
     /// The selected slot's projected detail, `None` when nothing is
     /// selected (or the projection has not caught up with the selection).
     pub fn focused_detail(&self) -> Option<&SlotDetail> {
-        let name = self.focused_name()?;
+        let name = self.focused_str()?;
         self.detail
             .as_ref()
             .filter(|detail| detail.row().name() == name)
@@ -34,6 +34,13 @@ impl TuiApp {
     /// The focused slot's username.
     pub fn focused_name(&self) -> Option<String> {
         self.focused.and_then(|i| self.names.get(i)).cloned()
+    }
+
+    /// The focused slot's username, borrowed.
+    pub(crate) fn focused_str(&self) -> Option<&str> {
+        self.focused
+            .and_then(|i| self.names.get(i))
+            .map(String::as_str)
     }
 
     /// Whether a bot has the focus ([`Self::focused_name`] without the copy).

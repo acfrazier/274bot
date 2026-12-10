@@ -9,6 +9,7 @@
 //! wireframes of the cache models for near NPCs and scenery (see
 //! [`models`]), and locs on the plane above the bot's.
 
+use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use api::snapshot::{GameSnapshot, WorldTile};
@@ -122,6 +123,9 @@ pub struct SceneState {
     last_angles: Angles,
     last_stroke: Option<Instant>,
     marks: Marks,
+    /// The HUD's mode line and its other formatted rows, rewritten in place
+    /// each paint.
+    hud_text: [String; 2],
     /// The pane the last draw gave the viewport; empty while it is hidden.
     pub(crate) area: Rect,
     /// A fresh frame was painted and not yet timed.
@@ -142,6 +146,8 @@ impl SceneState {
         self.input.copy_from(snapshot);
         if self.input.ready {
             self.camera.observe(self.input.camera, now);
+        } else {
+            self.models.forget_ids();
         }
     }
 
@@ -165,6 +171,7 @@ impl SceneState {
         self.scene_key = None;
         self.last_stroke = None;
         self.marks = Marks::default();
+        self.hud_text = Default::default();
     }
 
     /// Whether the scope's buffers exist (the first visible paint made
@@ -189,18 +196,19 @@ impl SceneState {
         self.xray
     }
 
-    /// The viewport's mode line.
-    pub fn mode_label(&self) -> String {
+    /// The viewport's mode line, into `out`.
+    fn write_mode_label(&self, out: &mut String) {
         let camera = if self.camera.follows() {
             "follow"
         } else {
             "orbit"
         };
         let xray = if self.xray { "on" } else { "off" };
-        format!(
+        let _ = write!(
+            out,
             "3D · {camera} · zoom {:.1}× · x-ray {xray}",
             self.camera.zoom()
-        )
+        );
     }
 
     /// Paint the scene into `area`: a fresh frame when the governor says
@@ -220,8 +228,11 @@ impl SceneState {
             .ramp(view.ramp)
             .glyphs(self.glyphs)
             .render(area, buf);
+        let [mut mode, mut line] = std::mem::take(&mut self.hud_text);
+        mode.clear();
+        self.write_mode_label(&mut mode);
         let text = HudText {
-            mode: &self.mode_label(),
+            mode: &mode,
             vitals: self.input.vitals,
             tile: self.input.here,
             fps: self.governor.rate(),
@@ -229,7 +240,8 @@ impl SceneState {
             hover: view.pointer.line,
             control: view.pointer.control,
         };
-        draw_text(buf, area, &text, self.marks);
+        draw_text(buf, area, &text, self.marks, &mut line);
+        self.hud_text = [mode, line];
         self.draw_reticles(buf, area, &view.pointer);
         self.phosphor = Some(phosphor);
         self.depth = Some(depth);

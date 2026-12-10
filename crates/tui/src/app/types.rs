@@ -522,6 +522,8 @@ pub struct TuiApp {
     pub wires: crate::vector::wire_cache::WireCache,
     /// The inventory grid's retained buffers.
     pub inventory_grid: crate::vector::inventory::InventoryGrid,
+    /// What a draw keeps from frame to frame to format and lay out text.
+    pub(crate) frame_text: super::FrameText,
     /// A model source standing in for the process-wide config cache.
     #[cfg(test)]
     pub(crate) model_source: Option<std::sync::Arc<dyn crate::vector::scene::models::WireSource>>,

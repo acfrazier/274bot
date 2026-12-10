@@ -90,8 +90,12 @@ impl DepthGrid {
         if x1 < x0 as f32 || y1 < y0 as f32 {
             return;
         }
+        let edges = [(b, c), (c, a), (a, b)];
         for y in y0..=y1 as usize {
-            for x in x0..=x1 as usize {
+            let Some((from, to)) = row_span(&edges, area, y as f32, (x0, x1 as usize)) else {
+                continue;
+            };
+            for x in from..=to {
                 let p = (x as f32, y as f32);
                 let w0 = edge(b, c, p) / area;
                 let w1 = edge(c, a, p) / area;
@@ -133,6 +137,54 @@ impl Occluding<'_> {
 /// Twice the signed area of the triangle `a`, `b`, `p`.
 fn edge(a: (f32, f32, f32), b: (f32, f32, f32), p: (f32, f32)) -> f32 {
     (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
+}
+
+/// A triangle corner: dot x, dot y, `1 / z`.
+type Vertex = (f32, f32, f32);
+
+/// The columns of row `y` within `bounds` that the triangle can cover: each
+/// edge's half-plane solved for `x`, widened past the rounding [`edge`] can
+/// make, so the per-dot test still decides every dot the triangle could
+/// take and only dots certainly outside are skipped. `None` when no column
+/// can be inside.
+///
+/// Along the row `edge(u, v, (x, y))` is `k - d (x - u.0)`, and a dot is
+/// inside the edge while that, signed by `area`, is not negative. `slack`
+/// bounds the rounding of the `f32` sum, so past the root by more than
+/// `slack / |d|` the sign is certain. An edge with `d == 0` has the same
+/// `edge` at every dot of the row, so one dot decides it.
+fn row_span(
+    edges: &[(Vertex, Vertex); 3],
+    area: f32,
+    y: f32,
+    bounds: (usize, usize),
+) -> Option<(usize, usize)> {
+    let (mut low, mut high) = (bounds.0 as f64, bounds.1 as f64);
+    let side = f64::from(area.signum());
+    for &(u, v) in edges {
+        if v.1 == u.1 {
+            if edge(u, v, (bounds.0 as f32, y)) / area >= 0.0 {
+                continue;
+            }
+            return None;
+        }
+        let k = f64::from(v.0 - u.0) * f64::from(y - u.1) * side;
+        let d = f64::from(v.1 - u.1) * side;
+        let reach = (low - f64::from(u.0))
+            .abs()
+            .max((high - f64::from(u.0)).abs())
+            + 1.0;
+        let slack = 8.0 * f64::from(f32::EPSILON) * (k.abs() + d.abs() * reach) + 1.0e-20;
+        let root = f64::from(u.0) + k / d;
+        let margin = 1.0 + slack / d.abs();
+        if d > 0.0 {
+            high = high.min(root + margin);
+        } else {
+            low = low.max(root - margin);
+        }
+    }
+    let (from, to) = (low.ceil(), high.floor());
+    (from <= to).then_some((from as usize, to as usize))
 }
 
 impl Beam for Occluding<'_> {

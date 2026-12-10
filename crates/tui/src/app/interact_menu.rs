@@ -9,6 +9,7 @@ use nav_planner::tile::Tile;
 use ratatui::layout::Rect;
 
 use crate::overlay::{ConfirmKind, ContextItem, ContextMenu, Modal};
+use crate::text::TextLines;
 use crate::vector::scene::book::Entry;
 use crate::vector::scene::{Reticle, Target};
 
@@ -142,8 +143,15 @@ impl TuiApp {
     /// The Bot tab's target block: the target, where it is and the view's
     /// mode. Empty while no viewport is shown for the BOT.
     pub fn target_lines(&self) -> Vec<String> {
+        let mut lines = TextLines::default();
+        self.write_target_lines(&mut lines);
+        lines.iter().map(|(line, _)| line.to_owned()).collect()
+    }
+
+    /// [`Self::target_lines`], appended to `out`.
+    pub(crate) fn write_target_lines(&self, out: &mut TextLines) {
         if !self.scene_pointable() {
-            return Vec::new();
+            return;
         }
         let mode = match self.interact.mode {
             Control::Watch => "view: WATCH (g takes control)",
@@ -152,33 +160,31 @@ impl TuiApp {
         let pointed = self.interact.hover.map(|target| (target, "pointed"));
         let selected = self.interact.selected.map(|target| (target, "selected"));
         let Some((target, source)) = pointed.or(selected) else {
-            return vec!["target: -".to_owned(), mode.to_owned()];
+            out.line(format_args!("target: -"));
+            out.line(format_args!("{mode}"));
+            return;
         };
         let name = self.target_name(target);
-        vec![
-            format!("target: {name} ({source})"),
-            self.target_place(target),
-            mode.to_owned(),
-        ]
+        out.line(format_args!("target: {name} ({source})"));
+        match self.target_tile(target) {
+            Some(tile) => match self.tiles_away(tile) {
+                Some(away) => out.line(format_args!(
+                    "  at {},{},{} · {away} tiles away",
+                    tile.x, tile.z, tile.level
+                )),
+                None => out.line(format_args!("  at {},{},{}", tile.x, tile.z, tile.level)),
+            },
+            None => out.line(format_args!("")),
+        }
+        out.line(format_args!("{mode}"));
     }
 
-    fn target_name(&self, target: Target) -> String {
+    fn target_name(&self, target: Target) -> &str {
         match (target, self.entry_of(target)) {
-            (_, Some(entry)) => entry.name.clone(),
-            (Target::Tile(_), None) => "ground".to_owned(),
-            (Target::Entity(_), None) => "?".to_owned(),
+            (_, Some(entry)) => &entry.name,
+            (Target::Tile(_), None) => "ground",
+            (Target::Entity(_), None) => "?",
         }
-    }
-
-    fn target_place(&self, target: Target) -> String {
-        let Some(tile) = self.target_tile(target) else {
-            return String::new();
-        };
-        let mut place = format!("  at {},{},{}", tile.x, tile.z, tile.level);
-        if let Some(away) = self.tiles_away(tile) {
-            place.push_str(&format!(" · {away} tiles away"));
-        }
-        place
     }
 
     pub(super) fn open_minimenu(&mut self, target: Target, at: Option<(u16, u16)>) {

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -58,47 +60,51 @@ impl TuiApp {
     }
 
     fn draw_title_row(&mut self, buf: &mut Buffer, area: Rect, right: u16, compact: bool) {
-        let counts = self.counts;
-        let tail = self.header_tail(counts, compact);
+        let mut tail = std::mem::take(&mut self.frame_text.scratch);
+        tail.clear();
+        self.write_header_tail(&mut tail, compact);
         let tail_w = tail.chars().count() as u16;
         let title_w = area.width.saturating_sub(tail_w).max(area.width.min(12));
         let bold = Style::default().add_modifier(Modifier::BOLD);
         let mut x = area.x;
         let title = self.title();
         if title.chars().count() as u16 > title_w {
-            let cut: String = title
-                .chars()
-                .take(usize::from(title_w.saturating_sub(1)))
-                .collect();
-            put(buf, &mut x, area.y, right, &cut, bold);
+            let keep = usize::from(title_w.saturating_sub(1));
+            let end = title
+                .char_indices()
+                .nth(keep)
+                .map_or(title.len(), |(at, _)| at);
+            put(buf, &mut x, area.y, right, &title[..end], bold);
             put(buf, &mut x, area.y, right, "…", bold);
         } else {
             put(buf, &mut x, area.y, right, title, bold);
         }
         put(buf, &mut x, area.y, right, &tail, Style::default());
+        self.frame_text.scratch = tail;
     }
 
-    /// The counts after the title. Compact also names the selected bot (its
-    /// row 2 is the tab bar); the others show the BOT line beside the tabs.
-    fn header_tail(&self, counts: frontend_core::FleetCounts, compact: bool) -> String {
+    /// The counts after the title, appended to `out`. Compact also names the
+    /// selected bot (its row 2 is the tab bar); the others show the BOT line
+    /// beside the tabs.
+    fn write_header_tail(&self, out: &mut String, compact: bool) {
+        let counts = self.counts;
         if compact {
-            format!(
-                " │ {}/{} ready Q:{} Err:{} │ {}",
-                counts.ready,
-                counts.loaded,
-                counts.queued,
-                counts.failed,
-                self.bot_line(true)
-            )
+            let _ = write!(
+                out,
+                " │ {}/{} ready Q:{} Err:{} │ ",
+                counts.ready, counts.loaded, counts.queued, counts.failed,
+            );
+            self.write_bot_line(out, true);
         } else {
-            format!(
+            let _ = write!(
+                out,
                 " │ loaded {} ready {} queued {} failed {} │ {}",
                 counts.loaded,
                 counts.ready,
                 counts.queued,
                 counts.failed,
                 self.resources.brief()
-            )
+            );
         }
     }
 
@@ -150,7 +156,9 @@ impl TuiApp {
                 TabState::Idle => Style::default(),
             };
             let start = x;
-            put(buf, &mut x, y, right, &format!("{key} {label}"), style);
+            put(buf, &mut x, y, right, key, style);
+            put(buf, &mut x, y, right, " ", style);
+            put(buf, &mut x, y, right, label, style);
             if x > start {
                 self.regions
                     .tabs
@@ -168,9 +176,12 @@ impl TuiApp {
         let line_right = if buttons { right - BUTTONS_W } else { right };
         let bold = Style::default().add_modifier(Modifier::BOLD);
         put(buf, &mut x, y, line_right, TAB_SEP, dim());
-        let bot = self.bot_line(false);
+        let mut bot = std::mem::take(&mut self.frame_text.scratch);
+        bot.clear();
+        self.write_bot_line(&mut bot, false);
         let line = crate::text::ellipsize(&bot, usize::from(line_right.saturating_sub(x)));
         put(buf, &mut x, y, line_right, &line, bold);
+        self.frame_text.scratch = bot;
         if buttons {
             self.draw_header_buttons(buf, y, right);
         }

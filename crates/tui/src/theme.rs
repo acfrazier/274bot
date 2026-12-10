@@ -15,7 +15,7 @@ use ratatui::style::{Color, Modifier};
 use frontend_core::{Rgb, ThemePreset, ThemeTokens};
 
 /// Box-drawing cells the border blocks use.
-const LINE_CELLS: &str = "─│┌┐└┘├┤┬┴┼";
+const LINE_CELLS: [char; 11] = ['─', '│', '┌', '┐', '└', '┘', '├', '┤', '┬', '┴', '┼'];
 
 /// How colours reach the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +93,7 @@ pub fn apply(buf: &mut Buffer, preset: ThemePreset, depth: Depth) {
 
 fn is_line(symbol: &str) -> bool {
     let mut chars = symbol.chars();
-    matches!((chars.next(), chars.next()), (Some(ch), None) if LINE_CELLS.contains(ch))
+    matches!((chars.next(), chars.next()), (Some(ch), None) if LINE_CELLS.contains(&ch))
 }
 
 #[cfg(test)]
