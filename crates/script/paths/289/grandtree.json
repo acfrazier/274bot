@@ -661,6 +661,7 @@
                   "source": "content/scripts/quests/quest_grandtree/configs/quest_grandtree.constant:19; scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:17-20"
                 },
                 "leash": 10,
+                "gap_ticks": 8,
                 "prefer": []
               },
               "skip_if": {

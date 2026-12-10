@@ -27,7 +27,7 @@
     "items": [],
     "acquire": {},
     "bank": "nearest",
-    "coin_float": 394,
+    "coin_float": 886,
     "loadouts": { "melee": { "worn": { "hat": "rune_full_helm", "torso": "rune_chainbody", "legs": "rune_platelegs", "lefthand": "rune_kiteshield", "righthand": "rune_scimitar" }, "carry": [{ "item": "lobster", "qty": 10 }] } },
     "areas": {
       "velrak_cell": { "boxes": [[2928, 9683, 2935, 9689, 0]], "source": "C:maps/m45_151.jm2:6711-6715,6741-6743,6766-6771,6793-6798" },
@@ -57,6 +57,7 @@
       "obj:bread",
       "obj:mithril_scimitar",
       "obj:coins",
+      "obj:4doseantipoison",
       "obj:3doseantipoison",
       "obj:2doseantipoison",
       "obj:1doseantipoison"
@@ -216,6 +217,25 @@
               "settle": { "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }
             },
             {
+              "id": "withdraw-karamja-coins", "kind": "bank", "version": 1, "advances": false,
+              "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "coins", "qty": 550 }], "partial_ok": true },
+              "comment": "owns_inventory: the generic provisioner draws no coins (docs/api/script.md 'Automatic coin funding is not provided'). The Karamja trip costs the 30 gp boat fare out, the 432 gp Antipoison(3) and a 30 gp Customs Officer fare back, 492 gp, and each crossing charges held coins only; an account holding 462..491 gp would otherwise be stranded on the island. Held coins are topped up before sailing, never when the antipoison, a cage or the scorpion room already shows the purchase is behind us, and never when the bank is known to hold no coins.",
+              "skip_if": { "Any": [
+                { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 550 } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } },
+                { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } },
+                { "All": [{ "Fact": { "kind": "bank_known", "version": 1, "args": {} } }, { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins" } } } }] }
+              ] },
+              "settle": { "All": [] }
+            },
+            {
               "id": "buy-deep-dungeon-antipoison", "kind": "buy", "version": 1, "advances": false,
               "args": {
                 "shop": { "npc": "jiminua", "anchor": { "tile": [2767, 3122, 0], "source": "289 maps/m43_48.jm2:7119 (npc id 560 = jiminua); scripts/areas/area_karamja/configs/karamja.npc:168-202; karamja.inv:29-50" } },
@@ -229,7 +249,9 @@
                 { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
                 { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } },
                 { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } },
+                { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }
               ] },
               "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } }
             },
