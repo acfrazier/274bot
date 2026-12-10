@@ -1083,6 +1083,16 @@
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {
+      "hunt": {
+        "worn": {
+          "hat": "rune_full_helm",
+          "torso": "rune_chainbody",
+          "legs": "rune_platelegs",
+          "lefthand": "rune_kiteshield",
+          "righthand": "rune_scimitar"
+        },
+        "carry": []
+      },
       "melee": {
         "worn": {
           "hat": "rune_full_helm",
@@ -1637,14 +1647,15 @@
           "recovery_entry": null,
           "steps": [
             {
-              "id": "equip-ritual-melee-kit",
+              "id": "equip-hunt-kit",
               "kind": "loadout",
               "version": 1,
               "advances": false,
+              "comment": "Wear melee gear without boss potions while hunting chicken, cow, rat, and bear so collect-ritual-meats does not consume Super attack/strength/Prayer doses before Taverley Dungeon.",
               "args": {
-                "loadout": "melee",
+                "loadout": "hunt",
                 "at": "nearest",
-                "allow_lower_tier": false,
+                "allow_lower_tier": true,
                 "strip": false
               },
               "skip_if": {
@@ -1654,36 +1665,37 @@
                       "kind": "loadout_ready",
                       "version": 1,
                       "args": {
-                        "loadout": "melee"
+                        "loadout": "hunt"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "taverley_dungeon"
                       }
                     }
                   },
                   {
                     "All": [
-                      {
-                        "Fact": {
-                          "kind": "in_area",
-                          "version": 1,
-                          "args": {
-                            "area": "taverley_dungeon"
-                          }
-                        }
-                      },
-                      {
-                        "Fact": {
-                          "kind": "equipment_only",
-                          "version": 1,
-                          "args": {
-                            "objs": [
-                              "rune_full_helm",
-                              "rune_chainbody",
-                              "rune_platelegs",
-                              "rune_kiteshield",
-                              "rune_scimitar"
-                            ]
-                          }
-                        }
-                      }
+                      { "Any": [
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_bear_meat" } } },
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_bear_meat" } } }
+                      ] },
+                      { "Any": [
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_rat_meat" } } },
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_rat_meat" } } }
+                      ] },
+                      { "Any": [
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_chicken" } } },
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_chicken" } } }
+                      ] },
+                      { "Any": [
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_beef" } } },
+                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_beef" } } }
+                      ] }
                     ]
                   }
                 ]
@@ -1693,7 +1705,7 @@
                   "kind": "loadout_ready",
                   "version": 1,
                   "args": {
-                    "loadout": "melee"
+                    "loadout": "hunt"
                   }
                 }
               }
@@ -1889,6 +1901,77 @@
                     ]
                   }
                 ]
+              }
+            },
+            {
+              "id": "equip-ritual-melee-kit",
+              "kind": "loadout",
+              "version": 1,
+              "advances": false,
+              "comment": "Draw dungeon potions and food only after all four meats are collected, and skip once all four meats are already enchanted (after leaving Taverley Dungeon to return to Sanfew).",
+              "args": {
+                "loadout": "melee",
+                "at": "nearest",
+                "allow_lower_tier": false,
+                "strip": false
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "loadout_ready",
+                      "version": 1,
+                      "args": {
+                        "loadout": "melee"
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_bear_meat" } } },
+                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_rat_meat" } } },
+                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_chicken" } } },
+                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_beef" } } }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "taverley_dungeon"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "equipment_only",
+                          "version": 1,
+                          "args": {
+                            "objs": [
+                              "rune_full_helm",
+                              "rune_chainbody",
+                              "rune_platelegs",
+                              "rune_kiteshield",
+                              "rune_scimitar"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "loadout_ready",
+                  "version": 1,
+                  "args": {
+                    "loadout": "melee"
+                  }
+                }
               }
             },
             {

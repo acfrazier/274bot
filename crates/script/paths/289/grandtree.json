@@ -245,18 +245,36 @@
                 }
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "near",
-                  "version": 1,
-                  "args": {
-                    "tile": [
-                      2466,
-                      3497,
-                      0
-                    ],
-                    "radius": 3
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2466,
+                          3497,
+                          0
+                        ],
+                        "radius": 3
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2464,
+                          9897,
+                          0
+                        ],
+                        "radius": 6
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -290,6 +308,7 @@
                   "source": "content/maps/m38_54.jm2:8820; content/pack/npc.pack:671"
                 },
                 "leash": 10,
+                "gap_ticks": 12,
                 "prefer": [
                   "You seem worried",
                   "I'd be happy to help"
@@ -310,7 +329,7 @@
                   }
                 }
               },
-              "comment": "content/scripts/quests/quest_grandtree/scripts/king_narnode.rs2:199-242,271-305.",
+              "comment": "content/scripts/quests/quest_grandtree/scripts/king_narnode.rs2:199-242,271-305; gap_ticks 12 covers the trapdoor cutscene (if_close, walk to 2464,3498,0, p_telejump to 2463,9896,0, p_delay(2), underground Narnode approach).",
               "advances": true
             }
           ]

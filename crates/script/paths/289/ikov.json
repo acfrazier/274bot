@@ -908,6 +908,18 @@
           ]
         ],
         "source": "maps/m41_153.jm2:6828,6975; scripts/doors/scripts/open_and_close_double_doors.rs2:91-108"
+      },
+      "hobgoblin_peninsula": {
+        "boxes": [
+          [
+            2903,
+            3272,
+            2918,
+            3291,
+            0
+          ]
+        ],
+        "source": "content/maps/m45_51.jm2:6200-6204 (six hobgoblin_unarmed spawns, excluding hobgoblin_armed id 123 at 2909,3294,0 on line 6205)"
       }
     },
     "tools": [
@@ -1006,9 +1018,10 @@
               "id": "gather-limpwurt-roots", "kind": "combat", "version": 1, "advances": false,
               "args": {
                 "target": {"npc": "hobgoblin_unarmed", "not_targeting_others": true, "pick": "nearest"},
-                "tactic": {"kind": "open", "style": "melee", "engage_radius": 18, "auto_retaliate": true},
-                "stand": {"tile": [2905, 3295, 0], "source": "content/maps/m45_51.jm2:6200-6204; content/pack/npc.pack:122"},
-                "lost_radius": 18, "kill_budget_ticks": 6000, "loadout": "melee", "loot": [{"obj": "limpwurt_root", "qty": 20}],
+                "tactic": {"kind": "open", "style": "melee", "engage_radius": 12, "auto_retaliate": true},
+                "stand": {"tile": [2909, 3285, 0], "source": "content/maps/m45_51.jm2:6200-6204; content/pack/npc.pack:122"},
+                "area": "hobgoblin_peninsula",
+                "lost_radius": 14, "kill_budget_ticks": 6000, "loadout": "melee", "loot": [{"obj": "limpwurt_root", "qty": 20}],
                 "until": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "limpwurt_root", "qty": 20}}}
               },
               "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "limpwurt_root", "qty": 20}}},

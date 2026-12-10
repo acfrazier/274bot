@@ -22,7 +22,23 @@
     "acquire": {},
     "bank": "nearest",
     "coin_float": 0,
-    "loadouts": {},
+    "loadouts": {
+      "melee": {
+        "worn": {
+          "hat": "rune_full_helm",
+          "torso": "rune_chainbody",
+          "legs": "rune_platelegs",
+          "lefthand": "rune_kiteshield",
+          "righthand": "rune_scimitar"
+        },
+        "carry": [
+          {
+            "item": "lobster",
+            "qty": 14
+          }
+        ]
+      }
+    },
     "areas": {
       "village": {
         "boxes": [
@@ -1114,6 +1130,49 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "equip-warlord-kit",
+              "kind": "loadout",
+              "version": 1,
+              "advances": false,
+              "comment": "Khazard Warlord is level 112 with 170 Hitpoints, 80 Defence, 78 Strength (max hit 9): scripts/quests/quest_tree/configs/gnome_battlefield.npc:76-107. Equip melee armour, weapon, and food before fighting.",
+              "args": {
+                "loadout": "melee",
+                "at": "nearest",
+                "allow_lower_tier": true
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "loadout_ready",
+                      "version": 1,
+                      "args": {
+                        "loadout": "melee"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "orbs_of_protection"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "loadout_ready",
+                  "version": 1,
+                  "args": {
+                    "loadout": "melee"
+                  }
+                }
+              }
+            },
+            {
               "id": "fight-warlord",
               "kind": "combat",
               "version": 1,
@@ -1150,6 +1209,7 @@
                   "auto_retaliate": true
                 },
                 "kill_budget_ticks": 600,
+                "loadout": "melee",
                 "loot": [],
                 "until": {
                   "Fact": {

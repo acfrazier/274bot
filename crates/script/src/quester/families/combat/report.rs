@@ -1,6 +1,7 @@
 //! Engagement of the combat machine: starting or re-starting a fight, and settling the report
 //! that ends one.
 use super::super::super::compile::{StepContext, StepOutcome};
+use super::super::reach;
 use super::*;
 use crate::combat::{AbortReason, Target};
 use crate::native::WalkAttempt;
@@ -31,13 +32,59 @@ impl CombatRun {
         }
     }
 
+    /// For open-field fights (`Tactic::Open`), once the player is already inside
+    /// the stand/search area with a matching target visible, omit `stand` for
+    /// this fight attempt so post-kill re-engagements attack directly instead of
+    /// walking back to the single stand tile between kills. `self.request.stand`
+    /// remains intact for loot bounds, `on_target_gone`, and abort recovery.
+    fn request_for_attempt(&self, cx: &StepContext<'_, '_>) -> Arc<CombatRequest> {
+        let Some(stand) = self.request.stand else {
+            return Arc::clone(&self.request);
+        };
+        let Target::Npc { types, .. } = &self.request.target else {
+            return Arc::clone(&self.request);
+        };
+        if !matches!(self.request.tactic, crate::combat::Tactic::Open)
+            || !self.can_engage_in_place(cx, stand, types)
+        {
+            return Arc::clone(&self.request);
+        }
+        let mut request = (*self.request).clone();
+        request.stand = None;
+        Arc::new(request)
+    }
+
+    fn can_engage_in_place(
+        &self,
+        cx: &StepContext<'_, '_>,
+        stand: api::WorldTile,
+        types: &[i32],
+    ) -> bool {
+        let snapshot = cx.tick.cx.snapshot();
+        let Some(here) = snapshot.local_player().map(|row| row.value.player.network) else {
+            return false;
+        };
+        let radius = i32::from(self.request.engage_radius);
+        let bounds = self.request.search_bounds.as_deref();
+        if !reach::within(here, stand, radius) || !tile_in_bounds(bounds, here) {
+            return false;
+        }
+        let Some(npcs) = snapshot.npcs() else {
+            return false;
+        };
+        npcs.value
+            .iter()
+            .any(|npc| matching_in_area_npc(npc, types, stand, radius, bounds))
+    }
+
     pub(super) fn begin_combat(&mut self, cx: &mut StepContext<'_, '_>) -> Result<(), ActionError> {
         self.finish_target_index = None;
         self.finish_ticks_elapsed = 0;
         self.finish_last_tick = None;
+        let request = self.request_for_attempt(cx);
         let handle = cx.tick.actions.begin::<Combat>(
             (
-                Arc::clone(&self.request),
+                request,
                 Arc::clone(&self.tables),
                 cx.tick
                     .pvp_globals
@@ -198,4 +245,35 @@ impl CombatRun {
         );
         Poll::Ready(Err(ActionError::Failed(Arc::from(detail))))
     }
+}
+
+fn matching_in_area_npc(
+    npc: &api::snapshot::NpcView,
+    types: &[i32],
+    stand: api::WorldTile,
+    radius: i32,
+    bounds: Option<&[api::gather_methods::SceneRegionInput]>,
+) -> bool {
+    let Some(id) = npc.r#type.and_then(|id| i32::try_from(id).ok()) else {
+        return false;
+    };
+    types.contains(&id)
+        && reach::within(npc.network, stand, radius)
+        && tile_in_bounds(bounds, npc.network)
+}
+
+fn tile_in_bounds(
+    bounds: Option<&[api::gather_methods::SceneRegionInput]>,
+    tile: api::WorldTile,
+) -> bool {
+    let Some(boxes) = bounds else {
+        return true;
+    };
+    boxes.iter().any(|b| {
+        b.level == tile.level
+            && tile.x >= b.min_x
+            && tile.x <= b.max_x
+            && tile.z >= b.min_z
+            && tile.z <= b.max_z
+    })
 }

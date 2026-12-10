@@ -31,7 +31,16 @@
     "bank": "nearest",
     "coin_float": 234,
     "loadouts": {},
-    "areas": {},
+    "areas": {
+      "meeting_room_and_above": {
+        "boxes": [
+          [3020, 3511, 3030, 3518, 0],
+          [3022, 3510, 3030, 3518, 1],
+          [3027, 3505, 3031, 3509, 1]
+        ],
+        "source": "C:maps/m47_54.jm2:5140,6680,6689; C:scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:56-88 (inside bkfortressdoor2 at 3020,3515,0 and the upper secret wall/cauldron hole at level 1)"
+      }
+    },
     "tools": ["obj:bronze_med_helm", "obj:iron_chainbody", "obj:cabbage"],
     "owns_inventory": true
   },
@@ -146,8 +155,9 @@
           {
             "id": "open-meeting-door", "kind": "interact", "version": 1, "advances": false,
             "args": { "target": { "loc": "bkfortressdoor2" }, "op": "Open", "anchor": { "tile": [3020, 3515, 0], "source": "C:maps/m47_54.jm2:5140; C:pack/loc.pack:2339" }, "radius": 2, "dialogue": { "prefer": ["I don't care. I'm going in anyway."], "strict": true } },
-            "comment": "C:scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:56-80: choose to enter despite the warning. The door also alerts nearby knights.",
-            "skip_if": { "Any": [] }, "settle": { "All": [] }
+            "comment": "C:scripts/quests/quest_blackknight/scripts/quest_blackknight.rs2:56-80: choose to enter despite the warning. The door immediately calls ~black_knights_aggro on entry; settling on meeting_room_and_above prevents combat-interrupted retries from clicking Open from inside ($is_inside=true, lines 64-66) and walking back out.",
+            "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "meeting_room_and_above" } } },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "meeting_room_and_above" } } }
           },
           {
             "id": "push-upper-wall", "kind": "interact", "version": 1, "advances": false,

@@ -38,7 +38,20 @@
     "acquire": {},
     "bank": { "tile": [2616, 3332, 0], "source": "A defs/junglepotion.ts:18" },
     "coin_float": 0,
-    "loadouts": {},
+    "loadouts": {
+      "jungle": {
+        "worn": {
+          "hat": "rune_full_helm",
+          "torso": "rune_chainbody",
+          "legs": "rune_platelegs",
+          "lefthand": "rune_kiteshield"
+        },
+        "carry": [
+          { "item": "coins", "qty": 600 },
+          { "item": "lobster", "qty": 10 }
+        ]
+      }
+    },
     "areas": {
       "caves": {
         "boxes": [[2820, 9472, 2865, 9540, 0]],
@@ -55,7 +68,10 @@
       "obj:unidentified_volencia_moss",
       "obj:volencia_moss",
       "obj:unidentified_rogues_purse",
-      "obj:rogues_purse"
+      "obj:rogues_purse",
+      "obj:3doseantipoison",
+      "obj:2doseantipoison",
+      "obj:1doseantipoison"
     ],
     "owns_inventory": true
   },
@@ -96,6 +112,27 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "equip-jungle-kit",
+              "kind": "loadout",
+              "version": 1,
+              "advances": false,
+              "comment": "Equip armour, food, and coin float (30 gp boat fare + 432 gp Jiminua Antipoison(3)) before sailing to Karamja, where no bank is reachable without a return fare.",
+              "args": {
+                "loadout": "jungle",
+                "at": "nearest",
+                "allow_lower_tier": true
+              },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "jungle" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "lobster" } } }
+                ]
+              },
+              "settle": {
+                "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "jungle" } }
+              }
+            },
+            {
               "id": "start",
               "kind": "talk",
               "version": 1,
@@ -124,6 +161,42 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "buy-antipoison-from-jiminua",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "comment": "Tribesmen poison for 11/pulse (330 total damage, all.npc:4598-4634) even through Protect from Melee (npc_combat_melee.rs2:27-30). Buy Antipoison(3) from Jiminua's Jungle Store (karamja.inv:29-50, karamja.npc:168-202, 288*1.5=432 gp) before crossing into the jungle.",
+              "args": {
+                "shop": {
+                  "npc": "jiminua",
+                  "anchor": {
+                    "tile": [2767, 3122, 0],
+                    "source": "289 maps/m43_48.jm2:7119; pack/npc.pack:560=jiminua; scripts/areas/area_karamja/configs/karamja.npc:168-202; karamja.inv:29-50"
+                  }
+                },
+                "obj": "3doseantipoison",
+                "qty": 1,
+                "est_gp": 432
+              },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3dose2antipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2dose2antipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1dose2antipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4dose2antipoison" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "unidentified_snake_weed" } } },
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "snake_weed" } } }
+                ]
+              },
+              "settle": {
+                "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } }
+              }
+            },
+            {
               "id": "walk-to-snake-weed",
               "kind": "walk",
               "version": 1,
@@ -132,6 +205,7 @@
                 "tile": [2761, 3015, 0],
                 "source": "A defs/junglepotion.ts:40-41",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "hobgoblin_unarmed@2787,3013,0",
                   "hobgoblin_unarmed@2791,3013,0",
@@ -193,6 +267,7 @@
                 "tile": [2809, 3086, 0],
                 "source": "A defs/junglepotion.ts:16",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "hobgoblin_unarmed@2787,3013,0",
                   "hobgoblin_unarmed@2791,3013,0",
@@ -245,6 +320,7 @@
                 "tile": [2761, 3015, 0],
                 "source": "A defs/junglepotion.ts:40-41",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "hobgoblin_unarmed@2787,3013,0",
                   "hobgoblin_unarmed@2791,3013,0",
@@ -306,6 +382,7 @@
                 "tile": [2809, 3086, 0],
                 "source": "A defs/junglepotion.ts:16",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "hobgoblin_unarmed@2787,3013,0",
                   "hobgoblin_unarmed@2791,3013,0",
@@ -757,6 +834,7 @@
                 "tile": [2850, 9477, 0],
                 "source": "A defs/junglepotion.ts:61-63",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "jogre@2826,9518,0",
                   "jogre@2834,9499,0",
@@ -809,6 +887,7 @@
                 "tile": [2830, 9521, 0],
                 "source": "A defs/junglepotion.ts:68",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "jogre@2826,9518,0",
                   "jogre@2834,9499,0",
@@ -909,6 +988,7 @@
                 "tile": [2850, 9477, 0],
                 "source": "A defs/junglepotion.ts:61-63",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "jogre@2826,9518,0",
                   "jogre@2834,9499,0",
@@ -961,6 +1041,7 @@
                 "tile": [2830, 9521, 0],
                 "source": "A defs/junglepotion.ts:68",
                 "radius": 1,
+                "guard": "protect",
                 "cross": [
                   "jogre@2826,9518,0",
                   "jogre@2834,9499,0",

@@ -29,11 +29,11 @@
       "acquire:bucket_water": [
         {
           "id": "take-bucket-empty", "kind": "interact", "version": 1, "advances": false,
-          "comment": "Exactly four empties feed the fill below. Never take while holding water and empties together: the fill below tops up to four water from the held empties, and extra takes push the bucket total past four and break the pour counter (each pour mints one empty, scripts/quests/quest_elena/scripts/mud_patch.rs2:38-46). A fresh run holds neither, so it still takes to four.",
+          "comment": "Exactly four empties feed the fill below. Ground bucket_empty respawnrate is 100 ticks (60s, ObjType.ts:182; ObjOps.ts:113,157), so settle_ms=90000 (renewed per bucket taken) prevents premature timeout and stray-deposit loops. Never take while holding water and empties together: the fill below tops up to four water from the held empties, and extra takes push the bucket total past four and break the pour counter (each pour mints one empty, scripts/quests/quest_elena/scripts/mud_patch.rs2:38-46). A fresh run holds neither, so it still takes to four.",
           "args": {
             "target": { "ground": "bucket_empty" }, "op": "Take",
             "anchor": { "tile": [2616, 3255, 0], "source": "289 maps/m40_50.jm2:7062; pack/obj.pack:bucket_empty" },
-            "radius": 4, "wait_if_missing": true,
+            "radius": 4, "wait_if_missing": true, "settle_ms": 90000,
             "until": { "obj": "bucket_empty", "qty": 4 }
           },
           "skip_if": { "Any": [

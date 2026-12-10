@@ -254,7 +254,11 @@ impl TalkRun {
             let near = here.is_some_and(|here| reach::within(here, tile, i32::from(self.leash)));
             let locally_reachable = !near
                 && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
-                    if dialogue::locally_reachable(&cx.tick.cx, *id));
+                if dialogue::locally_reachable(
+                    &cx.tick.cx,
+                    *id,
+                    Some((tile, i32::from(self.leash))),
+                ));
             if !near && !locally_reachable && !self.open_page {
                 let mut request = reach::walk_request(tile, self.leash, None, cx.required_after);
                 request.arrival = nav_planner::contract::ArrivalKind::Area;
@@ -353,6 +357,10 @@ impl TalkRun {
             target: Target::Attacker {
                 npcs: true,
                 players: false,
+            },
+            allow: crate::combat::Allowances {
+                equipment: false,
+                ..crate::combat::Allowances::default()
             },
             budget_ticks: CLEAR_ATTACKER_BUDGET_TICKS,
             ..CombatRequest::default()

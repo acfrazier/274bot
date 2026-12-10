@@ -15,17 +15,28 @@ impl Dialogue {
         }
     }
 
-    /// The NPC script's first game message after the click proves `opnpc1` ran and anchors the
-    /// page wait, which follows by the content's own `p_delay`.
+    /// Each server game message after the click proves the handler is still running
+    /// pre-dialogue `mes(); p_delay(...)` steps (e.g. `railings.rs2:65-70`) and
+    /// re-anchors the first-page wait, bounded by `gap_rearms_left`.
     pub(super) fn observe_talk_message(&mut self, cx: &ActionContext<'_>, tick: u64) {
-        if self.talk_message_tick.is_some() {
+        let Some(since) = self.talk_chat_mark else {
+            return;
+        };
+        if !reach::saw_game_message(cx, since, "") {
             return;
         }
-        if self
-            .talk_chat_mark
-            .is_some_and(|since| reach::saw_game_message(cx, since, ""))
-        {
-            self.talk_message_tick = Some(tick);
+        self.talk_chat_mark = Some(reach::last_chat_seq(cx));
+        if self.talk_message_tick.is_some() {
+            if self.gap_rearms_left == 0 {
+                return;
+            }
+            self.gap_rearms_left -= 1;
+        }
+        self.talk_message_tick = Some(tick);
+        if self.talk_request_id.is_none() {
+            self.content_deadline_tick = self
+                .content_deadline_tick
+                .max(tick.saturating_add(DIALOGUE_OPEN_TICKS));
         }
     }
 
@@ -102,7 +113,12 @@ impl Dialogue {
         let DialogueTarget::Npc { name, .. } = &self.args.target else {
             self.surface = Surface::Unselected;
             self.phase = Phase::Open;
-            self.content_deadline_tick = cx.evidence().tick.saturating_add(DIALOGUE_OPEN_TICKS);
+            self.talk_chat_mark = Some(reach::last_chat_seq(cx));
+            self.talk_message_tick = None;
+            self.content_deadline_tick = cx
+                .evidence()
+                .tick
+                .saturating_add(DIALOGUE_OPEN_TICKS.max(self.gap_ticks()));
             return Ok(());
         };
         let name = name.to_string();
