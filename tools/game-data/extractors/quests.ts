@@ -12,7 +12,7 @@ import {
     type IncrementBoundResolver,
     type PostCompletionWriterFinder,
 } from './prereq-preservation.ts';
-import { proveJournalStageKey, type JournalStageKeyProof } from './prereq-journal-proof.ts';
+import { proveJournalStageKey, switchIntAsIf, type JournalStageKeyProof } from './prereq-journal-proof.ts';
 const QUEST_IDENTITY_SEEDS = [
     { id: 'cook', component: 'cook' },
     { id: 'runemysteries', component: 'runemysteries' },
@@ -1019,13 +1019,15 @@ function guideStageKeyProofs(
     const blocks = parseRs2Blocks(row.journal_script, text)
         .filter((block) => block.kind === 'if_button' && block.name === `questlist:${row.component}`);
     if (blocks.length !== 1) return [];
+    const body = switchIntAsIf(blocks[0].body);
+    if (body === null) return [];
     let nodes: Node[];
     try {
-        nodes = parseBody(blocks[0].body);
+        nodes = parseBody(body);
     } catch {
         return [];
     }
-    const lines = new Set(blocks[0].body.map((line) => line.line));
+    const lines = new Set(body.map((line) => line.line));
     return (document.roles ?? []).flatMap((role) => (role.progress?.rules ?? []).flatMap((rule) => {
         const proof = proveJournalStageKey(
             nodes, row.varp, constants, values, lines, row.id, rule.stage, rule.all ?? [], rule.any ?? [],

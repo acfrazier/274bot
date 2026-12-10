@@ -95,7 +95,10 @@ impl PrereqRun {
                 StepOutcome::Pending
             }
             Poll::Ready(Ok(Ok(()))) => StepOutcome::Ready(match result {
-                CloseResult::Done => Ok(Done { crossed: false }),
+                CloseResult::Done => Ok(Done {
+                    crossed: false,
+                    witnessed: None,
+                }),
                 CloseResult::Refusal(refusal) => Err(refusal),
             }),
             Poll::Ready(Ok(Err(why))) => StepOutcome::Ready(Err(failed(self.step(row), why))),

@@ -65,14 +65,21 @@
       "throne": {
         "boxes": [
           [
-            2496,
-            3854,
-            2505,
+            2498,
+            3857,
+            2510,
             3865,
+            1
+          ],
+          [
+            2498,
+            3855,
+            2504,
+            3856,
             1
           ]
         ],
-        "source": "content/maps/m39_60.jm2:7804,7810,8765-8769"
+        "source": "content/maps/m39_60.jm2:7804,7810,8765-8769; the throne room walled in by its two Throne Room Doors (2506,3857,1) and (2506,3863,1), without the guard corridor x 2505-2507, z 3852-3856"
       }
     },
     "tools": [
@@ -274,6 +281,46 @@
               },
               "settle": {
                 "All": []
+              },
+              "advances": false
+            },
+            {
+              "id": "open-throne-door",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "misc_ulby_throneroomdoor"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2506,
+                    3857,
+                    1
+                  ],
+                  "source": "content/maps/m39_60.jm2:7804; content/scripts/_unpack/289/all.loc:8-19"
+                },
+                "radius": 3
+              },
+              "comment": "The guard's audience only sets %misc_grantedaudience (misc_door_guard.rs2:26-32); the player stays in the corridor. The Throne Room Door then opens and moves the player through (misc_door_guard.rs2:1-5; open_and_close_doors.rs2:9-38), but the nav pack carries the door with its %misc_quest > 0 arm alone (varp 359 >= 1), which is 0 before this offer, so no route enters the room; open it here.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "throne"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "throne"
+                  }
+                }
               },
               "advances": false
             },

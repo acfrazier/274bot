@@ -1,5 +1,7 @@
 //! One logical walk, with bounded prerequisite resolution between native walks.
-use super::run::{FreshJournal, JournalRefresh, PrereqBudget, PrereqRun, RepairWalk, RunEntry};
+use super::run::{
+    Done, FreshJournal, JournalRefresh, PrereqBudget, PrereqRun, RepairWalk, RunEntry,
+};
 use crate::local_state::SlotState;
 use crate::native::walk::Walk;
 use crate::native::{
@@ -114,7 +116,9 @@ enum Phase {
     Walking(ActionHandle<Walk>),
     Entry(HandoverEntry),
     Resolving(Box<PrereqRun>),
-    Reissue,
+    /// Walk again after a resolved prerequisite, at the floor of the journal
+    /// read that witnessed the gate when there was one.
+    Reissue(Option<api::quest_progress::EvidenceStamp>),
     /// Walk to the original goal again after a server relocation; see
     /// [`PrereqWalk::replan`].
     Replan,
@@ -344,9 +348,13 @@ impl PrereqWalk {
                     let fresh = std::task::ready!(refresh.poll(actions, cx));
                     std::task::ready!(self.resume_refresh(actions, cx, fresh))?
                 }
-                Phase::Reissue | Phase::Replan => {
-                    let counted = matches!(self.phase, Phase::Reissue);
-                    std::task::ready!(self.reissue(actions, cx, counted))?;
+                Phase::Reissue(floor) => {
+                    let floor = *floor;
+                    std::task::ready!(self.reissue(actions, cx, floor, true))?;
+                    Some(Poll::Pending)
+                }
+                Phase::Replan => {
+                    std::task::ready!(self.reissue(actions, cx, None, false))?;
                     Some(Poll::Pending)
                 }
                 Phase::Cancelled => {
@@ -465,14 +473,21 @@ impl PrereqWalk {
         Some(Poll::Ready(Ok(receipt)))
     }
 
-    /// Starts the next native walk after a re-issue or a replan.
+    /// Starts the next native walk after a re-issue or a replan. A reissue after
+    /// a journal witness takes the read's stamp as its floor, as a journal
+    /// refresh does ([`Self::resume_refresh`]), so the route tests the fact the
+    /// read recorded rather than only the range preserved after it.
     fn reissue(
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        witnessed: Option<api::quest_progress::EvidenceStamp>,
         counted: bool,
     ) -> Poll<Result<(), ActionError>> {
-        let request = self.request(cx);
+        let mut request = self.request(cx);
+        if let Some(floor) = witnessed {
+            request.required_after = floor;
+        }
         let handle = std::task::ready!(begin_walk(actions, cx, request))?;
         if counted {
             self.budget.re_issues += 1;
@@ -482,14 +497,14 @@ impl PrereqWalk {
     }
 
     /// A settled prerequisite run re-issues the walk, or refuses it.
-    fn after_resolve<T>(
+    fn after_resolve(
         &mut self,
-        outcome: Result<T, PrereqRefusal>,
+        outcome: Result<Done, PrereqRefusal>,
         cx: &ActionContext<'_>,
     ) -> Turn {
         match outcome {
-            Ok(_) => {
-                self.phase = Phase::Reissue;
+            Ok(done) => {
+                self.phase = Phase::Reissue(done.witnessed);
                 None
             }
             Err(refusal) => {

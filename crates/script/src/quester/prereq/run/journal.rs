@@ -145,7 +145,10 @@ impl PrereqRun {
             return Err(PrereqRefusal::StepUnwitnessed { step });
         };
         if window.values.test(&rule.proves) == Truth::True {
-            Ok(Done { crossed: false })
+            Ok(Done {
+                crossed: false,
+                witnessed: Some(read.acquired),
+            })
         } else {
             Err(PrereqRefusal::PreconditionMissing {
                 step,

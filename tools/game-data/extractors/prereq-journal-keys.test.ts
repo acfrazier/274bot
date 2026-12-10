@@ -6,7 +6,7 @@ import { captureProgressWriterDomains, extractQuestIdentityFacts, questIdentityA
 import { integer } from './common.ts';
 import { parseRs2Blocks, stripComments } from './gathering-content.ts';
 import { parseBody } from './gathering-rs2.ts';
-import { proveJournalStageKey, type JournalStageKeyProof } from './prereq-journal-proof.ts';
+import { proveJournalStageKey, switchIntAsIf, type JournalStageKeyProof } from './prereq-journal-proof.ts';
 
 type GuideRule = { stage: string; all?: string[]; any?: string[] };
 type Guide = { id: string; roles?: { progress?: { rules?: GuideRule[] } }[] };
@@ -55,10 +55,11 @@ function journalProgram(content: string, row: JournalRow) {
     );
     if (blocks.length !== 1) return null;
     try {
-        const block = blocks[0];
+        const block = switchIntAsIf(blocks[0].body);
+        if (block === null) return null;
         return {
-            nodes: parseBody(block.body),
-            citedLines: new Set(block.body.map((line) => line.line)),
+            nodes: parseBody(block),
+            citedLines: new Set(block.map((line) => line.line)),
         };
     } catch {
         return null;
@@ -154,4 +155,11 @@ assert.deepEqual(
         minimum: 12,
     },
     'Biohazard stage 12 is emitted from its exact journal rule needles and proven minimum',
+);
+
+const mcannonStage2 = rowsById.get('mcannon')?.journal_stage_keys.find((proof) => proof.stage === 'mcannon:2');
+assert.equal(
+    mcannonStage2?.minimum,
+    2,
+    'Dwarf Cannon stage 2 is proven from its switch_int journal page (mcannon_journal.rs2:4,27-35), which gates the guard tower ladder',
 );

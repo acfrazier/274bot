@@ -136,9 +136,80 @@ function execute(
 }
 
 function isPureSideCondition(condition: string) {
-    // obj_gettotal and inv_total(inv, item) read inventory state; every other opaque call stays unsupported.
+    // obj_gettotal and inv_total(inv, item) read inventory state, and getbit_range compares bits of another varp
+    // (the caller already refused a condition that names the signal itself); every other opaque call stays unsupported.
     return /^~obj_gettotal\(\s*[A-Za-z0-9_]+\s*\)\s*>\s*0$/.test(condition)
-        || /^inv_total\(\s*inv\s*,\s*[A-Za-z0-9_]+\s*\)\s*>\s*0$/.test(condition);
+        || /^inv_total\(\s*inv\s*,\s*[A-Za-z0-9_]+\s*\)\s*>\s*0$/.test(condition)
+        || /^getbit_range\(\s*%[A-Za-z0-9_]+\s*,\s*[0-9]+\s*,\s*[0-9]+\s*\)\s*(?:=|!)\s*[0-9]+$/.test(condition);
+}
+
+type BodyLine = { line: number; text: string };
+type SwitchFrame = { selector: string; depth: number; cases: number; defaulted: boolean };
+
+/** Brace depth change of one line, outside string literals. */
+function braceDelta(text: string) {
+    let delta = 0;
+    let inString = false;
+    for (const ch of text) {
+        if (ch === '"') inString = !inString;
+        else if (!inString && ch === '{') delta += 1;
+        else if (!inString && ch === '}') delta -= 1;
+    }
+    return delta;
+}
+
+/** The if-chain line that replaces one `case` label line, or null for a shape the rewrite does not cover. */
+function caseLine(frame: SwitchFrame, labels: string): string | null {
+    if (frame.defaulted) return null;
+    const close = frame.cases === 0 ? '' : '} else ';
+    frame.cases += 1;
+    if (labels === 'default') {
+        if (frame.cases === 1) return null;
+        frame.defaulted = true;
+        return `${close}{`;
+    }
+    const values = labels.split(',').map((label) => label.trim());
+    if (values.some((value) => !/^(?:\^[A-Za-z0-9_]+|-?[0-9]+)$/.test(value))) return null;
+    return `${close}if (${values.map((value) => `${frame.selector} = ${value}`).join(' | ')}) {`;
+}
+
+/**
+ * Rewrite every `switch_int(%varp) {` block of a journal body into the equivalent `if`/`else if` chain, line for
+ * line, so the prover reads a switch page like an if page: RuneScript runs the first matching `case` and has no
+ * fall-through, and a value no case names runs nothing. Only the shape journals use is accepted: the switch opener,
+ * each `case <labels> :` and the closing brace stand alone on their lines. Any other shape returns null.
+ */
+export function switchIntAsIf(body: readonly BodyLine[]): BodyLine[] | null {
+    const out: BodyLine[] = [];
+    const frames: SwitchFrame[] = [];
+    let depth = 0;
+    for (const { line, text } of body) {
+        const trimmed = text.trim();
+        const frame = frames.at(-1);
+        const opener = /^switch_int\s*\(\s*(%[A-Za-z0-9_]+)\s*\)\s*\{$/.exec(trimmed);
+        const label = /^case\s+([^:]+?)\s*:$/.exec(trimmed);
+        if (opener) {
+            frames.push({ selector: opener[1], depth, cases: 0, defaulted: false });
+            depth += 1;
+            out.push({ line, text: '' });
+        } else if (frame && depth === frame.depth + 1 && label) {
+            const rewritten = caseLine(frame, label[1]);
+            if (rewritten === null) return null;
+            out.push({ line, text: rewritten });
+        } else if (frame && depth === frame.depth + 1 && trimmed === '}') {
+            frames.pop();
+            depth -= 1;
+            out.push({ line, text: frame.cases === 0 ? '' : '}' });
+        } else {
+            if (/\bswitch_[a-z]+\s*\(|^case\b/.test(trimmed) || (frame && depth === frame.depth + 1 && frame.cases === 0 && trimmed !== '')) {
+                return null;
+            }
+            depth += braceDelta(text);
+            if (frame && depth <= frame.depth) return null;
+            out.push({ line, text });
+        }
+    }
+    return frames.length === 0 ? out : null;
 }
 
 function journalConditionCases(

@@ -54,7 +54,9 @@ impl StateComposition {
     /// `scope`, at `state_root`. With a process service `injected` it runs
     /// over that one writer and nothing else is opened; otherwise a
     /// provisional service opens its own connection on its first bank hint
-    /// job.
+    /// job. It opens the slot-facing domains a script reads through its
+    /// capability, `Knowledge` included (the Underground Pass grid route):
+    /// a domain left closed answers every read `NotReady` for the whole run.
     pub(crate) fn for_play(
         state_root: &Path,
         namespace: &str,
@@ -70,6 +72,7 @@ impl StateComposition {
                     LocalStateDomain::LoadoutsReferences,
                     LocalStateDomain::BankHints,
                     LocalStateDomain::ScriptRuntimeSettings,
+                    LocalStateDomain::Knowledge,
                 ],
                 Arc::new(RequestIdMinter::new()),
             )

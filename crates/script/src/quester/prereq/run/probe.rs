@@ -394,7 +394,10 @@ impl PrereqRun {
     ) -> StepOutcome {
         self.record_crossing(state, row, proves, cx);
         wait_log(PrereqWaitName::W2, current, cx.evidence().tick, "pass");
-        StepOutcome::Ready(Ok(Done { crossed: true }))
+        StepOutcome::Ready(Ok(Done {
+            crossed: true,
+            witnessed: None,
+        }))
     }
 
     /// The probe reached another authored crossing's pass: record it and refuse this direction.
