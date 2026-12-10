@@ -44,6 +44,7 @@ pub(super) fn kiss_step(
 ) -> Result<i32, String> {
     let config = require_kiss_config(root)?;
     let binary = ensure_kiss(&options.cache_dir, log)?;
+    clear_kiss_cache(root)?;
     let mut failed = Vec::new();
     let layout = layout_violations(root)?;
     for violation in &layout {
@@ -75,6 +76,14 @@ pub(super) fn kiss_step(
     }
     writeln!(log, "{} failed: {}", step.name, failed.join(", ")).map_err(io_error)?;
     Ok(1)
+}
+
+fn clear_kiss_cache(root: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(root.join(".kiss")) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(io_error(err)),
+    }
 }
 
 fn run_kiss_check(
