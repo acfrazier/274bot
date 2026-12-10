@@ -66,20 +66,27 @@
         "boxes": [
           [
             2498,
-            3857,
-            2510,
+            3855,
+            2504,
             3865,
             1
           ],
           [
-            2498,
-            3855,
-            2504,
-            3856,
+            2505,
+            3857,
+            2509,
+            3863,
+            1
+          ],
+          [
+            2510,
+            3859,
+            2510,
+            3861,
             1
           ]
         ],
-        "source": "content/maps/m39_60.jm2:7804,7810,8765-8769; the throne room walled in by its two Throne Room Doors (2506,3857,1) and (2506,3863,1), without the guard corridor x 2505-2507, z 3852-3856"
+        "source": "content/maps/m39_60.jm2:7804,7810,8765-8770; exact 102-tile BFS partition of the throne room walled in by its two Throne Room Doors (2506,3857,1) and (2506,3863,1), excluding both guard corridors and outer east battlements"
       }
     },
     "tools": [
