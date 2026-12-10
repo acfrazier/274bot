@@ -1,10 +1,14 @@
 use super::super::*;
-use super::{chebyshev, copy_text, item_def_view, local_world_tile, track, write_row};
+use super::{chebyshev, copy_text, item_def_view, local_world_tile, track};
 use client::config::LocType;
 use client::dash3d::MapFlag;
+pub(in crate::snapshot) use loc_rows::LocRows;
+use placement::projected_placement;
 pub(in crate::snapshot) use projection::ProjectionDefCache;
 use projection::{projection_loc_view, ProjectionLocSource};
 
+mod loc_rows;
+mod placement;
 mod projection;
 
 impl GameSnapshot {
@@ -46,7 +50,7 @@ impl GameSnapshot {
                     level,
                     width: cmap.size_x,
                     height: cmap.size_z,
-                    collision_flags: cmap.flags.iter().flatten().copied().collect(),
+                    collision_flags: CollisionFlags::Shared(cmap.clone()),
                 };
             }
             None => {
@@ -144,14 +148,14 @@ impl GameSnapshot {
         moved
     }
 
-    /// Loc-family rebuild: sweep the sim world's four layers at
+    /// Loc-family rebuild: sweep the scene's four loc layers at
     /// `minusedlevel` (locs sit on scene tiles, so the world tile is
     /// `base + scene` with no pixel conversion). Gated on the scene gen,
-    /// the summed tile loc-layer generations, and World's static-scenery
-    /// mutation generation — typecodes can change after the observer
-    /// already consumed that gen (map restamp, a door multiloc, or a
-    /// queued LOC_DEL/add applied without another packet), so a gen-only
-    /// gate leaves nav reading the previous build's door or flax.
+    /// the client's loc-change generation and its region build generation
+    /// — typecodes can change after the observer already consumed that gen
+    /// (map restamp, a door multiloc, or a queued LOC_DEL/add applied
+    /// without another packet), so a gen-only gate leaves nav reading the
+    /// previous build's door or flax.
     pub(in crate::snapshot) fn rebuild_loc(&mut self, client: &Client) -> bool {
         let moved = track(client.gens.scene, &mut self.loc_gen);
         let morph_changed = client.revision() == client::io::ClientRevision::R377
@@ -176,45 +180,9 @@ impl GameSnapshot {
         if standalone && client.ingame && client.scene_state == 2 {
             self.publish_scene_from_client(client);
         }
-        let base = (client.map_build_base_x, client.map_build_base_z);
-        let level = client.minusedlevel;
-        let local_tile = local_world_tile(client);
-        self.push_layer_locs(client, base, level, local_tile);
+        self.publish_loc_rows(client);
         self.rebuild_projection_locs(client);
         dirty
-    }
-
-    /// Rewrite the loc rows of `level` in sweep order, reusing each kept
-    /// row's name, description and op buffers.
-    fn push_layer_locs(
-        &mut self,
-        client: &Client,
-        base: (i32, i32),
-        level: i32,
-        local_tile: Option<(i32, i32)>,
-    ) {
-        let mut rows = 0;
-        for sx in 0..104 {
-            for sz in 0..104 {
-                for (word, layer) in square_loc_words(client, level, sx, sz)
-                    .into_iter()
-                    .flatten()
-                {
-                    let request = LocViewRequest {
-                        word,
-                        layer,
-                        base,
-                        level,
-                        square: SceneSquare { sx, sz },
-                        local_tile,
-                        client,
-                    };
-                    write_row(&mut self.loc, rows, |row| loc_view(request, row));
-                    rows += 1;
-                }
-            }
-        }
-        self.loc.truncate(rows);
     }
 
     /// Rebuild the projection loc rows. Names and model extents come from
@@ -237,109 +205,24 @@ impl GameSnapshot {
         ));
         let mut locs = Vec::with_capacity(self.projection_scene.locs.len());
         let cache = &client.cache;
-        for plane in 0..4 {
-            let level = plane;
-            for sx in 0..104 {
-                for sz in 0..104 {
-                    if let Some(wall) = client.world.get_wall(level, sx, sz) {
-                        locs.push(projection_loc_view(
-                            defs,
-                            ProjectionLocSource {
-                                cache,
-                                word: LocWord {
-                                    typecode: wall.typecode,
-                                    info: wall.typecode2 & 0xff,
-                                },
-                                layer: LocLayer::Wall,
-                                level,
-                                pos: ScenePos {
-                                    scene_x: wall.x,
-                                    scene_z: wall.z,
-                                },
-                                extent: LocExtent {
-                                    tiles: (sx, sx, sz, sz),
-                                    wall_angle: Some(wall.angle1),
-                                    heights: [wall.h_sw, wall.h_se, wall.h_ne, wall.h_nw],
-                                },
-                            },
-                        ));
-                    }
-                    if let Some(sprite) = client.world.get_scene(level, sx, sz) {
-                        locs.push(projection_loc_view(
-                            defs,
-                            ProjectionLocSource {
-                                cache,
-                                word: LocWord {
-                                    typecode: sprite.typecode,
-                                    info: sprite.typecode2 & 0xff,
-                                },
-                                layer: LocLayer::Ground,
-                                level,
-                                pos: ScenePos {
-                                    scene_x: sprite.x,
-                                    scene_z: sprite.z,
-                                },
-                                extent: LocExtent {
-                                    tiles: (
-                                        sprite.min_tile_x,
-                                        sprite.max_tile_x,
-                                        sprite.min_tile_z,
-                                        sprite.max_tile_z,
-                                    ),
-                                    wall_angle: None,
-                                    heights: [sprite.h_sw, sprite.h_se, sprite.h_ne, sprite.h_nw],
-                                },
-                            },
-                        ));
-                    }
-                    if let Some(gd) = client.world.get_gd(level, sx, sz) {
-                        locs.push(projection_loc_view(
-                            defs,
-                            ProjectionLocSource {
-                                cache,
-                                word: LocWord {
-                                    typecode: gd.typecode,
-                                    info: gd.typecode2 & 0xff,
-                                },
-                                layer: LocLayer::GroundDecoration,
-                                level,
-                                pos: ScenePos {
-                                    scene_x: gd.x,
-                                    scene_z: gd.z,
-                                },
-                                extent: LocExtent {
-                                    tiles: (sx, sx, sz, sz),
-                                    wall_angle: None,
-                                    heights: [gd.h_sw, gd.h_se, gd.h_ne, gd.h_nw],
-                                },
-                            },
-                        ));
-                    }
-                    if let Some(decor) = client.world.get_decor(level, sx, sz) {
-                        locs.push(projection_loc_view(
-                            defs,
-                            ProjectionLocSource {
-                                cache,
-                                word: LocWord {
-                                    typecode: decor.typecode,
-                                    info: decor.typecode2 & 0xff,
-                                },
-                                layer: LocLayer::WallDecoration,
-                                level,
-                                pos: ScenePos {
-                                    scene_x: decor.x,
-                                    scene_z: decor.z,
-                                },
-                                extent: LocExtent {
-                                    tiles: (sx, sx, sz, sz),
-                                    wall_angle: None,
-                                    heights: [decor.h_sw, decor.h_se, decor.h_ne, decor.h_nw],
-                                },
-                            },
-                        ));
-                    }
-                }
-            }
+        for level in 0..4 {
+            client.for_each_loc_on_level(level, |sx, sz, layer, word| {
+                let (pos, extent) = projected_placement(client, level, (sx, sz), layer, word);
+                locs.push(projection_loc_view(
+                    defs,
+                    ProjectionLocSource {
+                        cache,
+                        word: LocWord {
+                            typecode: word.typecode,
+                            info: i32::from(word.info),
+                        },
+                        layer: api_layer(layer),
+                        level,
+                        pos,
+                        extent,
+                    },
+                ));
+            });
         }
         if *self.projection_scene.locs != *locs {
             self.projection_scene.locs = locs.into();
@@ -360,9 +243,9 @@ impl GameSnapshot {
         let level = client.minusedlevel;
         let local_tile = local_world_tile(client);
         self.ground_item.clear();
-        for x in 0..104 {
-            for z in 0..104 {
-                let Some(list) = &client.ground_obj[level as usize][x as usize][z as usize] else {
+        for (x, z) in client.ground_obj.tiles_on_level(level) {
+            {
+                let Some(list) = client.ground_obj.get(level, x, z) else {
                     continue;
                 };
                 let tile = WorldTile {
@@ -579,35 +462,14 @@ fn has_text(text: &&str) -> bool {
     !text.is_empty()
 }
 
-/// The four loc layers on one scene square, in sweep order.
-fn square_loc_words(
-    client: &Client,
-    level: i32,
-    sx: i32,
-    sz: i32,
-) -> [Option<(LocWord, LocLayer)>; 4] {
-    let world = &client.world;
-    let word = |typecode: i32, typecode2: i32| LocWord {
-        typecode,
-        info: typecode2 & 0xff,
-    };
-    [
-        world
-            .get_wall(level, sx, sz)
-            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::Wall)),
-        world
-            .get_scene(level, sx, sz)
-            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::Ground)),
-        world.get_gd(level, sx, sz).map(|loc| {
-            (
-                word(loc.typecode, loc.typecode2),
-                LocLayer::GroundDecoration,
-            )
-        }),
-        world
-            .get_decor(level, sx, sz)
-            .map(|loc| (word(loc.typecode, loc.typecode2), LocLayer::WallDecoration)),
-    ]
+/// The snapshot layer of a client `LocLayer` constant.
+fn api_layer(layer: i32) -> LocLayer {
+    match layer {
+        client::dash3d::LocLayer::WALL => LocLayer::Wall,
+        client::dash3d::LocLayer::WALL_DECOR => LocLayer::WallDecoration,
+        client::dash3d::LocLayer::GROUND => LocLayer::Ground,
+        _ => LocLayer::GroundDecoration,
+    }
 }
 
 /// The collision/animation fields one loc's definition contributes; an
@@ -651,40 +513,22 @@ fn loc_placement(loc: Option<&LocType>) -> LocPlacement {
     }
 }
 
-/// Cheap dirty bit for loc rebuilds: aggregate every scene tile's loc-layer
-/// generations (including door multilocs). Integer reads only — no loc
-/// string clones. Scene sprites have a separate static-loc generation.
+/// Cheap dirty bits for loc rebuilds: the client's loc-change generation
+/// (every applied LOC_ADD_CHANGE/LOC_DEL, folded with the current level)
+/// and its region build generation (every map build and logout). Two
+/// integer reads; no tile walk.
 pub(in crate::snapshot) fn loc_dirty_bits(client: &Client) -> (u64, u64) {
     (
-        loc_model_stamp(client),
-        client.world.static_loc_generation(),
+        client
+            .loc_generation()
+            .wrapping_add((client.minusedlevel as u64) << 56),
+        client.region_build_generation(),
     )
 }
 
-fn loc_model_stamp(client: &Client) -> u64 {
-    let level = client.minusedlevel;
-    let mut stamp = 0u64;
-    for sx in 0..104 {
-        for sz in 0..104 {
-            let generation = client.world.square(level, sx, sz).map_or(i32::MIN, |tile| {
-                tile.wall_model_stamp
-                    .wrapping_add(tile.decor_model_stamp)
-                    .wrapping_add(tile.gd_model_stamp)
-            });
-            stamp = stamp.wrapping_mul(31).wrapping_add(generation as u64);
-        }
-    }
-    stamp
-}
-
+/// `loc_dirty_bits` of a client that never built a scene.
 pub(in crate::snapshot) const fn empty_loc_model_stamp() -> u64 {
-    let mut stamp = 0u64;
-    let mut i = 0usize;
-    while i < 104 * 104 {
-        stamp = stamp.wrapping_mul(31).wrapping_add(i32::MIN as u64);
-        i += 1;
-    }
-    stamp
+    0
 }
 
 /// The ground menu ops for an obj: the type's `op` table padded to five

@@ -18,7 +18,7 @@ pub use actors::{actor_observation, attacked_by_player, PLAYER_FACE_BASE};
 pub(super) use bank::BankInvSession;
 pub use inventory::{cache_held_ops, tab_inv_component};
 pub use menu::menu_entries;
-pub(super) use scene::{empty_loc_model_stamp, loc_dirty_bits, ProjectionDefCache};
+pub(super) use scene::{empty_loc_model_stamp, loc_dirty_bits, LocRows, ProjectionDefCache};
 
 /// The two-counter gate of the item-bearing iface families: rebuild when
 /// either the iface or the inv gen moved (component ids on the iface gen,

@@ -208,10 +208,10 @@ fn duel_trace_client_layers(
         let in_scene = (0..104).contains(&local_x) && (0..104).contains(&local_z);
         let layers = in_scene.then(|| {
             serde_json::json!({
-                "wall_typecode": client.world.wall_type(level, local_x, local_z),
-                "ground_typecode": client.world.scene_type(level, local_x, local_z),
-                "wall_decoration_typecode": client.world.decor_type(level, local_x, local_z),
-                "ground_decoration_typecode": client.world.gd_type(level, local_x, local_z),
+                "wall_typecode": client.wall_type(level, local_x, local_z),
+                "ground_typecode": client.scene_type(level, local_x, local_z),
+                "wall_decoration_typecode": client.decor_type(level, local_x, local_z),
+                "ground_decoration_typecode": client.gd_type(level, local_x, local_z),
             })
         });
         rows.push(serde_json::json!({

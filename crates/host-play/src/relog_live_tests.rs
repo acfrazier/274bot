@@ -94,9 +94,7 @@ impl World {
         for level in 0..4 {
             for x in 0..104 {
                 for z in 0..104 {
-                    if client.world.get_scene(level, x, z).is_some()
-                        || client.world.get_wall(level, x, z).is_some()
-                    {
+                    if client.scene_type(level, x, z) != 0 || client.wall_type(level, x, z) != 0 {
                         locs += 1;
                     }
                 }

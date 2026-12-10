@@ -36,7 +36,8 @@ pub use decode::{
 mod varbit;
 pub(crate) use decode::npc_menu_form;
 use decode::{
-    empty_loc_model_stamp, loc_dirty_bits, track, BankInvSession, InvIfaceGate, ProjectionDefCache,
+    empty_loc_model_stamp, loc_dirty_bits, track, BankInvSession, InvIfaceGate, LocRows,
+    ProjectionDefCache,
 };
 use login_quest_colours::LoginQuestColours;
 pub use varbit::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
@@ -173,9 +174,9 @@ pub struct GameSnapshot {
     /// Socket state (`Client.stream`): whether the slot is attached to a
     /// server connection (the m8aq `attached`).
     attached: bool,
-    /// Placed locs from the last loc rebuild (sweeps the sim world's four
-    /// layers at `minusedlevel`).
-    loc: Vec<LocView>,
+    /// Placed locs from the last loc rebuild (the scene's four layers at
+    /// `minusedlevel`), shared with every other snapshot of the same client.
+    loc: std::sync::Arc<LocRows>,
     /// Replay-complete scene zones and loc slots still waiting in the client.
     /// The queue is read anew on every drain, independently of loc geometry.
     #[serde(skip)]
@@ -419,6 +420,8 @@ pub struct GameSnapshot {
     session_start: Option<ClientGens>,
 }
 
+const _: () = assert!(std::mem::size_of::<GameSnapshot>() <= 2_776);
+
 impl Default for GameSnapshot {
     /// An empty snapshot: no gens moved, no views. The "no such component
     /// or slot" sentinels default to -1 (never component 0) and the modal
@@ -457,9 +460,9 @@ impl Default for GameSnapshot {
             ingame: false,
             scene_state: 0,
             attached: false,
-            loc: vecs.5,
+            loc: LocRows::empty(),
             loc_observation: views.2,
-            ground_item: vecs.6,
+            ground_item: vecs.5,
             scene: views.3,
             projection_scene: views.4,
             projection_locs_wanted: false,
@@ -478,12 +481,12 @@ impl Default for GameSnapshot {
             loc_bits_prelude: None,
             scene_distance_tile: None,
             ground_item_gen: 0,
-            inventory: vecs.7,
-            equipment: vecs.8,
+            inventory: vecs.6,
+            equipment: vecs.7,
             equipment_available: false,
             equipment_packet_generation: None,
-            bank: vecs.9,
-            bank_side: vecs.10,
+            bank: vecs.8,
+            bank_side: vecs.9,
             inventory_packet_generation: None,
             bank_side_packet_generation: None,
             inventory_ready: false,
@@ -513,15 +516,15 @@ impl Default for GameSnapshot {
             bank_last_full_observation: 0,
             trade: views.7,
             shop: views.8,
-            widgets: vecs.11,
-            side_tabs: vecs.12,
+            widgets: vecs.10,
+            side_tabs: vecs.11,
             side_tabs_available: false,
-            chat_lines: vecs.13,
-            chat_options: vecs.14,
+            chat_lines: vecs.12,
+            chat_options: vecs.13,
             chat_continue_component_id: -1,
-            make_products: vecs.15,
-            main_make: vecs.16,
-            quest_statuses: vecs.17,
+            make_products: vecs.14,
+            main_make: vecs.15,
+            quest_statuses: vecs.16,
             quest_statuses_available: false,
             quest_statuses_root: -1,
             login_quest_colours: views.9,
@@ -535,13 +538,13 @@ impl Default for GameSnapshot {
                 tutorial: -1,
             },
             tutorial_pending: false,
-            menu_entries: vecs.18,
-            main_modal_texts: vecs.19,
-            chat_modal_texts: vecs.20,
+            menu_entries: vecs.17,
+            main_modal_texts: vecs.18,
+            chat_modal_texts: vecs.19,
             login_message: String::new(),
             count_dialog_open: false,
             active_side_tab: 0,
-            varps: vecs.21,
+            varps: vecs.20,
             inventory_gate: gates.0,
             equipment_gate: gates.1,
             bank_gate: gates.2,
@@ -594,7 +597,6 @@ type EmptyVecs = (
     Vec<StatView>,
     Vec<(i32, i32)>,
     Vec<(i32, i32)>,
-    Vec<LocView>,
     Vec<GroundItemView>,
     Vec<ItemView>,
     Vec<ItemView>,
@@ -615,7 +617,6 @@ type EmptyVecs = (
 
 fn empty_vecs() -> EmptyVecs {
     (
-        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

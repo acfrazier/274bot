@@ -79,6 +79,7 @@ pub fn prepare_client(
 ) -> Client {
     let mut client = Client::from_shared(config, cache, ifaces, ifaces_mut);
     client.login_uid = uid;
+    client.set_render_world_wanted(false);
     client
 }
 
@@ -102,6 +103,7 @@ pub fn prepare_client_with_profile(
     let config = profile.client_config(flags.members, flags.lowmem);
     let mut client = Client::from_shared_with_profile(config, cache, ifaces, ifaces_mut, profile)?;
     client.login_uid = uid;
+    client.set_render_world_wanted(false);
     Ok(client)
 }
 

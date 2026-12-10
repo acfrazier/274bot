@@ -121,7 +121,7 @@ pub(in crate::travel) fn scene_from_collision(c: &CollisionQuery) -> Option<Scen
         level: c.level,
         width: c.width,
         height: c.height,
-        collision_flags: c.flags.to_vec(),
+        collision_flags: c.flags.to_vec().into(),
     })
 }
 

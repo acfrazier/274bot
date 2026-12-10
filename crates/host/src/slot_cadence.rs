@@ -74,7 +74,8 @@ pub(crate) fn stream_bytes(client: &Client) -> u64 {
 /// Why a head was retired from the slot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum HeadDropEdge {
-    /// Draw turned off: dematerialize overlay meshes (stamps stay).
+    /// Draw turned off: drop the 3D world, or only its overlay meshes when
+    /// the client still wants the world resident.
     DrawOff,
     /// Backend or memory mode flipped (`draw` stays on): overlay meshes stay
     /// on the sim, but loc models died with the head — re-arm share-light and
@@ -84,15 +85,25 @@ pub(crate) enum HeadDropEdge {
 
 /// Re-arm sim flags after dropping a `Renderer`.
 ///
-/// Draw-off: dematerialize overlay meshes (stamps stay) and re-arm
-/// overlay + share-light. Backend flip (`draw` stays on): overlay meshes
-/// stay on the sim, but loc models died with the head — re-arm share-light
-/// and dirty `minimap_level` so the new pixmap is composed.
+/// Draw-off: drop the 3D world (the slot keeps simulating from the shared
+/// region; the next head hydrates it again). A client that still wants its
+/// world resident keeps it, minus overlay meshes, with overlay + share-light
+/// re-armed. Backend flip (`draw` stays on): overlay meshes stay on the
+/// world, but loc models died with the head — re-arm share-light and dirty
+/// `minimap_level` so the new pixmap is composed.
 pub(crate) fn rearm_after_head_drop(client: &mut Client, edge: Option<HeadDropEdge>) {
     match edge {
-        Some(HeadDropEdge::DrawOff) => client.world.dematerialize_overlay(),
+        Some(HeadDropEdge::DrawOff) => {
+            if !client.render_world_wanted() {
+                client.set_render_world_wanted(false);
+            } else if let Some(world) = client.world_mut() {
+                world.dematerialize_overlay();
+            }
+        }
         Some(HeadDropEdge::BackendFlip) => {
-            client.world.share_light_pending = true;
+            if let Some(world) = client.world_mut() {
+                world.share_light_pending = true;
+            }
             client.minimap_level = -1;
         }
         None => {}
