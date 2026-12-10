@@ -708,7 +708,7 @@ pub(super) fn assemble_compiled_path(
         &tail.prelude,
     )?;
     let provisioning_recipes = compile_provisioning_recipes(recipes, &mut parts.recipe_peaks)?;
-    let food_reserves = super::items::food_reserves(&parts.items);
+    let food_reserves = super::items::food_reserves(header, role, &parts.items, parts.selected);
     let provisioning = super::types::CompiledProvisioning {
         path: document.id.clone(),
         owns_inventory: header.owns_inventory,

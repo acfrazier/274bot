@@ -88,10 +88,23 @@ impl Dialogue {
         let main = observe_main(cx, self.main_ui);
         let main_open = main.as_ref().is_some_and(MainObs::open);
         if chat.as_ref().is_some_and(|obs| obs.ready) {
+            self.attack_baseline = local_attack_marks(cx);
             self.adopt_ready_chat(main_open);
             return Ok(());
         }
         if main_open {
+            if main
+                .as_ref()
+                .is_some_and(|obs| obs.kind == MainKind::Unsupported)
+                && cx.snapshot().inventory().is_none()
+                && !matches!(&self.args.target, DialogueTarget::Continuation)
+            {
+                self.surface = Surface::Unselected;
+                self.phase = Phase::Open;
+                self.content_deadline_tick =
+                    cx.evidence().tick.saturating_add(self.gap_ticks().max(16));
+                return Ok(());
+            }
             self.adopt_open_main();
             return Ok(());
         }

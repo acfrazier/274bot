@@ -5,8 +5,9 @@ use super::common::{anchor_tile, completed_step, offered, resolve_npc, yielded, 
 use super::dialogue;
 use super::dialogue_plan::{compile_dialogue_options, DialogueOptionsDocument, LineRuleDocument};
 use super::reach;
+use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, RaisedPrayers, Target};
 use crate::dialogue_outcome::DialogueOutcome;
-use crate::native::{ActionError, ActionHandle, NativeActions};
+use crate::native::{ActionError, ActionHandle, NativeActions, PvpGlobals};
 use crate::quester::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
@@ -15,6 +16,12 @@ use api::WorldTile;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::task::Poll;
+
+/// Maximum unexpected attackers a single `talk` run will clear before surfacing
+/// `CombatInterrupted` to the step retry budget.
+const MAX_ATTACKER_CLEARS: u8 = 3;
+/// Bounded combat-tick budget for clearing one unexpected hostile NPC.
+const CLEAR_ATTACKER_BUDGET_TICKS: u16 = 200;
 
 /// Selected NPC dialogue or continuation-only step using shared answer rules.
 #[derive(Deserialize)]
@@ -164,6 +171,8 @@ impl TalkPlan {
             walk: None,
             recovery: ApproachRecovery::default(),
             dialogue: None,
+            clear_combat: None,
+            attacker_clears: 0,
             started: false,
             open_page,
         }))
@@ -196,6 +205,8 @@ pub(super) struct TalkRun {
     pub(super) walk: Option<PrereqWalk>,
     pub(super) recovery: ApproachRecovery,
     pub(super) dialogue: Option<ActionHandle<dialogue::Dialogue>>,
+    pub(super) clear_combat: Option<Box<ActionHandle<Combat>>>,
+    pub(super) attacker_clears: u8,
     pub(super) started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     pub(super) open_page: bool,
@@ -279,10 +290,86 @@ impl TalkRun {
         }
     }
 
+    /// Polls a defensive clear fight against an unexpected NPC that interrupted the dialogue.
+    fn poll_clear_combat(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
+        let handle = self.clear_combat.as_deref()?;
+        match cx.tick.actions.poll(handle, &mut cx.tick.cx) {
+            Poll::Pending => Some(Poll::Pending),
+            Poll::Ready(Ok(report)) => {
+                self.clear_combat = None;
+                match report.end {
+                    CombatEnd::Killed | CombatEnd::TargetGone | CombatEnd::NoTarget => {
+                        self.started = false;
+                        self.open_page = false;
+                        if cx.tick.cx.may_continue_this_tick() {
+                            None
+                        } else {
+                            Some(Poll::Pending)
+                        }
+                    }
+                    CombatEnd::Aborted(_) | CombatEnd::Budget | CombatEnd::Died => {
+                        Some(Poll::Ready(Err(ActionError::CombatInterrupted)))
+                    }
+                }
+            }
+            Poll::Ready(Err(_)) => {
+                self.clear_combat = None;
+                Some(Poll::Ready(Err(ActionError::CombatInterrupted)))
+            }
+        }
+    }
+
+    /// Starts a bounded defensive `Combat` run when an unexpected attackable NPC
+    /// interrupted the dialogue; returns `true` when the fight began.
+    fn try_begin_clear_attacker(&mut self, cx: &mut StepContext<'_, '_>) -> bool {
+        if self.attacker_clears >= MAX_ATTACKER_CLEARS {
+            return false;
+        }
+        let partner_type = match &self.target {
+            dialogue::DialogueTarget::Npc { id, .. } => Some(*id),
+            dialogue::DialogueTarget::Continuation => None,
+        };
+        if !has_attackable_unexpected_attacker(&cx.tick.cx, partner_type) {
+            return false;
+        }
+        let Ok(selected) = api::game_data::for_revision(cx.tick.cx.revision()) else {
+            return false;
+        };
+        let Ok(tables) = CombatTables::build(selected) else {
+            return false;
+        };
+        let request = Arc::new(CombatRequest {
+            target: Target::Attacker {
+                npcs: true,
+                players: false,
+            },
+            budget_ticks: CLEAR_ATTACKER_BUDGET_TICKS,
+            ..CombatRequest::default()
+        });
+        let pvp = cx.tick.pvp_globals.unwrap_or_else(PvpGlobals::fail_closed);
+        match cx
+            .tick
+            .actions
+            .begin::<Combat>((request, tables, pvp), &mut cx.tick.cx)
+        {
+            Ok(handle) => {
+                self.dialogue = None;
+                self.clear_combat = Some(Box::new(handle));
+                self.attacker_clears = self.attacker_clears.saturating_add(1);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     /// The dialogue this run drives, polled once. An expected combat interruption hands control
-    /// over only when the authored opponent is the one attacking.
+    /// over only when the authored opponent is the one attacking; an unexpected attackable NPC
+    /// is cleared first so retries do not loop into its 4-tick melee cycle.
     fn poll_dialogue(
-        &self,
+        &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Poll<Result<StepOutcome, ActionError>> {
         let Some(handle) = &self.dialogue else {
@@ -293,17 +380,22 @@ impl TalkRun {
             Poll::Ready(Ok(DialogueOutcome::Failed)) => {
                 Poll::Ready(Err(ActionError::Failed(Arc::from("dialogue failed"))))
             }
-            Poll::Ready(Err(error @ ActionError::CombatInterrupted)) => match self
-                .expect_combat
-                .and_then(|npc_type| expected_combat_target(&cx.tick.cx, npc_type))
-            {
-                Some(npc_type) => Poll::Ready(Ok(StepOutcome {
-                    progress: None,
-                    evidence: cx.tick.cx.evidence(),
-                    receipt: Some(Arc::new(TalkReceipt::HandedToCombat { npc_type })),
-                })),
-                None => Poll::Ready(Err(error)),
-            },
+            Poll::Ready(Err(error @ ActionError::CombatInterrupted)) => {
+                if let Some(npc_type) = self
+                    .expect_combat
+                    .and_then(|npc_type| expected_combat_target(&cx.tick.cx, npc_type))
+                {
+                    return Poll::Ready(Ok(StepOutcome {
+                        progress: None,
+                        evidence: cx.tick.cx.evidence(),
+                        receipt: Some(Arc::new(TalkReceipt::HandedToCombat { npc_type })),
+                    }));
+                }
+                if self.try_begin_clear_attacker(cx) {
+                    return self.poll_clear_combat(cx).unwrap_or(Poll::Pending);
+                }
+                Poll::Ready(Err(error))
+            }
             Poll::Ready(Ok(DialogueOutcome::Completed)) => {
                 Poll::Ready(Ok(completed_step(&cx.tick.cx)))
             }
@@ -314,6 +406,9 @@ impl TalkRun {
 
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        if let Some(poll) = self.poll_clear_combat(cx) {
+            return poll;
+        }
         if let Some(poll) = self.poll_anchor_walk(cx) {
             return poll;
         }
@@ -326,6 +421,13 @@ impl StepRun for TalkRun {
     fn cancel(&mut self, _actions: &mut NativeActions) {
         self.walk = None;
         self.dialogue = None;
+        self.clear_combat = None;
+    }
+
+    fn prayer_cleanup(&self) -> RaisedPrayers {
+        self.clear_combat
+            .as_deref()
+            .map_or_else(RaisedPrayers::empty, ActionHandle::prayer_cleanup)
     }
 }
 
@@ -361,4 +463,41 @@ pub(super) fn expected_combat_target(
                 && dialogue::npc_actor(npc, local_target, -1).attacks()
         })
         .then_some(npc_type)
+}
+
+/// Whether an attackable NPC (not the conversation partner) is actively targeting
+/// or attacking the local player. Unattackable hazards (such as invisible ghasts)
+/// return `false` so the talk retries without opening a fight.
+fn has_attackable_unexpected_attacker(
+    cx: &crate::native::ActionContext<'_>,
+    partner_type: Option<i32>,
+) -> bool {
+    let snapshot = cx.snapshot();
+    let Some(local) = snapshot.local_player().map(|player| player.value) else {
+        return false;
+    };
+    let local_target = api::snapshot::ActorTargetView {
+        kind: api::snapshot::ActorKind::Player,
+        index: local.player.index,
+    };
+    let in_combat = snapshot
+        .in_combat()
+        .is_some_and(|combat| combat.value.in_combat);
+    let Some(npcs) = snapshot.npcs() else {
+        return false;
+    };
+    npcs.value.iter().any(|npc| {
+        let is_partner = partner_type.is_some_and(|id| npc.r#type == Some(id as usize));
+        if is_partner {
+            return false;
+        }
+        let attackable = npc.actions.iter().any(|action| {
+            action
+                .as_deref()
+                .is_some_and(|op| op.eq_ignore_ascii_case("Attack"))
+        });
+        attackable
+            && (dialogue::npc_actor(npc, local_target, -1).attacks()
+                || (in_combat && npc.target == Some(local_target)))
+    })
 }
