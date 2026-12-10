@@ -145,10 +145,10 @@ impl TuiSession {
     }
 
     fn sync_restart_badge(&self, app: &mut TuiApp) {
-        let name = app.focused_name();
-        app.params_state.restart_badge = name
-            .as_deref()
+        let badge = app
+            .focused_str()
             .and_then(|profile| self.restart_badge_for(app, profile));
+        app.params_state.restart_badge = badge;
     }
 
     fn restart_badge_for(&self, app: &TuiApp, profile: &str) -> Option<String> {

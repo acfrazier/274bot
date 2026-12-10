@@ -13,15 +13,21 @@ impl TuiSession {
         self.sync_restart_badges(app, list_changed);
         self.project_focus(app);
         self.stage_browse_pick(app);
-        let focused = app.focused_name();
-        self.sync_focus_heading(app, focused.as_deref());
-        self.bind_settings_profile(app, focused.as_deref());
+        let mut focus = std::mem::take(&mut self.focus_scratch);
+        focus.clear();
+        let focused = app.focused_str().map(|name| {
+            focus.push_str(name);
+            focus.as_str()
+        });
+        self.sync_focus_heading(app, focused);
+        self.bind_settings_profile(app, focused);
         self.pump_write_and_cards(app);
-        self.pump_param_schema(app);
+        self.pump_param_schema(app, focused);
         self.pump_quester_zones(app);
         self.pump_params_state(app);
         self.pump_map(app);
-        self.pump_focused_slot(app, focused.as_deref());
+        self.pump_focused_slot(app, focused);
+        self.focus_scratch = focus;
         self.pump_settings_and_settles(app);
         if app.map_bake_dirty {
             self.persist_map_bake(app);
@@ -139,9 +145,10 @@ impl TuiSession {
             None => None,
         };
         self.copy_projection(app);
-        app.memory = app
-            .focused_name()
-            .and_then(|name| self.core.memory_status(&name));
+        let memory = app
+            .focused_str()
+            .and_then(|name| self.core.memory_status(name));
+        app.memory = memory;
     }
 
     fn stage_browse_pick(&mut self, app: &mut TuiApp) {
@@ -234,29 +241,28 @@ impl TuiSession {
             self.refresh_params_bag(app);
         }
         self.refresh_background_notice(app, Instant::now());
-        app.script_cards = self
-            .scripts
-            .browse_cards_marked()
-            .map(|(card, shared_name)| {
-                let mut row = BrowseCard::from_core(card, shared_name);
-                row.filter_match = card.matches_filter(&app.browse_filter);
-                row
-            })
-            .collect();
-        app.script_card_choices = app
-            .script_cards
-            .iter()
-            .zip(self.scripts.browse_cards())
-            .map(|(row, card)| card_choice(row, card))
-            .collect();
+        let rows_changed = self.sync_browse_rows(app);
+        if rows_changed {
+            app.script_card_choices = app
+                .script_cards
+                .iter()
+                .zip(self.scripts.browse_cards())
+                .map(|(row, card)| card_choice(row, card))
+                .collect();
+        }
         #[cfg(feature = "js")]
         self.refresh_failure_rows(app);
-        let present = categories_present(&app.script_cards);
-        let order = resolve_category_order(&self.script_category_order, &present);
-        if order != self.script_category_order {
-            self.script_category_order = order;
+        if rows_changed {
+            let present = categories_present(&app.script_cards);
+            let order = resolve_category_order(&self.script_category_order, &present);
+            if order != self.script_category_order {
+                self.script_category_order = order;
+            }
         }
-        app.script_category_order = self.script_category_order.clone();
+        if app.script_category_order != self.script_category_order {
+            app.script_category_order
+                .clone_from(&self.script_category_order);
+        }
         #[cfg(feature = "js")]
         {
             app.catalog_import_deferred = self.scripts.catalog_import_deferred().unwrap_or(false);
@@ -264,16 +270,44 @@ impl TuiSession {
         }
     }
 
-    fn pump_param_schema(&mut self, app: &mut TuiApp) {
+    /// Bring the Browse rows up to the core's cards. A compiled card's row
+    /// is kept while it still shows the card, so a steady frame builds
+    /// nothing; every other row is rebuilt. Returns whether any row was
+    /// replaced, added or dropped.
+    fn sync_browse_rows(&self, app: &mut TuiApp) -> bool {
+        let mut changed = false;
+        let mut len = 0;
+        for (card, shared_name) in self.scripts.browse_cards_marked() {
+            let filter_match = card.matches_filter(&app.browse_filter);
+            match app.script_cards.get_mut(len) {
+                Some(row) if row.shows(card, shared_name) => row.filter_match = filter_match,
+                Some(row) => {
+                    *row = BrowseCard::from_core(card, shared_name);
+                    row.filter_match = filter_match;
+                    changed = true;
+                }
+                None => {
+                    let mut row = BrowseCard::from_core(card, shared_name);
+                    row.filter_match = filter_match;
+                    app.script_cards.push(row);
+                    changed = true;
+                }
+            }
+            len += 1;
+        }
+        if app.script_cards.len() != len {
+            app.script_cards.truncate(len);
+            changed = true;
+        }
+        changed
+    }
+
+    fn pump_param_schema(&mut self, app: &mut TuiApp, focused: Option<&str>) {
         app.params_unavailable = None;
         match app.script_sel.as_ref() {
             Some(sel) => {
                 if let Some(id) = sel.compiled_id() {
-                    match self.scripts.compiled_schema(
-                        &self.core,
-                        app.focused_name().as_deref(),
-                        id,
-                    ) {
+                    match self.scripts.compiled_schema(&self.core, focused, id) {
                         frontend_core::scripts::SchemaView::Ready { fields, .. } => {
                             app.params_schema.copy_from(fields);
                         }
@@ -316,9 +350,10 @@ impl TuiSession {
         #[cfg(feature = "js")]
         {
             app.rs2b0t_catalog_open = self.rs2b0t_catalog_open;
-            app.script_load_last_dir = self.script_load_last_dir.clone();
+            app.script_load_last_dir
+                .clone_from(&self.script_load_last_dir);
             if !app.rs2b0t_catalog_open {
-                app.rs2b0t_catalog_dir = self.rs2b0t_catalog_dir.clone();
+                app.rs2b0t_catalog_dir.clone_from(&self.rs2b0t_catalog_dir);
             } else {
                 self.rs2b0t_catalog_dir.clone_from(&app.rs2b0t_catalog_dir);
             }
@@ -370,13 +405,26 @@ impl TuiSession {
         s: &api::snapshot::GameSnapshot,
         show_game_chat: bool,
     ) {
-        app.chat_data = chat_data_from(s);
+        sync_chat(&mut app.chat_data, s);
         app.chat_data.show_game_chat = show_game_chat;
-        app.inv_items = inventory_rows(s);
-        app.inv_objs = inventory_objs(s);
-        app.stats_rows = stat_rows(s);
+        fill_named(
+            &mut app.inv_items,
+            s.inventory()
+                .iter()
+                .map(|item| (item.def.name.as_deref().unwrap_or("?"), item.count)),
+        );
+        app.inv_objs.clear();
+        app.inv_objs
+            .extend(s.inventory().iter().map(|item| (item.def.id, item.count)));
+        fill_named(
+            &mut app.stats_rows,
+            s.stats()
+                .iter()
+                .filter(|stat| stat.used)
+                .map(|stat| (stat.name.as_str(), stat.effective)),
+        );
         let here = app.here;
-        app.locs_near = near_locations(s, here);
+        near_locations(&mut app.locs_near, s, here);
         if app.scene_wanted() {
             app.scene.absorb(s, Instant::now());
         } else {
@@ -477,32 +525,31 @@ fn card_choice(row: &BrowseCard, card: frontend_core::scripts::BrowseCard<'_>) -
     card_selection(row).unwrap_or_else(|| card.selection())
 }
 
-fn inventory_rows(snapshot: &api::snapshot::GameSnapshot) -> Vec<(String, i32)> {
-    snapshot
-        .inventory()
-        .iter()
-        .map(|item| {
-            let name = item.def.name.as_deref().unwrap_or("?");
-            (name.to_string(), item.count)
-        })
-        .collect()
+/// Write `src` into `rows`, reusing the kept rows and their name buffers.
+fn fill_named<'a>(rows: &mut Vec<(String, i32)>, src: impl Iterator<Item = (&'a str, i32)>) {
+    let mut len = 0;
+    for (name, value) in src {
+        match rows.get_mut(len) {
+            Some((kept, kept_value)) => {
+                if kept != name {
+                    kept.clear();
+                    kept.push_str(name);
+                }
+                *kept_value = value;
+            }
+            None => rows.push((name.to_owned(), value)),
+        }
+        len += 1;
+    }
+    rows.truncate(len);
 }
 
-fn inventory_objs(snapshot: &api::snapshot::GameSnapshot) -> Vec<(i32, i32)> {
-    snapshot
-        .inventory()
-        .iter()
-        .map(|item| (item.def.id, item.count))
-        .collect()
-}
-
-fn stat_rows(snapshot: &api::snapshot::GameSnapshot) -> Vec<(String, i32)> {
-    snapshot
-        .stats()
-        .iter()
-        .filter(|stat| stat.used)
-        .map(|stat| (stat.name.clone(), stat.effective))
-        .collect()
+/// Replace `dst` with `src`, copying only when they differ.
+fn sync_slice<T: Clone + PartialEq>(dst: &mut Vec<T>, src: &[T]) {
+    if dst.as_slice() != src {
+        dst.clear();
+        dst.extend_from_slice(src);
+    }
 }
 
 fn near_distance(loc: &api::snapshot::LocView, here: Option<api::WorldTile>) -> i32 {
@@ -512,21 +559,54 @@ fn near_distance(loc: &api::snapshot::LocView, here: Option<api::WorldTile>) -> 
     }
 }
 
+/// The nearest named locs, nearest first (ties in snapshot order), at most
+/// [`NEAR_LOCS`]; only those few names are copied.
 fn near_locations(
+    rows: &mut Vec<(i32, String)>,
     snapshot: &api::snapshot::GameSnapshot,
     here: Option<api::WorldTile>,
-) -> Vec<(i32, String)> {
-    let mut rows: Vec<(i32, String)> = snapshot
-        .locs()
-        .iter()
-        .filter_map(|loc| {
-            let name = loc.name.as_deref()?.to_string();
-            Some((near_distance(loc, here), name))
-        })
-        .collect();
-    rows.sort_by_key(|(distance, _)| *distance);
-    rows.truncate(3);
-    rows
+) {
+    let mut best: [Option<(i32, &str)>; NEAR_LOCS] = [None; NEAR_LOCS];
+    for loc in snapshot.locs() {
+        let Some(name) = loc.name.as_deref() else {
+            continue;
+        };
+        let distance = near_distance(loc, here);
+        let slot = best
+            .iter()
+            .position(|kept| kept.is_none_or(|(kept_distance, _)| kept_distance > distance));
+        if let Some(at) = slot {
+            best[at..].rotate_right(1);
+            best[at] = Some((distance, name));
+        }
+    }
+    let mut len = 0;
+    for (distance, name) in best.iter().flatten() {
+        match rows.get_mut(len) {
+            Some((kept_distance, kept)) => {
+                *kept_distance = *distance;
+                if kept != name {
+                    kept.clear();
+                    kept.push_str(name);
+                }
+            }
+            None => rows.push((*distance, (*name).to_owned())),
+        }
+        len += 1;
+    }
+    rows.truncate(len);
+}
+
+/// How many nearby locs the status pane lists.
+const NEAR_LOCS: usize = 3;
+
+/// Copy the focused snapshot's chat into the pane's data in place; the
+/// script paint and the operator's chat toggle are not the snapshot's.
+fn sync_chat(chat: &mut ChatData, s: &api::snapshot::GameSnapshot) {
+    sync_slice(&mut chat.lines, s.chat_lines());
+    sync_slice(&mut chat.modal_texts, s.chat_modal_texts());
+    sync_slice(&mut chat.options, s.chat_options());
+    chat.has_continue = s.chat_continue_component_id() != -1;
 }
 
 fn clear_slot_projection(app: &mut TuiApp, show_game_chat: bool) {

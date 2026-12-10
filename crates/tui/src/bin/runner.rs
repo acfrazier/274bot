@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// The chat pane's owned data, copied from the focused snapshot each pump.
-pub(super) fn chat_data_from(s: &api::snapshot::GameSnapshot) -> ChatData {
-    ChatData {
-        lines: s.chat_lines().to_vec(),
-        modal_texts: s.chat_modal_texts().to_vec(),
-        options: s.chat_options().to_vec(),
-        has_continue: s.chat_continue_component_id() != -1,
-        script_paint: None,
-        show_game_chat: false,
-    }
-}
-
 /// Run the interactive (or `--live`) TUI: unlock, load + log in, event loop.
 fn new_app(title: impl Into<String>, preferences: &UiPreferences) -> TuiApp {
     let mut app = TuiApp::new(title);

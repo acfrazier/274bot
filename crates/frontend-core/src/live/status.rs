@@ -1,4 +1,5 @@
 //! Runner status, evidence and profile-name reads for the front ends.
+#[cfg(any(test, feature = "test-support"))]
 use std::time::Duration;
 
 use super::{project_runner_status, RunnerHandle, RunnerStatus};
