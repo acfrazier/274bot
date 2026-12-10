@@ -1,0 +1,120 @@
+//! Lockstep Lost City 289 RL-Gym bridge over persistent headless [`client::client::Client`] slots
+//! and [`api::snapshot::GameSnapshot`].
+//!
+//! Coordinates a co-located Unix-socket lockstep control loop (`LOCKSTEP_SOCK`) with exact
+//! outbound ISAAC wire-byte observation, `NO_TIMEOUT` tick terminators, inbound TCP byte-barrier
+//! synchronization, `MultiDiscrete([18, 5, 7, 17])` action decoding, flat `2,196`-byte
+//! [`Obs2196`] observation encoding, and zero-sum / dense escape reward helpers.
+
+mod action;
+mod action_items;
+mod action_mask;
+mod driver;
+mod obs;
+mod obs_actors;
+mod obs_supplies;
+mod observer;
+mod reward;
+mod rpc;
+
+pub use action::{
+    compute_action_mask, decode_and_dispatch_action, ActionDispatchCtx, ActionDispatchReport,
+    GymAction, SlotCooldowns, ACTION_HEAD_SIZES, ACTION_MASK_LEN, MAX_USER_EVENTS_PER_TICK,
+};
+pub use action_items::ItemSemanticClass;
+pub use driver::{
+    LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
+};
+pub use obs::{encode_obs2196, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN};
+pub use observer::{
+    bind_lockstep_observer, flush_outbound_wire, poll_client_until_synced, poll_network,
+    queue_no_timeout, scrub_client_for_reset, LockstepWireObserver, SyncTarget,
+};
+pub use reward::{
+    compute_escape_reward, compute_zero_sum_pvp_rewards, EscapeOutcome, EscapeRewardConfig,
+    EscapeStepMetrics, PvpRewardOutcome, PvpStepMetrics, ZeroSumPvpRewardConfig,
+};
+pub use rpc::{
+    out_bytes_for_slot, ArenaNpcInfo, InspectReply, LockstepRpcClient, ResetReply, StepReply,
+    TracedStepReply, WaitLoginReply,
+};
+
+/// Errors produced by the lockstep RL-Gym bridge.
+#[derive(Debug, thiserror::Error)]
+pub enum LockstepGymError {
+    /// I/O error on the lockstep Unix domain socket or client TCP stream.
+    #[error("lockstep I/O failure: {0}")]
+    Io(#[from] std::io::Error),
+    /// Malformed JSON payload on the lockstep control channel.
+    #[error("lockstep JSON decode failure: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Engine lockstep controller returned `{"ok": false, "error": ...}`.
+    #[error("lockstep RPC rejected `{cmd}`: {error}")]
+    RpcRejected {
+        /// Command name sent on `LOCKSTEP_SOCK`.
+        cmd: String,
+        /// Engine error payload.
+        error: String,
+    },
+    /// Engine closed `LOCKSTEP_SOCK` without writing a newline-delimited reply.
+    #[error("lockstep control socket closed unexpectedly during `{cmd}`")]
+    UnexpectedEof {
+        /// Command awaiting a reply when EOF occurred.
+        cmd: &'static str,
+    },
+    /// Engine reply omitted `outBytes` for an active connected player slot.
+    #[error("lockstep reply missing outBytes entry for server slot {server_slot}")]
+    MissingSlotOutBytes {
+        /// 1-based server player slot index.
+        server_slot: i32,
+    },
+    /// Out-of-range discrete action index in `MultiDiscrete([18, 5, 7, 17])`.
+    #[error("invalid GymAction head `{head}` value {value} (arity {arity})")]
+    InvalidActionHead {
+        /// Head name (`move`, `consume`, `pray`, or `combat`).
+        head: &'static str,
+        /// Provided index.
+        value: usize,
+        /// Exclusive upper bound for that head.
+        arity: usize,
+    },
+    /// Action slice passed to `LockstepGymEnv::step` did not match the connected slot count.
+    #[error("action batch length {got} does not match connected slot count {expected}")]
+    SlotCountMismatch {
+        /// Connected slot count.
+        expected: usize,
+        /// Provided action slice length.
+        got: usize,
+    },
+    /// Outbound packet encoding or stream write failed.
+    #[error("outbound packet error: {0}")]
+    Packet(String),
+    /// Client setup, login, or game-data table initialization failed.
+    #[error("client setup failure: {0}")]
+    Setup(String),
+    /// Client disconnected or failed to reach the inbound TCP byte/generation barrier in time.
+    #[error(
+        "slot `{username}` sync timeout (bytes_in={bytes_in}/{target_bytes}, pi={pi}/{target_pi}, ni={ni}/{target_ni}, scene={scene_state})"
+    )]
+    SyncTimeout {
+        /// Slot account label.
+        username: String,
+        /// Observed cumulative inbound TCP bytes.
+        bytes_in: u64,
+        /// Target `outBytes[slot]` from the lockstep engine.
+        target_bytes: u64,
+        /// Observed `PLAYER_INFO` generation.
+        pi: u64,
+        /// Target `PLAYER_INFO` generation.
+        target_pi: u64,
+        /// Observed `NPC_INFO` generation.
+        ni: u64,
+        /// Target `NPC_INFO` generation.
+        target_ni: u64,
+        /// Observed `Client.scene_state`.
+        scene_state: i32,
+    },
+}
+
+#[cfg(test)]
+mod tests;

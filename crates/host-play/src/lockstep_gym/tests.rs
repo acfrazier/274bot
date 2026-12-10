@@ -1,0 +1,622 @@
+use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
+use std::os::unix::net::UnixListener;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use api::obj_names::ItemDefView;
+use api::selected::ClientRevision;
+use api::snapshot::{
+    ActorKind, ActorTargetView, ActorView, GameSnapshot, HitmarkView, HitmarksView,
+    ItemActionFamily, ItemContainer, ItemView, LocalPlayerView, NpcView, PlayerView,
+    ProjectileView, SceneView, SideTabView, StatView, VarpView, WidgetKind, WidgetRoot, WidgetView,
+    WorldStateView, WorldTile,
+};
+use client::client::{Client, ClientConfig};
+use client::config::Cache;
+use client::io::Isaac;
+use host::SlotInput;
+use script::combat::CombatTables;
+
+use super::*;
+
+fn build_r289_tables() -> Arc<CombatTables> {
+    let data = api::game_data::for_revision(ClientRevision::R289).expect("embedded 289 game data");
+    CombatTables::build(data).expect("289 combat tables")
+}
+
+fn build_offline_r289_client() -> Client {
+    let mut client = Client::from_shared_with_revision(
+        ClientConfig {
+            host: "127.0.0.1".to_owned(),
+            port: 43594,
+            cache_dir: String::new(),
+            members: true,
+            lowmem: false,
+        },
+        Arc::new(Cache::default()),
+        Arc::new(Vec::new()),
+        Vec::new(),
+        ClientRevision::R289,
+    );
+    client.set_draw(false);
+    client.ingame = true;
+    client.scene_state = 2;
+    client.out.random = Some(Isaac::new(&[11, 22, 33, 44]));
+    client
+}
+
+fn make_item(id: i32, name: &str, slot: i32, count: i32, op1: &str) -> ItemView {
+    ItemView {
+        def: ItemDefView {
+            id,
+            name: Some(name.to_owned()),
+            stackable: count > 1,
+            members: true,
+            base_value: 100,
+            noted: false,
+            certificate_link: -1,
+            certificate_template: -1,
+        },
+        container: ItemContainer::Inventory,
+        action_family: ItemActionFamily::Held,
+        slot,
+        count,
+        actions: vec![
+            Some(op1.to_owned()),
+            Some("Wield".to_owned()),
+            None,
+            Some("Rub".to_owned()),
+            Some("Drop".to_owned()),
+        ],
+        component_id: 3214,
+    }
+}
+
+fn make_prayer_widget(component_id: i32) -> WidgetView {
+    WidgetView {
+        kind: WidgetKind::Widget,
+        component_id,
+        layer_id: 5608,
+        parent_id: -1,
+        root_component_id: 5608,
+        root: WidgetRoot::Side,
+        type_: 5,
+        button_type: 1,
+        client_code: 0,
+        x: 0,
+        y: 0,
+        width: 32,
+        height: 32,
+        scroll_height: 0,
+        scroll_position: 0,
+        inventory_ready: false,
+        hidden: false,
+        text: None,
+        alternate_text: None,
+        button_text: Some("Activate".to_owned()),
+        target_verb: None,
+        target_base: None,
+        target_mask: 0,
+        model_type: 0,
+        model_id: -1,
+        alternate_model_type: 0,
+        alternate_model_id: -1,
+        scripts: None,
+        script_comparators: None,
+        script_operands: None,
+        varp_bindings: Vec::new(),
+        colour: 0,
+        actions: vec![Some("Activate".to_owned())],
+        items: Vec::new(),
+    }
+}
+
+fn seed_combat_snapshot(tables: &CombatTables) -> GameSnapshot {
+    let mut snap = GameSnapshot::new();
+    snap.seed_ingame(2);
+    snap.seed_tick(12);
+    snap.seed_tile(WorldTile::new(3133, 3542, 0));
+    snap.seed_runenergy(85);
+    snap.seed_world(WorldStateView {
+        map_base_x: 3088,
+        map_base_z: 3496,
+        level: 0,
+        members: true,
+        multi_combat: true,
+        player_count: 2,
+        npc_count: 1,
+        cycle: 360,
+    });
+    let mut flags = vec![0i32; 104 * 104];
+    flags[45 * 104 + 46] = 0x1234;
+    snap.seed_scene(SceneView {
+        available: true,
+        base_x: 3088,
+        base_z: 3496,
+        level: 0,
+        width: 104,
+        height: 104,
+        collision_flags: flags,
+    });
+    let stats: Vec<StatView> = (0..7)
+        .map(|idx| StatView {
+            index: idx,
+            name: api::snapshot::stat_name(idx as usize).to_owned(),
+            effective: if idx == 3 { 62 } else { 70 },
+            base: if idx == 5 { 43 } else { 70 },
+            xp: 750_000,
+            used: true,
+        })
+        .collect();
+    snap.seed_stats(stats);
+    snap.seed_varps(vec![
+        VarpView {
+            index: 43,
+            value: 1,
+        },
+        VarpView {
+            index: 91,
+            value: 1,
+        },
+        VarpView {
+            index: 97,
+            value: 1,
+        },
+        VarpView {
+            index: 173,
+            value: 1,
+        },
+        VarpView {
+            index: 300,
+            value: 1000,
+        },
+        VarpView {
+            index: 301,
+            value: 1,
+        },
+    ]);
+    seed_actors_and_items(&mut snap, tables);
+    snap
+}
+
+fn seed_actors_and_items(snap: &mut GameSnapshot, tables: &CombatTables) {
+    let actor = ActorView {
+        name: Some("alice".to_owned()),
+        actions: Vec::new(),
+        tile: WorldTile::new(3133, 3542, 0),
+        distance: 0,
+        animation: -1,
+        animation_frame: 0,
+        pose_animation: 808,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 20,
+        total_health: 30,
+        face_entity: -1,
+        target: None,
+        moving: false,
+        running: false,
+        in_combat: true,
+    };
+    snap.seed_local_player(LocalPlayerView {
+        player: PlayerView {
+            index: 1,
+            actor: actor.clone(),
+            network: WorldTile::new(3133, 3542, 0),
+            combat_level: 88,
+            skill_level: 0,
+            headicons: 1,
+            weapon: Some(1333),
+        },
+        energy: 85,
+        weight: 16,
+        animation_update: None,
+    });
+    snap.seed_players(vec![PlayerView {
+        index: 2,
+        actor: ActorView {
+            name: Some("bob".to_owned()),
+            actions: vec![None, Some("Attack".to_owned())],
+            tile: WorldTile::new(3134, 3542, 0),
+            distance: 1,
+            target: Some(ActorTargetView {
+                kind: ActorKind::Player,
+                index: 1,
+            }),
+            ..actor
+        },
+        network: WorldTile::new(3134, 3542, 0),
+        combat_level: 89,
+        skill_level: 0,
+        headicons: 9,
+        weapon: Some(853),
+    }]);
+    snap.seed_npcs(vec![NpcView {
+        index: 5,
+        r#type: Some(123),
+        name: Some("Hobgoblin".to_owned()),
+        actions: vec![None, Some("Attack".to_owned())],
+        tile: WorldTile::new(3135, 3543, 0),
+        distance: 2,
+        animation: -1,
+        animation_frame: 0,
+        pose_animation: -1,
+        orientation: 0,
+        target_orientation: 0,
+        overhead_text: None,
+        spot_animation: -1,
+        spot_animation_stamp: 0,
+        health: 15,
+        total_health: 29,
+        face_entity: -1,
+        target: Some(ActorTargetView {
+            kind: ActorKind::Player,
+            index: 1,
+        }),
+        moving: false,
+        running: false,
+        in_combat: true,
+        level: 42,
+        size: 1,
+        network: WorldTile::new(3135, 3543, 0),
+        x: 0,
+        z: 0,
+        yaw: 0,
+    }]);
+    snap.seed_hitmarks(HitmarksView {
+        marks: [
+            HitmarkView {
+                value: 11,
+                kind: 1,
+                cycle: 400,
+            },
+            HitmarkView {
+                value: 0,
+                kind: 0,
+                cycle: 0,
+            },
+            HitmarkView {
+                value: 0,
+                kind: 0,
+                cycle: 0,
+            },
+            HitmarkView {
+                value: 0,
+                kind: 0,
+                cycle: 0,
+            },
+        ],
+        loop_cycle: 360,
+    });
+    snap.seed_projectiles(vec![ProjectileView {
+        spotanim: 24,
+        level: 0,
+        src: WorldTile::new(3136, 3544, 0),
+        target: Some(ActorTargetView {
+            kind: ActorKind::Player,
+            index: 1,
+        }),
+        t1: 350,
+        t2: 410,
+    }]);
+    let ppot_id = tables
+        .potion(script::combat::tables::PotionKind::Prayer)
+        .and_then(|fam| fam.doses[3])
+        .map_or(2434, |dose| dose.id);
+    snap.seed_inventory(
+        vec![
+            make_item(379, "Lobster", 0, 1, "Eat"),
+            make_item(3144, "Cooked karambwan", 1, 1, "Eat"),
+            make_item(ppot_id, "Prayer potion(4)", 2, 1, "Drink"),
+            make_item(1215, "Dragon dagger", 3, 1, "Wield"),
+        ],
+        28,
+    );
+    let mut worn = make_item(1333, "Rune scimitar", 3, 1, "Remove");
+    worn.container = ItemContainer::Equipment;
+    worn.component_id = 1688;
+    snap.seed_equipment(vec![worn]);
+    let prot_melee_com = tables
+        .prayer(script::combat::tables::PrayerRole::Protect, 2)
+        .map_or(5623, |p| p.button_com);
+    let widgets = vec![make_prayer_widget(prot_melee_com)];
+    snap.seed_side_tabs(
+        vec![SideTabView {
+            index: 5,
+            root_component_id: 5608,
+            available: true,
+            active: true,
+            visible: true,
+            widgets,
+        }],
+        5,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rpc_client_frames_chunked_json_lines_and_surfaces_rejections() {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after epoch")
+        .subsec_nanos();
+    let ws_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("workspace root");
+    let dir = ws_root.join("target");
+    std::fs::create_dir_all(&dir).expect("create target dir");
+    let sock_path = dir.join(format!("l{}_{unique}.s", std::process::id()));
+    let _ = std::fs::remove_file(&sock_path);
+    let listener = UnixListener::bind(&sock_path).expect("bind uds");
+
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+        let mut line = String::new();
+
+        reader.read_line(&mut line).expect("read reset");
+        assert!(line.contains("\"cmd\":\"reset\""));
+        stream
+            .write_all(b"{\"ok\":true,\"tick\":1,\"scrubMs\":0.4,\"resetMs\":1.1,")
+            .expect("part 1");
+        stream.flush().expect("flush 1");
+        stream
+            .write_all(
+                b"\"slots\":[1,2],\"arenaNpcs\":[],\"invCom\":3214,\"outBytes\":{\"1\":420,\"2\":418}}\n",
+            )
+            .expect("part 2");
+
+        line.clear();
+        reader.read_line(&mut line).expect("read step");
+        assert!(line.contains("\"cmd\":\"step\""));
+        stream
+            .write_all(b"{\"ok\":false,\"error\":\"simulated barrier mismatch\"}\n")
+            .expect("reject");
+    });
+
+    let mut rpc = LockstepRpcClient::connect(&sock_path).expect("connect rpc");
+    rpc.set_timeout(Some(Duration::from_secs(3)))
+        .expect("set timeout");
+    let reset = rpc.reset(42, None).expect("chunked reset reply");
+    assert_eq!(reset.tick, 1);
+    assert_eq!(reset.slots, vec![1, 2]);
+    assert_eq!(
+        out_bytes_for_slot(&reset.out_bytes, 1).expect("slot 1"),
+        420
+    );
+    assert!(out_bytes_for_slot(&reset.out_bytes, 9).is_err());
+
+    let mut expected = BTreeMap::new();
+    expected.insert("1".to_owned(), 7);
+    let err = rpc.step(1, &expected).expect_err("must surface rejection");
+    assert!(matches!(err, LockstepGymError::RpcRejected { .. }));
+
+    server.join().expect("server thread");
+    let _ = std::fs::remove_file(&sock_path);
+}
+
+#[test]
+fn obs2196_matches_exact_layout_and_canonicalizes_zero_and_oob_tiles() {
+    let tables = build_r289_tables();
+    let client = build_offline_r289_client();
+    let mut snap = seed_combat_snapshot(&tables);
+    let cooldowns = SlotCooldowns::default();
+
+    let obs_a = encode_obs2196(ObsEncodeInput {
+        snapshot: &snap,
+        client: &client,
+        tables: &tables,
+        cooldowns: &cooldowns,
+        wilderness_level: 3,
+    });
+    let obs_b = encode_obs2196(ObsEncodeInput {
+        snapshot: &snap,
+        client: &client,
+        tables: &tables,
+        cooldowns: &cooldowns,
+        wilderness_level: 3,
+    });
+
+    assert_eq!(obs_a.as_bytes().len(), OBS_BYTE_LEN);
+    assert_eq!(OBS_BYTE_LEN, 2196);
+    assert_eq!(obs_a.sha256_hex(), obs_b.sha256_hex());
+
+    let f = obs_a.f32_slice();
+    let ints = obs_a.i32_slice();
+    assert!((f[0] - (62.0 / 99.0)).abs() < 1e-5);
+    assert!((f[1] - (70.0 / 99.0)).abs() < 1e-5);
+    assert!((f[12] - 1.0).abs() < 1e-5);
+    assert_eq!(f[13], 1.0);
+    assert!((f[14] - (3.0 / 56.0)).abs() < 1e-5);
+    assert_eq!(f[19], 1.0);
+    assert_eq!(f[20], 1.0);
+    assert_eq!(f[23], 1.0);
+    assert!((f[31] - (11.0 / 99.0)).abs() < 1e-5);
+    assert_eq!(f[32], 1.0);
+    assert_eq!(f[108], 1.0);
+    assert_eq!(f[172], 1.0);
+    assert_eq!(f[244], 1.0);
+    assert_eq!(ints[0], ItemSemanticClass::StandardFood as i32);
+    assert_eq!(ints[1], ItemSemanticClass::ComboFood as i32);
+    assert_eq!(ints[2], ItemSemanticClass::PrayerPotion as i32);
+    assert_eq!(ints[3], ItemSemanticClass::SpecWeapon as i32);
+    assert_eq!(ints[28], 380);
+    assert_eq!(ints[56 + 7 * 15 + 7], 0x1234);
+
+    snap.seed_tile(WorldTile::new(3088, 3496, 0));
+    let edge_obs = encode_obs2196(ObsEncodeInput {
+        snapshot: &snap,
+        client: &client,
+        tables: &tables,
+        cooldowns: &cooldowns,
+        wilderness_level: 0,
+    });
+    assert_eq!(edge_obs.i32_slice()[56], 0x0100_0000);
+}
+
+#[test]
+fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
+    assert!(GymAction::new(18, 0, 0, 0).is_err());
+    assert!(GymAction::new(0, 5, 0, 0).is_err());
+    assert!(GymAction::new(0, 0, 7, 0).is_err());
+    assert!(GymAction::new(0, 0, 0, 17).is_err());
+
+    let tables = build_r289_tables();
+    let snap = seed_combat_snapshot(&tables);
+    let mut client = build_offline_r289_client();
+    let slot_input = SlotInput::new();
+    let observer = bind_lockstep_observer(&mut client, &slot_input);
+    let mut cooldowns = SlotCooldowns::default();
+
+    let mask_wild3 = compute_action_mask(&snap, &tables, &cooldowns, 3);
+    assert_eq!(mask_wild3.len(), ACTION_MASK_LEN);
+    assert!(mask_wild3[0]);
+    assert!(mask_wild3[18 + 1]);
+    assert!(mask_wild3[18 + 2]);
+    assert!(mask_wild3[18 + 3]);
+
+    let mask_wild35 = compute_action_mask(&snap, &tables, &cooldowns, 35);
+    assert!(!mask_wild35[18 + 5 + 7 + 14]);
+    assert!(!mask_wild35[18 + 5 + 7 + 15]);
+
+    let noop_report = decode_and_dispatch_action(
+        GymAction::NOOP,
+        ActionDispatchCtx {
+            client: &mut client,
+            snapshot: &snap,
+            tables: &tables,
+            cooldowns: &mut cooldowns,
+            wilderness_level: 3,
+            world: None,
+            retreat_anchor: None,
+        },
+    )
+    .expect("noop dispatch");
+    client.out.finish_packet();
+    assert_eq!(noop_report.user_events_emitted, 0);
+    assert_eq!(observer.take_pending_bytes(), 1);
+    client.out.pos = 0;
+
+    let drink_conflict = GymAction::new(1, 3, 0, 5).expect("valid indices");
+    let drink_report = decode_and_dispatch_action(
+        drink_conflict,
+        ActionDispatchCtx {
+            client: &mut client,
+            snapshot: &snap,
+            tables: &tables,
+            cooldowns: &mut cooldowns,
+            wilderness_level: 3,
+            world: None,
+            retreat_anchor: None,
+        },
+    )
+    .expect("drink conflict dispatch");
+    client.out.finish_packet();
+    assert!(drink_report.user_events_emitted <= MAX_USER_EVENTS_PER_TICK);
+    assert!(!drink_report.terminal_op_sent);
+    assert!(observer.take_pending_bytes() >= 1);
+    assert!(client
+        .last_response
+        .is_some_and(|t| t.elapsed() < Duration::from_secs(1)));
+    let _ = Instant::now();
+}
+
+#[test]
+fn zero_sum_pvp_and_telescopic_escape_rewards_satisfy_invariants() {
+    let pvp_cfg = ZeroSumPvpRewardConfig::default();
+    let dense = compute_zero_sum_pvp_rewards(
+        &pvp_cfg,
+        [
+            PvpStepMetrics {
+                prev_hp: 70,
+                hp: 58,
+                max_hp: 70,
+                prayer: 40,
+                max_prayer: 43,
+            },
+            PvpStepMetrics {
+                prev_hp: 70,
+                hp: 65,
+                max_hp: 70,
+                prayer: 39,
+                max_prayer: 43,
+            },
+        ],
+        PvpRewardOutcome::Ongoing,
+    );
+    assert!((dense[0] + dense[1]).abs() < 1e-6);
+    assert!(dense[1] > 0.0);
+
+    let ko = compute_zero_sum_pvp_rewards(
+        &pvp_cfg,
+        [
+            PvpStepMetrics {
+                prev_hp: 12,
+                hp: 0,
+                max_hp: 70,
+                prayer: 10,
+                max_prayer: 43,
+            },
+            PvpStepMetrics {
+                prev_hp: 35,
+                hp: 35,
+                max_hp: 70,
+                prayer: 22,
+                max_prayer: 43,
+            },
+        ],
+        PvpRewardOutcome::Slot1Won,
+    );
+    assert!((ko[0] + ko[1]).abs() < 1e-6);
+    assert!(ko[1] > 1.0);
+
+    let esc_cfg = EscapeRewardConfig::default();
+    let mono_a = compute_escape_reward(
+        &esc_cfg,
+        EscapeStepMetrics {
+            prev_dist: 20,
+            dist: 10,
+            hp: 40,
+            max_hp: 60,
+        },
+        EscapeOutcome::Ongoing,
+    );
+    let mono_b = compute_escape_reward(
+        &esc_cfg,
+        EscapeStepMetrics {
+            prev_dist: 10,
+            dist: 0,
+            hp: 40,
+            max_hp: 60,
+        },
+        EscapeOutcome::Ongoing,
+    );
+    let osc_1 = compute_escape_reward(
+        &esc_cfg,
+        EscapeStepMetrics {
+            prev_dist: 20,
+            dist: 25,
+            hp: 40,
+            max_hp: 60,
+        },
+        EscapeOutcome::Ongoing,
+    );
+    let osc_2 = compute_escape_reward(
+        &esc_cfg,
+        EscapeStepMetrics {
+            prev_dist: 25,
+            dist: 0,
+            hp: 40,
+            max_hp: 60,
+        },
+        EscapeOutcome::Ongoing,
+    );
+    assert!(((mono_a + mono_b) - (osc_1 + osc_2)).abs() < 1e-6);
+}

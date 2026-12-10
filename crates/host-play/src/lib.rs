@@ -16,6 +16,7 @@ pub mod live_gate;
 pub mod live_ports;
 pub mod live_start;
 pub mod local_state;
+pub mod lockstep_gym;
 pub mod login_readiness;
 pub mod map_bind;
 pub mod map_cache;
