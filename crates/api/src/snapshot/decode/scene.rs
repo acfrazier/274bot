@@ -18,12 +18,21 @@ impl GameSnapshot {
         if !client.ingame || client.scene_state != 2 {
             self.scene = SceneView::default();
             self.projection_scene = ProjectionSceneView::default();
+            self.projection_def_cache = None;
             self.projection_locs_built = false;
             return;
         }
+        let prev_locs = std::mem::take(&mut self.projection_scene.locs);
         self.projection_scene = if self.projection_locs_wanted {
-            Self::projection_scene_view(client).unwrap_or_default()
+            let mut view = Self::projection_scene_view(client).unwrap_or_default();
+            if view.available {
+                view.locs = prev_locs;
+            } else {
+                self.projection_def_cache = None;
+            }
+            view
         } else {
+            self.projection_def_cache = None;
             ProjectionSceneView::default()
         };
         self.projection_locs_built = false;
@@ -221,7 +230,11 @@ impl GameSnapshot {
             return;
         }
         let defs = self.projection_def_cache.get_or_insert_with(Box::default);
-        defs.enter_scene((client.map_build_base_x, client.map_build_base_z));
+        defs.enter_scene((
+            client.cache.locs.as_ptr() as usize,
+            client.map_build_base_x,
+            client.map_build_base_z,
+        ));
         let mut locs = Vec::with_capacity(self.projection_scene.locs.len());
         let cache = &client.cache;
         for plane in 0..4 {

@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// scene base only bounds how long they are kept.
 #[derive(Default)]
 pub(in crate::snapshot) struct ProjectionDefCache {
-    base: Option<(i32, i32)>,
+    base: Option<(usize, i32, i32)>,
     names: HashMap<i32, Option<Arc<str>>>,
     models: HashMap<ModelKey, Option<ModelExtent>>,
 }
@@ -20,7 +20,7 @@ pub(in crate::snapshot) struct ProjectionDefCache {
 impl ProjectionDefCache {
     /// Keep the entries while the scene base is unchanged; drop them when
     /// the scene moves.
-    pub(super) fn enter_scene(&mut self, base: (i32, i32)) {
+    pub(super) fn enter_scene(&mut self, base: (usize, i32, i32)) {
         if self.base != Some(base) {
             self.base = Some(base);
             self.names.clear();
