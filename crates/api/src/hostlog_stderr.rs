@@ -108,7 +108,7 @@ impl Counters {
         let cap = self.cap as u64;
         let add = lines as u64 + PENDING_ONE;
         self.state
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
                 if state & CLOSED != 0 || (state & LINES_MASK) + lines as u64 > cap {
                     None
                 } else {

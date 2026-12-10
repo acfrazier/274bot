@@ -16,13 +16,13 @@ pub fn recording_busy_drops() -> u64 {
 }
 
 pub(super) fn note_recording_busy() {
-    let _ = RECORDING_BUSY_DROPS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+    let _ = RECORDING_BUSY_DROPS.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
         count.checked_add(1)
     });
 }
 
 pub(super) fn note_submitted_paint() {
-    let _ = SUBMITTED_PAINTS.fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+    let _ = SUBMITTED_PAINTS.try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
         count.checked_add(1)
     });
 }

@@ -222,7 +222,7 @@ impl RunState {
 
     #[cfg(feature = "test-hooks")]
     pub(super) fn advance_test_clock(&self, nanos: u64) {
-        let _ = self.test_clocks.elapsed_ns.fetch_update(
+        let _ = self.test_clocks.elapsed_ns.try_update(
             Ordering::Relaxed,
             Ordering::Relaxed,
             |current| Some(current.saturating_add(nanos)),

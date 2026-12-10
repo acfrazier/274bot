@@ -140,7 +140,7 @@ impl RecorderDiagnostics {
     pub(super) fn new(queue_capacity: usize) -> Self {
         let diagnostics = Self {
             recorder_id: NEXT_RECORDER_DIAGNOSTIC_ID
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                     value.checked_add(1)
                 })
                 .unwrap_or(0),
@@ -167,7 +167,7 @@ impl RecorderDiagnostics {
     fn next_event_stamp(&self) -> RecorderEventStamp {
         let event_order = self
             .event_order
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                 value.checked_add(1)
             })
             .unwrap_or(0);

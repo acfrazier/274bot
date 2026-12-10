@@ -83,7 +83,7 @@ impl FileRun {
             return Err("scenario requires a distinct account for each role".into());
         }
         let id = NEXT_PLAN
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| "scenario plan identities exhausted")?;
         let deadline = Instant::now()
             .checked_add(plan.deadline())
