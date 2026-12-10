@@ -15,7 +15,7 @@
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
-    "areas": { "closet": { "boxes": [[3108, 3366, 3112, 3368, 0]], "source": "content/maps/m48_52.jm2:2344-2346,2408-2410,2472-2474,2536-2538,2600-2602,6998-7000,7022-7023,7063-7065,7124-7125,7187-7190" }, "secret_room": { "boxes": [[3091, 3357, 3096, 3363, 0]], "source": "content/maps/m48_52.jm2:6194,6374,6428-6429; content/scripts/quests/quest_haunted/scripts/quest_haunted.rs2:95-98,139-140" } },
+    "areas": { "closet": { "boxes": [[3108, 3366, 3112, 3368, 0]], "source": "content/maps/m48_52.jm2:2344-2346,2408-2410,2472-2474,2536-2538,2600-2602,6998-7000,7022-7023,7063-7065,7124-7125,7187-7190" }, "secret_room": { "boxes": [[3091, 3357, 3096, 3363, 0], [3095, 3354, 3096, 3356, 0]], "source": "content/maps/m48_52.jm2:6194,6374,6428-6429; content/scripts/quests/quest_haunted/scripts/quest_haunted.rs2:95-98,139-140" } },
     "tools": ["obj:iron_mace", "obj:cabbage", "obj:spade", "obj:closet_key", "obj:fish_food", "obj:poison", "obj:poisoned_fish_food", "obj:pressure_gauge", "obj:rubber_tube", "obj:oil_can"],
     "owns_inventory": true
   },

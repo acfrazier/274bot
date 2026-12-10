@@ -476,7 +476,7 @@ fn climb_ladder_placement(
             proven |= admit_ladder_edge(opener, at, to, needs, player_delta, relative_landing_safe);
         }
     }
-    run_ladder_candidate(opener, p, stand_edge_start, shadow);
+    run_ladder_candidate(opener, p, stand_edge_start, owned, shadow);
     proven
 }
 
@@ -550,12 +550,13 @@ fn run_ladder_candidate(
     opener: &LocOpener<'_>,
     p: &Placement,
     stand_edge_start: usize,
+    owned: bool,
     shadow: Option<&mut super::nav_shadow::NavShadow>,
 ) {
     let Some(shadow) = shadow else {
         return;
     };
-    let baseline = if opener.stage_owned {
+    let baseline = if owned {
         &opener.graph.edges[stand_edge_start..]
     } else {
         &[]
@@ -567,7 +568,7 @@ fn run_ladder_candidate(
             role_name: "ladder",
             direction: None,
             stand: None,
-            stage_owned: opener.stage_owned,
+            stage_owned: owned,
             legacy_handler: opener
                 .legacy_handler
                 .as_deref()
