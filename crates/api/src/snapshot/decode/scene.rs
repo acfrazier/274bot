@@ -553,11 +553,17 @@ fn loc_texts(
             std::mem::take(&mut row.actions),
         )
     });
-    let text = |field: fn(&LocType) -> &str| loc.map(field).filter(|text| !text.is_empty());
-    copy_text(&mut name, text(|loc| &loc.name));
-    copy_text(&mut description, text(|loc| &loc.desc));
+    copy_text(&mut name, loc.map(|loc| loc.name.as_str()).filter(has_text));
+    copy_text(
+        &mut description,
+        loc.map(|loc| loc.desc.as_str()).filter(has_text),
+    );
     loc.map_or(&[][..], |loc| &loc.op).clone_into(&mut actions);
     (name, description, actions)
+}
+
+fn has_text(text: &&str) -> bool {
+    !text.is_empty()
 }
 
 /// The four loc layers on one scene square, in sweep order.

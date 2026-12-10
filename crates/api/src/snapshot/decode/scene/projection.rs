@@ -48,14 +48,21 @@ impl ProjectionDefCache {
                 [0; 4]
             },
         };
-        *self.models.entry(key).or_insert_with(|| {
-            projected_model(source, def).map(|model| ModelExtent {
-                min_y: model.min_y,
-                max_y: model.max_y,
-                radius: model.radius,
-            })
-        })
+        *self
+            .models
+            .entry(key)
+            .or_insert_with(|| model_extent(source, def))
     }
+}
+
+/// The bounds of `projected_model`'s render model.
+fn model_extent(source: &ProjectionLocSource<'_>, def: &LocType) -> Option<ModelExtent> {
+    let model = projected_model(source, def)?;
+    Some(ModelExtent {
+        min_y: model.min_y,
+        max_y: model.max_y,
+        radius: model.radius,
+    })
 }
 
 /// Every input of `projected_model`: the loc id, its layer, the shape and

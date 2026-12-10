@@ -6,6 +6,7 @@ use super::{
     chebyshev, entity_network_tile, entity_world_tile, local_world_tile, player_weapon,
     projectile_source_tile, track, write_row,
 };
+use client::client::ClientPlayer;
 
 impl GameSnapshot {
     pub(in crate::snapshot) fn rebuild_stat(&mut self, client: &Client) -> bool {
@@ -15,21 +16,7 @@ impl GameSnapshot {
         self.runenergy = client.runenergy;
         self.stats.truncate(Skill::count);
         for i in 0..Skill::count {
-            write_row(&mut self.stats, i, |row| {
-                let mut name = row
-                    .map(|row| std::mem::take(&mut row.name))
-                    .unwrap_or_default();
-                name.clear();
-                name.push_str(Skill::names[i]);
-                StatView {
-                    index: i as i32,
-                    name,
-                    effective: client.stat_effective_level[i],
-                    base: client.stat_base_level[i],
-                    xp: client.stat_xp[i],
-                    used: Skill::used[i],
-                }
-            });
+            write_row(&mut self.stats, i, |row| stat_view(client, i, row));
         }
         self.stats_ready = false;
         true
@@ -317,24 +304,54 @@ fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerVi
                 distance,
                 loop_cycle: client.loop_cycle,
             };
-            write_row(out, rows, |row| PlayerView {
-                index,
-                network: entity_network_tile(&player.entity, base, level),
-                actor: actor_view(
-                    source,
-                    row.map(|row| &mut row.actor),
-                    player.name.as_deref(),
-                    &client.player_op,
-                ),
-                combat_level: player.combat_level,
-                skill_level: player.skill_level,
-                headicons: i32::from(player.headicons),
-                weapon: player_weapon(&player.appearance),
+            write_row(out, rows, |row| {
+                remote_player_view(client, player, index, source, row)
             });
             rows += 1;
         }
     }
     out.truncate(rows);
+}
+
+/// One remote player's view; `reuse` is the row it replaces.
+fn remote_player_view(
+    client: &Client,
+    player: &ClientPlayer,
+    index: usize,
+    source: ActorViewSource<'_>,
+    reuse: Option<&mut PlayerView>,
+) -> PlayerView {
+    PlayerView {
+        index,
+        network: entity_network_tile(&player.entity, source.base, source.level),
+        actor: actor_view(
+            source,
+            reuse.map(|row| &mut row.actor),
+            player.name.as_deref(),
+            &client.player_op,
+        ),
+        combat_level: player.combat_level,
+        skill_level: player.skill_level,
+        headicons: i32::from(player.headicons),
+        weapon: player_weapon(&player.appearance),
+    }
+}
+
+/// Stat slot `index`; `reuse` is the row it replaces, whose name buffer is kept.
+fn stat_view(client: &Client, index: usize, reuse: Option<&mut StatView>) -> StatView {
+    let mut name = reuse
+        .map(|row| std::mem::take(&mut row.name))
+        .unwrap_or_default();
+    name.clear();
+    name.push_str(Skill::names[index]);
+    StatView {
+        index: index as i32,
+        name,
+        effective: client.stat_effective_level[index],
+        base: client.stat_base_level[index],
+        xp: client.stat_xp[index],
+        used: Skill::used[index],
+    }
 }
 
 fn hitmarks_view(client: &Client) -> Option<HitmarksView> {
