@@ -15,9 +15,10 @@ use crate::prefs::{
 };
 use crate::setting::{Setting, SettingStatus};
 use crate::surface::{SlotAttach, SlotSurface, SpawnProfile};
-use crate::{Models, OperatorSession, Targets};
+use crate::{DrawPolicy, DrawSettings, Models, OperatorSession, Targets};
 
 static TEST_SEQ: AtomicUsize = AtomicUsize::new(0);
+static PROCESS_LOG_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn scratch(label: &str) -> PathBuf {
     let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -32,12 +33,26 @@ fn scratch(label: &str) -> PathBuf {
 
 struct RecordingSurface {
     observed: Vec<ViewportResidency>,
+    draw: Option<DrawPolicy>,
 }
 
 impl RecordingSurface {
     fn new() -> Self {
         Self {
             observed: Vec::new(),
+            draw: None,
+        }
+    }
+
+    fn ephemeral(initial: ViewportResidency) -> Self {
+        Self {
+            observed: vec![initial],
+            draw: Some(DrawPolicy::new(DrawSettings {
+                capture: true,
+                sidecar_50: false,
+                focused_50: true,
+                persist: false,
+            })),
         }
     }
 }
@@ -60,7 +75,10 @@ impl SlotSurface for RecordingSurface {
     fn released(&mut self, _name: &str) {}
 
     fn models(&mut self) -> Models<'_> {
-        Models::none()
+        match self.draw.as_mut() {
+            Some(draw) => Models::none().with_draw(draw),
+            None => Models::none(),
+        }
     }
 
     fn draw_changed(&mut self, _switch: DrawSwitch, _on: bool) {}
@@ -183,6 +201,9 @@ fn settle_residency_command(
 
 #[test]
 fn set_viewport_residency_persists_updates_capacity_policy_and_logs_once() {
+    let _guard = PROCESS_LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mut session, _service, preferences, mut surface) = ready_session("command");
     assert_eq!(session.viewport_residency(), ViewportResidency::ActiveOnly);
     assert_eq!(
@@ -232,13 +253,11 @@ fn set_viewport_residency_persists_updates_capacity_policy_and_logs_once() {
         "SceneDemand stays suppressed while Headless"
     );
     assert_eq!(surface.observed.last(), Some(&ViewportResidency::Headless));
-
-    crate::log::global().refresh(&mut log_view);
-    assert_eq!(
-        count_process_lines(&log_view, "viewport residency set to headless")
-            - baseline_headless_logs,
+    assert_log_delta(
+        &mut log_view,
+        "viewport residency set to headless",
+        baseline_headless_logs,
         1,
-        "applying Headless emits exactly one lifecycle audit log line"
     );
 
     settle_residency_command(&mut session, &mut surface, ViewportResidency::Pinned);
@@ -252,16 +271,76 @@ fn set_viewport_residency_persists_updates_capacity_policy_and_logs_once() {
         RenderPolicyLabel::RenderAll,
         "leaving Headless for Pinned restores the surface capacity policy"
     );
+    assert_log_delta(
+        &mut log_view,
+        "viewport residency set to pinned",
+        baseline_pinned_logs,
+        1,
+    );
+
+    settle_residency_command(&mut session, &mut surface, ViewportResidency::Pinned);
+    assert_log_delta(
+        &mut log_view,
+        "viewport residency set to pinned",
+        baseline_pinned_logs,
+        1,
+    );
+}
+
+#[test]
+fn non_persisting_draw_surface_keeps_pinned_residency_across_preference_polls() {
+    let _guard = PROCESS_LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = scratch("ephemeral");
+    let service = LocalStateService::open_process(StateRoot::new(dir.join("state")));
+    let preferences = UiPreferences::of_service_for_test(&service);
+    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    session.set_spawn_workers(false);
+    session.bind_local_state(Arc::clone(&service));
+    let _ = session.adopt_operator_preferences();
+    let mut surface = RecordingSurface::ephemeral(ViewportResidency::Pinned);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !preferences.ready() {
+        let _ = preferences.reload();
+        session.poll_preferences(&mut surface);
+        assert!(Instant::now() < deadline, "preferences did not ready");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    session.poll_preferences(&mut surface);
+    assert_eq!(
+        surface.observed,
+        vec![ViewportResidency::Pinned],
+        "non-persisting harness surface must not be overwritten back to ActiveOnly"
+    );
+
+    let mut log_view = LogView::new(LogScope::Process);
+    crate::log::global().refresh(&mut log_view);
+    let before_pinned = count_process_lines(&log_view, "viewport residency set to pinned");
+
+    settle_residency_command(&mut session, &mut surface, ViewportResidency::Pinned);
+    assert_eq!(surface.observed.last(), Some(&ViewportResidency::Pinned));
     crate::log::global().refresh(&mut log_view);
     assert_eq!(
-        count_process_lines(&log_view, "viewport residency set to pinned") - baseline_pinned_logs,
+        count_process_lines(&log_view, "viewport residency set to pinned") - before_pinned,
         1,
-        "applying Pinned emits exactly one lifecycle audit log line"
+        "first ephemeral transition ActiveOnly -> Pinned logs once"
+    );
+
+    settle_residency_command(&mut session, &mut surface, ViewportResidency::Pinned);
+    crate::log::global().refresh(&mut log_view);
+    assert_eq!(
+        count_process_lines(&log_view, "viewport residency set to pinned") - before_pinned,
+        1,
+        "redundant ephemeral Pinned command does not re-log"
     );
 }
 
 #[test]
 fn failed_viewport_residency_write_keeps_prior_residency_without_audit_log() {
+    let _guard = PROCESS_LOG_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (mut session, service, _preferences, mut surface) = ready_session("fault");
     let mut log_view = LogView::new(LogScope::Process);
     crate::log::global().refresh(&mut log_view);
@@ -299,6 +378,15 @@ fn failed_viewport_residency_write_keeps_prior_residency_without_audit_log() {
         count_process_lines(&log_view, "viewport residency set to headless") - before_logs,
         0,
         "failed write must not emit applied residency audit line"
+    );
+}
+
+fn assert_log_delta(view: &mut LogView, expected_line: &str, baseline: usize, delta: usize) {
+    crate::log::global().refresh(view);
+    assert_eq!(
+        count_process_lines(view, expected_line) - baseline,
+        delta,
+        "unexpected audit log delta for {expected_line:?}"
     );
 }
 

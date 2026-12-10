@@ -99,6 +99,11 @@ pub(super) fn only_render_selected_clicked(session: &mut Session, checked: bool)
         acked: session.ui.render_all_warning_ack,
     });
     if next != current {
+        if !next
+            && session.viewport_residency_shown() == frontend_core::ViewportResidency::ActiveOnly
+        {
+            session.set_viewport_residency(frontend_core::ViewportResidency::Pinned);
+        }
         session.set_render_all(!next);
     }
     if open_warn {

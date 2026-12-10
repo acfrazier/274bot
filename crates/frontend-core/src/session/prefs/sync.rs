@@ -118,9 +118,11 @@ impl<Io> OperatorSession<Io> {
         self.set_pause_script_on_manual_walk_abort(pause);
         self.follow_profile_order(snapshot, first);
         self.follow_session_log(snapshot);
-        let residency = crate::prefs::viewport_residency_in(snapshot.document());
-        if self.viewport_residency != residency {
-            self.apply_viewport_residency(residency, false);
+        if !self.ephemeral_viewport_residency {
+            let residency = crate::prefs::viewport_residency_in(snapshot.document());
+            if self.viewport_residency != residency {
+                self.apply_viewport_residency(residency, false);
+            }
         }
         self.preferences_adopted = true;
     }
@@ -190,12 +192,7 @@ impl<Io> OperatorSession<Io> {
                 self.apply_draw(switch, saved, surface);
             }
         }
-        let residency = crate::prefs::viewport_residency_in(document);
-        if self.surface_viewport_residency != Some(residency) {
-            self.surface_viewport_residency = Some(residency);
-            surface.residency_changed(residency);
-            self.wake_all_slots();
-        }
+        self.follow_surface_residency(document, surface);
         let choice = crate::map_bake::choice_in(document);
         if let Some(desk) = surface.models().map.as_deref_mut() {
             if desk.bake_gate().choice() != choice {
@@ -210,6 +207,28 @@ impl<Io> OperatorSession<Io> {
             if let Some(lent) = surface.models().walk_globals.as_deref_mut() {
                 *lent = view;
             }
+        }
+    }
+
+    fn follow_surface_residency<S: SlotSurface<Io = Io>>(
+        &mut self,
+        document: &serde_json::Map<String, serde_json::Value>,
+        surface: &mut S,
+    ) {
+        let follow_residency = surface
+            .models()
+            .draw
+            .as_deref()
+            .is_none_or(|draw| draw.persist);
+        if !follow_residency {
+            self.ephemeral_viewport_residency = true;
+            return;
+        }
+        let residency = crate::prefs::viewport_residency_in(document);
+        if self.surface_viewport_residency != Some(residency) {
+            self.surface_viewport_residency = Some(residency);
+            surface.residency_changed(residency);
+            self.wake_all_slots();
         }
     }
 

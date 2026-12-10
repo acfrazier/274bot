@@ -109,6 +109,9 @@ impl Session {
     /// Render every wall member (`all`) or only the focused one; the core records the policy and
     /// wakes every slot.
     pub(crate) fn set_render_all(&mut self, all: bool) {
+        if all && self.viewport_residency_shown() == frontend_core::ViewportResidency::ActiveOnly {
+            self.set_viewport_residency(frontend_core::ViewportResidency::Pinned);
+        }
         self.submit(OperatorCommand::SetRenderAll(all), Targets::Application);
         self.focus
             .lock()

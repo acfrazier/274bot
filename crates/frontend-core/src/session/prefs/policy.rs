@@ -245,13 +245,23 @@ impl<Io> OperatorSession<Io> {
         residency: crate::prefs::ViewportResidency,
         surface: &mut S,
     ) -> Applied {
+        let prior = self
+            .commands
+            .pref_writes()
+            .iter()
+            .rev()
+            .filter_map(|watch| watch.residency_log)
+            .next()
+            .unwrap_or(self.viewport_residency);
+        let changed = prior != residency;
         let ephemeral = surface
             .models()
             .draw
             .as_deref()
             .is_some_and(|draw| !draw.persist);
         if ephemeral {
-            self.apply_viewport_residency(residency, true);
+            self.ephemeral_viewport_residency = true;
+            self.apply_viewport_residency(residency, changed);
             self.surface_viewport_residency = Some(residency);
             surface.residency_changed(residency);
             return Applied::Done;
@@ -260,14 +270,11 @@ impl<Io> OperatorSession<Io> {
         let Some(preferences) = self.preferences() else {
             return self.refused(setting, no_store());
         };
+        let log_target = changed.then_some(residency);
         match crate::prefs::persist_viewport_residency(&preferences, residency) {
-            Ok(write) => self.after_write_with(
-                request,
-                setting,
-                write,
-                "viewport residency",
-                Some(residency),
-            ),
+            Ok(write) => {
+                self.after_write_with(request, setting, write, "viewport residency", log_target)
+            }
             Err(error) => self.refused(setting, not_accepted("viewport residency", &error)),
         }
     }

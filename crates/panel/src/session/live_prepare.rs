@@ -126,6 +126,9 @@ impl Session {
         self.set_multibox(true);
         self.scatter.store(true, Ordering::Relaxed);
         self.wall.chooser_open = false;
+        if full_rate {
+            self.set_viewport_residency(frontend_core::ViewportResidency::Pinned);
+        }
         self.set_render_all(full_rate);
         for name in profiles.names() {
             self.submit_reporting(OperatorCommand::Load, Targets::Profile(name));

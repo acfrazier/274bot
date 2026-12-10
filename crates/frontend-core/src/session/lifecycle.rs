@@ -88,6 +88,7 @@ impl<Io> OperatorSession<Io> {
             capacity_render: RenderPolicyLabel::OnlySelected,
             viewport_residency: crate::prefs::ViewportResidency::ActiveOnly,
             surface_viewport_residency: None,
+            ephemeral_viewport_residency: false,
             capacity_due: None,
             capacity_generation: 0,
             profiles_generation: 0,

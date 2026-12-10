@@ -201,6 +201,7 @@ pub struct OperatorSession<Io> {
     capacity_render: RenderPolicyLabel,
     viewport_residency: crate::prefs::ViewportResidency,
     surface_viewport_residency: Option<crate::prefs::ViewportResidency>,
+    ephemeral_viewport_residency: bool,
     /// Next evaluate ([`CAPACITY_EVAL_EVERY`] apart).
     capacity_due: Option<Instant>,
     /// Moves whenever [`Self::capacity_notice`] changes.

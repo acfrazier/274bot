@@ -120,8 +120,8 @@ pub fn world_wanted_for_slot(f: &Focus, name: &str) -> bool {
                 return false;
             }
             f.focused.as_deref() == Some(name)
-                || (!f.only_render_selected && f.wall_open && f.wall.iter().any(|n| n == name))
-                || f.renderer_by.get(name) == Some(&true)
+                || (f.wall_open && f.wall.iter().any(|n| n == name))
+                || !f.only_render_selected
         }
     }
 }
