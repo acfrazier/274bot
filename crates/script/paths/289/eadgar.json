@@ -272,6 +272,13 @@
               "settle": {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "troll_key_eadgar"}}}}
             },
             {
+              "id": "walk-to-heckelfunch", "kind": "walk", "version": 1, "advances": false,
+              "args": {"tile": [2493,3488,1], "radius": 4, "source": "content/maps/m38_54.jm2:8892; content/maps/m38_52.jm2:4801,5846", "dialogue": {"prefer": ["OK then"]}},
+              "comment": "The first entry through the Gnome Stronghold gate from the south with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846) opens her two-answer box dialogue instead (gnome_gate.rs2:21-23; femi.rs2:75-112); a buy step passes no crossing-dialogue preference, so walk in first answering \"OK then.\" (%femi_help = 2, which keeps Femi's Grand Tree sneak-in free, femi.rs2:23-50), as death.json and grandtree.json do.",
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "vodka"}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 6}}}]},
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 6}}}
+            },
+            {
               "id": "buy-vodka", "kind": "buy", "version": 1,
               "args": {"shop": {"npc": "gnome_heckelfunch", "anchor": {"tile": [2493,3488,1], "source": "content/maps/m38_54.jm2:8892; content/pack/npc.pack:604"}}, "obj": "vodka", "qty": 1, "est_gp": 5},
               "comment": "content/scripts/areas/area_gnome/configs/gnome.inv:82-94; gnome.npc:735-739; content/scripts/skill_cooking/configs/gnome_cooking/cocktails.obj:1-4; content/scripts/shop/scripts/shop.rs2:131-147,183-192. Five coins at full stock.",

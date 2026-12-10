@@ -204,6 +204,13 @@
           "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "excalibur" } } }, "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "excalibur" } } }
         },
         {
+          "id": "walk-to-chaos-altar", "kind": "walk", "version": 1, "advances": false,
+          "comment": "The Chaos altar stands inside the Wilderness (wilderness_zones.dbrow; wilderness_levels.rs2:4-16), and nav refuses every step into a Wilderness tile unless the walk allows it (nav-planner reconstruct.rs wildy_step_ok), so with the default permission the altar approach searched the whole reachable world and found no path. Allow entry for this one walk; leaving the Wilderness needs no permission. 289 maps/m50_56.jm2:5343.",
+          "args": { "tile": [3239, 3608, 0], "radius": 2, "allow_wilderness": true, "source": "289 maps/m50_56.jm2:5343; pack/loc.pack:62" },
+          "skip_if": { "Any": [{ "Fact": { "kind": "flag", "version": 1, "args": { "quest": "arthur", "flag": "altar-words" } } }, { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3239, 3608, 0], "radius": 3 } } }] },
+          "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3239, 3608, 0], "radius": 3 } } }
+        },
+        {
           "id": "read-chaos-altar", "kind": "interact", "version": 1, "advances": true,
           "comment": "Check the Chaos altar to set the words bit. The journal shows the memorised-words line. 289 scripts/quests/quest_arthur/scripts/quest_arthur.rs2:142-148; scripts/quests/quest_arthur/scripts/arthur_journal.rs2:45-49; maps/m50_56.jm2:5343.",
           "args": { "target": { "loc": "thrantaxaltar" }, "op": "Check", "anchor": { "tile": [3239, 3608, 0], "source": "289 maps/m50_56.jm2:5343; pack/loc.pack:62" }, "radius": 8 },

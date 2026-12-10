@@ -71,6 +71,10 @@ pub enum RunEntry {
 }
 pub struct Done {
     pub crossed: bool,
+    /// The stamp of the journal read that witnessed the gate. A reissued walk
+    /// tests the recorded fact at this floor: past it, the session memory only
+    /// keeps the range preserved after the read, which may straddle the window.
+    pub witnessed: Option<EvidenceStamp>,
 }
 
 /// A read-only view for live proof receipts; no history is retained by the run.

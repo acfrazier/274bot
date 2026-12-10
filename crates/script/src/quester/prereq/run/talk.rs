@@ -82,7 +82,10 @@ impl PrereqRun {
                     self.phase = Phase::TalkStart;
                     StepOutcome::Continue
                 } else {
-                    StepOutcome::Ready(Ok(Done { crossed: false }))
+                    StepOutcome::Ready(Ok(Done {
+                        crossed: false,
+                        witnessed: None,
+                    }))
                 }
             }
             Poll::Ready(Ok(_)) => StepOutcome::Ready(Err(PrereqRefusal::StepUnwitnessed {

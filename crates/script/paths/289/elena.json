@@ -86,6 +86,10 @@
       "elena_sewer": {
         "boxes": [[2528, 9696, 2570, 9740, 0]],
         "source": "289 maps/m39_151.jm2:4992 (pipe 2530,9701), m40_152.jm2:4325 (mud pile 2561,9738); scripts/quests/quest_elena/configs/quest_elena.constant:24-27"
+      },
+      "rehnison_house_ground": {
+        "boxes": [[2530, 3329, 2533, 3333, 0], [2527, 3331, 2529, 3333, 0]],
+        "source": "289 maps/m39_52.jm2:5170,5287 (Rehnisons' stairs 2527,3332 and door 2531,3328); the walled ground floor behind the door, without the open alcove x 2527-2529, z 3329-3330"
       }
     },
     "tools": ["obj:gasmask", "obj:rope", "obj:spade"],
@@ -579,17 +583,41 @@
       },
       {
         "stage": "elena:23", "required": [], "terminal": false, "recovery_entry": null,
-        "steps": [{
-          "id": "ask-mourner-about-clearance", "kind": "interact", "version": 1, "advances": true,
-          "args": {
-            "target": { "loc": "loc_2535" }, "op": "Open",
-            "anchor": { "tile": [2533, 3272, 0], "source": "289 maps/m39_51.jm2:5983; pack/loc.pack:loc_2535; scripts/quests/quest_elena/scripts/doors.rs2:14-22,81-90" },
-            "radius": 5,
-            "dialogue": { "prefer": ["I fear not a mere plague.", "How do I get clearance?"] }
+        "steps": [
+          {
+            "id": "descend-from-milli", "kind": "interact", "version": 1, "advances": false,
+            "comment": "The Rehnisons' stairs are scripted telejumps (rehnisons.rs2:1-7) that the nav pack carries no edge for, so the walk from Milli's floor to the plague house finds no path; walk down by the loc as the climb up does.",
+            "args": {
+              "target": { "loc": "rehnisonstairstop" }, "op": "Walk-down",
+              "anchor": { "tile": [2527, 3332, 1], "source": "289 maps/m39_52.jm2:6365; pack/loc.pack:rehnisonstairstop; scripts/quests/quest_elena/scripts/rehnisons.rs2:5-7" },
+              "radius": 4
+            },
+            "skip_if": { "Not": { "Fact": { "kind": "on_level", "version": 1, "args": { "level": 1 } } } },
+            "settle": { "Fact": { "kind": "on_level", "version": 1, "args": { "level": 0 } } }
           },
-          "skip_if": { "Any": [] },
-          "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "elena", "any": ["elena:24-25"] } } }
-        }]
+          {
+            "id": "leave-rehnison-house", "kind": "interact", "version": 1, "advances": false,
+            "comment": "The Rehnisons' door opens either way only at %elenaquest >= returned_book (doors.rs2:95-100), and the nav pack carries it as needing Plague City complete, so no route leaves the house during the quest; open it by the loc as the entry does.",
+            "args": {
+              "target": { "loc": "rehnisondoorshut" }, "op": "Open",
+              "anchor": { "tile": [2531, 3328, 0], "source": "289 maps/m39_52.jm2:5287; pack/loc.pack:rehnisondoorshut; scripts/quests/quest_elena/scripts/doors.rs2:95-100" },
+              "radius": 5
+            },
+            "skip_if": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "rehnison_house_ground" } } } },
+            "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "rehnison_house_ground" } } } }
+          },
+          {
+            "id": "ask-mourner-about-clearance", "kind": "interact", "version": 1, "advances": true,
+            "args": {
+              "target": { "loc": "loc_2535" }, "op": "Open",
+              "anchor": { "tile": [2533, 3272, 0], "source": "289 maps/m39_51.jm2:5983; pack/loc.pack:loc_2535; scripts/quests/quest_elena/scripts/doors.rs2:14-22,81-90" },
+              "radius": 5,
+              "dialogue": { "prefer": ["I fear not a mere plague.", "How do I get clearance?"] }
+            },
+            "skip_if": { "Any": [] },
+            "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "elena", "any": ["elena:24-25"] } } }
+          }
+        ]
       },
       {
         "stage": "elena:24-25", "required": [], "terminal": false, "recovery_entry": null, "order": "ordered",
