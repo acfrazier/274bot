@@ -13,7 +13,7 @@
     "items": [],
     "acquire": {},
     "bank": "nearest",
-    "coin_float": 100,
+    "coin_float": 200,
     "loadouts": {},
     "areas": { "pen": { "boxes": [[2595, 3351, 2609, 3364, 0]], "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_area.dbrow:1-3" } },
     "tools": ["obj:poisoned_feed", "obj:cattleprod", "obj:plague_jacket", "obj:plague_trousers"],
@@ -48,7 +48,7 @@
         "steps": [{
           "id": "buy-protection", "kind": "talk", "version": 1, "advances": true,
           "args": { "npc": "doctor_orbon", "anchor": { "tile": [2614, 3306, 0], "source": "C:maps/m40_51.jm2:10810; C:pack/npc.pack:291" }, "leash": 8, "prefer": ["Ok, I'll take it."], "strict": true },
-          "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/doctor_orbon.rs2:33-60: pay 100 coins for the jacket and trousers and advance the quest.",
+          "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/doctor_orbon.rs2:33-60: pay 100 coins for the jacket and trousers and advance the quest; with fewer than 100 held it only says 'Oops, sorry, I don't have enough money.' and the stage never moves. The header coin_float therefore covers the 100 gp plus the ship fares the route spends before Ardougne (the sweep arrived with 40 of a 100 float).",
           "skip_if": { "Any": [] },
           "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "sheepherder", "any": ["sheepherder:2"] } } }
         }]

@@ -28,13 +28,13 @@
         "boxes": [
           [
             2514,
-            3162,
+            3161,
             2550,
             3180,
             0
           ]
         ],
-        "source": "maps/m39_49.jm2:5023; scripts/areas/area_gnome/scripts/gnomevillage_fence.rs2:1-12; maps/m39_49.jm2:6839"
+        "source": "maps/m39_49.jm2:5023,6839; scripts/areas/area_gnome/scripts/gnomevillage_fence.rs2:1-12 (the railing is the south wall of tile 2515,3161: a squeeze moves the player 3160 to 3161, so 3161 is the first village tile); scripts/doors/scripts/door_procs.rs2:77-88"
       },
       "maze_inner": {
         "boxes": [

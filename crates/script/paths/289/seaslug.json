@@ -541,6 +541,20 @@
               "settle": { "Fact": { "kind": "on_level", "version": 1, "args": { "level": 1 } } }
             },
             {
+              "id": "stand-north-of-crane",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [2769, 3290, 1],
+                "radius": 1,
+                "source": "A defs/seaslug/areas.ts:38; content/scripts/areas/area_fishing_platform/ (fishingcrane width=4 length=4, scripts/_unpack/225/all.loc:12526-12532)"
+              },
+              "comment": "content/scripts/quests/quest_seaslug/scripts/quest_seaslug.rs2:96-100: [oploc1,fishingcrane] refuses with 'I need to get closer to use that.' unless coordz(player) >= coordz(loc_coord)+3. The 4x4 crane at 2768,3286 covers z 3286-3289, so only the row north of it (z 3290) operates it; the interact's own approach otherwise stops on the nearest west-side tile (z 3287) and loops.",
+              "skip_if": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2769, 3290, 1], "radius": 1 } } },
+              "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2769, 3290, 1], "radius": 1 } } }
+            },
+            {
               "id": "rotate-crane",
               "kind": "interact",
               "version": 1,
