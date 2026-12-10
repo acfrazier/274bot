@@ -43,22 +43,22 @@ impl DangerLevel {
     /// The single production danger decision for one walk.
     ///
     /// `Always` grants every zone without admission enforcement. `Never`
-    /// leaves zones filtered unless the script or request asks to cross; that
-    /// explicit request still enforces the 1% death bound.
+    /// leaves zones filtered unless the script or request asks to cross. A
+    /// blanket request (the script's card setting or a walk option `Allow`)
+    /// enforces the 1% death bound; a named crossing (`crossing_requested`: a
+    /// Quester stage or step `cross`, or a compat `crossZones`) is the
+    /// author's own call for that zone, so it crosses under the walk guard's
+    /// live eating and prayer without the pre-flight bound.
     ///
-    /// A script requests through its card setting, a walk option `Allow`, or a
-    /// named crossing (`crossing_requested`: a Quester stage or step `cross`,
-    /// or a compat `crossZones`). A walk option `Forbid` does not narrow a
-    /// grant from another source.
+    /// A walk option `Forbid` does not narrow a grant from another source.
     pub fn decide(
         self,
         script: WalkPermissions,
         walk: WalkOptions,
         crossing_requested: bool,
     ) -> DangerDecision {
-        let requested = script.allow_danger_zones
-            || walk.allow_danger_zones == WalkBit::Allow
-            || crossing_requested;
+        let blanket = script.allow_danger_zones || walk.allow_danger_zones == WalkBit::Allow;
+        let requested = blanket || crossing_requested;
         let overridden = self == Self::Always;
         DangerDecision {
             permitted: overridden || requested,
@@ -67,7 +67,7 @@ impl DangerLevel {
             } else {
                 RiskPolicy::Avoid
             },
-            enforce: !overridden && requested,
+            enforce: !overridden && blanket && !crossing_requested,
         }
     }
 }

@@ -6,8 +6,10 @@
 //!
 //! Missing facts fail closed — [`WorldState::allows`] is false for any
 //! requirement the state cannot prove, so an unpaid toll, an incomplete
-//! quest, a missing level, an unbound members world, or a stage gate the
-//! evidence leaves `Unknown` never routes.
+//! quest, a missing level, or an unbound members world never routes. A
+//! stage gate the evidence leaves `Unknown` routes only in a fallback state
+//! ([`WorldState::admit_unknown_quest_gates`]) that a caller builds after the
+//! proven search found no route, so the server decides at the crossing.
 //! There is no "assume yes". `map_members` is WORLD membership
 //! (`Environment.node.members`), never the account or cache flag.
 
@@ -85,6 +87,11 @@ pub struct WorldState {
     pub quest_evidence: Option<QuestEvidence>,
     /// Completed observations belonging to one pack.
     pub loc_state: Option<Box<LocState>>,
+    /// A fallback search after the strict one found no route: a quest-stage
+    /// gate the evidence leaves `Unknown` is crossed (a disproven `False` gate
+    /// stays closed), so the walk tries the crossing and the server's own
+    /// answer decides. Default `false`: only proven gates route.
+    pub admit_unknown_quest_gates: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,6 +341,7 @@ impl WorldState {
             establishable: None,
             quest_evidence: None,
             loc_state: None,
+            admit_unknown_quest_gates: false,
         }
     }
     /// Attach the prerequisite-stage windows that an API-owned step can
@@ -418,11 +426,22 @@ impl WorldState {
     /// `varp_req` value reached, **any** `worn_req` alternative equipped (or
     /// available to the BankBudget probe), every `worn_all_req` item equipped
     /// in the observed state, a `members_req` edge only when
-    /// [`Self::map_members`] is true, and every quest-stage gate `True` under
-    /// [`Self::quest_evidence`]. Any requirement the state cannot prove fails
-    /// the edge.
+    /// [`Self::map_members`] is true, and every quest-stage gate admitted by
+    /// [`Self::quest_gates_admit`]. Any other requirement the state cannot
+    /// prove fails the edge.
     pub fn allows<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
-        self.snapshot_allows(e) && self.quest_gates(e) == Truth::True
+        self.snapshot_allows(e) && self.quest_gates_admit(e)
+    }
+
+    /// Whether the edge's quest-stage gates admit a crossing: proven `True`,
+    /// or `Unknown` in a fallback state ([`Self::admit_unknown_quest_gates`]).
+    /// A `False` gate never does.
+    pub fn quest_gates_admit<'a>(&self, e: impl EdgeFacts<'a>) -> bool {
+        match self.quest_gates(e) {
+            Truth::True => true,
+            Truth::Unknown => self.admit_unknown_quest_gates,
+            Truth::False => false,
+        }
     }
 
     /// Strict tri-state admission. Unknown observations stay unknown.

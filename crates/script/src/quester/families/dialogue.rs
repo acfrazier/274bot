@@ -30,9 +30,9 @@ pub const DIALOGUE_OPEN_TICKS: u64 = DIALOGUE_PAGE_DELAY_TICKS + DIALOGUE_OBSERV
 /// Slack ticks on an approach walk: one for the engine's input read and one for the next position
 /// observation; walking is one tile per cycle (two when running).
 pub(crate) const DIALOGUE_APPROACH_SLACK_TICKS: u32 = 2;
-/// Observed ticks to wait for the router's answer to one route assessment; a lost request uses
-/// the shared three-attempt approach budget.
-const DIALOGUE_ASSESS_TICKS: u64 = 8;
+/// The progress-post sequence before a router-planned approach walk's first post; the ledger
+/// numbers its posts from 0 and wraps before it reaches this value.
+const NO_WALK_PROGRESS: u32 = u32::MAX;
 pub const DRIVE_STEPS: u32 = 120;
 /// The most close-gap rearms one dialogue grants: one per drive step.
 const GAP_REARMS_MAX: u8 = 120;

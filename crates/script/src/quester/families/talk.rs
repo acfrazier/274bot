@@ -256,6 +256,8 @@ impl TalkRun {
 
     /// The first pass of an unstarted talk: walk to the anchor when the player cannot reach the
     /// NPC from here, otherwise open the dialogue. `None` lets the same poll drive the dialogue.
+    /// Chebyshev distance alone does not skip the walk: a player inside the leash but behind a
+    /// closed door or fence walks to the anchor tile itself, so the router crosses the barrier.
     fn start(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -271,15 +273,16 @@ impl TalkRun {
                 .local_player()
                 .map(|player| player.value.player.network);
             let near = here.is_some_and(|here| reach::within(here, tile, i32::from(self.leash)));
-            let locally_reachable = !near
-                && matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
-                if dialogue::locally_reachable(
-                    &cx.tick.cx,
-                    *id,
-                    (tile, i32::from(self.leash)),
-                ));
-            if !near && !locally_reachable && !self.open_page {
-                let mut request = reach::walk_request(tile, self.leash, None, cx.required_after);
+            let locally_reachable = matches!(&self.target, dialogue::DialogueTarget::Npc { id, .. }
+            if dialogue::locally_reachable(
+                &cx.tick.cx,
+                *id,
+                (tile, i32::from(self.leash)),
+            ));
+            let on_anchor = here == Some(tile);
+            if !locally_reachable && !on_anchor && !self.open_page {
+                let radius = if near { 0 } else { self.leash };
+                let mut request = reach::walk_request(tile, radius, None, cx.required_after);
                 request.arrival = nav_planner::contract::ArrivalKind::Area;
                 let begun = begin_approach_walk(&mut self.recovery, request, cx);
                 return Some(match yielded(begun) {

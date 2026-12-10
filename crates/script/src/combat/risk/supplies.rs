@@ -30,7 +30,8 @@ const HP_STATES: usize = 128;
 const FOOD_STATES: usize = 29;
 const PHASE_STATES: usize = 4;
 const STATE_CELLS: usize = HP_STATES * FOOD_STATES * PHASE_STATES;
-const MAX_FOOD: u8 = 28;
+/// The most food bites one [`Food`] supply may carry: one per pack slot.
+pub(crate) const MAX_FOOD: u8 = 28;
 const PHASE_HEAL_DUE: usize = 1;
 const PHASE_COOLDOWN_3: usize = 3;
 /// Maximum boxed backing bytes allocated once per worker thread, excluding the

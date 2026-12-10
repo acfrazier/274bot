@@ -473,7 +473,10 @@ impl FollowRun {
 
     /// Recheck worn-all equipment, content exclusions and quest evidence
     /// before a transport send. This never changes the player's equipment
-    /// or deposits an excluded item.
+    /// or deposits an excluded item. Only evidence that disproves a quest
+    /// gate stops the send: a gate left `Unknown` was admitted by the planner
+    /// (proven routes first, an `Unknown` fallback only when none exists), so
+    /// the server's own answer at the crossing decides it.
     pub(super) fn check_transport_gate(
         &self,
         edge: &TransportEdge,
@@ -504,7 +507,7 @@ impl FollowRun {
         use api::selected::Truth;
         let gates = edge.quest_gates.as_ref()?;
         let verdict = gates.test(evidence);
-        if verdict == Truth::True {
+        if verdict != Truth::False {
             return None;
         }
         let unresolved = match evidence {

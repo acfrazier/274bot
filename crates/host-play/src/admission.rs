@@ -184,9 +184,12 @@ fn search_refusal(
     }
 }
 
+/// The refusal of a route that [`permits`] does not admit. A `Survivable`
+/// verdict is refused only for a plan that did not cover the whole route, so
+/// its refusal names that unknown, never a survivability claim.
 pub fn verdict_refusal(verdict: Verdict) -> WalkRefusal {
     match verdict {
-        Verdict::Survivable => WalkRefusal::Unsurvivable,
+        Verdict::Survivable => WalkRefusal::Unknown(UnknownWhy::MissingFacts),
         Verdict::Unsurvivable => WalkRefusal::Unsurvivable,
         Verdict::Unknown(why) => WalkRefusal::Unknown(why),
     }
@@ -546,13 +549,16 @@ pub(crate) fn permits_view(
     if !assessment.plan.complete {
         return false;
     }
+    if assessment.verdict == Verdict::Survivable {
+        return true;
+    }
     let Ok(Some(zones)) = producer::zones_view(world) else {
         return false;
     };
     if assessment.plan.pack != Some(zones.pack()) || route.pack() != zones.pack() {
         return false;
     }
-    assessment.verdict == Verdict::Survivable || assessment.plan.crossings.is_empty()
+    assessment.plan.crossings.is_empty()
 }
 
 pub(crate) fn retained_bot_route_view<'a>(

@@ -17,10 +17,9 @@ pub(in crate::quester::families) enum ChatTransitionAck {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::quester::families) enum Phase {
+    /// Walking toward the NPC, or waiting for the tick on which a fresh walk follows a walk
+    /// failure (no walk in flight).
     Approach,
-    /// Waiting for the router's route length before the walk starts, or for the
-    /// tick on which a fresh plan follows a walk failure.
-    Plan,
     Open,
     Drive,
     WaitContinueAck,

@@ -274,7 +274,6 @@ impl Dialogue {
             Phase::WaitMainCloseAck => self.poll_main_close_ack(obs, now),
             Phase::WaitMainCloseTick => self.poll_main_close_tick(obs),
             Phase::Approach
-            | Phase::Plan
             | Phase::WaitContinueAck
             | Phase::WaitContinueTick
             | Phase::WaitChoiceAck

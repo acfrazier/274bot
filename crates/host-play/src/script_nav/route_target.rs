@@ -352,9 +352,7 @@ pub(super) fn advisory_refusal(
             tried: 0,
             last: None,
         }),
-        detail: Some(Arc::from(format!(
-            "{detail}; food exposure: walking hunt-range fallback"
-        ))),
+        detail: Some(Arc::from(detail)),
         route_ticks: 0,
         food_route: None,
     }

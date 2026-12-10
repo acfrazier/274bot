@@ -170,16 +170,11 @@ impl Dialogue {
     /// tile when it is missing from the snapshot.
     pub(super) fn approach_error(&self, cx: &ActionContext<'_>, why: WalkFailure) -> ActionError {
         let text = match why {
-            WalkFailure::NoRoute(detail) => format!("no route to the NPC: {detail}"),
             WalkFailure::Ended(detail) => {
                 format!("the walk ended before the NPC was in reach: {detail}")
             }
             WalkFailure::Late => format!(
                 "the walk did not reach the NPC by observed tick {}",
-                self.content_deadline_tick
-            ),
-            WalkFailure::NoAnswer => format!(
-                "the router did not answer the route assessment by observed tick {}",
                 self.content_deadline_tick
             ),
             WalkFailure::NpcKeepsMoving => "the NPC kept moving through every replan".to_owned(),
@@ -202,12 +197,10 @@ impl Dialogue {
         ActionError::Failed(Arc::from(reason))
     }
 
-    /// Cancel the walk and the route assessment, whichever is in flight.
+    /// Cancel the approach walk in flight, if any.
     pub(super) fn cancel_route(&mut self, cx: &mut ActionContext<'_>) {
         cx.cancel_request(self.walk_request_id);
         self.walk_request_id = 0;
-        cx.cancel_request(self.assess_request_id);
-        self.assess_request_id = 0;
     }
 
     /// Record a started walk. Its deadline counts observed ticks from the
@@ -223,8 +216,10 @@ impl Dialogue {
         self.content_deadline_tick = cx.evidence().tick.saturating_add(u64::from(budget_ticks));
     }
 
-    /// Start the goal's walk: the stand beside the NPC, or its tile for the router; the route
-    /// length is the walk budget.
+    /// Start the goal's walk: the stand beside the NPC, or its tile for the router. A route the
+    /// live flood measured is the walk budget; a goal the flood does not reach (behind a door,
+    /// fence or transport) goes to the host router as is, and its deadline follows the route
+    /// follower's progress posts ([`Self::track_walk_progress`]).
     pub(super) fn start_route(
         &mut self,
         cx: &mut ActionContext<'_>,
@@ -232,23 +227,18 @@ impl Dialogue {
     ) -> Result<(), ActionError> {
         let request = reach::walk_request(goal.tile, goal.radius, None, cx.evidence());
         let previous = self.walk_request_id;
-        match goal.route_steps {
+        let request_id = cx.walk(request)?;
+        let budget = match goal.route_steps {
             Some(steps) => {
-                let request_id = cx.walk(request)?;
-                self.begin_walk(
-                    cx,
-                    request_id,
-                    steps.saturating_add(DIALOGUE_APPROACH_SLACK_TICKS),
-                );
+                self.walk_progress_seq = None;
+                steps.saturating_add(DIALOGUE_APPROACH_SLACK_TICKS)
             }
             None => {
-                self.assess_request_id = cx.assess_walk(request)?;
-                self.walk_request_id = 0;
-                self.phase = Phase::Plan;
-                self.content_deadline_tick =
-                    cx.evidence().tick.saturating_add(DIALOGUE_ASSESS_TICKS);
+                self.walk_progress_seq = Some(NO_WALK_PROGRESS);
+                crate::native::walk::WALK_PLAN_WAIT_TICKS
             }
-        }
+        };
+        self.begin_walk(cx, request_id, budget);
         if previous != 0 && previous != self.walk_request_id {
             cx.cancel_request(previous);
         }
@@ -261,20 +251,36 @@ impl Dialogue {
         Ok(())
     }
 
+    /// A router-planned walk's deadline moves with each new progress post of its route follower:
+    /// the follower ends its own follow within `clock + 1` ticks of a post unless it posts again.
+    fn track_walk_progress(&mut self, cx: &ActionContext<'_>, tick: u64) {
+        let Some(seen) = self.walk_progress_seq else {
+            return;
+        };
+        let Some((seq, _, clock)) = cx.walk_progress(self.walk_request_id) else {
+            return;
+        };
+        if seq != seen {
+            self.walk_progress_seq = Some(seq);
+            self.content_deadline_tick = self
+                .content_deadline_tick
+                .max(tick.saturating_add(u64::from(clock)).saturating_add(1));
+        }
+    }
+
     /// Follow the route. A refusal stops at once. A retryable failure gets a
-    /// fresh plan from the observed position on a later tick.
+    /// fresh walk from the observed position on a later tick.
     pub(super) fn poll_route(
         &mut self,
         cx: &mut ActionContext<'_>,
         tick: u64,
         goal: ApproachGoal,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
-        if self.phase == Phase::Plan {
-            return self.poll_plan(cx, tick, goal);
+        if self.walk_request_id == 0 {
+            return self.poll_retry_start(cx, tick, goal);
         }
-        let receipt = (self.walk_request_id != 0)
-            .then(|| cx.walk_receipt(self.walk_request_id).cloned())
-            .flatten();
+        self.track_walk_progress(cx, tick);
+        let receipt = cx.walk_receipt(self.walk_request_id).cloned();
         if let Some(receipt) = receipt.as_ref() {
             if !crate::native::WalkRetryState::retryable_receipt(receipt)
                 && receipt.end != crate::native::WalkEnd::Arrived
@@ -310,51 +316,8 @@ impl Dialogue {
         self.walk_failed(cx, tick, why)
     }
 
-    /// `Phase::Plan`: wait for the router's route length, then walk with it.
-    /// Only the router's no-route refusal uses the bounded retry budget.
-    pub(super) fn poll_plan(
-        &mut self,
-        cx: &mut ActionContext<'_>,
-        tick: u64,
-        goal: ApproachGoal,
-    ) -> Poll<Result<DialogueOutcome, ActionError>> {
-        if self.assess_request_id == 0 {
-            return self.poll_plan_start(cx, tick, goal);
-        }
-        let Some(receipt) = cx.assess_receipt(self.assess_request_id) else {
-            if tick >= self.content_deadline_tick {
-                return self.walk_failed(cx, tick, WalkFailure::NoAnswer);
-            }
-            return Poll::Pending;
-        };
-        if let Some(refusal) = &receipt.refusal {
-            let detail = receipt
-                .detail
-                .clone()
-                .unwrap_or_else(|| Arc::from(refusal.to_string()));
-            if matches!(
-                refusal,
-                crate::native::WalkRefusal::NoRouteWithinBounds { .. }
-            ) {
-                return self.walk_failed(cx, tick, WalkFailure::NoRoute(detail));
-            }
-            self.cancel_route(cx);
-            return Poll::Ready(Err(ActionError::Blocked(detail)));
-        }
-        let route_ticks = receipt.route_ticks;
-        let request = reach::walk_request(self.plan_tile, self.plan_radius, None, cx.evidence());
-        let request_id = std::task::ready!(crate::native::defer_budget(cx.walk(request)))?;
-        cx.cancel_request(self.assess_request_id);
-        self.assess_request_id = 0;
-        self.begin_walk(
-            cx,
-            request_id,
-            route_ticks.saturating_add(DIALOGUE_APPROACH_SLACK_TICKS),
-        );
-        Poll::Pending
-    }
-
-    fn poll_plan_start(
+    /// A retry after a failed walk: a fresh walk from the observed position once its tick comes.
+    fn poll_retry_start(
         &mut self,
         cx: &mut ActionContext<'_>,
         tick: u64,
@@ -377,14 +340,13 @@ impl Dialogue {
         why: WalkFailure,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
         let walk_request_id = self.walk_request_id;
-        let assess_request_id = self.assess_request_id;
         let attempt = self.walk_recovery.retry_attempt_number().saturating_sub(1);
         let retry = self.walk_recovery.observe_retryable(true);
         let result = if retry { "retry" } else { "exhausted" };
         api::host_log!(
             api::hostlog::Category::NavTrace,
             api::hostlog::Level::Debug,
-            "quester-dialogue-approach-{result} tick={tick} attempt={attempt}/{} remaining={} walk_request={walk_request_id} assess_request={assess_request_id} goal={:?} reason={why:?}",
+            "quester-dialogue-approach-{result} tick={tick} attempt={attempt}/{} remaining={} walk_request={walk_request_id} goal={:?} reason={why:?}",
             crate::native::QUEST_WALK_MAX_ATTEMPTS,
             crate::native::QUEST_WALK_MAX_ATTEMPTS.saturating_sub(attempt),
             self.plan_tile,
@@ -393,7 +355,7 @@ impl Dialogue {
         if !retry {
             return Poll::Ready(Err(self.approach_error(cx, why)));
         }
-        self.phase = Phase::Plan;
+        self.phase = Phase::Approach;
         self.due_tick = tick.saturating_add(1);
         Poll::Pending
     }

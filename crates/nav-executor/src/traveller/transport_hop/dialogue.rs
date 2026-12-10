@@ -19,24 +19,29 @@ fn choice_kind_label(kind: TransportKind, has_dialogue: bool) -> &'static str {
     }
 }
 
-fn crossing_choice_and_answer<'a>(
+/// The crossing answer to play while the crossing's dialogue is up. The caller's `prefer` picks
+/// among several answers when it narrows them to one; otherwise the first answer in baked order is
+/// played, since every baked answer lets the crossing happen.
+fn crossing_answer<'a>(
     dialogue: Option<&'a api::crossing_dialogue::CrossingDialogue>,
     dialogue_active: bool,
     prefer: &[std::sync::Arc<str>],
-) -> (
-    Option<Result<&'a api::crossing_dialogue::Answer, api::crossing_dialogue::AmbiguousAnswers>>,
-    Option<&'a api::crossing_dialogue::Answer>,
-) {
-    let chosen = if dialogue_active {
-        dialogue.map(|row| row.answer_for(prefer))
-    } else {
-        None
-    };
-    let answer = match chosen.as_ref() {
-        Some(Ok(answer)) => Some(*answer),
-        _ => None,
-    };
-    (chosen, answer)
+) -> Option<&'a api::crossing_dialogue::Answer> {
+    if !dialogue_active {
+        return None;
+    }
+    let row = dialogue?;
+    match row.answer_for(prefer) {
+        Ok(answer) => Some(answer),
+        Err(ambiguous) => {
+            api::host_log!(
+                Category::NavEvent,
+                Level::Debug,
+                "{ambiguous}; playing the first baked answer"
+            );
+            row.answers.first()
+        }
+    }
 }
 
 impl FollowRun {
@@ -94,7 +99,6 @@ impl FollowRun {
         edge: &TransportEdge,
         options: &mut TravelOptions<'_>,
     ) -> Option<TravelOutcome> {
-        let here = here(snapshot);
         let npc_hop = npc_backed(edge);
         let dialogue = crossing_dialogue(edge, options);
         let dialogue_active = snapshot.chat_continue_component_id() != -1
@@ -104,18 +108,8 @@ impl FollowRun {
             .crossing_dialogue_prefer
             .as_deref()
             .map_or(&[][..], |prefer| &prefer[..]);
-        let (chosen, answer) = crossing_choice_and_answer(dialogue, dialogue_active, prefer);
+        let answer = crossing_answer(dialogue, dialogue_active, prefer);
         if hop.refusal_watch.is_none() && drives_hop_dialogs(edge, options) {
-            if let Some(Err(ambiguous)) = &chosen {
-                let why = BlockedWhy::AmbiguousCrossingDialogue(ambiguous.clone());
-                api::host_log!(Category::NavEvent, Level::Warn, "{why}");
-                fire_leg(options, &hop.leg, LegPhase::Failed);
-                return Some(TravelOutcome::Blocked {
-                    at: here,
-                    leg: self.leg_index,
-                    why,
-                });
-            }
             if answer.is_some_and(|answer| answer.shows_last_page(snapshot.chat_modal_texts())) {
                 self.dialogue.finished = true;
             }

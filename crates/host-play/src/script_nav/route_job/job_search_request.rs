@@ -89,7 +89,8 @@ impl RouteJob {
             }
             RouteSearchPurpose::StrictFirst
             | RouteSearchPurpose::CandidateFallback
-            | RouteSearchPurpose::FetchableFirst => (
+            | RouteSearchPurpose::FetchableFirst
+            | RouteSearchPurpose::UnknownGates => (
                 SearchRequest::First {
                     from: self.request.from,
                     targets: std::mem::take(&mut self.goal_copy).into_boxed_slice(),

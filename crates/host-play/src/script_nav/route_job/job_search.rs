@@ -142,7 +142,8 @@ impl RouteJob {
             RouteSearchPurpose::Strict
             | RouteSearchPurpose::StrictFirst
             | RouteSearchPurpose::CandidateFallback
-            | RouteSearchPurpose::FetchableFirst => self.handle_route_search(search, settled),
+            | RouteSearchPurpose::FetchableFirst
+            | RouteSearchPurpose::UnknownGates => self.handle_route_search(search, settled),
             RouteSearchPurpose::MissingTarget
             | RouteSearchPurpose::MissingTargets
             | RouteSearchPurpose::MissingRoute
@@ -187,6 +188,11 @@ impl RouteJob {
             (RouteSearchPurpose::FetchableFirst, SearchOutcome::First { search }) => {
                 let (preferred, fallback) = search.into_routes();
                 self.handle_fetchable_first_search(preferred, fallback)
+            }
+            (RouteSearchPurpose::UnknownGates, SearchOutcome::First { search }) => {
+                let (preferred, _) = search.into_routes();
+                self.handle_unknown_gate_route(preferred);
+                Ok(())
             }
             _ => Err(RouteJobError::ResultShape),
         }
@@ -409,18 +415,27 @@ impl RouteJob {
         }
     }
 
-    /// Unresolved gates end the walk with their evidence; an entrance
+    /// Unresolved gates start the fallback search that admits them, keeping
+    /// their evidence as the walk's end if it finds no route; an entrance
     /// requirement blocks it, and none sends diagnosis to the blocking search.
     fn handle_unresolved_diagnosis(&mut self, search: SearchOutcome) -> Result<(), RouteJobError> {
         match (self.search_purpose, search) {
             (RouteSearchPurpose::Unresolved, SearchOutcome::UnresolvedQuestGates(result)) => {
-                self.native_failure = Some(match result {
+                match result {
                     Some(gates) if !gates.is_empty() => {
-                        script::native::WalkEnd::NeedsEvidence(Arc::from(gates))
+                        self.native_failure =
+                            Some(script::native::WalkEnd::NeedsEvidence(Arc::from(gates)));
+                        self.admit_unknown_quest_gates()?;
+                        return self.prepare_goal_copy(
+                            RouteGoalCopy::Diagnostics,
+                            RouteSearchPurpose::UnknownGates,
+                        );
                     }
-                    _ if self.budget_settled.is_some() => script::native::WalkEnd::Refused,
-                    _ => script::native::WalkEnd::NoPath,
-                });
+                    _ if self.budget_settled.is_some() => {
+                        self.native_failure = Some(script::native::WalkEnd::Refused);
+                    }
+                    _ => self.native_failure = Some(script::native::WalkEnd::NoPath),
+                }
                 self.stage = RouteJobStage::Diagnostics;
                 Ok(())
             }
@@ -435,6 +450,34 @@ impl RouteJob {
                 }
             }
             _ => Err(RouteJobError::ResultShape),
+        }
+    }
+
+    /// Switches the job's state to the fallback that crosses `Unknown` quest
+    /// gates. The search leaves diagnosis, so it spends the full node budget
+    /// of a route search rather than the diagnosis allowance left over.
+    fn admit_unknown_quest_gates(&mut self) -> Result<(), RouteJobError> {
+        if let Some(state) = Arc::get_mut(&mut self.state) {
+            state.admit_unknown_quest_gates = true;
+        } else {
+            let mut state = crate::script_runtime::try_clone_world_state(&self.state)
+                .map_err(|_| RouteJobError::Allocation)?;
+            state.admit_unknown_quest_gates = true;
+            self.state = Arc::new(state);
+        }
+        self.diagnostics_started = false;
+        Ok(())
+    }
+
+    /// A route through `Unknown` gates is the walk; none keeps the gates'
+    /// evidence as the walk's end.
+    fn handle_unknown_gate_route(&mut self, route: Result<CompactRoute, RouteError>) {
+        if let Ok(route) = route {
+            self.native_failure = None;
+            self.outcome = Some(RouteJobOutcome::Route(route));
+            self.stage = RouteJobStage::Assess;
+        } else {
+            self.stage = RouteJobStage::Diagnostics;
         }
     }
 

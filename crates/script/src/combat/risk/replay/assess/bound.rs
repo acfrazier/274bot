@@ -87,6 +87,12 @@ fn summed_bound(
     Ok((summary, bound))
 }
 
+/// The death bound with the guard eating carried food. Every carried ordinary
+/// kind shares the two-tick eat timing (`FoodFact::is_ordinary`), so the kinds
+/// pool into one supply at the smallest heal among them: each real bite heals
+/// at least that much, so the bound stays an upper bound. Food the walk keeps
+/// (`protected_items`) never reaches the input, and kinds past the six retained
+/// ones (`more_food`) are left out, which only lowers the credit.
 fn scheduled_bound(
     events: &[odds::Event],
     ctx: Ctx<'_>,
@@ -94,25 +100,44 @@ fn scheduled_bound(
     charge: &risk::poison::Charge,
 ) -> Result<odds::DeathBound, UnknownWhy> {
     let input = ctx.input;
-    if !context.allow.food || input.food_len != 1 || input.more_food() {
+    if !context.allow.food {
         return odds::death_bound(events, input.hp);
     }
-    let id = input.food_ids[0];
-    let Some(food) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
+    let Some(food) = pooled_food(ctx, context)? else {
         return odds::death_bound(events, input.hp);
     };
     let observed_account = poison_pulse_now(input.poison, context.risks.poison_unknown_v);
-    guarded_bound(
-        events,
-        input.hp,
-        input.hp_max,
-        Food {
-            item: id,
-            heal: u8::try_from(food.heal).map_err(|_| UnknownWhy::Overflow)?,
-            count: input.food_counts[0],
-        },
-        |tick| guard_tick(ctx, context, charge, observed_account, tick),
-    )
+    guarded_bound(events, input.hp, input.hp_max, food, |tick| {
+        guard_tick(ctx, context, charge, observed_account, tick)
+    })
+}
+
+/// The carried ordinary food as one supply: every bite of every kind, at the
+/// smallest heal among the kinds. `None` when the pack carries no ordinary food.
+fn pooled_food(ctx: Ctx<'_>, context: &Estimate<'_>) -> Result<Option<Food>, UnknownWhy> {
+    let mut pooled: Option<Food> = None;
+    for (id, count) in ctx.input.food_iter() {
+        let Some(fact) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
+            continue;
+        };
+        let heal = u8::try_from(fact.heal).map_err(|_| UnknownWhy::Overflow)?;
+        pooled = Some(match pooled {
+            None => Food {
+                item: id,
+                heal,
+                count,
+            },
+            Some(food) => Food {
+                item: if heal < food.heal { id } else { food.item },
+                heal: heal.min(food.heal),
+                count: food.count.saturating_add(count),
+            },
+        });
+    }
+    Ok(pooled.map(|food| Food {
+        count: food.count.min(supplies::MAX_FOOD),
+        ..food
+    }))
 }
 
 /// The damage pressure at one tick: each live attacker and each plan row

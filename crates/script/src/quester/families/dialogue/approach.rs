@@ -26,14 +26,10 @@ pub(crate) fn npc_approach_replan_budget(cx: &ActionContext<'_>, npc_id: i32) ->
 /// Why an approach route ended without the bot in reach of the NPC.
 #[derive(Debug)]
 pub(in crate::quester::families) enum WalkFailure {
-    /// The router found no route within its configured bounds.
-    NoRoute(Arc<str>),
     /// The walk's own receipt ended the route.
     Ended(Arc<str>),
     /// The route's observed-tick budget ran out.
     Late,
-    /// The router did not answer a route assessment in time.
-    NoAnswer,
     /// Every replan was spent on a moving NPC.
     NpcKeepsMoving,
 }

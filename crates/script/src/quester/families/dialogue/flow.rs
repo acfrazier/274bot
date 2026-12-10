@@ -233,7 +233,7 @@ impl Dialogue {
         now: u64,
     ) -> Poll<Result<DialogueOutcome, ActionError>> {
         match self.phase {
-            Phase::Approach | Phase::Plan => self.poll_approach(cx, obs),
+            Phase::Approach => self.poll_approach(cx, obs),
             Phase::Open => self.poll_open(cx, obs),
             Phase::WaitContinueAck => self.poll_continue_ack(cx, obs),
             Phase::WaitChoiceAck => self.poll_choice_ack(cx, obs, now),
