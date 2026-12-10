@@ -61,6 +61,32 @@
           "skip_if": { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "bucket_water", "qty": 4 } } },
           "settle": { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "bucket_water", "qty": 4 } } }
         }
+      ],
+      "reach:bravek-office": [
+        {
+          "id": "clerk-asks-bravek", "kind": "talk", "version": 1, "advances": true,
+          "comment": "At varp 24 the clerk's \"This is urgent though!\" branch sets spoke_to_clerk (25) only while Bravek stands within 7 tiles of the player (289 scripts/areas/area_ardougne_west/scripts/clerk.rs2:48-55; .npc_find is a Chebyshev search, engine/src/engine/script/ScriptIterators.ts:336-345). Bravek wanders the 28-tile office (default wanderrange 5, engine/src/cache/config/NpcType.ts:101) up to x 2539, while the player stands beside the wandering clerk west of the office wall (x <= 2529), so one talk can leave the varp at 24. At 25 the clerk only says Bravek will see you (clerk.rs2:6,57-59), so replaying this talk is harmless.",
+          "args": {
+            "npc": "clerk",
+            "anchor": { "tile": [2528, 3317, 0], "source": "289 maps/m39_51.jm2:8738; pack/npc.pack:clerk; scripts/areas/area_ardougne_west/scripts/clerk.rs2:1-5,27-54" },
+            "leash": 7,
+            "prefer": ["I need permission to enter a plague house.", "This is urgent though!"]
+          },
+          "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+          "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "elena", "any": ["elena:24-25"] } } }
+        },
+        {
+          "id": "try-bravek-office-door", "kind": "interact", "version": 1, "advances": false,
+          "comment": "bravekdoorshut opens only at varp 25 and later (289 scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77); from the west side ~open_and_close_door2 then teleports the player onto the door tile 2530,3314 inside the office (scripts/doors/scripts/open_and_close_doors.rs2:43-62; door_procs.rs2:77-88). At 24 Bravek only says he is busy (doors.rs2:73-74), so this settles on either outcome and the recipe's goal decides: outside the office the recipe restarts at the clerk.",
+          "args": {
+            "target": { "loc": "bravekdoorshut", "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874" },
+            "op": "Open",
+            "anchor": { "tile": [2529, 3314, 0], "source": "289 maps/m39_51.jm2:5874 (the west side of the door's west wall)" },
+            "radius": 1
+          },
+          "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+          "settle": { "All": [] }
+        }
       ]
     },
     "bank": "nearest",
@@ -74,6 +100,10 @@
       "elena_west_surface": {
         "boxes": [[2496, 3264, 2560, 3328, 0]],
         "source": "289 maps/m39_51.jm2:5983,8738-8759; pack/loc.pack:loc_2535"
+      },
+      "bravek_office": {
+        "boxes": [[2530, 3312, 2539, 3316, 0]],
+        "source": "289 maps/m39_51.jm2:5869-5876 (bravekdoorshut 2530,3314 in the office's west wall); a walk flood on the 289 navflags from 2531,3314 reaches 28 tiles, all inside this box, and no tile in the box is reachable by walking from any other component within x 2500-2560, z 3290-3340"
       },
       "elena_house_interior": {
         "boxes": [[2533, 3264, 2544, 3271, 0]],
@@ -622,27 +652,23 @@
       {
         "stage": "elena:24-25", "required": [], "terminal": false, "recovery_entry": null, "order": "ordered",
         "steps": [{
-          "id": "get-clerk-introduction-to-bravek", "kind": "talk", "version": 1, "advances": true,
-          "comment": "Merged 24/25: the journal prints identical text for varp spoke_to_plague_house (24) and spoke_to_clerk (25) (scripts/quests/quest_elena/scripts/elena_journal.rs2:80-82), and the clerk only advances the varp when Bravek is within 7 tiles (scripts/areas/area_ardougne_west/scripts/clerk.rs2:53-55). Either varp resolves here; the Bravek talk below carries the sequence to 26. Ordered: no skip can observe clerk-vs-Bravek progress, so the cursor runs clerk, door, Bravek once each; a restart safely replays the clerk talk.",
-          "args": {
-            "npc": "clerk",
-            "anchor": { "tile": [2528, 3317, 0], "source": "289 maps/m39_51.jm2:8738; pack/npc.pack:clerk; scripts/areas/area_ardougne_west/scripts/clerk.rs2:1-5,27-54" },
-            "leash": 7,
-            "prefer": ["I need permission to enter a plague house.", "This is urgent though!"]
-          },
+          "id": "get-clerk-introduction-to-bravek", "kind": "acquire", "version": 1, "advances": true,
+          "comment": "Merged 24/25: the journal prints identical text for varp spoke_to_plague_house (24) and spoke_to_clerk (25) (scripts/quests/quest_elena/scripts/elena_journal.rs2:80-82), so the cursor runs this, the door and Bravek once each. Being inside Bravek's office is the observable proof of 25: the door only lets the player in from 25 on (scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21), and the nav pack cannot cross it before Plague City is complete because 24 and 25 share one journal key. The recipe repeats clerk then door until the player is inside; each clerk talk is a fresh chance that the wandering Bravek is within 7 tiles of the player (clerk.rs2:52), and 16 passes bound those retries before the step parks. Inside the office the recipe begins no child and settles at once.",
+          "args": { "recipe": "reach:bravek-office", "max_restarts": 16 },
           "skip_if": { "Any": [] },
-          "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "elena", "any": ["elena:24-25"] } } }
+          "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
         },
           {
             "id": "open-bravek-office-door", "kind": "interact", "version": 1, "advances": false,
-            "comment": "Bravek's office door opens briefly; pass through it on the following talk step.",
+            "comment": "Fallback after a restart that left the player outside at 25: the door then teleports the player onto its tile inside the office (scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77; scripts/doors/scripts/open_and_close_doors.rs2:43-62).",
             "args": {
-              "target": { "loc": "bravekdoorshut" }, "op": "Open",
-              "anchor": { "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874; pack/loc.pack:bravekdoorshut; scripts/areas/area_ardougne_west/configs/doors.loc:43-53; scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77" },
-              "radius": 5
+              "target": { "loc": "bravekdoorshut", "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874" },
+              "op": "Open",
+              "anchor": { "tile": [2529, 3314, 0], "source": "289 maps/m39_51.jm2:5874; pack/loc.pack:bravekdoorshut; scripts/areas/area_ardougne_west/configs/doors.loc:43-53 (the west side of the door's west wall)" },
+              "radius": 1
             },
-            "skip_if": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2536, 3314, 0], "radius": 2 } } },
-            "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2530, 3314, 0], "radius": 5 } } }
+            "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
           },
           {
             "id": "ask-bravek-for-cure-recipe", "kind": "talk", "version": 1, "advances": true,
@@ -662,6 +688,21 @@
       {
         "stage": "elena:26", "required": [], "terminal": false, "recovery_entry": null,
         "steps": [
+          {
+            "id": "leave-bravek-office", "kind": "interact", "version": 1, "advances": false,
+            "comment": "Bravek's door is the office's only exit and the nav pack gates it behind a completed Plague City, so the cure errands open it by hand. From 26 on it opens both ways (scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77); from the door tile ~open_and_close_door2 moves the player west to 2529,3314 (scripts/doors/scripts/open_and_close_doors.rs2:43-62; door_procs.rs2:1-5,77-88).",
+            "args": {
+              "target": { "loc": "bravekdoorshut", "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874" },
+              "op": "Open",
+              "anchor": { "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874 (the door tile is the office side of its west wall)" },
+              "radius": 1
+            },
+            "skip_if": { "Any": [
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } } },
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } }
+            ] },
+            "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } } }
+          },
           {
             "id": "buy-chocolate-dust-from-heckel", "kind": "buy", "version": 1,
             "args": {
@@ -720,6 +761,18 @@
             "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } }
           },
           {
+            "id": "reenter-bravek-office", "kind": "interact", "version": 1, "advances": false,
+            "comment": "At 26 the door lets the player in (scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77): ~open_and_close_door2 teleports the player from the west side onto the door tile 2530,3314 inside the office (scripts/doors/scripts/open_and_close_doors.rs2:43-62).",
+            "args": {
+              "target": { "loc": "bravekdoorshut", "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874" },
+              "op": "Open",
+              "anchor": { "tile": [2529, 3314, 0], "source": "289 maps/m39_51.jm2:5874 (the west side of the door's west wall)" },
+              "radius": 1
+            },
+            "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
+          },
+          {
             "id": "give-cure-to-bravek", "kind": "talk", "version": 1, "advances": true,
             "args": {
               "npc": "bravek",
@@ -737,6 +790,18 @@
       {
         "stage": "elena:27", "required": [], "terminal": false, "recovery_entry": null,
         "steps": [
+          {
+            "id": "leave-bravek-office-with-warrant", "kind": "interact", "version": 1, "advances": false,
+            "comment": "After the hangover cure the player stands in Bravek's office; at 27 the door still opens both ways (scripts/areas/area_ardougne_west/scripts/doors.rs2:18-21,76-77), moving the player west to 2529,3314 (scripts/doors/scripts/open_and_close_doors.rs2:43-62).",
+            "args": {
+              "target": { "loc": "bravekdoorshut", "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874" },
+              "op": "Open",
+              "anchor": { "tile": [2530, 3314, 0], "source": "289 maps/m39_51.jm2:5874 (the door tile is the office side of its west wall)" },
+              "radius": 1
+            },
+            "skip_if": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } } },
+            "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } } }
+          },
           {
             "id": "open-black-cross-door", "kind": "interact", "version": 1, "advances": false,
             "comment": "The temporary entry requires the warrant in inventory and a mourner within 14 tiles. The sneak text is ~mesbox (scripts/quests/quest_elena/scripts/doors.rs2:51), invisible to message facts; the corrected interior box proves entry.",

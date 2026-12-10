@@ -15,9 +15,21 @@
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
-    "areas": {},
+    "areas": {
+      "cannon_shed": {
+        "boxes": [[2576, 3461, 2576, 3462, 0]],
+        "source": "content/maps/m40_54.jm2:4604,4637: the two walkable tiles between the shed door mcannondoor1 (2576,3461, west wall) and the 3x3 broken cannon at 2577-2579, 3461-3463 (content/scripts/quests/quest_mcannon/configs/quest_mcannon.loc:1-7). A walk flood on the 289 navflags from 2576,3461 reaches exactly these 2 tiles; a flood from 2575,3461 outside reaches neither"
+      },
+      "nulodion_room": {
+        "boxes": [[3008, 3452, 3014, 3454, 0], [3008, 3449, 3010, 3454, 0]],
+        "source": "content/maps/m47_53.jm2:4399,5436: the room west of mcannondoor (3015,3453, west wall) where Nulodion spawns at 3011,3453. A walk flood on the 289 navflags from 3011,3453 reaches 21 tiles, all inside these boxes; no box tile is reachable by walking from outside the door (3016,3453) or from any other component within x 2990-3040, z 3430-3480"
+      }
+    },
     "tools": [
-      "obj:mcannonrailing1_obj"
+      "obj:mcannonrailing1_obj",
+      "obj:mcannontoolkit",
+      "obj:ammo_mould",
+      "obj:nulodions_notes"
     ],
     "owns_inventory": true
   },
@@ -32,6 +44,10 @@
           "complete": "mcannon:11"
         },
         "rules": [
+          {"stage":"mcannon:10","all":["he gave me an ammo mould and notes"],"any":[],"not":[],"varp":10},
+          {"stage":"mcannon:9","all":["find nulodion the cannon engineer"],"any":[],"not":[],"varp":9},
+          {"stage":"mcannon:8","all":["i've fixed the broken multicannon"],"any":[],"not":[],"varp":8},
+          {"stage":"mcannon:6-7","all":["fix the multicannon"],"any":[],"not":[],"varp":6},
           {"stage":"mcannon:5","all":["i have rescued the dwarf child"],"any":[],"not":[],"varp":5},
           {"stage":"mcannon:4","all":["i found the goblin's base"],"any":[],"not":[],"varp":4},
           {"stage":"mcannon:3","all":["he sent me to find the goblin base"],"any":[],"not":[],"varp":3},
@@ -59,7 +75,23 @@
         "flags": [],
         "monotonic": false
       },
-      "prelude": [],
+      "prelude": [
+        {"id":"leave-cannon-shed-for-toolkit","kind":"interact","version":1,"advances":false,
+         "comment":"A toolkit lost inside the shed is re-given by the commander outside; the shed door is the only way out, and the nav pack gates it on a journal-proved varp window (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_doors.rs2:10-20; open_and_close_doors.rs2:9-37 moves the player from the door tile to 2575,3461).",
+         "args":{"target":{"loc":"mcannondoor1","tile":[2576,3461,0],"source":"content/maps/m40_54.jm2:4604"},"op":"Open","anchor":{"tile":[2576,3461,0],"source":"content/maps/m40_54.jm2:4604 (the door tile is the shed side of its west wall)"},"radius":1},
+         "skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"mcannontoolkit"}}},{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}}},{"Not":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:6-7"]}}}}]},
+         "settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}}}},
+        {"id":"regive-toolkit","kind":"talk","version":1,"advances":false,
+         "comment":"Toolkit loss at stages 6/7: the commander hands out another one when asked (content/scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:132-141, dispatch at :1-15 for varps 6 and 7; the repair is refused without it, mcannon_broken_cannon.rs2:57-61). Cross-stage override so it also guards the ordered repair cursor of mcannon:6-7; skipped whenever the kit is held or the quest is not at 6-7. content/maps/m40_54.jm2:5920",
+         "args":{"npc":"lawgof2","anchor":{"tile":[2571,3463,0],"source":"content/maps/m40_54.jm2:5920"},"leash":8,"prefer":[]},
+         "skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"mcannontoolkit"}}},{"Not":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:6-7"]}}}}]},
+         "settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"mcannontoolkit"}}}},
+        {"id":"enter-cannon-shed","kind":"interact","version":1,"advances":false,
+         "comment":"The broken cannon is reached only through the shed door, which opens from varp 6 (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_doors.rs2:10-20). From outside (x 2575, coordx != door x) ~check_axis is false and open_and_close_door teleports the player onto the door tile 2576,3461 inside (scripts/doors/scripts/open_and_close_doors.rs2:9-37; door_procs.rs2:77-88). In the prelude so every repair step, including a cursor resumed after a toolkit trip, starts inside.",
+         "args":{"target":{"loc":"mcannondoor1","tile":[2576,3461,0],"source":"content/maps/m40_54.jm2:4604"},"op":"Open","anchor":{"tile":[2575,3461,0],"source":"content/maps/m40_54.jm2:4604 (west of the door's west wall)"},"radius":1},
+         "skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"mcannontoolkit"}}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}},{"Not":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:6-7"]}}}}]},
+         "settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}}}
+      ],
       "sequences": [
         {
           "stage": "mcannon:0",
@@ -504,6 +536,80 @@
            "comment":"content/scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:106-125; content/maps/m40_54.jm2:5920",
            "args":{"npc":"lawgof2","anchor":{"tile":[2571,3463,0],"source":"content/maps/m40_54.jm2:5920"},"leash":8,"prefer":["Ok, I'll see what I can do."]},
            "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"mcannontoolkit"}}}}
+        ]},
+        {"stage":"mcannon:6-7","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+          {"id":"first-inspect-cannon","kind":"interact","version":1,"advances":false,
+           "comment":"Merged 6/7: the journal prints identical text for varps 6 and 7 (content/scripts/quests/quest_mcannon/scripts/mcannon_journal.rs2:55-61). At 6 the first Inspect only prints a chatplayer line and sets 7, with no roll and no message (scripts/locs/mcannon_broken_cannon.rs2:2-4), so nothing observable settles it: ordered cursor, settle always true. After a restart at 7 this step replays a real inspect (:5-13): either the part menu (answered None, :49) or the working-order page, or 'can't quite find the problem' (:32-35), which leaves no page and fails the attempt. Cannon loc content/maps/m40_54.jm2:4637 (broken_multicannon 3x3 at 2577,3461), shed door m40_54.jm2:4604 (mcannondoor1, unlocked from varp 6: scripts/locs/mcannon_doors.rs2:10-15). Replay roll: stat_random(smithing,80,300)|stat_random(crafting,80,350) (:77-85) is >=81/256 each at level 1 so >=0.5327 per inspect; 16 attempts all failing is 0.4673^16 = 5e-6.",
+           "max_attempts":16,"stop":"cannon-first-inspect-attempts-exhausted",
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["None"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},"settle":{"All":[]}},
+          {"id":"fix-cannon-pipe","kind":"interact","version":1,"advances":true,
+           "comment":"Part menu answer Pipe -> attempt_repair(pipe, bit 0): already fixed prints 'You've already fixed this part of the cannon.' (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:37-38,52-55); success 'After some tinkering you manage to fix it.' (:67-71); failure 'It's too hard you fail to fix it.' (:72-75). The menu itself appears only if the inspect roll passes (:19-31); otherwise 'You try, but can't quite find the problem.' (:32-35) and no page opens, which fails the attempt. gap_ticks 8: pre-menu messages and p_delay(0)/p_delay(3) put the menu ~6 ticks after the click (:20-23); post-answer p_delay(2) before the result (:63-65). Chance (engine stat_random, level 1 smithing and crafting): inspect and repair each succeed with 1-(175/256)^2 = 0.5327, so one attempt fixes the part with 0.5327^2 = 0.2838; 32 attempts all failing is 0.7162^32 = 2.3e-5 per part (9.2e-5 for four parts, worse stats than any realistic account). Repair failures end the step normally, so the failure_signal counts them as completed attempts and the watchdog cannot park the run on bad luck; only max_attempts bounds them. A missing toolkit prints 'You need a tool kit to repair the cannon.' (:57-61) and is handled by the regive-toolkit prelude.",
+           "max_attempts":32,"stop":"cannon-pipe-repair-attempts-exhausted",
+           "failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["too hard you fail to fix it","quite find the problem"]}}},
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["Pipe"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},
+           "settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["after some tinkering you manage to fix it","already fixed this part of the cannon"]}}},{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:8"]}}}]}},
+          {"id":"fix-cannon-barrel","kind":"interact","version":1,"advances":true,
+           "comment":"Part menu answer Barrel -> attempt_repair(barrel, bit 1): content/scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:40-41,51-75; chance, gap and retry budget as fix-cannon-pipe (0.2838 per attempt, 32 attempts 0.7162^32 = 2.3e-5).",
+           "max_attempts":32,"stop":"cannon-barrel-repair-attempts-exhausted",
+           "failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["too hard you fail to fix it","quite find the problem"]}}},
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["Barrel"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},
+           "settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["after some tinkering you manage to fix it","already fixed this part of the cannon"]}}},{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:8"]}}}]}},
+          {"id":"fix-cannon-axle","kind":"interact","version":1,"advances":true,
+           "comment":"Part menu answer Axle -> attempt_repair(axle, bit 2): content/scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:43-44,51-75; chance, gap and retry budget as fix-cannon-pipe (0.2838 per attempt, 32 attempts 0.7162^32 = 2.3e-5).",
+           "max_attempts":32,"stop":"cannon-axle-repair-attempts-exhausted",
+           "failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["too hard you fail to fix it","quite find the problem"]}}},
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["Axle"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},
+           "settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["after some tinkering you manage to fix it","already fixed this part of the cannon"]}}},{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:8"]}}}]}},
+          {"id":"fix-cannon-shaft","kind":"interact","version":1,"advances":true,
+           "comment":"Part menu answer Shaft -> attempt_repair(shaft, bit 3): content/scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:46-47,51-75; chance, gap and retry budget as fix-cannon-pipe (0.2838 per attempt, 32 attempts 0.7162^32 = 2.3e-5).",
+           "max_attempts":32,"stop":"cannon-shaft-repair-attempts-exhausted",
+           "failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["too hard you fail to fix it","quite find the problem"]}}},
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["Shaft"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},
+           "settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["after some tinkering you manage to fix it","already fixed this part of the cannon"]}}},{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:8"]}}}]}},
+          {"id":"inspect-repaired-cannon","kind":"interact","version":1,"advances":true,
+           "comment":"With bits 0-3 of mcannonmulti set the inspect has no roll: it sets varp 8 and shows the working-order chatplayer page after p_delay(2) (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_broken_cannon.rs2:5-10). Deterministic after the four part steps; 8 attempts only cover a lost click or interruption.",
+           "max_attempts":8,"stop":"cannon-final-inspect-attempts-exhausted",
+           "args":{"target":{"loc":"broken_multicannon"},"op":"Inspect","anchor":{"tile":[2577,3461,0],"source":"content/maps/m40_54.jm2:4637"},"radius":1,"dialogue":{"prefer":["None"],"strict":true,"gap_ticks":8}},
+           "skip_if":{"Any":[]},
+           "settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:8"]}}}}
+        ]},
+        {"stage":"mcannon:8","required":[],"terminal":false,"recovery_entry":null,"steps":[
+          {"id":"leave-cannon-shed","kind":"interact","version":1,"advances":false,
+           "comment":"The shed door (mcannondoor1, angle 0 at content/maps/m40_54.jm2:4604) opens once varp >= 6 and moves the player through (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_doors.rs2:10-20). A player on the door tile 2576 (west edge of the 3x3 cannon at 2577-2579, m40_54.jm2:4637) has coordx = door x, so open_and_close_door steps them to 2575, outside the shed (scripts/doors/scripts/door_procs.rs2:77-88, scripts/doors/scripts/open_and_close_doors.rs2:19-38). The step runs only inside cannon_shed and settles once the player is out, so the commander (m40_54.jm2:5920) is reachable on foot.",
+           "args":{"target":{"loc":"mcannondoor1"},"op":"Open","anchor":{"tile":[2576,3461,0],"source":"content/maps/m40_54.jm2:4604"},"radius":1},
+           "skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}}},
+           "settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cannon_shed"}}}}},
+          {"id":"report-repaired-cannon","kind":"talk","version":1,"advances":true,
+           "comment":"content/scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:142-173 (varp 8 -> lawgof2_repaired_cannon; answer 'Ok then, just for you!' at :157-160,166-173 sets varp 9). The script closes the chat and p_delay(1) twice with a mes between (:147-150), so gap_ticks 3. content/maps/m40_54.jm2:5920",
+           "args":{"npc":"lawgof2","anchor":{"tile":[2571,3463,0],"source":"content/maps/m40_54.jm2:5920"},"leash":8,"gap_ticks":3,"prefer":["Ok then, just for you!"]},
+           "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:9"]}}}}
+        ]},
+        {"stage":"mcannon:9","required":[],"terminal":false,"recovery_entry":null,"steps":[
+          {"id":"open-nulodion-door","kind":"interact","version":1,"advances":false,
+           "comment":"Nulodion's room door (mcannondoor) is unlocked from varp 9 and moves the player through (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_doors.rs2:1-7,17-20); door content/maps/m47_53.jm2:4399 at 3015,3453, Nulodion m47_53.jm2:5436 at 3011,3453 (pack/npc.pack:210).",
+           "args":{"target":{"loc":"mcannondoor","tile":[3015,3453,0],"source":"content/maps/m47_53.jm2:4399"},"op":"Open","anchor":{"tile":[3015,3453,0],"source":"content/maps/m47_53.jm2:4399 (the door tile is east of its west wall, outside the room)"},"radius":1},
+           "skip_if":{"Fact":{"kind":"in_area","version":1,"args":{"area":"nulodion_room"}}},
+           "settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"nulodion_room"}}}},
+          {"id":"talk-nulodion","kind":"talk","version":1,"advances":true,
+           "comment":"content/scripts/quests/quest_mcannon/scripts/npcs/nulodion.rs2:15-29 (varp 9 -> gives nulodions_notes and ammo_mould, sets varp 10); the dialogue has no menu. content/maps/m47_53.jm2:5436",
+           "args":{"npc":"nulodion","anchor":{"tile":[3011,3453,0],"source":"content/maps/m47_53.jm2:5436"},"leash":8,"prefer":[]},
+           "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"mcannon","any":["mcannon:10"]}}}}
+        ]},
+        {"stage":"mcannon:10","required":[],"terminal":false,"recovery_entry":null,"steps":[
+          {"id":"leave-nulodion-room","kind":"interact","version":1,"advances":false,
+           "comment":"Nulodion's room door is the room's only exit; the nav pack gates it on a journal-proved varp 9..11 window. From inside (x 3014, coordx != door x) ~check_axis is false and open_and_close_door teleports the player onto the door tile 3015,3453 outside (content/scripts/quests/quest_mcannon/scripts/locs/mcannon_doors.rs2:1-7,17-20; scripts/doors/scripts/open_and_close_doors.rs2:9-37; door_procs.rs2:77-88).",
+           "args":{"target":{"loc":"mcannondoor","tile":[3015,3453,0],"source":"content/maps/m47_53.jm2:4399"},"op":"Open","anchor":{"tile":[3014,3453,0],"source":"content/maps/m47_53.jm2:4399 (the room side of the door's west wall)"},"radius":1},
+           "skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"nulodion_room"}}}},
+           "settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"nulodion_room"}}}}},
+          {"id":"hand-in-notes","kind":"talk","version":1,"advances":true,
+           "comment":"content/scripts/quests/quest_mcannon/scripts/npcs/lawgof2.rs2:182-203 (varp 10 with ammo_mould and nulodions_notes held: hand-in chat, items removed, queue(mcannon_complete) sets varp 11 per quest_mcannon.rs2:23-24); no menu. content/maps/m40_54.jm2:5920",
+           "args":{"npc":"lawgof2","anchor":{"tile":[2571,3463,0],"source":"content/maps/m40_54.jm2:5920"},"leash":8,"prefer":[]},
+           "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"mcannon","is":"complete"}}}}
         ]},
         {
           "stage": "mcannon:11",

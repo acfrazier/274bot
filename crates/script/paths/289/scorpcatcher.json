@@ -56,7 +56,10 @@
       "obj:dusty_key",
       "obj:bread",
       "obj:mithril_scimitar",
-      "obj:coins"
+      "obj:coins",
+      "obj:3doseantipoison",
+      "obj:2doseantipoison",
+      "obj:1doseantipoison"
     ],
     "owns_inventory": true
   },
@@ -211,6 +214,24 @@
               "comment": "C:scripts/areas/area_taverly/dungeon/configs/taverly_dungeon.npc:30-60: the Jailer is combat 47 with 47 hit points and Attack, Strength and Defence 40, so the unarmed, unarmoured fight the sweep ran (equipment empty, hp 2/40 by tick 2303) never finished. The Path wears its own melee kit, and lobster for the fight, from the bank, as demon.json does (owns_inventory: the generic provisioner draws no gear).",
               "skip_if": { "Any": [{ "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }] },
               "settle": { "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }
+            },
+            {
+              "id": "buy-deep-dungeon-antipoison", "kind": "buy", "version": 1, "advances": false,
+              "args": {
+                "shop": { "npc": "jiminua", "anchor": { "tile": [2767, 3122, 0], "source": "289 maps/m43_48.jm2:7119 (npc id 560 = jiminua); scripts/areas/area_karamja/configs/karamja.npc:168-202; karamja.inv:29-50" } },
+                "obj": "3doseantipoison", "qty": 1, "est_gp": 432
+              },
+              "comment": "The scorpion room is reached through the deep dungeon's poison spiders (289 maps/m44_153.jm2 NPC spawns at 2870,9799, 2871,9792 and 2876,9806; scripts/_unpack/225/all.npc:3476-3506, huntrange 1, poison_severity 27). Without antipoison that poison outlasts the carried food while the survival policy holds the player in place, and the death loses the worn rune kit. Jiminua's Jungle Store is the only 289 shop stocking antipoison (karamja.inv:50); Antipoison(3) costs 288 x 1.5 = 432 gp (scripts/skill_herblore/configs/brewing/potions.obj:617-621; karamja.npc:202).",
+              "skip_if": { "Any": [
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }
+              ] },
+              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } }
             },
             {
               "id": "get-jail-key", "kind": "combat", "version": 1, "advances": false,

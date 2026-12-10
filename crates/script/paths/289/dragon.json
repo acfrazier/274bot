@@ -892,6 +892,56 @@
               "advances": false
             },
             {
+              "id": "leave-oracle-chamber",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "dragon_slayer_magic_door",
+                  "tile": [
+                    3051,
+                    9840,
+                    0
+                  ],
+                  "source": "content/maps/m47_153.jm2:6459"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    3051,
+                    9840,
+                    0
+                  ],
+                  "source": "content/maps/m47_153.jm2:6459 (the door's own tile is the chamber side of its west wall)"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "oracle_chamber"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "oracle_chamber"
+                    }
+                  }
+                }
+              },
+              "comment": "The chamber's only exit is the magic door (a walk flood on the 289 navflags from 3056,9841 reaches 60 tiles, all inside oracle_chamber), and the nav pack bakes no crossing for it. From the chamber side ~check_axis is true, so the door skips the item check and opens (content/scripts/quests/quest_dragon/scripts/magic_door.rs2:4,8-9,24-26); from the door tile ~open_and_close_door teleports the player west to 3050,9840 (content/scripts/doors/scripts/open_and_close_doors.rs2:9-33; door_procs.rs2:1-4).",
+              "advances": false
+            },
+            {
               "id": "maze-melzardoor",
               "kind": "use_on",
               "version": 1,

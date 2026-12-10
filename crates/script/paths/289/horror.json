@@ -29,7 +29,16 @@
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
-    "areas": {},
+    "areas": {
+      "barbarian_outpost_yard": {
+        "boxes": [[2546, 3560, 2555, 3573, 0], [2546, 3556, 2549, 3573, 0]],
+        "source": "content/maps/m39_55.jm2:5393,5395,5650: the yard between the outpost gate (barbariangater/barbariangatel 2545,3569-3570, east walls) and the north end of the obstacle pipe 2552,3559. Walk floods on the 289 navflags from 2552,3561 and 2552,3570 reach 122 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from the agility course"
+      },
+      "barbarian_agility_course": {
+        "boxes": [[2529, 3542, 2552, 3555, 0], [2550, 3543, 2553, 3559, 0], [2528, 3551, 2545, 3556, 0]],
+        "source": "content/maps/m39_55.jm2:5650,6149: the fenced course south of the obstacle pipe 2552,3559, where Gunnjorn spawns at 2540,3548. A walk flood on the 289 navflags from 2539,3551 reaches 266 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from barbarian_outpost_yard"
+      }
+    },
     "tools": [
       "obj:horror_key",
       "obj:woodplank",
@@ -120,6 +129,77 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "enter-outpost-gate",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "barbariangater",
+                  "tile": [
+                    2545,
+                    3569,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5393"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2544,
+                    3569,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5393 (west of the gate's east wall)"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } },
+                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
+                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } }
+                ]
+              },
+              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
+              "comment": "Gunnjorn stands inside the agility course (content/maps/m39_55.jm2:6149), reached only through the outpost gate and the obstacle pipe; the nav pack bakes neither. The gate teleports the player across (content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:7-12) unless %barcrawl is short of ^barcrawl_complete (2, content/scripts/quests/quest_barcrawl/configs/quest_barcrawl.constant:3) and a barbguard1 stands within 5 tiles (outpost_gate.rs2:2-6); both guards spawn beside the gate (content/maps/m39_55.jm2:6150-6151, 2544,3567 and 2544,3571). So the account needs Alfred Grimhand's Barcrawl complete before this step.",
+              "advances": false
+            },
+            {
+              "id": "squeeze-into-course",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "barbarian_obstacle_pipe",
+                  "tile": [
+                    2552,
+                    3559,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5650"
+                },
+                "op": "Squeeze-through",
+                "anchor": {
+                  "tile": [
+                    2552,
+                    3561,
+                    0
+                  ],
+                  "source": "content/scripts/skill_agility/scripts/barbarian_course.rs2:130 (the north start tile, pipe + 2 z)"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } },
+                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } }
+                ]
+              },
+              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } },
+              "comment": "content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the north the pipe needs Agility 35 (the quest's own requirement) and exact-moves the player from 2552,3561 three tiles south to 2552,3558; a busy pipe only says so and this step retries.",
+              "advances": false
+            },
+            {
               "id": "gunnjorn-key",
               "kind": "talk",
               "version": 1,
@@ -162,6 +242,76 @@
                 }
               },
               "comment": "content/scripts/areas/area_barbarian_outpost/scripts/gunnjorn.rs2:1-27; content/maps/m39_55.jm2:6149.",
+              "advances": false
+            },
+            {
+              "id": "squeeze-out-of-course",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "barbarian_obstacle_pipe",
+                  "tile": [
+                    2552,
+                    3559,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5650"
+                },
+                "op": "Squeeze-through",
+                "anchor": {
+                  "tile": [
+                    2552,
+                    3558,
+                    0
+                  ],
+                  "source": "content/scripts/skill_agility/scripts/barbarian_course.rs2:133-135 (the south start tile, pipe - 1 z)"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Any": [
+                  { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } } },
+                  { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } } }
+                ]
+              },
+              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
+              "comment": "content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the south the pipe has no level check and exact-moves the player from 2552,3558 three tiles north to 2552,3561, back into the yard.",
+              "advances": false
+            },
+            {
+              "id": "leave-outpost-gate",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "barbariangater",
+                  "tile": [
+                    2545,
+                    3569,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5393"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2546,
+                    3569,
+                    0
+                  ],
+                  "source": "content/maps/m39_55.jm2:5393 (east of the gate's east wall)"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Any": [
+                  { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } } },
+                  { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } } }
+                ]
+              },
+              "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } } },
+              "comment": "content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:1-12: from the east the gate teleports the player onto its own tile 2545,3569, west of its east wall; the same barcrawl-or-no-guard check as entering applies.",
               "advances": false
             },
             {

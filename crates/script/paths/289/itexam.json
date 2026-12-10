@@ -22,6 +22,18 @@
         },
         "at": "Start",
         "source": "content/scripts/quests/quest_itexam/scripts/itexam_journal.rs2:5-25"
+      },
+      {
+        "id": "agility:10",
+        "kind": {"Skill": {"skill": "agility", "level": 10}},
+        "at": "shaft",
+        "source": "content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:617-621"
+      },
+      {
+        "id": "herblore:10",
+        "kind": {"Skill": {"skill": "herblore", "level": 10}},
+        "at": "compound",
+        "source": "content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:19-29,41-45,55-59"
       }
     ],
     "items": [],
@@ -122,12 +134,25 @@
         {"id":"search-tray-for-opal","kind":"interact","version":1,"advances":false,"args":{"target":{"held":"tray_mud"},"op":"Search","dialogue":"continue"},"skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_empty"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:34-68"},
         {"id":"withdraw-chisel","kind":"bank","version":1,"advances":false,"args":{"op":"withdraw","at":"nearest","items":[{"obj":"chisel","qty":1}],"partial_ok":true},"skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"chisel"}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"chisel"}}}}]}]},"settle":{"All":[]},"comment":"owns_inventory: the generic provisioner draws nothing for this Path, and cut-panned-opal fails with 'use_on source missing' without a chisel in the pack. content/scripts/skill_crafting/scripts/gem/uncut_gem.rs2:1-5 needs the chisel as the used item. Only runs once an uncut opal is held, so panning never pays for the trip."},
         {"id":"cut-panned-opal","kind":"use_on","version":1,"advances":false,"args":{"item":"chisel","target":{"item":"uncut_opal"}},"skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}}},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"opal"}}},{"Fact":{"kind":"message","version":1,"args":{"any":["smash the Opal"]}}}]},"comment":"content/scripts/skill_crafting/scripts/gem/uncut_gem.rs2:1-5,28-63; content/scripts/skill_crafting/configs/gem/gem.dbrow:34-39"}
+      ],
+      "acquire:talisman": [
+        {"id":"bank-dig-junk","kind":"bank","version":1,"args":{"op":"deposit_all","at":"nearest","keep":["coins"]},"skip_if":{"Any":[{"Fact":{"kind":"pack_only","version":1,"args":{"objs":["coins"]}}},{"Not":{"Fact":{"kind":"message_state","version":1,"args":{"set":["enough space in your inventory"],"clear":["you carefully clean your find","you find","you sift through the earth"]}}}}]},"settle":{"All":[]},"comment":"Every level 3 dig adds one find and refuses with 'You don't have enough space in your inventory to do that.' once the pack is full (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:414-417, loot :441-507). Deposit everything but coins and the Path's protected items, only after that message and only while something else is held."},
+        {"id":"walk-to-soil","kind":"walk","version":1,"args":{"tile":[3354,3408,0],"source":"content/maps/m52_53.jm2:5400; content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:171-176","radius":1},"skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3354,3408,0],"radius":4}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}}]},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3354,3408,0],"radius":2}}},"comment":"The level 3 site is the box 0_52_53_22_12..29_20 (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:172). Returns to the soil after a bank trip."},
+        {"id":"dig-level-three-soil","kind":"use_on","version":1,"advances":false,"args":{"item":"trowel","target":{"loc":"digdugupsoil1","tile":[3354,3409,0],"source":"content/maps/m52_53.jm2:5401; pack/loc.pack:2377"},"anchor":{"tile":[3354,3408,0],"source":"content/maps/m52_53.jm2:5400"},"radius":3,"settle_ms":20000},"skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},{"Fact":{"kind":"message","version":1,"args":{"any":["you carefully clean your find with the specimen brush","you find nothing","enough space in your inventory"]}}}]},"comment":"Trowel on soil in the level 3 box runs oplocu _digsite_soil -> dig_level_3_site (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:124-177,400-439); it needs trowel, specimen jar and specimen brush in the pack (:419-435). One random(20) roll per dig: 2 is the strange talisman while the symbol is unseen (:442-454, 1 in 20); 0-1 print 'You find nothing.' (:445); every other roll adds a find or coins and ends with 'You carefully clean your find with the specimen brush.' (:507). The settle is the talisman, a finished dig or the full-pack refusal (:415); the acquire step repeats the recipe until the talisman is held."}
+      ],
+      "acquire:charcoal": [
+        {"id":"bank-tray-junk","kind":"bank","version":1,"args":{"op":"deposit_all","at":"nearest","keep":["coins"]},"skip_if":{"Any":[{"Fact":{"kind":"pack_only","version":1,"args":{"objs":["coins"]}}},{"Not":{"Fact":{"kind":"message_state","version":1,"args":{"set":["enough space in your inventory"],"clear":["you carefully clean your find","you find","you sift through the earth"]}}}}]},"settle":{"All":[]},"comment":"Each tray search adds one find and refuses with 'You don't have enough space in your inventory to do that.' when the pack is full (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:522-525). Same deposit rule as the dig recipe."},
+        {"id":"search-specimen-tray","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"specimen_tray","tile":[3353,3386,0],"source":"content/maps/m52_52.jm2:5264; pack/loc.pack:2376"},"op":"Search","anchor":{"tile":[3353,3386,0],"source":"content/maps/m52_52.jm2:5264"},"radius":3,"settle_ms":20000},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ground_charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"charcoal"}}},{"Fact":{"kind":"message","version":1,"args":{"any":["you find","enough space in your inventory"]}}}]},"comment":"oploc2 specimen_tray with a specimen jar held (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:513-561): random(11) value 6 adds charcoal (:545-547, 1 in 11); every roll prints 'You find ...' (:535-559) after anim + p_delay(3) (:528-530). Without a jar the workman rebukes (:514-520), so the jar is acquired first. The acquire step repeats the recipe until charcoal is held."}
       ]
     },
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
-    "areas": {},
+    "areas": {
+      "digsite_private_cave": {"boxes": [[3348, 9816, 3358, 9824, 0]], "source": "content/maps/m52_153.jm2:4401,8803,8817: the private-dig cave where digworkman2 and the arcenia roots are; digwinch2 (content/maps/m52_53.jm2:6505) lands at 0_52_153_25_26 below varp 8 (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:667-683). A walk flood on the 289 navflags from 3353,9818 reaches 52 tiles, all inside this box; the box holds no tile of the brick cave, and the nav pack has no crossing into this map square"},
+      "digsite_brick_cave": {"boxes": [[3364, 9826, 3390, 9853, 0]], "source": "content/maps/m52_153.jm2:4621,4786: the shaft cave in front of the blocked bricks; digwinch1 (content/maps/m52_53.jm2:5278) lands at 0_52_153_42_36 below varp 8 (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:614-631). A walk flood on the 289 navflags from 3370,9828 reaches 189 tiles, all inside this box; the box holds no tile of the private-dig cave, and the nav pack has no crossing into this map square"},
+      "digsite_altar_cave": {"boxes": [[3363, 9740, 3390, 9789, 0]], "source": "content/maps/m52_152.jm2:4620,8845: the post-blast cave; digwinch1 lands at 0_52_152_42_36 from varp 8 (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:627-629). A walk flood on the 289 navflags from 3370,9764 reaches 426 tiles, all inside this box; the box holds no tile of the post-blast private cave (3348-3358, 9754-9757), and the nav pack has no crossing into this map square"}
+    },
     "tools": [
       "obj:digplainletter",
       "obj:recommendedletter",
@@ -141,7 +166,25 @@
       "obj:trowel",
       "obj:specimen_jar",
       "obj:specimen_brush",
-      "obj:chisel"
+      "obj:chisel",
+      "obj:rope",
+      "obj:tinderbox",
+      "obj:vial_empty",
+      "obj:pestle_and_mortar",
+      "obj:charcoal",
+      "obj:ground_charcoal",
+      "obj:digtalisman",
+      "obj:digexpertscroll",
+      "obj:digchestkey",
+      "obj:unidentified_powder",
+      "obj:ammonium_nitrate",
+      "obj:unidentified_liquid",
+      "obj:nitroglycerin",
+      "obj:precharcoalmixture",
+      "obj:postcharcoalmixture",
+      "obj:arcenia_root",
+      "obj:digcompound",
+      "obj:zarosstonetablet"
     ],
     "owns_inventory": true
   },
@@ -156,6 +199,33 @@
           "complete": "itexam:done"
         },
         "rules": [
+          {
+            "stage": "itexam:tablet",
+            "all": [
+              "i should look for an interesting find in the secret room"
+            ],
+            "any": [],
+            "not": [],
+            "varp": 8
+          },
+          {
+            "stage": "itexam:ignite",
+            "all": [
+              "i covered the rocks in the cave with an explosive compound"
+            ],
+            "any": [],
+            "not": [],
+            "varp": 7
+          },
+          {
+            "stage": "itexam:shaft",
+            "all": [
+              "i need to investigate the dig shafts"
+            ],
+            "any": [],
+            "not": [],
+            "varp": 6
+          },
           {
             "stage": "itexam:find",
             "all": [
@@ -1230,51 +1300,91 @@
           "required": [],
           "terminal": false,
           "recovery_entry": null,
-          "order": "ordered",
+          "order": "authored",
           "steps": [
+            {"id":"retrieve-lost-trowel","kind":"talk","version":1,"advances":false,"args":{"npc":"examiner","anchor":{"tile":[3360,3343,0],"source":"content/maps/m52_52.jm2:6728; pack/npc.pack:619"},"leash":10,"prefer":[],"strict":true},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"trowel"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"trowel"}}},"comment":"Recovery only. After the third exam the examiner's default branch says 'Get digging!' and, with no trowel in the pack, @itexam_examiner_lost_trowel hands over a new one with Continue-only pages (content/scripts/quests/quest_itexam/scripts/examiner.rs2:30-34,539-543,561-568)."},
+            {"id":"search-sacks-for-jar","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digsamplesacks","tile":[3366,3433,0],"source":"content/maps/m52_53.jm2:6227; pack/loc.pack:2357"},"op":"Search","dialogue":"continue","anchor":{"tile":[3366,3433,0],"source":"content/maps/m52_53.jm2:6227"},"radius":3},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"specimen_jar"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"specimen_jar"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:109-118: the sacks give one specimen jar while none is held, with a chat line and an object box. A jar is mandatory for the level 3 dig (:419-426)."},
+            {"id":"steal-specimen-brush","kind":"thieve","version":1,"advances":false,"args":{"target":{"npc":"digworkman1"},"until":{"obj":"specimen_brush","qty":1},"anchor":{"tile":[3359,3401,0],"source":"content/maps/m52_53.jm2:7415-7416; pack/npc.pack:614"},"radius":12,"settle_ms":180000},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"specimen_brush"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"specimen_brush"}}},"max_attempts":8,"stop":"itexam-steal-brush","failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["you fail to pick the workman's pocket"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/digsite_workman.rs2:48-116: a success rolls random(11) and values 7-9 give a specimen brush (:109-111, 3 in 11 per success); the level 3 dig refuses without one (area_digsite.rs2:428-435). A failure prints 'You fail to pick the workman's pocket.' (digsite_workman.rs2:69) and stuns for eight ticks (:76-79); eight bounded retries cover those odds at the thieving 25 requirement (:61-62)."},
             {
               "id": "reach-level-three-soil",
               "kind": "walk",
               "version": 1,
               "args": {
-                "tile": [
-                  3354,
-                  3408,
-                  0
-                ],
+                "tile": [3354, 3408, 0],
                 "source": "content/maps/m52_53.jm2:5400; scripts/quests/quest_itexam/scripts/area_digsite.rs2:171-176",
                 "radius": 0
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "near",
-                  "version": 1,
-                  "args": {
-                    "tile": [
-                      3354,
-                      3408,
-                      0
-                    ],
-                    "radius": 0
-                  }
-                }
+                "Any": [
+                  {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3354, 3408, 0], "radius": 0}}},
+                  {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "digtalisman"}}},
+                  {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "digexpertscroll"}}}
+                ]
               },
-              "settle": {
-                "Fact": {
-                  "kind": "near",
-                  "version": 1,
-                  "args": {
-                    "tile": [
-                      3354,
-                      3408,
-                      0
-                    ],
-                    "radius": 0
-                  }
-                }
-              },
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3354, 3408, 0], "radius": 0}}},
               "comment": "content/maps/m52_53.jm2:5400; scripts/quests/quest_itexam/scripts/area_digsite.rs2:171-176"
-            }
+            },
+            {"id":"dig-for-talisman","kind":"acquire","version":1,"args":{"recipe":"acquire:talisman","max_restarts":128},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:441-454: 1 in 20 per dig, so 128 passes leave a 0.14% chance of missing. The talisman only drops while the symbol is unseen (:448)."},
+            {"id":"show-talisman-to-expert","kind":"use_on","version":1,"advances":false,"args":{"item":"digtalisman","target":{"npc":"archaeological_expert"},"anchor":{"tile":[3355,3333,0],"source":"content/maps/m52_52.jm2:6726; pack/npc.pack:620"},"radius":12,"dialogue":"continue"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digtalisman"}}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digexpertscroll"}}},"comment":"content/scripts/quests/quest_itexam/scripts/arcaeological_expert.rs2:64-87: the talisman is consumed (:85), the symbol bit set (:84) and the invitation letter handed over (:86-87). Chat pages only; the varp stays at 5 until the workman takes the letter."},
+            {"id":"hand-letter-to-workman","kind":"use_on","version":1,"advances":true,"args":{"item":"digexpertscroll","target":{"npc":"digworkman1"},"anchor":{"tile":[3359,3401,0],"source":"content/maps/m52_53.jm2:7415-7416; pack/npc.pack:614"},"radius":12,"dialogue":"continue"},"skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"itexam","any":["itexam:shaft"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/digsite_workman.rs2:118-126: the letter is consumed (:119) and itexam_set_progress(^itexam_mineshaft_permit) runs while the varp is 5 (:120). Chat pages only."}
+          ]
+        },
+        {
+          "stage": "itexam:shaft",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "ordered",
+          "steps": [
+            {"id":"buy-tinderbox","kind":"buy","version":1,"advances":false,"args":{"shop":{"npc":"generalshopkeeper2","anchor":{"tile":[3218,3415,0],"source":"content/maps/m50_53.jm2:12901; pack/npc.pack:523"}},"obj":"tinderbox","qty":1,"est_gp":3},"skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tinderbox"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tinderbox"}}},"comment":"content/scripts/areas/area_varrock/configs/varrock.inv:22-35 (generalshop2 stock5); varrock.npc:197,231 (owned_shop). The blast lights the compound with a tinderbox (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:723-731)."},
+            {"id":"buy-vial","kind":"buy","version":1,"advances":false,"args":{"shop":{"npc":"jatix","anchor":{"tile":[2899,3427,0],"source":"content/maps/m45_53.jm2:7649; pack/npc.pack:588"}},"obj":"vial_empty","qty":1,"est_gp":5},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"vial_empty"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_liquid"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"nitroglycerin"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"vial_empty"}}},"comment":"content/scripts/areas/area_taverly/configs/taverly.inv:16-28 (herbloreshop stock1); taverly.npc:112 (jatix owned_shop). The open barrel needs an empty vial (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:820-824)."},
+            {"id":"buy-pestle-and-mortar","kind":"buy","version":1,"advances":false,"args":{"shop":{"npc":"jatix","anchor":{"tile":[2899,3427,0],"source":"content/maps/m45_53.jm2:7649; pack/npc.pack:588"}},"obj":"pestle_and_mortar","qty":1,"est_gp":10},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"pestle_and_mortar"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ground_charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"pestle_and_mortar"}}},"comment":"content/scripts/areas/area_taverly/configs/taverly.inv:16-28 (stock2). Charcoal is ground with a pestle and mortar (content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:7-11,70-73)."},
+            {"id":"pan-charcoal-from-tray","kind":"acquire","version":1,"args":{"recipe":"acquire:charcoal","max_restarts":128},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ground_charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"charcoal"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:545-547: 1 in 11 per tray search, so 128 passes leave a negligible chance of missing."},
+            {"id":"grind-charcoal","kind":"use_on","version":1,"advances":false,"args":{"item":"pestle_and_mortar","target":{"item":"charcoal"},"product":"ground_charcoal"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ground_charcoal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ground_charcoal"}}},"comment":"content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:7-11,70-73: charcoal under the pestle becomes ground charcoal; no level needed."},
+            {"id":"steal-rope","kind":"thieve","version":1,"advances":false,"args":{"target":{"npc":"digworkman1"},"until":{"obj":"rope","qty":2},"anchor":{"tile":[3359,3401,0],"source":"content/maps/m52_53.jm2:7415-7416; pack/npc.pack:614"},"radius":12,"settle_ms":240000},"skip_if":{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"rope","qty":2}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}}]},"settle":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"rope","qty":2}}},"max_attempts":24,"stop":"itexam-steal-rope","failure_signal":{"Fact":{"kind":"message","version":1,"args":{"any":["you fail to pick the workman's pocket"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/digsite_workman.rs2:48-116: a success rolls random(11) and value 6 gives rope (:106-108, 1 in 11). Two ropes: each winch has its own rope bit (area_digsite.rs2:597-604 for digwinch1, :652-660 for digwinch2) and consumes one rope, and no shop near Varrock sells it. A failure prints 'You fail to pick the workman's pocket.' (digsite_workman.rs2:69); 24 bounded retries of the 240 second window cover two ropes. Skipped once the key or any later product proves the winches are already tied."},
+            {"id":"tie-rope-to-private-winch","kind":"use_on","version":1,"advances":false,"args":{"item":"rope","target":{"loc":"digwinch2","tile":[3370,3428,0],"source":"content/maps/m52_53.jm2:6505"},"anchor":{"tile":[3370,3428,0],"source":"content/maps/m52_53.jm2:6505; pack/loc.pack:2352"},"radius":3},"skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rope"}}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["you tie the rope to the bucket"]}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}}]},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:652-665: rope on the private-dig winch sets its own rope bit and consumes the rope while it is unset; with the bit set a rope instead descends via @digsite_winch_teleport (:662), so the step is skipped once the key or a later product is held."},
+            {"id":"tie-rope-to-winch","kind":"use_on","version":1,"advances":false,"args":{"item":"rope","target":{"loc":"digwinch1","tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278"},"anchor":{"tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278; pack/loc.pack:2351"},"radius":3},"skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rope"}}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["you tie the rope to the bucket"]}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}}]},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:597-610: rope on the brick-cave winch sets its rope bit and consumes the rope while it is unset (:599-604); once set it descends instead (:606). Tied now with the second rope so the compound trip later needs none."},
+            {"id":"descend-private-winch-for-key","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digwinch2","tile":[3370,3428,0],"source":"content/maps/m52_53.jm2:6505"},"op":"Operate","anchor":{"tile":[3370,3428,0],"source":"content/maps/m52_53.jm2:6505; pack/loc.pack:2352"},"radius":3},"skip_if":{"Any":[{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},{"All":[{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"arcenia_root"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]}]}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:637-650,667-683: with the permit (varp >= 6) and its rope tied, the private-dig winch checks Agility 10 and teleports to 0_52_153_25_26, the cave of digworkman2 (content/maps/m52_153.jm2:8803) and the arcenia roots (:8817), while the varp is below 8. The other winch lands in the brick cave, which reaches neither."},
+            {"id":"beg-workman-for-chest-key","kind":"talk","version":1,"advances":false,"args":{"npc":"digworkman2","anchor":{"tile":[3352,9821,0],"source":"content/maps/m52_153.jm2:8803; pack/npc.pack:615"},"leash":10,"prefer":["I have been invited to research here.","Do you know where to find a chest key?","I don't suppose I could use it?","Please?","Aww... go on.","Pretty please!","Pretty please with sugar on top!"],"strict":true},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}},"comment":"content/scripts/quests/quest_itexam/scripts/private_dig_worker.rs2:7-61: the first menu (:9-12) takes 'I have been invited to research here.', then 'Do you know where to find a chest key?' (:16-26) and the begging chain (:28-53) which hands over the key at :51. Every menu offers the answer, so no chance is involved."},
+            {"id":"take-arcenia-root","kind":"interact","version":1,"advances":false,"args":{"target":{"ground":"arcenia_root"},"op":"Take","anchor":{"tile":[3348,9819,0],"source":"content/maps/m52_153.jm2:8817; pack/obj.pack:709"},"radius":3,"wait_if_missing":true},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"arcenia_root"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"arcenia_root"}}},"comment":"Arcenia roots (obj 708) are map objects in the shaft cave: content/maps/m52_153.jm2:8817,8820,8825,8829; no script grants them."},
+            {"id":"climb-out-of-shaft","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"winchladder1","tile":[3353,9817,0],"source":"content/maps/m52_153.jm2:4401; pack/loc.pack:2353"},"op":"Climb-up","anchor":{"tile":[3353,9817,0],"source":"content/maps/m52_153.jm2:4401"},"radius":3},"skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}}},"settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_private_cave"}}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:693-696: the private cave's rope ladder beside the arrival tile teleports to 0_52_53_42_35, beside the private-dig winch."},
+            {"id":"unlock-chest","kind":"use_on","version":1,"advances":false,"args":{"item":"digchestkey","target":{"loc":"digchestclosed","tile":[3374,3378,0],"source":"content/maps/m52_52.jm2:6038; pack/loc.pack:2362"},"anchor":{"tile":[3374,3378,0],"source":"content/maps/m52_52.jm2:6038"},"radius":3},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digchestkey"}}}}]},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["you use the key in the chest"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:780-788: the key is consumed (:784) and the chest becomes digchestopen for 300 ticks (:787)."},
+            {"id":"search-chest-for-powder","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digchestopen","tile":[3374,3378,0],"source":"content/maps/m52_52.jm2:6038; pack/loc.pack:2361"},"op":"Search","dialogue":"continue","anchor":{"tile":[3374,3378,0],"source":"content/maps/m52_52.jm2:6038"},"radius":3},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_powder"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:792-795: Search adds one unidentified powder with an object box and no quest check."},
+            {"id":"open-barrel-with-trowel","kind":"use_on","version":1,"advances":false,"args":{"item":"trowel","target":{"loc":"digbarrelclosed","tile":[3364,3378,0],"source":"content/maps/m52_52.jm2:5698; pack/loc.pack:2360"},"anchor":{"tile":[3364,3378,0],"source":"content/maps/m52_52.jm2:5698"},"radius":3,"dialogue":"continue"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_liquid"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"nitroglycerin"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"All":[]},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:813-819: the trowel levers the lid off and sets the barrel bit; the only feedback is a chat page, so the step settles when its dialogue ends. The sequence is ordered, so it runs once per pass and a repeat is harmless."},
+            {"id":"fill-vial-from-barrel","kind":"use_on","version":1,"advances":false,"args":{"item":"vial_empty","target":{"loc":"digbarrelclosed","tile":[3364,3378,0],"source":"content/maps/m52_52.jm2:5698; pack/loc.pack:2360"},"anchor":{"tile":[3364,3378,0],"source":"content/maps/m52_52.jm2:5698"},"radius":3,"dialogue":"continue","product":"unidentified_liquid"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_liquid"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"nitroglycerin"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"unidentified_liquid"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:820-824: with the barrel open the vial is consumed and unidentified liquid added with an object box."},
+            {"id":"identify-liquid","kind":"use_on","version":1,"advances":false,"args":{"item":"unidentified_liquid","target":{"npc":"archaeological_expert"},"anchor":{"tile":[3355,3333,0],"source":"content/maps/m52_52.jm2:6726; pack/npc.pack:620"},"radius":12,"dialogue":"continue"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"nitroglycerin"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"nitroglycerin"}}},"comment":"content/scripts/quests/quest_itexam/scripts/arcaeological_expert.rs2:103-109: the liquid becomes nitroglycerin; chat pages only."},
+            {"id":"identify-powder","kind":"use_on","version":1,"advances":false,"args":{"item":"unidentified_powder","target":{"npc":"archaeological_expert"},"anchor":{"tile":[3355,3333,0],"source":"content/maps/m52_52.jm2:6726; pack/npc.pack:620"},"radius":12,"dialogue":"continue"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ammonium_nitrate"}}},"comment":"content/scripts/quests/quest_itexam/scripts/arcaeological_expert.rs2:110-114: the powder becomes ammonium nitrate; chat pages only."},
+            {"id":"mix-nitrate-into-nitroglycerin","kind":"use_on","version":1,"advances":false,"args":{"item":"ammonium_nitrate","target":{"item":"nitroglycerin"},"product":"precharcoalmixture"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"precharcoalmixture"}}},"comment":"content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:1-5,31-37: no level check on this first mix."},
+            {"id":"mix-charcoal-into-mixture","kind":"use_on","version":1,"advances":false,"args":{"item":"ground_charcoal","target":{"item":"precharcoalmixture"},"product":"postcharcoalmixture"},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"postcharcoalmixture"}}},"comment":"content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:13-17,39-51: needs Herblore 10."},
+            {"id":"mix-root-into-mixture","kind":"use_on","version":1,"advances":false,"args":{"item":"arcenia_root","target":{"item":"postcharcoalmixture"},"product":"digcompound"},"skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"digcompound"}}},"comment":"content/scripts/quests/quest_itexam/scripts/itexam_chemistry.rs2:19-29,53-68: needs Herblore 10; one explosive compound plus a chat page."},
+            {"id":"descend-winch-with-compound","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digwinch1","tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278"},"op":"Operate","anchor":{"tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278; pack/loc.pack:2351"},"radius":3},"skip_if":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:583-595,614-631: the rope bit is already set, so Operate descends to 0_52_153_42_36, the cave in front of the bricks."},
+            {"id":"pour-compound-on-bricks","kind":"use_on","version":1,"advances":true,"args":{"item":"digcompound","target":{"loc":"digblastbrick","tile":[3379,9825,0],"source":"content/maps/m52_153.jm2:4786; pack/loc.pack:2363"},"anchor":{"tile":[3379,9826,0],"source":"content/maps/m52_153.jm2:4786"},"radius":3},"skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"itexam","any":["itexam:ignite"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:714-722: the compound is consumed and itexam_set_progress(^itexam_poured_compound_on_bricks) runs (:721)."}
+          ]
+        },
+        {
+          "stage": "itexam:ignite",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "authored",
+          "steps": [
+            {"id":"buy-tinderbox-for-blast","kind":"buy","version":1,"advances":false,"args":{"shop":{"npc":"generalshopkeeper2","anchor":{"tile":[3218,3415,0],"source":"content/maps/m50_53.jm2:12901; pack/npc.pack:523"}},"obj":"tinderbox","qty":1,"est_gp":3},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tinderbox"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tinderbox"}}},"comment":"Recovery only: the tinderbox is not consumed (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:723-731) but a restarted stage must hold one before the cave."},
+            {"id":"descend-winch-to-brick","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digwinch1","tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278"},"op":"Operate","anchor":{"tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278; pack/loc.pack:2351"},"radius":3},"skip_if":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_brick_cave"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:583-595,614-631: varp 7 is below 8, so the winch lands in 0_52_153_42_36, the cave in front of the bricks."},
+            {"id":"stand-south-of-brick","kind":"walk","version":1,"args":{"tile":[3379,9826,0],"source":"content/maps/m52_153.jm2:4786; content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:736-740","radius":0},"skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3379,9826,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3379,9826,0],"radius":0}}},"comment":"The blast sequence only runs from exactly 0_52_153_51_34 (3379,9826) and otherwise prints 'Eep! Eep! Unexpected player coord!' (content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:737-740)."},
+            {"id":"light-compound","kind":"use_on","version":1,"advances":true,"args":{"item":"tinderbox","target":{"loc":"digblastbrick","tile":[3379,9825,0],"source":"content/maps/m52_153.jm2:4786; pack/loc.pack:2363"},"anchor":{"tile":[3379,9826,0],"source":"content/maps/m52_153.jm2:4786"},"radius":1,"settle_ms":30000},"skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"itexam","any":["itexam:tablet"]}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:723-731,736-767: the tinderbox needs varp 7 (:724), then the run sequence teleports the player and itexam_set_progress(^itexam_removed_blockage) runs (:766)."}
+          ]
+        },
+        {
+          "stage": "itexam:tablet",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "authored",
+          "steps": [
+            {"id":"descend-winch-to-altar","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"digwinch1"},"op":"Operate","anchor":{"tile":[3352,3417,0],"source":"content/maps/m52_53.jm2:5278; pack/loc.pack:2351"},"radius":3},"skip_if":{"Any":[{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_altar_cave"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"zarosstonetablet"}}}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_altar_cave"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:627-631: varp 8 or more lands the winch in 0_52_152, beyond the cleared bricks."},
+            {"id":"take-zaros-tablet","kind":"interact","version":1,"advances":false,"args":{"target":{"ground":"zarosstonetablet"},"op":"Take","anchor":{"tile":[3374,9747,0],"source":"content/maps/m52_152.jm2:8845; pack/obj.pack:700"},"radius":3,"wait_if_missing":true},"skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"zarosstonetablet"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"zarosstonetablet"}}},"comment":"The tablet is a map object in the altar cave (content/maps/m52_152.jm2:8845); no script grants it. The skeletons around it (npc 90) are huntmode cowardly in the pack, so none should engage."},
+            {"id":"climb-out-of-altar-cave","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"winchladder2","tile":[3370,9763,0],"source":"content/maps/m52_152.jm2:4620; pack/loc.pack:2354"},"op":"Climb-up","anchor":{"tile":[3370,9763,0],"source":"content/maps/m52_152.jm2:4620"},"radius":3},"skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_altar_cave"}}}},"settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"digsite_altar_cave"}}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:702-705: the ladder beside the arrival tile teleports to 0_52_53_26_25."},
+            {"id":"hand-tablet-to-expert","kind":"use_on","version":1,"advances":true,"args":{"item":"zarosstonetablet","target":{"npc":"archaeological_expert"},"anchor":{"tile":[3355,3333,0],"source":"content/maps/m52_52.jm2:6726; pack/npc.pack:620"},"radius":12,"dialogue":"continue"},"skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"zarosstonetablet"}}}},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"itexam","is":"complete"}}},"comment":"content/scripts/quests/quest_itexam/scripts/arcaeological_expert.rs2:88-102: the tablet is consumed (:101) and queue itexam_complete runs (:102); quest_itexam.rs2:39-46 sets varp 9 (^itexam_complete, general/configs/quest.constant:38) and grants the XP, two gold bars and the completion scroll."}
           ]
         },
         {

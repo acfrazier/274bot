@@ -647,6 +647,54 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "jailed-talk-charlie",
+              "kind": "talk",
+              "version": 1,
+              "args": {
+                "npc": "grandtree_charlie",
+                "anchor": {
+                  "tile": [
+                    2464,
+                    3495,
+                    3
+                  ],
+                  "source": "content/scripts/quests/quest_grandtree/configs/quest_grandtree.constant:19; scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:17-20"
+                },
+                "leash": 10,
+                "prefer": []
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "near",
+                    "version": 1,
+                    "args": {
+                      "tile": [
+                        2464,
+                        3496,
+                        3
+                      ],
+                      "radius": 0
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "grandtree",
+                    "any": [
+                      "grandtree:80"
+                    ]
+                  }
+                }
+              },
+              "comment": "Recovery when the accusation leaves the player jailed at ^grandtree_jail_coord 2464,3496,3 (content/scripts/quests/quest_grandtree/configs/quest_grandtree.constant:19; glough.rs2:39-62) still at stage 70: the cell has no walk exit, and at that tile Charlie's Talk-to runs @charlie_shouldnt_tell, which has Narnode open the cell and set stage 80 (charlie.rs2:24-31,58-82; king_narnode.rs2:420-423).",
+              "advances": true
+            },
+            {
               "id": "accuse-glough",
               "kind": "talk",
               "version": 1,
@@ -661,7 +709,8 @@
                   "source": "content/maps/m38_54.jm2:8878; content/pack/npc.pack:672"
                 },
                 "leash": 10,
-                "prefer": []
+                "prefer": [],
+                "gap_ticks": 20
               },
               "skip_if": {
                 "Any": []
@@ -678,7 +727,7 @@
                   }
                 }
               },
-              "comment": "content/scripts/quests/quest_grandtree/scripts/glough.rs2:33-68; scripts/quests/quest_grandtree/scripts/charlie.rs2:58-83; king_narnode.rs2:420-425.",
+              "comment": "content/scripts/quests/quest_grandtree/scripts/glough.rs2:33-68; scripts/quests/quest_grandtree/scripts/charlie.rs2:58-83; king_narnode.rs2:420-425. gap_ticks 20 holds the conversation through the escort's quiet holes: the guard walk p_delay(dist+1) with the guard found within 7 tiles (glough.rs2:40-48, up to about 16 ticks) and the p_delay(4)/forcewalk/p_delay(0) x3/telejump/p_delay(2) jail move (glough.rs2:49-61, about 11 ticks), so Charlie's and Narnode's pages that set stage 80 are not cut off.",
               "advances": true
             }
           ]

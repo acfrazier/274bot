@@ -1098,11 +1098,11 @@
                 "op": "Climb-down",
                 "anchor": {
                   "tile": [
-                    2651,
+                    2654,
                     9808,
                     0
                   ],
-                  "source": "maps/m41_153.jm2:6336"
+                  "source": "maps/m41_153.jm2:6336 (stairs at 2651,9808, angle 1); scripts/quests/quest_ikov/configs/quest_ikov.loc:119-123 (width 2, length 3: the rotated stairs cover x 2651-2653, z 9808-9809, so every tile within 1 of 2651,9808 is blocked); a walk flood on the 289 navflags from the ladder landing 2677,9806 reaches 2654,9807-9810 beside the stairs"
                 }
               },
               "skip_if": {
