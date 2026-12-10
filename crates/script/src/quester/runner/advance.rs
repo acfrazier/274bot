@@ -286,6 +286,8 @@ impl Quester {
             api::hostlog::Level::Warn,
             format_args!("failed: step settle timeout"),
         );
+        self.open_page_retry =
+            page_open(&tick.cx).then_some((self.in_prelude, self.seq_index, self.step_index));
         self.record_step_failure_with_outcome(error, tick, true);
         self.needs_read = !self.parked && (self.needs_read || self.advances);
         self.dirty = true;

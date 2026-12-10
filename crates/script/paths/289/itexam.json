@@ -36,6 +36,7 @@
               "loc": "panning_point"
             },
             "op": "Look",
+            "dialogue": "continue",
             "anchor": {
               "tile": [
                 3376,
@@ -117,7 +118,7 @@
       ]
       ,
       "acquire:opal": [
-        {"id":"fill-tray-for-opal","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"panning_point"},"op":"Look","anchor":{"tile":[3376,3372,0],"source":"content/maps/m52_52.jm2:6072"},"radius":12},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"opal"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:5-29"},
+        {"id":"fill-tray-for-opal","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"panning_point"},"op":"Look","dialogue":"continue","anchor":{"tile":[3376,3372,0],"source":"content/maps/m52_52.jm2:6072"},"radius":12},"skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"opal"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:5-29"},
         {"id":"search-tray-for-opal","kind":"interact","version":1,"advances":false,"args":{"target":{"held":"tray_mud"},"op":"Search","dialogue":"continue"},"skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_mud"}}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tray_empty"}}},"comment":"content/scripts/quests/quest_itexam/scripts/area_digsite.rs2:34-68"},
         {"id":"withdraw-chisel","kind":"bank","version":1,"advances":false,"args":{"op":"withdraw","at":"nearest","items":[{"obj":"chisel","qty":1}],"partial_ok":true},"skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"chisel"}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"chisel"}}}}]}]},"settle":{"All":[]},"comment":"owns_inventory: the generic provisioner draws nothing for this Path, and cut-panned-opal fails with 'use_on source missing' without a chisel in the pack. content/scripts/skill_crafting/scripts/gem/uncut_gem.rs2:1-5 needs the chisel as the used item. Only runs once an uncut opal is held, so panning never pays for the trip."},
         {"id":"cut-panned-opal","kind":"use_on","version":1,"advances":false,"args":{"item":"chisel","target":{"item":"uncut_opal"}},"skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"uncut_opal"}}}},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"opal"}}},{"Fact":{"kind":"message","version":1,"args":{"any":["smash the Opal"]}}}]},"comment":"content/scripts/skill_crafting/scripts/gem/uncut_gem.rs2:1-5,28-63; content/scripts/skill_crafting/configs/gem/gem.dbrow:34-39"}

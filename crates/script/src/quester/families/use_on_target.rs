@@ -87,12 +87,11 @@ impl UseOnRun {
         reachable: bool,
     ) -> (Option<Approach>, bool) {
         let wall_decor = self.wall_decor_stand(cx, loc);
-        let stand = wall_decor
-            .clone()
-            .or_else(|| self.stand_walk(cx, loc, serve, reachable));
-        let operable = wall_decor.is_none() && Target::loc(loc).operable(cx.tick.cx.snapshot());
+        let stand = wall_decor.or_else(|| self.stand_walk(cx, loc, serve, reachable));
+        let operable = Target::loc(loc).operable(cx.tick.cx.snapshot());
         (stand, operable)
     }
+
     /// Engine `ReachStrategy.reachWallDecor1` (`ReachStrategy.ts:254-280`): straight wall
     /// decorations (shapes 4 and 5, such as `garlicpipe` at `m41_53.jm2:4815`) are only operable
     /// from their own origin tile, not from an adjacent tile.
@@ -129,6 +128,7 @@ impl UseOnRun {
             .then(|| Target::loc(loc).walk(cx.tick.cx.snapshot(), serve, cx.required_after))
             .flatten()
     }
+
     /// Starts the stand a loc needs, when one is needed; otherwise the loc is operable from here
     /// and the round goes on.
     fn begin_stand(

@@ -330,7 +330,7 @@ fn interact_target_tile(
 }
 
 /// The book and scroll interface roots a `Read` operation can open (`scroll.rs2:26`,
-/// `interface.pack:1136`), from the selected cache.
+/// `interface.pack:1137`), from the selected cache.
 fn read_modal_roots(
     kind: &reach::ReachKind,
     op: &str,
@@ -379,7 +379,10 @@ impl StepPlan for InteractPlan {
     }
 
     /// Fresh starts do not adopt a dialogue page left behind by a prior step (such as the
-    /// trailing `~objbox` of `search-panning-tray`, `area_digsite.rs2:48-68`).
+    /// trailing `~objbox` of `search-panning-tray`, `area_digsite.rs2:48-68`). A step whose own
+    /// settle window timed out with a page open resumes through `begin_open_page` instead, so
+    /// `fill-panning-tray` declares `"dialogue": "continue"` for the `~objbox` its fill opens
+    /// (`area_digsite.rs2:29`).
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         Ok(Box::new(InteractRun::new(
             self,

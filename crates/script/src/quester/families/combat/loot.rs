@@ -24,7 +24,9 @@ fn loot_waiting(wait_expired: bool) -> Result<LootStart, ActionError> {
     }
 }
 
-fn ground_count_near(
+/// The ground rows exactly on `tile`: `npc_death` drops on the dead NPC's own coordinate, so an
+/// adjacent tile's drop from a third party is not ours.
+fn ground_count_on(
     snapshot: &api::snapshot::SnapshotView<'_>,
     tile: api::WorldTile,
 ) -> Option<usize> {
@@ -55,7 +57,7 @@ impl CombatRun {
         );
         let snapshot = cx.tick.cx.snapshot();
         self.loot_drop_baseline = match self.last_target_tile {
-            Some(tile) => ground_count_near(&snapshot, tile).map(|count| (tile, count)),
+            Some(tile) => ground_count_on(&snapshot, tile).map(|count| (tile, count)),
             None => None,
         };
         self.loot_missing_this_kill = false;
@@ -67,7 +69,7 @@ impl CombatRun {
         let Some((tile, before)) = self.loot_drop_baseline else {
             return false;
         };
-        ground_count_near(snapshot, tile).is_some_and(|now| now > before)
+        ground_count_on(snapshot, tile).is_some_and(|now| now > before)
     }
 
     pub(super) fn begin_loot(
