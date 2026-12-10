@@ -214,7 +214,7 @@ impl Peer {
     fn crate_row(&mut self) -> Result<usize, String> {
         let local_x = CRATE_TILE.0 - self.client.map_build_base_x;
         let local_z = CRATE_TILE.1 - self.client.map_build_base_z;
-        let scene_type = self.client.world.scene_type(CRATE_TILE.2, local_x, local_z);
+        let scene_type = self.client.scene_type(CRATE_TILE.2, local_x, local_z);
         if (scene_type >> 14) & 0x7fff != CRATE_ID {
             return Err(format!(
                 "selected content crate is absent at {CRATE_TILE:?}: scene_type={scene_type}"

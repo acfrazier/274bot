@@ -296,6 +296,7 @@ fn attach_head(
         },
     ) {
         Ok(head) => {
+            client.ensure_render_world();
             client.minimap_level = -1;
             slot.head = Some(head);
             slot.attach_error = None;

@@ -96,7 +96,7 @@ impl GameSnapshot {
     }
 
     pub fn seed_locs(&mut self, rows: Vec<LocView>) {
-        self.loc = rows;
+        self.loc = LocRows::seeded(rows);
     }
 
     /// Offline fixture seed for posted side-tab rows and selection.

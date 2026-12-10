@@ -138,7 +138,70 @@ pub struct SceneView {
     pub level: i32,
     pub width: i32,
     pub height: i32,
-    pub collision_flags: Vec<i32>,
+    pub collision_flags: CollisionFlags,
+}
+
+/// A scene's collision flags as a flat `[i32]`. A snapshot of a live client
+/// shares the client's collision plane (every snapshot of one slot reads
+/// the same allocation); writing through `DerefMut` first copies it.
+#[derive(Clone)]
+pub enum CollisionFlags {
+    /// The client's plane, shared.
+    Shared(std::sync::Arc<client::dash3d::CollisionMap>),
+    /// Flags this view owns.
+    Owned(Vec<i32>),
+}
+
+impl Default for CollisionFlags {
+    fn default() -> Self {
+        Self::Owned(Vec::new())
+    }
+}
+
+impl From<Vec<i32>> for CollisionFlags {
+    fn from(flags: Vec<i32>) -> Self {
+        Self::Owned(flags)
+    }
+}
+
+impl FromIterator<i32> for CollisionFlags {
+    fn from_iter<I: IntoIterator<Item = i32>>(flags: I) -> Self {
+        Self::Owned(flags.into_iter().collect())
+    }
+}
+
+impl std::ops::Deref for CollisionFlags {
+    type Target = [i32];
+    fn deref(&self) -> &[i32] {
+        match self {
+            Self::Shared(map) => map.flat_flags(),
+            Self::Owned(flags) => flags,
+        }
+    }
+}
+
+impl std::ops::DerefMut for CollisionFlags {
+    fn deref_mut(&mut self) -> &mut [i32] {
+        if let Self::Shared(map) = self {
+            *self = Self::Owned(map.flat_flags().to_vec());
+        }
+        match self {
+            Self::Owned(flags) => flags,
+            Self::Shared(_) => unreachable!("shared flags were copied above"),
+        }
+    }
+}
+
+impl std::fmt::Debug for CollisionFlags {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Serialize for CollisionFlags {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
 }
 
 /// Bounded projection inputs for the synchronous ClientAdapter world readers.

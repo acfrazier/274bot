@@ -1215,7 +1215,7 @@ fn talk_target_snapshot(rows: [(usize, i32, i32); 2]) -> GameSnapshot {
         level: 0,
         width: 12,
         height: 12,
-        collision_flags: vec![0; 12 * 12],
+        collision_flags: vec![0; 12 * 12].into(),
     });
     snapshot.seed_npcs(
         rows.into_iter()
@@ -1333,7 +1333,7 @@ fn direct_step_uses_loaded_collision_instead_of_the_npc_offset() {
         level: 0,
         width: 64,
         height: 64,
-        collision_flags: vec![0; 64 * 64],
+        collision_flags: vec![0; 64 * 64].into(),
     };
     let west = 19 * 64 + 20;
     scene.collision_flags[west] = i32::MAX;

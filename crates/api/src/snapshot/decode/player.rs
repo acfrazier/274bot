@@ -108,9 +108,7 @@ impl GameSnapshot {
         let Some((lx, lz)) = origin else {
             return;
         };
-        for loc in &mut self.loc {
-            loc.distance = chebyshev(loc.tile.x, loc.tile.z, lx, lz);
-        }
+        self.refresh_loc_distances(client, (lx, lz));
         for item in &mut self.ground_item {
             item.distance = chebyshev(item.tile.x, item.tile.z, lx, lz);
         }

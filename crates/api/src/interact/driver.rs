@@ -359,18 +359,16 @@ impl Driver for Client {
         if !(0..104).contains(&scene_x) || !(0..104).contains(&scene_z) {
             return None;
         }
+        use client::dash3d::LocLayer as L;
         let level = self.minusedlevel;
-        if let Some(w) = self.world.get_wall(level, scene_x, scene_z) {
-            return Some(w.typecode);
-        }
-        if let Some(d) = self.world.get_decor(level, scene_x, scene_z) {
-            return Some(d.typecode);
-        }
-        if let Some(s) = self.world.get_scene(level, scene_x, scene_z) {
-            return Some(s.typecode);
-        }
-        let gd = self.world.gd_type(level, scene_x, scene_z);
-        (gd != 0).then_some(gd)
+        [L::WALL, L::WALL_DECOR, L::GROUND]
+            .into_iter()
+            .find_map(|layer| self.loc_word(level, scene_x, scene_z, layer))
+            .map(|word| word.typecode)
+            .or_else(|| {
+                let gd = self.gd_type(level, scene_x, scene_z);
+                (gd != 0).then_some(gd)
+            })
     }
 
     fn send_packet(&mut self, packet: &Send) -> Result<(), crate::prot::PacketError> {

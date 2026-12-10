@@ -105,7 +105,8 @@ fn has_wall(snapshot: &GameSnapshot, tile: WorldTile, id: i32) -> bool {
 
 fn plant_closed_gate(client: &mut Client) {
     client
-        .world
+        .world_mut()
+        .expect("a standalone client keeps its 3D world")
         .set_wall(0, PROBE.x, PROBE.z, 0, 0, 0, GATE << 14, 0, 0, 0, 0, 0);
 }
 
@@ -247,7 +248,7 @@ fn observation_fixture_seed_and_active_zone_accessors_match_world_tiles() {
         level: 0,
         width: 104,
         height: 104,
-        collision_flags: Vec::new(),
+        collision_flags: Vec::new().into(),
     });
     snapshot.seed_tile(player);
     snapshot.seed_loc_observation(&[probe], &[(probe, LocLayer::Wall)]);
@@ -303,7 +304,7 @@ fn logout_session_publication_clears_loc_observation_state() {
         level: 0,
         width: 104,
         height: 104,
-        collision_flags: Vec::new(),
+        collision_flags: Vec::new().into(),
     });
     snapshot.seed_tile(WorldTile {
         x: 48,

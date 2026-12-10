@@ -5575,7 +5575,7 @@ export default class NativeStop extends LoopingBot {{
             level: 0,
             width: 64,
             height: 72,
-            collision_flags: vec![0; 64 * 72],
+            collision_flags: vec![0; 64 * 72].into(),
         };
         let locs = [
             flax_loc(2646, 2741, 3444, &["Pick"]),

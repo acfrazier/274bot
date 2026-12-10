@@ -78,7 +78,7 @@ impl GameSnapshot {
     /// Placed locs from the last loc rebuild, in scene sweep order (per
     /// tile: wall, ground, ground decoration, wall decoration).
     pub fn locs(&self) -> &[LocView] {
-        &self.loc
+        self.loc.rows()
     }
 
     /// Ground-object stacks from the last ground-item rebuild.
