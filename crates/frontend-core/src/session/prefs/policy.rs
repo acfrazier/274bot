@@ -44,7 +44,7 @@ impl<Io> OperatorSession<Io> {
     /// panel's choice between rendering every member and only the focused
     /// one.
     pub fn declare_headless_render(&mut self) {
-        self.set_capacity_render(crate::capacity::RenderPolicyLabel::Headless);
+        self.set_surface_capacity_render(crate::capacity::RenderPolicyLabel::Headless);
     }
 
     /// Re-read the durable walk globals (another process may have changed
@@ -100,6 +100,17 @@ impl<Io> OperatorSession<Io> {
         write: Update,
         what: &'static str,
     ) -> Applied {
+        self.after_write_with(request, setting, write, what, None)
+    }
+
+    fn after_write_with(
+        &mut self,
+        request: RequestId,
+        setting: Setting,
+        write: Update,
+        what: &'static str,
+        residency_log: Option<crate::prefs::ViewportResidency>,
+    ) -> Applied {
         match write {
             Update::Durable => {
                 let had_failure = self.settings.failure(setting).is_some();
@@ -108,6 +119,9 @@ impl<Io> OperatorSession<Io> {
                     self.note_setting(setting, SettingEventState::Cleared);
                 }
                 self.note_setting(setting, SettingEventState::Saved);
+                if let Some(residency) = residency_log {
+                    self.apply_viewport_residency(residency, true);
+                }
                 Applied::Done
             }
             Update::Queued(queued) => {
@@ -121,6 +135,7 @@ impl<Io> OperatorSession<Io> {
                     queued,
                     setting,
                     what,
+                    residency_log,
                 });
                 self.note_setting(setting, SettingEventState::Pending);
                 Applied::Later
@@ -200,6 +215,60 @@ impl<Io> OperatorSession<Io> {
                 self.apply_draw(switch, on, surface);
                 Applied::Done
             }
+        }
+    }
+
+    pub(in crate::session) fn apply_viewport_residency(
+        &mut self,
+        residency: crate::prefs::ViewportResidency,
+        log_audit: bool,
+    ) {
+        self.viewport_residency = residency;
+        if residency == crate::prefs::ViewportResidency::Headless {
+            self.frames.set_scene_demand(None);
+        }
+        self.sync_capacity_render();
+        self.wake_all_slots();
+        if log_audit {
+            api::host_log!(
+                api::hostlog::Category::Lifecycle,
+                api::hostlog::Level::Info,
+                "viewport residency set to {}",
+                residency.as_str()
+            );
+        }
+    }
+
+    pub(super) fn set_viewport_residency<S: SlotSurface<Io = Io>>(
+        &mut self,
+        request: RequestId,
+        residency: crate::prefs::ViewportResidency,
+        surface: &mut S,
+    ) -> Applied {
+        let ephemeral = surface
+            .models()
+            .draw
+            .as_deref()
+            .is_some_and(|draw| !draw.persist);
+        if ephemeral {
+            self.apply_viewport_residency(residency, true);
+            self.surface_viewport_residency = Some(residency);
+            surface.residency_changed(residency);
+            return Applied::Done;
+        }
+        let setting = Setting::ViewportResidency;
+        let Some(preferences) = self.preferences() else {
+            return self.refused(setting, no_store());
+        };
+        match crate::prefs::persist_viewport_residency(&preferences, residency) {
+            Ok(write) => self.after_write_with(
+                request,
+                setting,
+                write,
+                "viewport residency",
+                Some(residency),
+            ),
+            Err(error) => self.refused(setting, not_accepted("viewport residency", &error)),
         }
     }
 

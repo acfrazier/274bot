@@ -38,6 +38,9 @@ impl std::ops::Deref for Wires {
 /// The smallest scope the viewport draws in, in cells.
 pub const MIN_COLS: u16 = 24;
 pub const MIN_ROWS: u16 = 8;
+/// Concise status banner shown in the 3D View pane when `ViewportResidency::Headless` is active.
+pub const HEADLESS_VIEWPORT_BANNER: &str =
+    "Viewport residency: Headless (switch to Active only in Settings to enable 3D view)";
 /// Camera angle units a drag of one cell turns the view by.
 const DRAG_YAW: i32 = 16;
 const DRAG_PITCH: i32 = 8;
@@ -61,7 +64,10 @@ impl TuiApp {
     /// Whether the viewport is on screen for a selected bot: it then wants
     /// that bot's projection scene, and nobody else's.
     pub fn scene_wanted(&self) -> bool {
-        self.view_shows_scene() && !self.scene.area.is_empty() && self.has_focus()
+        self.viewport_residency != frontend_core::ViewportResidency::Headless
+            && self.view_shows_scene()
+            && !self.scene.area.is_empty()
+            && self.has_focus()
     }
 
     /// The bot whose projection scene the core should build, if any.
@@ -76,19 +82,25 @@ impl TuiApp {
     }
 
     /// Why the viewport has nothing to draw in `inner`, if it does not. A
-    /// pane that waits on the scene still asks for it.
-    pub(crate) fn scene_waiting(&mut self, inner: Rect) -> Option<String> {
+    /// pane that waits on the scene still asks for it unless residency is Headless.
+    pub(crate) fn scene_waiting(&mut self, inner: Rect) -> Option<std::borrow::Cow<'static, str>> {
+        if self.viewport_residency == frontend_core::ViewportResidency::Headless {
+            return Some(HEADLESS_VIEWPORT_BANNER.into());
+        }
         if !self.has_focus() {
-            return Some("No BOT selected: F2, then Enter on a row.".to_owned());
+            return Some("No BOT selected: F2, then Enter on a row.".into());
         }
         if inner.width < MIN_COLS || inner.height < MIN_ROWS {
-            return Some(format!(
-                "Pane too small for 3D (needs {MIN_COLS}x{MIN_ROWS}); F3 zooms it, v switches the mode."
-            ));
+            return Some(
+                format!(
+                    "Pane too small for 3D (needs {MIN_COLS}x{MIN_ROWS}); F3 zooms it, v switches the mode."
+                )
+                .into(),
+            );
         }
         self.scene.area = inner;
         (!self.scene.input.ready)
-            .then(|| "Waiting for the scene: the BOT must be in game.".to_owned())
+            .then_some("Waiting for the scene: the BOT must be in game.".into())
     }
 
     /// The operator turned the camera by `yaw` and `pitch` client units:

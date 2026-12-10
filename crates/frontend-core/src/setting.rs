@@ -26,6 +26,8 @@ use crate::session::Notice;
 pub enum Setting {
     /// A saved draw switch (capture input, sidecar 50 fps, focused 50 fps).
     Draw(DrawSwitch),
+    /// How 3D viewport worlds and render heads stay resident across slots.
+    ViewportResidency,
     /// One shared navigation preference (including its acknowledgements).
     Nav(NavPreference),
     /// The danger-routing level (the compound grant and routing members).
@@ -48,10 +50,11 @@ pub enum Setting {
 
 impl Setting {
     /// Every setting identity, for bounded failure expiry reporting.
-    pub(crate) const ALL: [Self; 23] = [
+    pub(crate) const ALL: [Self; 24] = [
         Self::Draw(DrawSwitch::CaptureInput),
         Self::Draw(DrawSwitch::SidecarFullRate),
         Self::Draw(DrawSwitch::FocusedFullRate),
+        Self::ViewportResidency,
         Self::Nav(NavPreference::ShowSpecialAreas),
         Self::Nav(NavPreference::PauseScriptOnManualWalkAbort),
         Self::Nav(NavPreference::AllowTeleports),
@@ -77,7 +80,7 @@ impl Setting {
     /// Stable identity for a setting-event record.
     pub(crate) const fn identity(self) -> &'static str {
         match self {
-            Self::Draw(switch) => switch_identity(switch),
+            Self::Draw(_) | Self::ViewportResidency => render_setting_identity(self),
             Self::Nav(preference) => preference.setting_identity(),
             Self::DangerRouting => "danger routing",
             Self::SessionLog => "session file setting",
@@ -88,6 +91,15 @@ impl Setting {
             Self::Notice(notice) => notice_identity(notice),
             Self::ProfileOrder => "profile order",
         }
+    }
+}
+
+/// Stable identity for a draw or viewport-residency setting.
+const fn render_setting_identity(setting: Setting) -> &'static str {
+    match setting {
+        Setting::Draw(switch) => switch_identity(switch),
+        Setting::ViewportResidency => "viewport residency",
+        _ => unreachable!(),
     }
 }
 

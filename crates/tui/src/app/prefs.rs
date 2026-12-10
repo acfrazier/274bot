@@ -94,6 +94,9 @@ impl TuiApp {
         if !(self.pending.all || self.pending.map_bake || self.map_bake_dirty) {
             self.map_bake = frontend_core::load_map_bake_choice(preferences);
         }
+        if !(self.pending.all || self.pending.viewport_residency || self.viewport_residency_dirty) {
+            self.viewport_residency = frontend_core::load_viewport_residency(preferences);
+        }
         self.look.follow(
             frontend_core::load_tui_theme(preferences),
             frontend_core::load_tui_simple_mode(preferences),

@@ -46,7 +46,10 @@ impl Viewport {
     /// then a fixed grid; otherwise the area is empty and nothing is asked
     /// of the core.
     pub fn gate(app: &mut TuiApp) {
-        app.scene.area = if app.view_shows_scene() && app.focused_name().is_some() {
+        app.scene.area = if app.viewport_residency != frontend_core::ViewportResidency::Headless
+            && app.view_shows_scene()
+            && app.focused_name().is_some()
+        {
             Rect::new(0, 0, CELLS.0, CELLS.1)
         } else {
             Rect::default()

@@ -102,6 +102,9 @@ impl Session {
         if !pending(core, Setting::MapBake) {
             drafts.map_bake = None;
         }
+        if !pending(core, Setting::ViewportResidency) {
+            drafts.viewport_residency = None;
+        }
         if !pending(core, Setting::SessionLog) {
             drafts.session_log = None;
         }
@@ -144,6 +147,7 @@ impl Session {
         self.ui.sidecar_50 = self.draw.sidecar_50();
         self.ui.focused_50 = self.draw.focused_50();
         self.ui.map_bake = self.map_desk.bake_gate().choice();
+        self.ui.viewport_residency = self.core.viewport_residency();
     }
 
     /// Adopt the saved document's display flags, and rebase the shared Nav

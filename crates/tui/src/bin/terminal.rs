@@ -107,6 +107,7 @@ fn draw_servers_overlay(frame: &mut ratatui::Frame<'_>, app: &mut TuiApp, sessio
 /// terminal restore so it cannot paint into Ratatui rows.
 pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
     app.map_bake = session.map_desk.bake_gate().choice();
+    app.viewport_residency = session.core.viewport_residency();
     if enable_raw_mode().is_err() {
         let result = run_headless(&mut session, &mut app);
         return session.finish_live_exit(&mut app, result);

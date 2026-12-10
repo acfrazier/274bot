@@ -103,6 +103,7 @@ fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &
         pause: pending(S::Nav(N::PauseScriptOnManualWalkAbort)),
         special_areas: pending(S::Nav(N::ShowSpecialAreas)),
         map_bake: pending(S::MapBake),
+        viewport_residency: pending(S::ViewportResidency),
         quester: pending(S::QuesterPaths),
         load_order: pending(S::ProfileOrder),
         luau_runtime: pending(S::LuauRuntime),
@@ -407,6 +408,22 @@ impl TuiSession {
         self.project_setting_feedback(app);
     }
 
+    /// The shared 3D viewport residency policy (`SetViewportResidency`).
+    pub(super) fn persist_viewport_residency(&mut self, app: &mut TuiApp) {
+        if !self.persist_ui {
+            return;
+        }
+        let residency = app.viewport_residency;
+        if let Err(error) = self.submit_with(
+            app,
+            OperatorCommand::SetViewportResidency(residency),
+            Targets::Application,
+        ) {
+            app.error = Some(format!("settings: {error}"));
+        }
+        self.project_setting_feedback(app);
+    }
+
     /// Persist changed source settings and service the shared Path controller.
     pub(super) fn project_quester_paths(&mut self, app: &mut TuiApp) {
         let selected = self.bound().and_then(|profile| profile.game_data());
@@ -508,7 +525,7 @@ impl TuiSession {
     /// which drafts are still the operator's own change.
     pub(super) fn project_setting_feedback(&mut self, app: &mut TuiApp) {
         use frontend_core::{NavPreference as N, Setting as S};
-        const SHOWN: [frontend_core::Setting; 15] = [
+        const SHOWN: [frontend_core::Setting; 16] = [
             S::Nav(N::AllowTeleports),
             S::Nav(N::AllowWilderness),
             S::Nav(N::AllowBankFetch),
@@ -519,6 +536,7 @@ impl TuiSession {
             S::Nav(N::ScriptScopeNoticeAck),
             S::Nav(N::ShowSpecialAreas),
             S::MapBake,
+            S::ViewportResidency,
             S::QuesterPaths,
             S::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
             S::LuauRuntime,

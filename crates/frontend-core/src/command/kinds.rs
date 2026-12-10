@@ -5,6 +5,7 @@ use api::lifecycle::{MemoryMode, WorldChoice};
 
 use crate::map_bake::MapBakeChoice;
 use crate::nav_prefs::NavPreference;
+use crate::prefs::ViewportResidency;
 use crate::rs2b0t_import::ConflictPolicy;
 use crate::selection::ProfileIdentity;
 use crate::walk_permissions::DangerLevel;
@@ -234,6 +235,8 @@ pub enum OperatorCommand {
     /// One draw-policy switch. Applies at once; a saved switch settles on the
     /// preference writer's receipt.
     SetDraw(DrawSwitch, bool),
+    /// Set how 3D viewport worlds and render heads stay resident across slots.
+    SetViewportResidency(ViewportResidency),
 
     /// Set one shared navigation preference.
     SetNavPreference(NavPreference, bool),

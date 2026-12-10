@@ -23,7 +23,7 @@ use crate::OperatorSession;
 fn pref_row_command(row: PrefRow) -> OperatorCommand {
     use OperatorCommand as C;
     match row {
-        PrefRow::Draw(switch, on) => C::SetDraw(switch, on),
+        PrefRow::Draw(..) | PrefRow::ViewportResidency(_) => draw_row_command(row),
         PrefRow::Nav(pref, on) => C::SetNavPreference(pref, on),
         PrefRow::Danger(level) => C::SetDangerLevel(level),
         PrefRow::SessionLog(on) => C::SetSessionLog(on),
@@ -33,6 +33,16 @@ fn pref_row_command(row: PrefRow) -> OperatorCommand {
         PrefRow::QuesterPaths | PrefRow::ReloadQuesterPaths => quester_row_command(row),
         PrefRow::AcknowledgeNotice => C::AcknowledgeNotice,
         PrefRow::SaveLog => C::SaveLog,
+    }
+}
+
+/// The command a draw or viewport-residency row stages.
+fn draw_row_command(row: PrefRow) -> OperatorCommand {
+    use OperatorCommand as C;
+    match row {
+        PrefRow::Draw(switch, on) => C::SetDraw(switch, on),
+        PrefRow::ViewportResidency(residency) => C::SetViewportResidency(residency),
+        _ => unreachable!("only draw and viewport-residency rows reach draw_row_command"),
     }
 }
 
@@ -161,7 +171,9 @@ impl<Io> OperatorSession<Io> {
             PrefRow::QuesterPaths | PrefRow::ReloadQuesterPaths => {
                 self.apply_quester_row(request, surface, row)
             }
-            PrefRow::Draw(switch, on) => self.set_draw(request, switch, on, surface),
+            PrefRow::Draw(..) | PrefRow::ViewportResidency(_) => {
+                self.apply_draw_row(request, surface, row)
+            }
             PrefRow::Nav(preference, on) => self.set_nav_preference(request, preference, on),
             PrefRow::Danger(level) => self.set_danger_level(request, level),
             PrefRow::SessionLog(on) => self.set_session_log(request, on),
@@ -170,6 +182,21 @@ impl<Io> OperatorSession<Io> {
             PrefRow::MapBake(choice) => self.set_map_bake_choice(request, choice),
             PrefRow::AcknowledgeNotice => self.acknowledge_notice(request, surface),
             PrefRow::SaveLog => self.save_log(request),
+        }
+    }
+
+    fn apply_draw_row<S: SlotSurface<Io = Io>>(
+        &mut self,
+        request: RequestId,
+        surface: &mut S,
+        row: PrefRow,
+    ) -> Applied {
+        match row {
+            PrefRow::Draw(switch, on) => self.set_draw(request, switch, on, surface),
+            PrefRow::ViewportResidency(residency) => {
+                self.set_viewport_residency(request, residency, surface)
+            }
+            _ => unreachable!("only draw and viewport-residency rows reach apply_draw_row"),
         }
     }
 

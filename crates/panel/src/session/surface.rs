@@ -105,6 +105,13 @@ impl SlotSurface for PanelSurface<'_> {
         }
     }
 
+    fn residency_changed(&mut self, residency: frontend_core::ViewportResidency) {
+        self.focus
+            .lock()
+            .expect("focus lock is never poisoned")
+            .set_residency(residency);
+    }
+
     fn frame_hook(&mut self) -> Option<Arc<dyn frontend_core::frames::FrameHook>> {
         self.frame_hook.take()
     }

@@ -34,6 +34,7 @@ pub(crate) use frame_text::{FrameText, StatusSplit};
 pub use interact::{Control, Interaction};
 pub use interact_menu::{ActKind, GameAct, SceneAct, SceneRow};
 pub use look::Look;
+pub use scene::HEADLESS_VIEWPORT_BANNER;
 pub use types::{
     AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal, SettingFeedback, TuiApp,
     WalkSendMode, WalkSendRow, WalkSendState,

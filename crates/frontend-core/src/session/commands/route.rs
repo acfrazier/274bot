@@ -139,6 +139,9 @@ fn classify_preferences(command: OperatorCommand) -> Option<CommandRoute> {
     use crate::session::prefs::PrefRow;
     match command {
         OperatorCommand::SetDraw(switch, on) => Some(CommandRoute::Pref(PrefRow::Draw(switch, on))),
+        OperatorCommand::SetViewportResidency(residency) => {
+            Some(CommandRoute::Pref(PrefRow::ViewportResidency(residency)))
+        }
         OperatorCommand::SetNavPreference(pref, on) => {
             Some(CommandRoute::Pref(PrefRow::Nav(pref, on)))
         }

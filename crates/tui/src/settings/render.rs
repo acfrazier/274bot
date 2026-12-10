@@ -30,9 +30,12 @@ const LUAU_SETTINGS: [Setting; 2] = [
     Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
 ];
 
+/// Number of rows in the settings popup.
+const ROWS: usize = 21;
+
 /// The saved settings a popup row changes (the core shows their pending
 /// and failed state beside the row).
-const ROW_SETTINGS: [Option<&'static [Setting]>; 20] = [
+const ROW_SETTINGS: [Option<&'static [Setting]>; ROWS] = [
     None,
     None,
     None,
@@ -57,6 +60,7 @@ const ROW_SETTINGS: [Option<&'static [Setting]>; 20] = [
     None,
     Some(&[Setting::PvpStartFights]),
     Some(&LUAU_SETTINGS),
+    Some(&[Setting::ViewportResidency]),
 ];
 
 /// The saved settings a popup row changes.
@@ -99,11 +103,11 @@ fn dismiss_parts<'a>(
     [text, separator, state]
 }
 
-/// What the 20 rows show and what follows them, built once per frame.
+/// What the rows show and what follows them, built once per frame.
 struct Content<'fb, 'hd> {
-    texts: [String; 20],
-    feedback: [Feedback<'fb>; 20],
-    headers: [Option<(&'hd str, Style)>; 20],
+    texts: [String; ROWS],
+    feedback: [Feedback<'fb>; ROWS],
+    headers: [Option<(&'hd str, Style)>; ROWS],
 }
 
 /// Everything the row drawing reads, bundled to keep the draw helpers'
@@ -124,8 +128,8 @@ struct RowContext {
 
 /// The measured heights the layout and the notice column read.
 struct Sizes<'a> {
-    row_heights: [u16; 20],
-    block_heights: [u16; 20],
+    row_heights: [u16; ROWS],
+    block_heights: [u16; ROWS],
     danger_level: frontend_core::DangerLevel,
     memory_height: u16,
     scope_height: u16,
@@ -153,7 +157,7 @@ struct Frame {
 /// The scalars the rows and the notice column read off the pane.
 fn row_context(pane: &SettingsPane<'_>) -> RowContext {
     let danger_level = pane.nav.danger_level();
-    let selected_row = pane.state.row.min(19);
+    let selected_row = pane.state.row.min(ROWS - 1);
     let path_folder = pane
         .quester_paths
         .as_deref()
@@ -217,9 +221,9 @@ fn luau_state(pane: &SettingsPane<'_>) -> &'static str {
     }
 }
 
-/// The 20 rows' text, each with its selection marker.
-fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; 20] {
-    let marks: [&str; 20] = std::array::from_fn(|index| {
+/// The rows' text, each with its selection marker.
+fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; ROWS] {
+    let marks: [&str; ROWS] = std::array::from_fn(|index| {
         if index == ctx.selected_row {
             "> "
         } else {
@@ -315,13 +319,23 @@ fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; 20] {
             frontend_core::luau_prefs::LABEL,
             luau_state(pane)
         ),
+        [
+            marks[20],
+            "viewport residency: ",
+            pane.viewport_residency
+                .as_deref()
+                .copied()
+                .unwrap_or_default()
+                .label(),
+        ]
+        .concat(),
     ]
 }
 
 /// What follows each row while its setting is pending or failed: pieces
 /// borrowed from the retained feedback, so a frame copies none of it.
-fn row_feedback<'a>(pane: &SettingsPane<'a>) -> [Feedback<'a>; 20] {
-    let mut out: [Feedback<'a>; 20] = [NO_FEEDBACK; 20];
+fn row_feedback<'a>(pane: &SettingsPane<'a>) -> [Feedback<'a>; ROWS] {
+    let mut out: [Feedback<'a>; ROWS] = [NO_FEEDBACK; ROWS];
     for (index, slot) in out.iter_mut().enumerate() {
         for setting in row_settings(index) {
             if let Some(parts) = feedback_parts(pane.feedback, *setting) {
@@ -339,7 +353,7 @@ fn row_headers<'a>(
     quester_heading: &'a str,
     combat_note: &'a str,
     policy_help: &'a str,
-) -> [Option<(&'a str, Style)>; 20] {
+) -> [Option<(&'a str, Style)>; ROWS] {
     let note_style = Style::default().fg(Color::DarkGray);
     let heading_style = Style::default().add_modifier(Modifier::BOLD);
     [
@@ -363,6 +377,7 @@ fn row_headers<'a>(
         Some(("Survival and supplies", heading_style)),
         Some((combat_note, note_style)),
         Some((frontend_core::luau_prefs::HELP, note_style)),
+        Some(("3D viewport and world residency across slots", note_style)),
     ]
 }
 
@@ -385,7 +400,7 @@ fn measure<'a>(
             columns,
         )
     });
-    let mut header_heights = [0; 20];
+    let mut header_heights = [0; ROWS];
     for (index, header) in content.headers.iter().enumerate() {
         if let Some((text, _)) = header {
             header_heights[index] = wrapped_rows(text, columns);
@@ -551,7 +566,7 @@ fn draw_rows(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(19);
+    let selected = state.row.min(ROWS - 1);
     if state.detail_row != selected {
         state.detail_row = selected;
         state.detail_scroll = 0;
@@ -573,7 +588,7 @@ fn draw_selected_row(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(19);
+    let selected = state.row.min(ROWS - 1);
     let window = frame.rows_height - 1;
     let max_scroll = sizes.block_heights[selected] - window;
     let scroll = state.detail_scroll.min(max_scroll);
@@ -618,7 +633,7 @@ fn draw_row_list(
     frame: &Frame,
     buf: &mut Buffer,
 ) {
-    let selected = state.row.min(19);
+    let selected = state.row.min(ROWS - 1);
     state.detail_scroll = 0;
     state.detail_max = 0;
     let mut first = 0;

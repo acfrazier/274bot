@@ -197,7 +197,10 @@ pub struct OperatorSession<Io> {
     /// Shared host-capacity warning; both front ends read [`Self::capacity_notice`].
     capacity: Option<CapacityNotice>,
     capacity_kind: CapacityKind,
+    surface_capacity_render: RenderPolicyLabel,
     capacity_render: RenderPolicyLabel,
+    viewport_residency: crate::prefs::ViewportResidency,
+    surface_viewport_residency: Option<crate::prefs::ViewportResidency>,
     /// Next evaluate ([`CAPACITY_EVAL_EVERY`] apart).
     capacity_due: Option<Instant>,
     /// Moves whenever [`Self::capacity_notice`] changes.

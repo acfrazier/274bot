@@ -34,6 +34,7 @@ pub const RENDER_ALL_WARNING_ACK_KEY: &str = "render_all_warning_ack";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PrefRow {
     Draw(DrawSwitch, bool),
+    ViewportResidency(crate::prefs::ViewportResidency),
     Nav(NavPreference, bool),
     Danger(DangerLevel),
     SessionLog(bool),
@@ -279,6 +280,8 @@ pub(super) struct PrefWriteWatch {
     pub(super) setting: Setting,
     /// What the write saves, for a failure's detail.
     pub(super) what: &'static str,
+    /// Viewport residency to apply and audit-log once this write is durable.
+    pub(super) residency_log: Option<crate::prefs::ViewportResidency>,
 }
 
 /// A saved-setting write the preference queue refused before accepting it:

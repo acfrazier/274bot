@@ -67,7 +67,8 @@ pub struct SettingsState {
     /// 5=teleports, 6=wilderness, 7=bank fetch, 8=danger zones,
     /// 9=prerequisite dialogue, 10=quest start, 11=manual-walk pause,
     /// 12=map bake, 13=memory, 14=folder gate, 15=paths folder, 16=reload
-    /// paths, 17=cure poison, 18=start fights with players, 19=Luau runtime.
+    /// paths, 17=cure poison, 18=start fights with players, 19=Luau runtime,
+    /// 20=viewport residency.
     pub row: usize,
     /// Selected per-event policy row.
     pub random_event_index: usize,
@@ -78,7 +79,7 @@ pub struct SettingsState {
     /// A process-owned shared-preferences save has not settled yet.
     pub preferences_pending: bool,
     /// Hit targets from the last drawn viewport, including wrapped rows.
-    pub row_areas: [Rect; 20],
+    pub row_areas: [Rect; 21],
     /// The row whose own lines [`Self::detail_scroll`] scrolls.
     pub detail_row: usize,
     /// Lines of the selected setting scrolled out above the viewport when
@@ -134,6 +135,8 @@ pub enum SettingsKey {
     /// The remembered map-bake choice changed; persist it to the shared
     /// prefs (`panel-ui.json`).
     MapBake,
+    /// The shared viewport residency policy changed; persist it to shared prefs.
+    ViewportResidency,
     /// A durable global walk permission changed.
     WalkGlobal(NavPreference),
     /// The one-time script-scope notice was dismissed.
@@ -173,6 +176,7 @@ pub struct SettingsPane<'a> {
     pub pause_script_on_manual_walk_abort: Option<&'a mut bool>,
     pub pvp_start_fights: Option<&'a mut frontend_core::PvpSettingView>,
     pub luau_setting: Option<&'a mut frontend_core::luau_prefs::LuauSettingView>,
+    pub viewport_residency: Option<&'a mut frontend_core::ViewportResidency>,
     pub script_scope_notice_ack: Option<&'a mut bool>,
     pub quester_paths: Option<&'a mut QuesterPathsView>,
     pub quester_paths_notice: Option<&'a str>,
@@ -210,6 +214,7 @@ impl<'a> SettingsPane<'a> {
             pause_script_on_manual_walk_abort: None,
             pvp_start_fights: None,
             luau_setting: None,
+            viewport_residency: None,
             script_scope_notice_ack: None,
             quester_paths: None,
             quester_paths_notice: None,
@@ -240,6 +245,12 @@ impl<'a> SettingsPane<'a> {
         value: &'a mut frontend_core::luau_prefs::LuauSettingView,
     ) -> Self {
         self.luau_setting = Some(value);
+        self
+    }
+
+    /// Bind the shared 3D viewport residency setting.
+    pub fn viewport_residency(mut self, value: &'a mut frontend_core::ViewportResidency) -> Self {
+        self.viewport_residency = Some(value);
         self
     }
 
@@ -314,7 +325,7 @@ impl<'a> SettingsPane<'a> {
         {
             self.state.detail_scroll += 1;
         } else {
-            self.state.row = (self.state.row + 1).min(19);
+            self.state.row = (self.state.row + 1).min(20);
             self.reset_detail();
         }
         SettingsKey::Consumed
@@ -389,7 +400,7 @@ impl<'a> SettingsPane<'a> {
             11..=12 => self.activate_shared_row(),
             13 | 17 => self.activate_survival_edit(),
             14..=16 => self.activate_quester_row(),
-            18..=19 => self.activate_optional_row(),
+            18..=20 => self.activate_optional_row(),
             _ => SettingsKey::Consumed,
         }
     }

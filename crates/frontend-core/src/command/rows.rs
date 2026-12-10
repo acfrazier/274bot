@@ -7,6 +7,7 @@ use api::process_condition::ProcessCapability;
 use crate::map_bake::MapBakeChoice;
 use crate::nav_prefs::NavPreference;
 use crate::operations::ActionKind;
+use crate::prefs::ViewportResidency;
 use crate::rs2b0t_import::ConflictPolicy;
 use crate::walk_permissions::DangerLevel;
 
@@ -37,7 +38,7 @@ const ROUTED_MOVEMENT: &[ProcessCapability] = &[
 impl OperatorCommand {
     /// Every row once (parameterized rows with a representative value), for
     /// exhaustive checks.
-    pub const ALL: [OperatorCommand; 103] = [
+    pub const ALL: [OperatorCommand; 104] = [
         Self::Load,
         Self::Remove,
         Self::Login,
@@ -122,6 +123,7 @@ impl OperatorCommand {
         Self::SetMultiBox(true),
         Self::SetRaster(RasterMode::Gpu),
         Self::SetDraw(DrawSwitch::GameRenderer, true),
+        Self::SetViewportResidency(ViewportResidency::ActiveOnly),
         Self::SetNavPreference(NavPreference::AllowTeleports, true),
         Self::SetDangerLevel(DangerLevel::Never),
         Self::SetSessionLog(true),
@@ -196,6 +198,7 @@ impl OperatorCommand {
             | Self::CancelFleetPlan
             | Self::SetMultiBox(_)
             | Self::SetDraw(..)
+            | Self::SetViewportResidency(_)
             | Self::SetNavPreference(..)
             | Self::SetDangerLevel(_)
             | Self::SetSessionLog(_)
