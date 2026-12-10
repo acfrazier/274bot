@@ -50,26 +50,26 @@ pub struct Book {
 }
 
 impl Book {
-    pub fn clear(&mut self) {
-        self.entries.clear();
-        self.locs.clear();
-        self.items.clear();
-    }
-
     pub fn entry(&self, target: OpRef) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.target == target)
     }
 
-    /// Copy the names and actions of what is on `level` round `here`.
+    /// Copy the names and actions of what is on `level` round `here`. The
+    /// entries a previous fill left are written over in place, so a steady
+    /// scene copies without allocating.
     pub fn fill(&mut self, snapshot: &GameSnapshot, base: (i32, i32), here: WorldTile) {
-        self.clear();
+        self.locs.clear();
+        self.items.clear();
+        let mut filled = 0;
         let level = here.level;
         for npc in snapshot.npcs().iter().filter(|npc| npc.tile.level == level) {
             let target = OpRef::Npc {
                 index: npc.index as i32,
                 type_id: npc.r#type.map(|id| id as i32),
             };
-            self.push(target, npc.name.as_deref(), "NPC", &npc.actions, npc.tile);
+            let name = npc.name.as_deref();
+            self.write(&mut filled, target, name, "NPC", &npc.actions, npc.tile)
+                .note = None;
         }
         for player in snapshot
             .players()
@@ -80,13 +80,16 @@ impl Book {
                 index: player.index as i32,
             };
             let actor = &player.actor;
-            self.push(
+            let name = actor.name.as_deref();
+            self.write(
+                &mut filled,
                 target,
-                actor.name.as_deref(),
+                name,
                 "Player",
                 &actor.actions,
                 actor.tile,
-            );
+            )
+            .note = None;
         }
         for item in snapshot
             .ground_items()
@@ -99,18 +102,21 @@ impl Book {
                 z: item.tile.z,
             };
             self.items.push(target);
-            self.push(
-                target,
-                item.def.name.as_deref(),
-                "Item",
-                &item.actions,
-                item.tile,
-            );
+            let name = item.def.name.as_deref();
+            self.write(&mut filled, target, name, "Item", &item.actions, item.tile)
+                .note = None;
         }
-        self.fill_locs(snapshot.locs(), base, here);
+        self.fill_locs(&mut filled, snapshot.locs(), base, here);
+        self.entries.truncate(filled);
     }
 
-    fn fill_locs(&mut self, locs: &[LocView], base: (i32, i32), here: WorldTile) {
+    fn fill_locs(
+        &mut self,
+        filled: &mut usize,
+        locs: &[LocView],
+        base: (i32, i32),
+        here: WorldTile,
+    ) {
         let mut taken = 0;
         for loc in locs.iter().filter(|loc| loc.tile.level == here.level) {
             let near =
@@ -127,16 +133,10 @@ impl Book {
                 x: loc.tile.x,
                 z: loc.tile.z,
             };
-            self.push(
-                target,
-                loc.name.as_deref(),
-                "Object",
-                &loc.actions,
-                loc.tile,
-            );
-            if let Some(entry) = self.entries.last_mut() {
-                entry.note.clone_from(&loc.description);
-            }
+            let name = loc.name.as_deref();
+            self.write(filled, target, name, "Object", &loc.actions, loc.tile)
+                .note
+                .clone_from(&loc.description);
             self.locs.push(LocBox {
                 target,
                 x: (loc.tile.x - base.0) as f32 * TILE,
@@ -151,30 +151,52 @@ impl Book {
         }
     }
 
-    fn push(
+    /// Entry `*filled` (reused, or new past the end) with the target, name,
+    /// usable actions and tile written; the caller sets its note.
+    fn write(
         &mut self,
+        filled: &mut usize,
         target: OpRef,
         name: Option<&str>,
         fallback: &str,
         actions: &[Option<String>],
         tile: WorldTile,
-    ) {
-        let ops = actions
+    ) -> &mut Entry {
+        if *filled == self.entries.len() {
+            self.entries.push(Entry {
+                target,
+                name: String::new(),
+                ops: Vec::new(),
+                tile,
+                note: None,
+            });
+        }
+        let entry = &mut self.entries[*filled];
+        *filled += 1;
+        entry.target = target;
+        entry.tile = tile;
+        entry.name.clear();
+        entry.name.push_str(name.map_or(fallback, str::trim));
+        let usable_ops = actions
             .iter()
             .take(OPERATIONS)
             .enumerate()
-            .filter(|(_, action)| usable(action.as_deref()))
-            .filter_map(|(slot, action)| {
-                Some((slot as u8 + 1, action.as_deref()?.trim().to_owned()))
-            })
-            .collect();
-        self.entries.push(Entry {
-            target,
-            name: name.map_or(fallback, str::trim).to_owned(),
-            ops,
-            tile,
-            note: None,
-        });
+            .filter_map(|(slot, action)| Some((slot as u8 + 1, action.as_deref()?)))
+            .filter(|(_, action)| usable(Some(action)));
+        let mut count = 0;
+        for (slot, action) in usable_ops {
+            match entry.ops.get_mut(count) {
+                Some(op) => {
+                    op.0 = slot;
+                    op.1.clear();
+                    op.1.push_str(action.trim());
+                }
+                None => entry.ops.push((slot, action.trim().to_owned())),
+            }
+            count += 1;
+        }
+        entry.ops.truncate(count);
+        entry
     }
 }
 

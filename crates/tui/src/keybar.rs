@@ -140,6 +140,8 @@ const CONFIG: &[Item] = &[
 ];
 
 const RELOG: Item = pair("r", "relog now", None);
+/// The Fleet's reorder pair, shown only in Load order.
+const REORDER_KEY: &str = "Alt-↑↓";
 
 const MAP: &[Item] = &[
     pair("←↑↓→", "pan", None),
@@ -192,10 +194,34 @@ const LOG: &[Item] = &[
     pair(".", "more", Some(Command::PaneMenu)),
 ];
 
+/// The pairs of one pane's keybar: its list with the changes its state makes.
+#[derive(Debug, Clone, Copy)]
+pub struct PaneItems {
+    base: &'static [Item],
+    /// Outside Load order the Fleet has no reorder pair.
+    reorder: bool,
+    /// `r relog now` goes third while the memory notice offers it.
+    relog: bool,
+}
+
+impl PaneItems {
+    /// The pairs in order.
+    pub fn iter(self) -> impl Iterator<Item = Item> + Clone {
+        let kept = self
+            .base
+            .iter()
+            .copied()
+            .filter(move |item| self.reorder || item.key != REORDER_KEY);
+        let relog = self.relog.then_some(RELOG);
+        kept.clone().take(2).chain(relog).chain(kept.skip(2))
+    }
+}
+
 /// The ordered pairs of the pane the keyboard points at, `None` when the
 /// scope is a text field, popup or overlay (its own hint text is used).
-pub fn pane_items(app: &TuiApp) -> Option<Vec<Item>> {
-    use crate::layout::Pane;
+pub fn pane_items(app: &TuiApp) -> Option<PaneItems> {
+    use crate::layout::{Pane, Screen};
+    use frontend_core::{FleetOrder, MemoryNotice};
     if app.key_scope_is_popup() || app.table.editing {
         return None;
     }
@@ -209,9 +235,13 @@ pub fn pane_items(app: &TuiApp) -> Option<Vec<Item>> {
         Pane::View => VIEW,
         Pane::Detail => detail_items(app)?,
     };
-    let mut items = base.to_vec();
-    adjust_items(app, &mut items);
-    Some(items)
+    Some(PaneItems {
+        base,
+        reorder: app.key_focus != Pane::Fleet || app.fleet_model.order() == FleetOrder::LoadOrder,
+        relog: app.key_focus == Pane::Detail
+            && app.screen == Screen::Bot
+            && app.memory.is_some_and(MemoryNotice::can_relog),
+    })
 }
 
 /// The pairs of the detail tab, `None` while it has a text field open.
@@ -230,63 +260,39 @@ fn detail_items(app: &TuiApp) -> Option<&'static [Item]> {
     })
 }
 
-/// Pairs that depend on state: reorder only in Load order, relog only when
-/// the memory notice offers it.
-fn adjust_items(app: &TuiApp, items: &mut Vec<Item>) {
-    use crate::layout::{Pane, Screen};
-    use frontend_core::{FleetOrder, MemoryNotice};
-    if app.key_focus == Pane::Fleet && app.fleet_model.order() != FleetOrder::LoadOrder {
-        items.retain(|item| item.key != "Alt-↑↓");
-    }
-    if app.key_focus == Pane::Detail
-        && app.screen == Screen::Bot
-        && app.memory.is_some_and(MemoryNotice::can_relog)
-    {
-        items.insert(2, RELOG);
-    }
-}
-
 /// The right end of the keybar: the global chords that fit, ending in
 /// `? help`.
-fn tail_text(width: u16, mouse_capture: bool) -> String {
-    let mouse = if mouse_capture { "on" } else { "off" };
-    if width >= WIDE {
-        format!("Tab pane · ^P cmd · mouse {mouse} · ? help")
-    } else if width >= MID && mouse_capture {
-        "^P cmd · ? help".to_owned()
-    } else if width >= MID {
-        "mouse off · ^P cmd · ? help".to_owned()
-    } else if mouse_capture {
-        "? help".to_owned()
-    } else {
-        "mouse off · ? help".to_owned()
+fn tail_text(width: u16, mouse_capture: bool) -> &'static str {
+    match (width >= WIDE, width >= MID, mouse_capture) {
+        (true, _, true) => "Tab pane · ^P cmd · mouse on · ? help",
+        (true, _, false) => "Tab pane · ^P cmd · mouse off · ? help",
+        (false, true, true) => "^P cmd · ? help",
+        (false, true, false) => "mouse off · ^P cmd · ? help",
+        (false, false, true) => "? help",
+        (false, false, false) => "mouse off · ? help",
     }
 }
 
-/// Which pairs of `texts` fit in `room` cells (with the separators between
-/// them and a `…` after the last one when some were dropped).
-fn pairs_fitting(texts: &[String], room: usize) -> usize {
+/// How many of the pairs `widths` (display cells each) fit in `room` cells,
+/// with the separators between them and a `…` after the last one when some
+/// were dropped.
+fn pairs_fitting(widths: impl Iterator<Item = usize>, room: usize) -> usize {
     let more_w = cells(MORE_MARK) + 1;
     let sep_w = cells(PAIR_SEP);
     let mut used = 0;
-    let mut fitting = 0;
-    for text in texts {
-        let w = cells(text) + if fitting > 0 { sep_w } else { 0 };
-        if used + w > room {
-            break;
+    let mut with_more = 0;
+    let mut count = 0;
+    for (index, width) in widths.enumerate() {
+        if used + more_w <= room {
+            with_more = index;
         }
-        used += w;
-        fitting += 1;
+        used += width + if index > 0 { sep_w } else { 0 };
+        if used > room {
+            return with_more;
+        }
+        count = index + 1;
     }
-    if fitting == texts.len() {
-        return fitting;
-    }
-    while fitting > 0 && used + more_w > room {
-        fitting -= 1;
-        let w = cells(&texts[fitting]) + if fitting > 0 { sep_w } else { 0 };
-        used -= w;
-    }
-    fitting
+    count
 }
 
 impl TuiApp {
@@ -300,35 +306,34 @@ impl TuiApp {
             .fg(Color::Yellow)
             .add_modifier(Modifier::BOLD);
         let tail = tail_text(area.width, self.mouse_capture);
-        let tail_x = right.saturating_sub(cells(&tail) as u16).max(area.x);
+        let tail_x = right.saturating_sub(cells(tail) as u16).max(area.x);
         let left_right = tail_x.saturating_sub(cells(TAIL_SEP) as u16).max(area.x);
         let mut x = area.x;
-        put(
-            buf,
-            &mut x,
-            area.y,
-            left_right,
-            &self.keybar_scope(area.width),
-            accent,
-        );
+        self.put_keybar_scope(buf, (&mut x, area.y), (left_right, area.width), accent);
         match pane_items(self) {
-            Some(items) => self.draw_pairs(buf, area.y, x, left_right, &items),
+            Some(items) => self.draw_pairs(buf, area.y, x, left_right, items),
             None => {
                 let hints = self.key_hints();
                 self.draw_hint_pairs(buf, area.y, x, left_right, hints);
             }
         }
-        self.draw_keybar_tail(buf, area.y, (left_right, right), &tail);
+        self.draw_keybar_tail(buf, area.y, (left_right, right), tail);
     }
 
     /// The keybar's scope: `KEYS Fleet ▸ ` from the wide class, `Fleet ▸ `
     /// below it.
-    fn keybar_scope(&self, width: u16) -> String {
+    fn put_keybar_scope(
+        &self,
+        buf: &mut Buffer,
+        (x, y): (&mut u16, u16),
+        (right, width): (u16, u16),
+        style: Style,
+    ) {
         if width >= WIDE {
-            format!("KEYS {} ▸ ", self.key_scope())
-        } else {
-            format!("{} ▸ ", self.key_scope())
+            put(buf, x, y, right, "KEYS ", style);
         }
+        put(buf, x, y, right, self.key_scope(), style);
+        put(buf, x, y, right, " ▸ ", style);
     }
 
     /// The separator and the global chords at the right end, with `? help`
@@ -349,34 +354,26 @@ impl TuiApp {
         }
     }
 
-    fn draw_pairs(&mut self, buf: &mut Buffer, y: u16, mut x: u16, right: u16, items: &[Item]) {
-        let texts: Vec<String> = items
-            .iter()
-            .map(|item| format!("{} {}", item.key, item.label))
-            .collect();
-        let fitting = pairs_fitting(&texts, usize::from(right.saturating_sub(x)));
+    fn draw_pairs(&mut self, buf: &mut Buffer, y: u16, mut x: u16, right: u16, items: PaneItems) {
+        let pair_width = |item: Item| cells(item.key) + 1 + cells(item.label);
+        let room = usize::from(right.saturating_sub(x));
+        let fitting = pairs_fitting(items.iter().map(pair_width), room);
         let key_style = Style::default().add_modifier(Modifier::BOLD);
-        for (index, (item, text)) in items.iter().zip(&texts).take(fitting).enumerate() {
+        for (index, item) in items.iter().take(fitting).enumerate() {
             if index > 0 {
                 put(buf, &mut x, y, right, PAIR_SEP, Style::default());
             }
             let start = x;
             put(buf, &mut x, y, right, item.key, key_style);
-            put(
-                buf,
-                &mut x,
-                y,
-                right,
-                &text[item.key.len()..],
-                Style::default(),
-            );
+            put(buf, &mut x, y, right, " ", Style::default());
+            put(buf, &mut x, y, right, item.label, Style::default());
             if let Some(command) = item.command {
                 self.regions
                     .buttons
                     .push((Rect::new(start, y, x - start, 1), command));
             }
         }
-        if fitting < items.len() {
+        if fitting < items.iter().count() {
             put(buf, &mut x, y, right, " ", Style::default());
             let start = x;
             put(buf, &mut x, y, right, MORE_MARK, Style::default());
@@ -391,15 +388,15 @@ impl TuiApp {
     /// The hint text of a popup, overlay or text field as pairs: the same
     /// fit rule, no clicks.
     fn draw_hint_pairs(&mut self, buf: &mut Buffer, y: u16, mut x: u16, right: u16, hints: &str) {
-        let texts: Vec<String> = hints.split(PAIR_SEP).map(str::to_owned).collect();
-        let fitting = pairs_fitting(&texts, usize::from(right.saturating_sub(x)));
-        for (index, text) in texts.iter().take(fitting).enumerate() {
+        let room = usize::from(right.saturating_sub(x));
+        let fitting = pairs_fitting(hints.split(PAIR_SEP).map(cells), room);
+        for (index, text) in hints.split(PAIR_SEP).take(fitting).enumerate() {
             if index > 0 {
                 put(buf, &mut x, y, right, PAIR_SEP, Style::default());
             }
             put(buf, &mut x, y, right, text, Style::default());
         }
-        if fitting < texts.len() {
+        if fitting < hints.split(PAIR_SEP).count() {
             put(buf, &mut x, y, right, " ", Style::default());
             put(buf, &mut x, y, right, MORE_MARK, Style::default());
         }
@@ -407,52 +404,99 @@ impl TuiApp {
 
     /// The width of `[Label k]` for `command`.
     pub(crate) fn button_width(&self, command: Command) -> u16 {
-        cells(&self.button_text(command)) as u16
+        self.button_text(command).width()
     }
 
     /// `[Label k]`, or `[Label]` for a command with no key.
-    pub(crate) fn button_text(&self, command: Command) -> String {
-        let label = command.button(self);
-        match shortcut(command) {
-            Some(key) => format!("[{label} {key}]"),
-            None => format!("[{label}]"),
+    pub(crate) fn button_text(&self, command: Command) -> ButtonText {
+        ButtonText {
+            label: command.button(self),
+            key: shortcut(command),
         }
     }
 
     /// The buttons of `buttons` that fit `width` in at most `max_rows`
     /// rows; the last of `buttons` is always kept (`[More .]`) and what
     /// does not fit ahead of it is left to its menu.
-    pub(crate) fn fit_bar(&self, width: u16, buttons: &[Command], max_rows: u16) -> Vec<Command> {
-        let Some((&last, head)) = buttons.split_last() else {
-            return Vec::new();
+    pub(crate) fn fit_bar<'b>(
+        &self,
+        width: u16,
+        buttons: &'b [Command],
+        max_rows: u16,
+    ) -> impl Iterator<Item = Command> + 'b {
+        let (head, last) = match buttons.split_last() {
+            Some((last, head)) => (head, Some(*last)),
+            None => (buttons, None),
         };
-        let widths: Vec<u16> = head.iter().map(|c| self.button_width(*c)).collect();
-        let last_w = self.button_width(last);
+        let last_w = last.map_or(0, |last| self.button_width(last));
         let mut keep = head.len();
-        loop {
-            if bar_rows(&widths[..keep], last_w, width) <= max_rows.max(1) || keep == 0 {
-                let mut out = head[..keep].to_vec();
-                out.push(last);
-                return out;
+        while keep > 0 {
+            let widths = head[..keep].iter().map(|c| self.button_width(*c));
+            if bar_rows(widths.chain(Some(last_w)), width) <= max_rows.max(1) {
+                break;
             }
             keep -= 1;
         }
+        head[..keep].iter().copied().chain(last)
     }
 
     /// Rows the fitted bar takes.
     pub(crate) fn bar_height(&self, width: u16, buttons: &[Command]) -> u16 {
         let fitted = self.fit_bar(width, buttons, BAR_MAX_ROWS);
-        let widths: Vec<u16> = fitted.iter().map(|c| self.button_width(*c)).collect();
-        bar_rows(&widths, 0, width)
+        bar_rows(fitted.map(|c| self.button_width(c)), width)
     }
 }
 
-/// Rows `widths` (then `extra`, when non-zero) take when wrapped into `width`
-/// cells, one cell between buttons.
-fn bar_rows(widths: &[u16], extra: u16, width: u16) -> u16 {
+/// An action bar button's text, `[Label k]` or `[Label]`, written without
+/// building a string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ButtonText {
+    label: &'static str,
+    key: Option<char>,
+}
+
+impl ButtonText {
+    /// Display cells.
+    pub(crate) fn width(self) -> u16 {
+        let key = self
+            .key
+            .map_or(0, |key| 1 + cells(key.encode_utf8(&mut [0; 4])));
+        (cells(self.label) + 2 + key) as u16
+    }
+
+    /// Characters.
+    pub(crate) fn chars(self) -> u16 {
+        let key = if self.key.is_some() { 2 } else { 0 };
+        (self.label.chars().count() + 2 + key) as u16
+    }
+
+    /// Write the text at column `*x` of row `y` like [`put`].
+    pub(crate) fn put(self, buf: &mut Buffer, x: &mut u16, y: u16, right: u16, style: Style) {
+        put(buf, x, y, right, "[", style);
+        put(buf, x, y, right, self.label, style);
+        if let Some(key) = self.key {
+            put(buf, x, y, right, " ", style);
+            put(buf, x, y, right, key.encode_utf8(&mut [0; 4]), style);
+        }
+        put(buf, x, y, right, "]", style);
+    }
+}
+
+impl std::fmt::Display for ButtonText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.key {
+            Some(key) => write!(f, "[{} {key}]", self.label),
+            None => write!(f, "[{}]", self.label),
+        }
+    }
+}
+
+/// Rows the buttons of `widths` take when wrapped into `width` cells, one
+/// cell between buttons.
+fn bar_rows(widths: impl Iterator<Item = u16>, width: u16) -> u16 {
     let mut rows = 1u16;
     let mut used = 0u16;
-    for &w in widths.iter().chain((extra > 0).then_some(&extra)) {
+    for w in widths {
         if used > 0 && used + w > width {
             rows += 1;
             used = 0;

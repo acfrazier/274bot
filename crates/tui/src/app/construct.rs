@@ -18,6 +18,7 @@ use crate::settings::SettingsState;
 use crate::vector::radar::RadarState;
 
 use super::types::{ChatData, MapCatalogueStatus, MapMode, PendingSettings, TuiApp, WalkSendState};
+use super::FrameText;
 
 impl TuiApp {
     /// New app showing `title`; no slots, no map, no snapshot.
@@ -68,6 +69,7 @@ impl TuiApp {
             inv_objs: vec![],
             wires: Default::default(),
             inventory_grid: Default::default(),
+            frame_text: FrameText::default(),
             #[cfg(test)]
             model_source: None,
             stats_rows: vec![],

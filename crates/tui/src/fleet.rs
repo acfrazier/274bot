@@ -76,6 +76,8 @@ pub struct FleetState {
     synced: Option<u64>,
     /// The cached header line and the inputs it was built from.
     header: Header,
+    /// The draw's buffer for one cell's text, kept from draw to draw.
+    cell: String,
 }
 
 impl FleetState {
@@ -323,7 +325,8 @@ impl FleetTable<'_> {
         if area.height == 0 || area.width < 12 {
             return FleetHits::default();
         }
-        let mut cell = String::with_capacity(usize::from(area.width) + 8);
+        let mut cell = std::mem::take(&mut state.cell);
+        cell.clear();
         let mut frame = FleetFrame {
             area,
             buf,
@@ -358,6 +361,7 @@ impl FleetTable<'_> {
         row_lines(model, state, &paint, &mut frame, rows);
         count_line(&mut frame, model, paint.selected, rows);
         legend_line(&mut frame, rows);
+        state.cell = cell;
         FleetHits {
             rows,
             first: state.scroll,

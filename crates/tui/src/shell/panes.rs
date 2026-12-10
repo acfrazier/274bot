@@ -1,15 +1,16 @@
+use std::fmt::Write as _;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
-use ratatui::widgets::{Block, Borders, Widget};
 use ratatui::Frame;
 
-use crate::app::TuiApp;
+use crate::app::{StatusSplit, TuiApp};
 use crate::commands::Command;
 use crate::fleet::FleetTable;
 use crate::layout::{Pane, Screen, SizeClass, Zoom};
 use crate::log_pane::{render_rows, LogPane};
-use crate::text::put;
+use crate::text::{bordered, put};
 
 use super::{dim, mark_focus, BOT_BUTTONS, FLEET_BUTTONS};
 
@@ -23,9 +24,7 @@ impl TuiApp {
         } else {
             SizeClass::Standard
         };
-        let block = Block::default().borders(Borders::ALL).title(" FLEET ");
-        let inner = block.inner(area);
-        block.render(area, buf);
+        let inner = bordered(buf, area, " FLEET ");
         let bar_rows = self
             .bar_height(inner.width, &FLEET_BUTTONS)
             .min(inner.height);
@@ -60,7 +59,7 @@ impl TuiApp {
         let rows = area.height.min(crate::keybar::BAR_MAX_ROWS);
         for command in self.fit_bar(area.width, buttons, rows) {
             let text = self.button_text(command);
-            let w = text.chars().count() as u16;
+            let w = text.chars();
             if x > area.x && x + w > right {
                 x = area.x;
                 y += 1;
@@ -74,7 +73,7 @@ impl TuiApp {
                 dim()
             };
             let start = x;
-            put(buf, &mut x, y, right, &text, style);
+            text.put(buf, &mut x, y, right, style);
             if x > start {
                 self.regions
                     .buttons
@@ -109,11 +108,10 @@ impl TuiApp {
             }
             Screen::Config => self.draw_config(frame, area),
             Screen::Logs => {
-                let focused = self.focused_name();
                 frame.render_widget(
                     LogPane {
                         state: &self.log,
-                        focused: focused.as_deref(),
+                        focused: self.focused_str(),
                     },
                     area,
                 );
@@ -129,49 +127,73 @@ impl TuiApp {
     /// Bot: the selected bot's buttons, status rows and inventory.
     /// Returns the rect that shows keyboard focus.
     fn draw_bot_tab(&mut self, frame: &mut Frame<'_>, area: Rect) -> Rect {
-        let buttons = self.bot_buttons();
-        let rows = self.bar_height(area.width, &buttons).min(area.height);
+        let (buttons, count) = self.bot_buttons();
+        let buttons = &buttons[..count];
+        let rows = self.bar_height(area.width, buttons).min(area.height);
         let button_area = Rect::new(area.x, area.y, area.width, rows);
-        self.draw_buttons(frame.buffer_mut(), button_area, &buttons);
+        self.draw_buttons(frame.buffer_mut(), button_area, buttons);
         let rest = Rect::new(area.x, area.y + rows, area.width, area.height - rows);
         self.draw_status_inventory(frame, rest)
     }
 
-    fn bot_buttons(&self) -> Vec<Command> {
+    /// The Bot tab's buttons: the first `count` of the array.
+    fn bot_buttons(&self) -> ([Command; BOT_BUTTONS.len()], usize) {
         let skip_shown = self
             .tutorial_skip
             .err()
             .is_none_or(frontend_core::TutorialSkipRefusal::shows_control);
-        BOT_BUTTONS
+        let mut buttons = BOT_BUTTONS;
+        let mut count = 0;
+        for command in BOT_BUTTONS
             .into_iter()
             .filter(|c| *c != Command::DismissNotice || self.background_notice.is_some())
             .filter(|c| *c != Command::SkipTutorial || skip_shown)
-            .collect()
+        {
+            buttons[count] = command;
+            count += 1;
+        }
+        (buttons, count)
     }
 
     fn draw_status_inventory(&mut self, frame: &mut Frame<'_>, rest: Rect) -> Rect {
-        if rest.width >= 70 {
-            let [status, inventory] =
-                Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
-                    .areas(rest);
-            self.draw_status(frame, status);
+        let [status, inventory] = self.status_inventory_split(rest);
+        self.draw_status(frame, status);
+        if rest.width >= 70 || inventory.height > 0 {
             self.draw_inv_locs(frame, inventory);
-            status
-        } else {
+        }
+        status
+    }
+
+    /// The status and inventory rects of `rest`: side by side from 70 cells
+    /// wide, else the inventory under the status. A split is remembered
+    /// while its inputs stay the same (a ratatui split allocates).
+    fn status_inventory_split(&mut self, rest: Rect) -> [Rect; 2] {
+        let inventory_h = (rest.width < 70).then(|| {
             let wanted = self.inventory_pane_rows(rest.width);
-            let inventory_h = if wanted > 0 {
+            if wanted > 0 {
                 wanted.min(rest.height / 2)
             } else {
                 5.min(rest.height / 3)
-            };
-            let [status, inventory] =
-                Layout::vertical([Constraint::Min(0), Constraint::Length(inventory_h)]).areas(rest);
-            self.draw_status(frame, status);
-            if inventory.height > 0 {
-                self.draw_inv_locs(frame, inventory);
             }
-            status
+        });
+        if let Some(split) = self.frame_text.split {
+            if (split.rest, split.inventory_h) == (rest, inventory_h) {
+                return split.rects;
+            }
         }
+        let rects = match inventory_h {
+            None => Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)])
+                .areas(rest),
+            Some(height) => {
+                Layout::vertical([Constraint::Min(0), Constraint::Length(height)]).areas(rest)
+            }
+        };
+        self.frame_text.split = Some(StatusSplit {
+            rest,
+            inventory_h,
+            rects,
+        });
+        rects
     }
 
     /// The message line: the last report or error, clickable for the full
@@ -211,11 +233,13 @@ impl TuiApp {
             return;
         }
         let keys = self.key_focus == Pane::Drawer;
-        let focused = self.focused_name();
-        let title = format!(" LOG {} ", self.log.header(focused.as_deref()));
-        let block = Block::default().borders(Borders::ALL).title(title);
-        let inner = block.inner(area);
-        block.render(area, buf);
+        let mut title = std::mem::take(&mut self.frame_text.scratch);
+        title.clear();
+        title.push_str(" LOG ");
+        self.log.write_header(&mut title, self.focused_str());
+        title.push(' ');
+        let inner = bordered(buf, area, &title);
+        self.frame_text.scratch = title;
         if inner.height == 0 {
             return;
         }
@@ -244,12 +268,16 @@ impl TuiApp {
         if area.height >= 3 {
             let y = area.y + 2;
             let (unread, loud) = self.log.unread();
-            let text = format!(
-                "logs: {unread} new, {loud} warn/error · F9 opens Log · {}",
-                self.log.header(self.focused_name().as_deref())
+            let mut text = std::mem::take(&mut self.frame_text.scratch);
+            text.clear();
+            let _ = write!(
+                text,
+                "logs: {unread} new, {loud} warn/error · F9 opens Log · "
             );
+            self.log.write_header(&mut text, self.focused_str());
             let mut x = area.x;
             put(buf, &mut x, y, right, &text, dim());
+            self.frame_text.scratch = text;
         }
     }
 }

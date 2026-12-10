@@ -17,7 +17,8 @@ use crate::script_params::ParamsPane;
 #[cfg(feature = "js")]
 use crate::script_shape::rs2b0t_root_has_index;
 use crate::servers::ServersPane;
-use crate::status::StatusPane;
+use crate::status::{StatusPane, WalkCell};
+use crate::text::TextLines;
 use crate::vector::radar::{view_centre, RadarView};
 
 #[cfg(feature = "js")]
@@ -153,21 +154,25 @@ impl TuiApp {
     }
 
     pub(crate) fn draw_status(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let walk = self
-            .walk_dest
-            .map(|t| format!("{} {} {}", t.x, t.z, t.level))
-            .unwrap_or_else(|| "—".into());
+        let walk = WalkCell(self.walk_dest.map(|t| (t.x, t.z, t.level)));
         let mem = frontend_core::MemoryNotice::status_text(self.settings.lowmem(), self.memory);
         let note = self.memory.filter(|n| n.differs()).map(|n| n.notice_text());
-        let reason = StatusPane::new(self.focused_detail(), &walk, &mem).reason_hit(area);
+        let reason = StatusPane::new(self.focused_detail(), walk, &mem).reason_hit(area);
         self.regions.reasons.extend(reason);
-        let target = self.target_lines();
-        let pane = StatusPane::new(self.focused_detail(), &walk, &mem)
+        let mut target = std::mem::take(&mut self.frame_text.target);
+        target.clear();
+        self.write_target_lines(&mut target);
+        let mut text = std::mem::take(&mut self.frame_text.status);
+        let mut bots = std::mem::take(&mut self.frame_text.bots);
+        StatusPane::new(self.focused_detail(), walk, &mem)
             .target(&target)
             .mem_notice(note)
-            .resources(&self.resources)
-            .notice(self.background_notice.as_deref());
-        frame.render_widget(pane, area);
+            .resources(&self.resources, bots.of(&self.resources))
+            .notice(self.background_notice.as_deref())
+            .render(area, frame.buffer_mut(), &mut text);
+        self.frame_text.status = text;
+        self.frame_text.target = target;
+        self.frame_text.bots = bots;
     }
 
     /// inv / stats / locs pane: the focused snapshot's inventory (a grid of
@@ -175,26 +180,20 @@ impl TuiApp {
     /// not simple, else the item-name line), used skill rows, and nearest
     /// named locs (name + Chebyshev).
     pub(crate) fn draw_inv_locs(&mut self, frame: &mut Frame<'_>, area: Rect) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title("inv/stats/locs");
-        let inner = block.inner(area);
-        block.render(area, frame.buffer_mut());
-        let mut lines = Vec::new();
+        let inner = crate::text::bordered(frame.buffer_mut(), area, "inv/stats/locs");
+        let mut text = std::mem::take(&mut self.frame_text.inv);
+        text.lines.clear();
         let mut text_area = inner;
         match self.paint_inventory_grid(frame.buffer_mut(), inner) {
             Some(rows) => {
                 text_area = Rect::new(inner.x, inner.y + rows, inner.width, inner.height - rows);
             }
-            None => lines.push(inv_line(self)),
+            None => inv_line(self, &mut text.lines),
         }
-        if let Some(line) = stats_line(self) {
-            lines.push(line);
-        }
-        lines.push(locs_line(self));
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .render(text_area, frame.buffer_mut());
+        stats_line(self, &mut text.lines);
+        locs_line(self, &mut text.lines);
+        text.render(text_area, frame.buffer_mut());
+        self.frame_text.inv = text;
     }
 
     /// Whether the inventory is drawn as vector thumbnails when it can be:
@@ -232,12 +231,11 @@ impl TuiApp {
             return None;
         }
         let source = self.wire_source()?;
-        let slots: Vec<_> = self
+        let slots = self
             .inv_objs
             .iter()
             .zip(&self.inv_items)
-            .map(|(&(obj, count), (name, _))| crate::vector::inventory::Slot { obj, count, name })
-            .collect();
+            .map(|(&(obj, count), (name, _))| crate::vector::inventory::Slot { obj, count, name });
         let style = crate::vector::inventory::GridStyle {
             ramp: crate::vector::ramp::Ramp::for_theme(
                 self.look.theme,
@@ -247,10 +245,10 @@ impl TuiApp {
         };
         let mut feed = crate::vector::scene::models::ModelFeed {
             cache: &mut self.wires,
-            source: source.as_ref(),
+            source: &*source,
         };
         self.inventory_grid
-            .paint(buf, inner, &slots, style, &mut feed)
+            .paint(buf, inner, slots, style, &mut feed)
     }
 
     pub(crate) fn draw_script(&mut self, frame: &mut Frame<'_>, area: Rect) {
@@ -582,52 +580,67 @@ fn poi_preview(app: &TuiApp) -> Option<Line<'static>> {
     (!rows.is_empty()).then(|| Line::from(format!("POI: {rows}")))
 }
 
-fn inv_line(app: &TuiApp) -> Line<'static> {
-    let inv: Vec<String> = app
-        .inv_items
-        .iter()
-        .take(4)
-        .map(|(name, count)| {
-            if *count > 1 {
-                format!("{name} x{count}")
-            } else {
-                name.clone()
+/// The first four items (`name xN` for a stack) and how many more.
+fn inv_line(app: &TuiApp, out: &mut TextLines) {
+    struct Items<'a>(&'a [(String, i32)]);
+    impl std::fmt::Display for Items<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            for (index, (name, count)) in self.0.iter().take(4).enumerate() {
+                let sep = if index > 0 { ", " } else { "" };
+                if *count > 1 {
+                    write!(f, "{sep}{name} x{count}")?;
+                } else {
+                    write!(f, "{sep}{name}")?;
+                }
             }
-        })
-        .collect();
-    let more = app.inv_items.len().saturating_sub(4);
-    let mut line = if inv.is_empty() {
-        "inv: —".to_string()
+            let more = self.0.len().saturating_sub(4);
+            if more > 0 {
+                write!(f, "  +{more} more")?;
+            }
+            Ok(())
+        }
+    }
+    if app.inv_items.is_empty() {
+        out.line(format_args!("inv: —"));
     } else {
-        format!("inv: {}", inv.join(", "))
-    };
-    if more > 0 {
-        line.push_str(&format!("  +{more} more"));
+        out.line(format_args!("inv: {}", Items(&app.inv_items)));
     }
-    Line::from(line)
 }
 
-fn stats_line(app: &TuiApp) -> Option<Line<'static>> {
-    let stats: Vec<String> = app
-        .stats_rows
-        .iter()
-        .take(6)
-        .map(|(name, level)| format!("{name} {level}"))
-        .collect();
-    (!stats.is_empty()).then(|| Line::from(format!("stats: {}", stats.join("  "))))
+/// The first six used skills, `name level` each.
+fn stats_line(app: &TuiApp, out: &mut TextLines) {
+    struct Stats<'a>(&'a [(String, i32)]);
+    impl std::fmt::Display for Stats<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            for (index, (name, level)) in self.0.iter().take(6).enumerate() {
+                let sep = if index > 0 { "  " } else { "" };
+                write!(f, "{sep}{name} {level}")?;
+            }
+            Ok(())
+        }
+    }
+    if !app.stats_rows.is_empty() {
+        out.line(format_args!("stats: {}", Stats(&app.stats_rows)));
+    }
 }
 
-fn locs_line(app: &TuiApp) -> Line<'static> {
+/// The three nearest named locs, `name (distance)` each.
+fn locs_line(app: &TuiApp, out: &mut TextLines) {
+    struct Locs<'a>(&'a [(i32, String)]);
+    impl std::fmt::Display for Locs<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            for (index, (distance, name)) in self.0.iter().take(3).enumerate() {
+                let sep = if index > 0 { "  " } else { "" };
+                write!(f, "{sep}{name} ({distance})")?;
+            }
+            Ok(())
+        }
+    }
     if app.locs_near.is_empty() {
-        return Line::from("locs: —");
+        out.line(format_args!("locs: —"));
+    } else {
+        out.line(format_args!("locs: {}", Locs(&app.locs_near)));
     }
-    let list: Vec<String> = app
-        .locs_near
-        .iter()
-        .take(3)
-        .map(|(d, n)| format!("{n} ({d})"))
-        .collect();
-    Line::from(format!("locs: {}", list.join("  ")))
 }
 
 #[cfg(feature = "js")]

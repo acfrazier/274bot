@@ -6,7 +6,6 @@
 //! with View set to Map or Off, with no bot selected, or in a pane too small
 //! to draw it, nothing is asked and nothing is allocated.
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use ratatui::layout::Rect;
@@ -15,6 +14,26 @@ use crate::arrange::ViewMode;
 use crate::vector::scene::models::{ConfigSource, WireSource};
 
 use super::types::{AppAction, TuiApp};
+
+/// A frame's [`WireSource`], held by value so asking for it each frame
+/// allocates nothing.
+pub(crate) enum Wires {
+    Config(ConfigSource),
+    #[cfg(test)]
+    Fixed(std::sync::Arc<dyn WireSource>),
+}
+
+impl std::ops::Deref for Wires {
+    type Target = dyn WireSource;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Config(source) => source,
+            #[cfg(test)]
+            Self::Fixed(source) => source.as_ref(),
+        }
+    }
+}
 
 /// The smallest scope the viewport draws in, in cells.
 pub const MIN_COLS: u16 = 24;
@@ -31,12 +50,12 @@ impl TuiApp {
 
     /// Where model wireframes come from: the process-wide config cache, once
     /// a client has published it.
-    pub(crate) fn wire_source(&self) -> Option<Arc<dyn WireSource>> {
+    pub(crate) fn wire_source(&self) -> Option<Wires> {
         #[cfg(test)]
         if let Some(source) = &self.model_source {
-            return Some(Arc::clone(source));
+            return Some(Wires::Fixed(std::sync::Arc::clone(source)));
         }
-        ConfigSource::current().map(|source| Arc::new(source) as Arc<dyn WireSource>)
+        ConfigSource::current().map(Wires::Config)
     }
 
     /// Whether the viewport is on screen for a selected bot: it then wants

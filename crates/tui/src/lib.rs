@@ -49,6 +49,8 @@ pub mod shell;
 pub mod status;
 pub(crate) mod stderr_capture;
 pub mod tern;
+#[cfg(test)]
+mod test_alloc;
 pub(crate) mod text;
 pub mod theme;
 pub mod vector;

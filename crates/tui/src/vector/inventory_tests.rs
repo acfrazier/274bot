@@ -84,7 +84,13 @@ fn occupied_slots_draw_braille_thumbnails_with_their_count_and_name() {
         cache: &mut cache,
         source: &source,
     };
-    let rows = grid.paint(&mut buf, area, &slots(), style(Glyphs::Braille), &mut feed);
+    let rows = grid.paint(
+        &mut buf,
+        area,
+        slots().iter().copied(),
+        style(Glyphs::Braille),
+        &mut feed,
+    );
     assert_eq!(
         rows,
         Some(4),
@@ -125,8 +131,14 @@ fn a_slot_whose_model_is_missing_keeps_its_name_but_no_thumbnail() {
         source: &source,
     };
     let slots = slots();
-    grid.paint(&mut buf, area, &slots, style(Glyphs::Braille), &mut feed)
-        .expect("others drew");
+    grid.paint(
+        &mut buf,
+        area,
+        slots.iter().copied(),
+        style(Glyphs::Braille),
+        &mut feed,
+    )
+    .expect("others drew");
     let lines = text(&buf, area);
     let third: String = (16..20).map(|x| buf[(x, 0)].symbol().to_owned()).collect();
     assert!(
@@ -150,7 +162,13 @@ fn nothing_is_drawn_and_nothing_touched_when_no_model_is_available() {
         source: &source,
     };
     assert_eq!(
-        grid.paint(&mut buf, area, &slots(), style(Glyphs::Braille), &mut feed),
+        grid.paint(
+            &mut buf,
+            area,
+            slots().iter().copied(),
+            style(Glyphs::Braille),
+            &mut feed
+        ),
         None
     );
     assert_eq!(
@@ -164,7 +182,13 @@ fn nothing_is_drawn_and_nothing_touched_when_no_model_is_available() {
         source: &empty,
     };
     assert_eq!(
-        grid.paint(&mut buf, area, &slots(), style(Glyphs::Braille), &mut feed),
+        grid.paint(
+            &mut buf,
+            area,
+            slots().iter().copied(),
+            style(Glyphs::Braille),
+            &mut feed
+        ),
         None
     );
 }
@@ -181,7 +205,13 @@ fn a_narrow_or_short_pane_gets_no_grid() {
     for area in [Rect::new(0, 0, 15, 6), Rect::new(0, 0, WIDTH, 1)] {
         let mut buf = Buffer::empty(area);
         assert_eq!(
-            grid.paint(&mut buf, area, &slots(), style(Glyphs::Braille), &mut feed),
+            grid.paint(
+                &mut buf,
+                area,
+                slots().iter().copied(),
+                style(Glyphs::Braille),
+                &mut feed
+            ),
             None,
             "{area:?}"
         );
@@ -205,7 +235,13 @@ fn a_short_pane_shows_the_whole_lines_that_fit() {
         source: &source,
     };
     assert_eq!(
-        grid.paint(&mut buf, area, &slots(), style(Glyphs::Braille), &mut feed),
+        grid.paint(
+            &mut buf,
+            area,
+            slots().iter().copied(),
+            style(Glyphs::Braille),
+            &mut feed
+        ),
         Some(2)
     );
 }
@@ -226,7 +262,7 @@ fn the_grid_follows_the_glyph_set_and_the_theme_ramp() {
         grid.paint(
             &mut buf,
             area,
-            &slots(),
+            slots().iter().copied(),
             GridStyle {
                 ramp: amber,
                 glyphs,

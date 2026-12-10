@@ -128,7 +128,7 @@ fn the_fleet_action_bar_shows_whole_labels_in_two_rows_at_every_pane_width() {
         let mut buf = Buffer::empty(area);
         app.draw_fleet(&mut buf, area);
         let inner = width - 2;
-        let fitted = app.fit_bar(inner, &FLEET_BUTTONS, 2);
+        let fitted: Vec<Command> = app.fit_bar(inner, &FLEET_BUTTONS, 2).collect();
         assert_eq!(
             fitted.last(),
             Some(&Command::PaneMenu),
@@ -137,7 +137,7 @@ fn the_fleet_action_bar_shows_whole_labels_in_two_rows_at_every_pane_width() {
         assert!(app.bar_height(inner, &FLEET_BUTTONS) <= 2, "{width}");
         let screen = screen_text(&buf);
         for command in &fitted {
-            let text = app.button_text(*command);
+            let text = app.button_text(*command).to_string();
             assert!(screen.contains(&text), "{width}: {text} clipped:\n{screen}");
         }
         assert!(screen.contains("[+New N]"), "{width}:\n{screen}");

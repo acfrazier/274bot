@@ -5,6 +5,7 @@
 //! allocates nothing per row; fits 80×24. The router owns Esc: a key the
 //! view does not use is reported unconsumed.
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::PathBuf;
 
@@ -257,11 +258,19 @@ impl LogPaneState {
 
     /// Scope, level, source, follow and stderr drops as one short label.
     pub fn header(&self, focused: Option<&str>) -> String {
+        let mut header = String::new();
+        self.write_header(&mut header, focused);
+        header
+    }
+
+    /// [`Self::header`], appended to `out`.
+    pub fn write_header(&self, out: &mut String, focused: Option<&str>) {
         let scope = match self.scope {
             PaneScope::All => "all bots",
             other => other.label(focused),
         };
-        let mut header = format!(
+        let _ = write!(
+            out,
             "{scope} ≥{} src:{} {}",
             self.view.filter().min_level().label(),
             self.view
@@ -276,10 +285,8 @@ impl LogPaneState {
         );
         let stderr_dropped = frontend_core::log::stderr_dropped();
         if stderr_dropped > 0 {
-            header.push_str(" stderr dropped:");
-            header.push_str(&stderr_dropped.to_string());
+            let _ = write!(out, " stderr dropped:{stderr_dropped}");
         }
-        header
     }
 }
 
