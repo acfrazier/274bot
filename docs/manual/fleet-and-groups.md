@@ -84,11 +84,8 @@ reason `this server has one world`.
 
 ## In the terminal app
 
-The terminal app shares the marks, filter and sort. Its Fleet pane says which rows the bulk buttons act on (`scope: 4 marked`, or `scope: all 20 shown` with no marks). The pane also holds the **+New**, **Login**, **Logout**, **Start**, **Stop** and **World** buttons; **More** (`.`) opens the rest.
+The terminal app shares the marks, filter and sort. Its Fleet pane shows the scope (`scope: 4 marked`, or `scope: all 20 shown`) and holds **+New** (`N`), **Login** (`m`), **Logout** (`U`), **Start** (`T`), **Stop** (`E`), **World** (`W`) and **More** (`.`).
 
-`N` adds a profile, `T` starts and `E` stops the script of those rows, both from the Fleet pane as well as from the Script screen. A narrow pane keeps **+New** and **More** and leaves the other buttons to the menu and the key bar.
+In the Fleet pane, `c` picks the card, `s` changes the sort, `a` marks shown rows and `A` unmarks them. On the **Bot** tab (`F4`), `i` logs in the focused bot and `u` logs it out.
 
-The Fleet pane keys are `c` for the card, `s` for the sort, `a` to mark
-shown rows and `A` to unmark them. `m` logs in the marked bots, `U` logs them
-out and `W` picks a world. On the Overview screen, `i` logs in the picked bot
-and `u` logs it out.
+Press `F3` for the **View** pane (`v` cycles **3D**, **Map** and **Off**). In **3D**, arrows and drag turn the camera, `0` resets, `+` and `-` zoom, and `x` toggles x-ray. `g` switches **WATCH** and **CONTROL**; in **CONTROL**, a click or `Enter` acts, `m` opens the menu, and `w a s d` step one tile.

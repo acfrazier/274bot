@@ -37,6 +37,13 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   drawn in the View pane with its controls in the Inspector. The simple
   layout (`L` on the Config tab, or the palette) shows only the Fleet and the
   active tab, with no View pane and no minimap.
+- The View pane starts in a live **3D** vector viewport (`v` cycles **3D**,
+  **Map** and **Off**), drawn in braille phosphor from the focused bot's scene
+  with a compass rose, vitals bars and the armed route. Only the focused bot's
+  scene is projected, and only while the 3D view is on screen; the frame rate
+  steps from 30 down to 15, 8 and 4 frames a second on slower terminals. Arrow
+  keys and left-drag turn the bot's camera, `0` resets it, and `+` / `-` and
+  the wheel zoom the view.
 - The 3D viewport removes hidden lines: a depth value per braille dot, filled
   from wall slabs, blocking scenery and the terrain before the lines are drawn,
   hides what a nearer surface covers. `x` on the View pane shows it dotted and

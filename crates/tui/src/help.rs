@@ -153,7 +153,7 @@ const CHAT_NAV: &[(&str, &str)] = &[
 ];
 
 const VIEW_NAV: &[(&str, &str)] = &[
-    ("Esc", "leave a zoomed pane; a peeked Inspector closes"),
+    ("Esc", "leave a zoomed pane or peeked Inspector; in 3D, clear the target and camera follow"),
     (
         "3D view",
         "arrows turn the bot's own camera (the one its scripts read), + and - zoom, 0 resets, x shows what walls hide (x-ray); drag and the wheel work too",
@@ -216,7 +216,10 @@ const MOUSE: &[(&str, &str)] = &[
         "right click",
         "context menu for the row or pane (never a left click)",
     ),
-    ("wheel", "scroll the list, log or map under the pointer"),
+    (
+        "wheel",
+        "scroll the list, log or map under the pointer; zoom the 3D view",
+    ),
     (
         "palette",
         "Mouse capture off lets the terminal select and copy text",
