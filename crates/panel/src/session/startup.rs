@@ -30,7 +30,7 @@ impl Session {
         path: &Path,
         pass: &str,
     ) -> Result<(), (UnlockStage, String)> {
-        client::sound::midi::preload_sound_font_async(self.launcher.play_config().cache_dir());
+        self.fetch_sound_font_then_preload();
         let hook = self.panel_frame_hook();
         let launch = self.launcher.take_launch().keeping_world_state();
         let row = if path.is_file() {
@@ -101,6 +101,27 @@ impl Session {
         let names = self.profile_names();
         if let Some(name) = frontend_core::pick_focus(&names, self.ui.last_focus.as_deref()) {
             self.pick_profile(&name);
+        }
+    }
+}
+
+impl Session {
+    /// Start the background SoundFont fetch-and-preload from the bound
+    /// profile's web origin. Without a resolvable profile (the legacy local
+    /// engine) only the preload of an already cached font runs.
+    fn fetch_sound_font_then_preload(&self) {
+        let origin = self
+            .launcher
+            .selection(Some(self.ui.server_revision))
+            .ok()
+            .map(|selection| soundfont::Origin {
+                transport: selection.transport(),
+                host: selection.asset_host().to_string(),
+                port: selection.asset_port(),
+            });
+        let cache_dir = self.launcher.play_config().cache_dir();
+        if soundfont::preload_or_fetch_sound_font_async(cache_dir, origin).is_err() {
+            client::sound::midi::preload_sound_font_async(cache_dir);
         }
     }
 }

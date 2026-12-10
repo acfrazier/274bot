@@ -210,6 +210,7 @@ mod render_settings;
 mod scripts;
 mod selection;
 mod setting_drafts;
+mod soundfont;
 mod startup;
 mod state;
 mod status;
