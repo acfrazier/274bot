@@ -28,12 +28,24 @@ except ModuleNotFoundError:  # pragma: no cover - direct path use
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True, help="Lab clone path that runs the cells.")
+    parser.add_argument(
+        "--repo",
+        default=str(DEFAULT_REPO),
+        help="Repository root that runs the cells (defaults to this checkout).",
+    )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--cells", help="Comma-separated cell ids from map.toml.")
+    group.add_argument(
+        "--suite",
+        help="Comma-separated cell name prefixes from map.toml (for example e2e. or e2e.sherlock,e2e.gatherer).",
+    )
     group.add_argument("--diff", metavar="BASE..HEAD", help="Git range listed by live_map.")
-    parser.add_argument("--prefix", required=True, type=_prefix_type,
-                        help="Bot live name prefix, 1-4 characters (3 is the lab convention).")
+    parser.add_argument(
+        "--prefix",
+        default=None,
+        type=_prefix_type,
+        help="Bot live name prefix, 1-4 characters (auto-generated 3-char base36 when omitted).",
+    )
     parser.add_argument("--evidence", required=True, help="Evidence directory that receives receipts.")
     parser.add_argument("--passes", type=_passes_type, default=DEFAULT_PASSES,
                         help=f"Passes per cell (default {DEFAULT_PASSES}).")
@@ -64,8 +76,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def parse_run_args(argv: list[str] | None = None) -> argparse.Namespace:
-    return build_parser().parse_args(argv)
-
+    args = build_parser().parse_args(argv)
+    if args.prefix is None:
+        args.prefix = default_prefix()
+    return args
 
 def self_test() -> int:
     # Import the test modules dynamically: a static import here would close

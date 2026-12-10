@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -10,6 +11,33 @@ from typing import Any
 
 from live_map_lib.constants import _CELL_NAME, ROOT
 from live_map_lib.model import Cell, MapError
+
+_SHELL_CONTROL_OPS = frozenset({"&&", "||", ";", "|", "&"})
+_REDIR_WITH_NEXT_ARG = re.compile(r"^(?:\d+)?(?:>>?|<|&>>?)$")
+_REDIR_ATTACHED = re.compile(r"^(?:\d+)?(?:>>?|<>?|<|&>>?|>&|<&).+$")
+
+
+def _strip_shell_tail(tokens: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in _SHELL_CONTROL_OPS or token.startswith(("&&", "||", ";")):
+            break
+        if _REDIR_WITH_NEXT_ARG.fullmatch(token):
+            index += 2
+            continue
+        if _REDIR_ATTACHED.fullmatch(token):
+            index += 1
+            continue
+        if token.endswith(";"):
+            head = token.rstrip(";")
+            if head:
+                cleaned.append(head)
+            break
+        cleaned.append(token)
+        index += 1
+    return cleaned
 
 
 def _cell_fields(cell_spec: str, label: str) -> Cell:
@@ -39,7 +67,7 @@ def _test_selector_from_command(command: str) -> str:
     for index in range(len(tokens) - 1):
         if tokens[index : index + 2] != ["cargo", "test"]:
             continue
-        args = tokens[index + 2 :]
+        args = _strip_shell_tail(tokens[index + 2 :])
         if "--" in args:
             split = args.index("--")
             cargo_args = args[:split]
@@ -48,10 +76,28 @@ def _test_selector_from_command(command: str) -> str:
                 for arg in args[split + 1 :]
                 if arg != "--nocapture" and not arg.startswith("--test-threads=")
             ]
-            return shlex.join([*cargo_args, "--", *test_args])
+            return shlex.join([*cargo_args, "--", *test_args] if test_args else cargo_args)
         return shlex.join(args)
     return ""
 
+
+def _cells_by_name(config: dict[str, Any]) -> dict[str, Cell]:
+    names: dict[str, Cell] = {}
+    for index, row in enumerate(config["cover"]):
+        for cell_spec in row["cells"]:
+            cell = _cell_fields(cell_spec, f"cover row {index + 1}")
+            if cell.name in names and names[cell.name] != cell:
+                raise MapError(f"cell {cell.name!r} has conflicting commands or selectors")
+            names[cell.name] = cell
+    return names
+
+
+def list_cells(config: dict[str, Any], name_filter: str | None = None) -> list[Cell]:
+    cells = sorted(_cells_by_name(config).values(), key=lambda item: item.name)
+    if not name_filter:
+        return cells
+    needle = name_filter.casefold()
+    return [cell for cell in cells if needle in cell.name.casefold()]
 
 def _cell_registry(config: dict[str, Any]) -> dict[str, Cell]:
     cells: dict[str, Cell] = {}
@@ -217,14 +263,30 @@ def _verify_one_cell(isohome: Path, cell: Cell) -> bool:
     return False
 
 
-def verify_cells(config: dict[str, Any]) -> int:
+def _unique_cells_for_verification(
+    config: dict[str, Any], name_filter: str | None
+) -> list[Cell]:
+    if not name_filter:
+        return sorted(_cell_registry(config).values(), key=lambda item: item.name)
+    unique: dict[str, Cell] = {}
+    for cell in list_cells(config, name_filter):
+        previous = unique.get(cell.command)
+        if previous is None or cell.name < previous.name:
+            unique[cell.command] = cell
+    return sorted(unique.values(), key=lambda item: item.name)
+
+
+def verify_cells(config: dict[str, Any], name_filter: str | None = None) -> int:
     isohome = _check_isohome()
     if isohome is None:
         return 2
+    cells = _unique_cells_for_verification(config, name_filter)
+    if name_filter and not cells:
+        print(f"live-map: no cells match filter {name_filter!r}", file=sys.stderr)
+        return 2
     failures = 0
-    cells = _cell_registry(config)
     print(f"Verifying test selectors for {len(cells)} unique commands")
-    for cell in sorted(cells.values(), key=lambda item: item.name):
+    for cell in cells:
         if _verify_one_cell(isohome, cell):
             failures += 1
     print(f"\nSelector result: {len(cells) - failures}/{len(cells)} cells select at least one test")

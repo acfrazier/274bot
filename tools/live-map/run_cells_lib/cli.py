@@ -29,14 +29,8 @@ class _Prereqs:
     partner_prefix: str | None = None
 
 
-def _select_named_cells(repo: Path, args, config: dict) -> _Selection:
-    names = [part.strip() for part in args.cells.split(",") if part.strip()]
-    if not names:
-        print("run-cells: --cells is empty", file=sys.stderr)
-        return _Selection(exit_code=2)
-    cells = run_cells.resolve_cells(config, names)
-    selection = _Selection(cells=cells)
-    if any(cell.name == live_map.UPSTREAM_RUNNER_CELL for cell in cells):
+def _attach_upstream_if_selected(repo: Path, selection: _Selection) -> _Selection:
+    if any(cell.name == live_map.UPSTREAM_RUNNER_CELL for cell in selection.cells):
         selection.upstream_manifest = run_cells.load_upstream_manifest_for_repo(repo)
         selection.upstream_cases = run_cells.upstream_cases_from_env(
             selection.upstream_manifest
@@ -46,6 +40,23 @@ def _select_named_cells(repo: Path, args, config: dict) -> _Selection:
         )
     return selection
 
+
+def _select_named_cells(repo: Path, args, config: dict) -> _Selection:
+    names = [part.strip() for part in args.cells.split(",") if part.strip()]
+    if not names:
+        print("run-cells: --cells is empty", file=sys.stderr)
+        return _Selection(exit_code=2)
+    cells = run_cells.resolve_cells(config, names)
+    return _attach_upstream_if_selected(repo, _Selection(cells=cells))
+
+
+def _select_suite_cells(repo: Path, args, config: dict) -> _Selection:
+    prefixes = [part.strip() for part in args.suite.split(",") if part.strip()]
+    if not prefixes:
+        print("run-cells: --suite is empty", file=sys.stderr)
+        return _Selection(exit_code=2)
+    cells = run_cells.resolve_suite(config, prefixes)
+    return _attach_upstream_if_selected(repo, _Selection(cells=cells))
 
 def _select_diff_cells(repo: Path, args, config: dict) -> _Selection:
     paths = live_map.diff_paths(args.diff, repo)
@@ -73,6 +84,8 @@ def _select_cells(repo: Path, args) -> _Selection:
     config = run_cells.load_map_for_repo(repo)
     if args.cells:
         return _select_named_cells(repo, args, config)
+    if args.suite:
+        return _select_suite_cells(repo, args, config)
     return _select_diff_cells(repo, args, config)
 
 

@@ -31,6 +31,26 @@ def resolve_cells(config: dict, names: list[str]) -> list[live_map.Cell]:
     return [registry[name] for name in names]
 
 
+def resolve_suite(config: dict, prefixes: list[str]) -> list[live_map.Cell]:
+    registry = cell_names(config)
+    selected: dict[str, live_map.Cell] = {}
+    missing: list[str] = []
+    for prefix in prefixes:
+        matches = [
+            cell for name, cell in registry.items() if name.startswith(prefix)
+        ]
+        if not matches:
+            missing.append(prefix)
+            continue
+        for cell in matches:
+            selected[cell.name] = cell
+    if missing:
+        raise live_map.MapError(
+            f"no cells match suite prefix: {', '.join(missing)}"
+        )
+    return [selected[name] for name in sorted(selected)]
+
+
 def _endpoint_matches(
     env: dict[str, str], endpoints: dict, game_port: int, http_port: int
 ) -> list[str]:

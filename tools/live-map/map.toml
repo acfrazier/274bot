@@ -251,6 +251,8 @@ globs = [
   "crates/nav-bake/src/transport/**",
   "crates/nav-bake/src/transport.rs",
   "crates/host-play/tests/gatherer_live.rs",
+  "crates/host-play/tests/sherlock_e2e_live.rs",
+  "crates/host-play/tests/gatherer_e2e_live.rs",
   "crates/frontend-core/src/**",
   "crates/panel/src/**",
   "crates/panel/assets/**",
@@ -329,7 +331,6 @@ globs = [
   "crates/script-js/src/compat/clue/verbs.rs",
   "crates/script-js/src/compat/entrana.rs",
   "crates/script-js/src/compat/sherlock.rs",
-  "crates/script/src/clue.rs",
   # Economy and skilling moved into crates/script/src/economy (T3e); keep the
   # removed compat paths classified so a diff across the move still resolves.
   # compat/production.rs and compat/dialog.rs stay in the test-purge list
@@ -567,12 +568,6 @@ globs = [
   "crates/script-js/src/compat/production.rs",
   "crates/script-js/src/scene/task_clock.rs",
   "crates/script/src/manifest.rs",
-  "crates/tui/src/vector/demo.rs",
-  "crates/tui/src/vector/mod.rs",
-  "crates/tui/src/vector/model.rs",
-  "crates/tui/src/vector/phosphor.rs",
-  "crates/tui/src/vector/radar.rs",
-  "crates/tui/src/vector/widget.rs",
   "crates/vault/src/compiled_settings.rs",
   "crates/vault/src/secret.rs",
   # These helper files are gated by cfg(test) declarations in client/mod.rs:33 and lib.rs:18.
@@ -826,6 +821,8 @@ exceptions = [
   "crates/host-play/src/walk_guard_live_tests.rs",
   "crates/host-play/src/gather_bait_live.rs",
   "crates/host-play/tests/gatherer_live.rs",
+  "crates/host-play/tests/sherlock_e2e_live.rs",
+  "crates/host-play/tests/gatherer_e2e_live.rs",
   "tools/live-map/upstream-cases.json",
   "crates/host-play/tests/upstream_e2e.rs",
   "crates/host-play/tests/upstream_e2e/**",
@@ -882,7 +879,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/live/mod.rs", "crates/frontend-core/src/slot_view.rs", "crates/tui/src/app.rs", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/script_shape.rs", "crates/tui/src/status.rs"]
+globs = ["crates/frontend-core/src/live/mod.rs", "crates/frontend-core/src/slot_view.rs", "crates/tui/src/app.rs", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/script_shape.rs", "crates/tui/src/status.rs", "crates/tui/src/vector/**"]
 cells = [
   "tui.live-jive-kq|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_jive_kq_four|--locked -p tui --lib",
 ]
@@ -3102,4 +3099,25 @@ cells = [
 globs = ["crates/script-js/src/compat/bank_teleport.rs", "crates/script-js/src/shim/teleport_execute.js", "crates/script/src/bank/teleport.rs"]
 cells = [
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
+]
+
+# Real-content E2E Sherlock suite (five medium-to-hard R289 clue families).
+[[cover]]
+globs = ["crates/script/src/clue.rs", "crates/script/src/clue/**", "crates/host-play/tests/sherlock_e2e_live.rs"]
+cells = [
+  "e2e.sherlock-challenge-talk|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test sherlock_e2e_live -- --ignored --exact sherlock_e2e_challenge_talk --nocapture --test-threads=1",
+  "e2e.sherlock-coordinate-wizard-combat|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test sherlock_e2e_live -- --ignored --exact sherlock_e2e_coordinate_wizard_combat --nocapture --test-threads=1",
+  "e2e.sherlock-slider-puzzle|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test sherlock_e2e_live -- --ignored --exact sherlock_e2e_slider_puzzle --nocapture --test-threads=1",
+  "e2e.sherlock-multilevel-or-key-search|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test sherlock_e2e_live -- --ignored --exact sherlock_e2e_multilevel_or_key_search --nocapture --test-threads=1",
+  "e2e.sherlock-entrana-dirty-gear|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test sherlock_e2e_live -- --ignored --exact sherlock_e2e_entrana_dirty_gear --nocapture --test-threads=1",
+]
+
+# Real-content E2E Gatherer dirty-shift suite (four multi-trip R289 scenarios).
+[[cover]]
+globs = ["crates/script/src/gatherer/**", "crates/host-play/tests/gatherer_e2e_live.rs"]
+cells = [
+  "e2e.gatherer-mining-dirty-pack|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_mining_dirty_pack_bank_tool_shift --nocapture --test-threads=1",
+  "e2e.gatherer-fishing-moving-spot|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_fishing_supply_and_moving_spot_shift --nocapture --test-threads=1",
+  "e2e.gatherer-woodcutting-shop-relog|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_woodcutting_shop_buy_and_relog_shift --nocapture --test-threads=1",
+  "e2e.gatherer-hazard-multitool-upgrade|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_hazard_or_multitool_upgrade_shift --nocapture --test-threads=1",
 ]

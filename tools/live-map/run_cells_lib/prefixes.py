@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 import shlex
 
 import live_map
@@ -16,6 +17,15 @@ from run_cells_lib.constants import (
 from run_cells_lib.prereqs import is_quest_cell
 
 
+
+def default_prefix() -> str:
+    reserved = {value.casefold() for value in _PINNED_PREFIX_CELLS.values()}
+    while True:
+        candidate = "".join(
+            secrets.choice(_PREFIX_ALPHABET) for _ in range(_PREFIX_LENGTH)
+        )
+        if candidate.casefold() not in reserved:
+            return candidate
 def _literal_env_assignment(command: str, name: str) -> str | None:
     for token in shlex.split(command):
         if not token.startswith(f"{name}="):
