@@ -180,7 +180,13 @@ impl SharedV8Pool {
         let id = ContextId(self.opened.get() + 1);
         self.opened.set(id.0);
         let _call = self.fence.call(id);
-        let runtime = Runtime::open(Rc::clone(&self.engine)).map_err(SlotError::Script)?;
+        let runtime = Runtime::open(Rc::clone(&self.engine)).map_err(|err| {
+            if self.engine.heap().exhausted() {
+                SlotError::HeapExhausted
+            } else {
+                SlotError::Script(err)
+            }
+        })?;
         Ok(V8ContextSlot {
             id,
             fence: Arc::clone(&self.fence),
@@ -269,6 +275,12 @@ impl SharedV8Pool {
 impl V8ContextSlot {
     fn wire_for_test(&mut self, card: &crate::TestCard) -> Result<(), SlotError> {
         let _call = self.fence.call(self.id);
-        super::isolate::wire_for_test(&mut self.runtime, card.load()).map_err(SlotError::Script)
+        super::isolate::wire_for_test(&mut self.runtime, card.load()).map_err(|err| {
+            if self.runtime.heap_latch().exhausted() {
+                SlotError::HeapExhausted
+            } else {
+                SlotError::Script(err)
+            }
+        })
     }
 }

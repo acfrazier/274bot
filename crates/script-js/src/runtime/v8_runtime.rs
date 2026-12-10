@@ -422,12 +422,12 @@ impl Runtime {
         let uncaught = Rc::clone(&self.uncaught);
         let platform = self.engine.platform().clone();
         scope!(scope, self);
-        while v8::Platform::pump_message_loop(&platform, scope, false) {
-            if heap.exhausted() {
-                return Err(JsError::HeapExhausted);
+        v8::tc_scope!(let tc, scope);
+        while v8::Platform::pump_message_loop(&platform, tc, false) {
+            if tc.has_terminated() || heap.exhausted() {
+                return Err(failure(&heap, tc, true, None));
             }
         }
-        v8::tc_scope!(let tc, scope);
         microtask_checkpoint(tc);
         if tc.has_terminated() || heap.exhausted() {
             return Err(failure(&heap, tc, true, None));

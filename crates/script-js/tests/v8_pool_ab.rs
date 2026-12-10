@@ -401,7 +401,8 @@ fn prepare_fleet(root: &Path, scratch: &Path, fleet: &str) -> (Vec<String>, Vec<
     (names, cards)
 }
 
-/// This process's resident set in KiB, as `ps` reports it.
+/// This process's resident set in KiB, as `ps` reports it on Unix.
+#[cfg(unix)]
 fn rss_kb() -> u64 {
     let output = Command::new("ps")
         .args(["-o", "rss=", "-p", &std::process::id().to_string()])
@@ -411,6 +412,11 @@ fn rss_kb() -> u64 {
         .trim()
         .parse()
         .expect("ps prints the resident set in KiB")
+}
+
+#[cfg(not(unix))]
+fn rss_kb() -> u64 {
+    0
 }
 
 fn wait_ready(isolate: &LoadIsolate) {
