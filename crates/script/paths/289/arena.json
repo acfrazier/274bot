@@ -181,10 +181,10 @@
           "steps": [
             {
               "id": "withdraw-arena-kit", "kind": "bank", "version": 1, "advances": false,
-              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}, {"obj": "rune_platelegs", "qty": 1}, {"obj": "rune_kiteshield", "qty": 1}, {"obj": "lobster", "qty": 16}], "partial_ok": true},
-              "skip_if": {"Any": [{"All": [{"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}]}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}]},
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}, {"obj": "rune_platelegs", "qty": 1}, {"obj": "rune_kiteshield", "qty": 1}, {"obj": "lobster", "qty": 16}, {"obj": "coins", "qty": 20}], "partial_ok": true},
+              "skip_if": {"Any": [{"All": [{"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}]}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 5}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}]},
               "settle": {"All": []},
-              "comment": "owns_inventory: Fight Arena locks the player inside the arena from arena:6 onward with no reachable bank (quest_arena.rs2:93-174); khazard_guard.rs2:7,45,73 checks only worn khazard_helmet and khazard_platemail, leaving weapon, legs and shield free."
+              "comment": "owns_inventory: nothing else draws coins for this Path, and buy-brew pays five from held coins only (content/scripts/quests/quest_arena/scripts/khazard_barman.rs2:26-36; the 1210 sweep reached it with 16 lobsters and no coins and looped to a settle timeout), so twenty coins ride along. Fight Arena locks the player inside the arena from arena:6 onward with no reachable bank (quest_arena.rs2:93-174); khazard_guard.rs2:7,45,73 checks only worn khazard_helmet and khazard_platemail, leaving weapon, legs and shield free."
             },
             {
               "id": "equip-arena-weapon", "kind": "equip", "version": 1, "advances": false,
@@ -543,6 +543,73 @@
                 }
               },
               "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:56-60; scripts/quests/quest_arena/scripts/khazard_guard.rs2:98-105."
+            },
+            {
+              "id": "withdraw-brew-coins",
+              "kind": "bank",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "items": [
+                  {
+                    "obj": "coins",
+                    "qty": 20
+                  }
+                ],
+                "partial_ok": true
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "khali_brew"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "coins",
+                        "qty": 5
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "bank_known",
+                          "version": 1,
+                          "args": {}
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "bank_has",
+                            "version": 1,
+                            "args": {
+                              "obj": "coins",
+                              "qty": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              },
+              "comment": "A run that resumes at arena:3 skips withdraw-arena-kit, so the five coins buy-brew pays (content/scripts/quests/quest_arena/scripts/khazard_barman.rs2:26-36) are drawn here when none are held."
             },
             {
               "id": "buy-brew",

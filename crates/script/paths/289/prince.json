@@ -1252,6 +1252,67 @@
           "comment": "C area_draynor/scripts/leela.rs2:10-59: a genuine advice visit also collects an already-made key or replaces a lost claimed key for 15gp. Do this before making a new imprint so interruption after Osman hand-in is recoverable."
         },
         {
+          "id": "key-gather-clay",
+          "kind": "acquire",
+          "version": 1,
+          "args": {"recipe": "acquire:rimmington-clay"},
+          "comment": "Rimmington's clay, copper and tin rocks lie within eleven tiles of each other (maps/m46_50.jm2 clayrock1 2986,3239, copperrock1 2976,3247, tinrock1 2984,3237 as cited by the nested gather steps). Gathering all three on one visit before the Lumbridge jug and the Al Kharid furnace removes a second 230-tile round trip: the 1210 sweep mined the clay, walked to the Lumbridge sink, and walked back to Rimmington for the ores.",
+          "skip_if": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "keyprint"}}},
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "softclay"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "clay", "qty": 1}}}
+            ]
+          },
+          "settle": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "softclay"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "clay", "qty": 1}}}
+            ]
+          }
+        },
+        {
+          "id": "key-gather-copper",
+          "kind": "acquire",
+          "version": 1,
+          "args": {"recipe": "acquire:rimmington-copper"},
+          "comment": "Same Rimmington visit as key-gather-clay.",
+          "skip_if": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "copper_ore", "qty": 1}}}
+            ]
+          },
+          "settle": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "copper_ore", "qty": 1}}}
+            ]
+          }
+        },
+        {
+          "id": "key-gather-tin",
+          "kind": "acquire",
+          "version": 1,
+          "args": {"recipe": "acquire:rimmington-tin"},
+          "comment": "Same Rimmington visit as key-gather-clay.",
+          "skip_if": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "princeskey"}}},
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "tin_ore", "qty": 1}}}
+            ]
+          },
+          "settle": {
+            "Any": [
+              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_bar"}}},
+              {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "tin_ore", "qty": 1}}}
+            ]
+          }
+        },
+        {
           "id": "key-clay",
           "kind": "acquire",
           "version": 1,

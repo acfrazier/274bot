@@ -238,6 +238,11 @@
           "recovery_entry": null,
           "order": "ordered",
           "steps": [
+            {"id":"withdraw-kit","kind":"bank","version":1,"advances":false,
+             "args":{"op":"withdraw","at":"nearest","items":[{"obj":"knife","qty":1},{"obj":"tinderbox","qty":1}],"partial_ok":true},
+             "comment":"owns_inventory: nothing draws these two tools for this Path. dice-pineapple uses a knife on the pineapple (content/scripts/skill_cooking/scripts/gnome_cooking/cutting_fruit.rs2:38-85) and light-fire a tinderbox on logs; the 1210 sweep reached dice-pineapple holding no knife and stopped with 'use_on source missing'. Both are drawn from the bank at the start, before the walk to Tenzing. Skipped once both are held, and when the bank is known to hold neither.",
+             "skip_if":{"Any":[{"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"knife"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"tinderbox"}}}]},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"knife","qty":1}}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"tinderbox","qty":1}}}}]}]},
+             "settle":{"All":[]}},
             {"id":"withdraw-boot-money","kind":"bank","version":1,"advances":false,
              "args":{"op":"withdraw","at":"nearest","items":[{"obj":"coins","qty":12}],"partial_ok":true},
              "comment":"owns_inventory: the generic provisioner draws no coins for this Path. content/scripts/quests/quest_death/scripts/death_sherpa.rs2:11-20: Tenzing sells the Climbing boots for 12 coins from held coins only; with fewer the answer is 'I don't have the money on me.' and no boots are sold, so the 12 coins are drawn from the bank before the walk to him. Skipped once 12 coins or the boots are held or worn, and when the bank is known to hold no coins.",

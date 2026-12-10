@@ -22,6 +22,14 @@ use std::task::Poll;
 const MAX_ATTACKER_CLEARS: u8 = 3;
 /// Bounded combat-tick budget for clearing one unexpected hostile NPC.
 const CLEAR_ATTACKER_BUDGET_TICKS: u16 = 200;
+/// Game ticks a talk waits for the health-bar window of a finished or stale fight to drop before
+/// it opens or reopens the dialogue. The client keeps the window up for 300 cycles (6 s, ten
+/// ticks) after the last hit (`api::snapshot::AttackMarks::fight_going`), and
+/// `DialogueOutcome::combat_interrupted` reads it with the slot's own combat target as attacker
+/// evidence, so a page change inside the window reads as a new fight.
+const COMBAT_SETTLE_TICKS: u32 = 16;
+/// Settle waits one talk run arms before it surfaces `CombatInterrupted`.
+const MAX_COMBAT_SETTLES: u8 = 3;
 
 /// Selected NPC dialogue or continuation-only step using shared answer rules.
 #[derive(Deserialize)]
@@ -175,6 +183,8 @@ impl TalkPlan {
             raised_prayers: RaisedPrayers::empty(),
             attacker_clears: 0,
             pending_clear_attacker: false,
+            settle_until: None,
+            settle_rounds: 0,
             started: false,
             open_page,
         }))
@@ -212,6 +222,9 @@ pub(super) struct TalkRun {
     pub(super) attacker_clears: u8,
     /// Attacker-clear combat deferred until the next tick after a same-tick budget exhaustion.
     pub(super) pending_clear_attacker: bool,
+    /// Tick at which the wait for the health-bar window of a fight ends.
+    pub(super) settle_until: Option<u32>,
+    pub(super) settle_rounds: u8,
     pub(super) started: bool,
     /// The retry of a step that failed with its dialogue page open: no anchor walk.
     pub(super) open_page: bool,
@@ -299,6 +312,49 @@ impl TalkRun {
         }
     }
 
+    /// Arms a wait for the health-bar window of a fight to drop. `false` once this run has used
+    /// its rounds, so a fight that never ends still surfaces `CombatInterrupted`.
+    fn arm_combat_settle(&mut self, cx: &crate::native::ActionContext<'_>) -> bool {
+        if self.settle_rounds >= MAX_COMBAT_SETTLES {
+            return false;
+        }
+        self.settle_rounds += 1;
+        let tick = u32::try_from(cx.evidence().tick).unwrap_or(u32::MAX);
+        self.settle_until = Some(tick.saturating_add(COMBAT_SETTLE_TICKS));
+        true
+    }
+
+    /// Holds the dialogue while the health-bar window of an earlier fight is still up, so its page
+    /// changes are not read as a new fight. A run that starts inside the window arms one wait of
+    /// its own. An unexpected attacker that shows up meanwhile is cleared; the wait ends when the
+    /// window drops or after [`COMBAT_SETTLE_TICKS`].
+    fn poll_combat_settle(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+    ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
+        if self.started || self.dialogue.is_some() {
+            return None;
+        }
+        if self.settle_until.is_none()
+            && !self.open_page
+            && self.settle_rounds == 0
+            && in_combat(&cx.tick.cx)
+            && self.arm_combat_settle(&cx.tick.cx)
+        {
+            return Some(Poll::Pending);
+        }
+        let until = self.settle_until?;
+        let tick = u32::try_from(cx.tick.cx.evidence().tick).unwrap_or(u32::MAX);
+        if !in_combat(&cx.tick.cx) || tick >= until {
+            self.settle_until = None;
+            return None;
+        }
+        if let Some(poll) = self.try_begin_clear_attacker(cx) {
+            return Some(poll);
+        }
+        Some(Poll::Pending)
+    }
+
     /// Mirrors live prayer-cleanup debt before a poll or cancel can drop the combat machine.
     fn capture_prayer_cleanup(&mut self) {
         if let Some(handle) = self.clear_combat.as_deref() {
@@ -322,6 +378,7 @@ impl TalkRun {
                     CombatEnd::Killed | CombatEnd::TargetGone | CombatEnd::NoTarget => {
                         self.started = false;
                         self.open_page = false;
+                        self.arm_combat_settle(&cx.tick.cx);
                         if cx.tick.cx.may_continue_this_tick() {
                             None
                         } else {
@@ -421,6 +478,12 @@ impl TalkRun {
                 if let Some(poll) = self.try_begin_clear_attacker(cx) {
                     return poll;
                 }
+                if in_combat(&cx.tick.cx) && self.arm_combat_settle(&cx.tick.cx) {
+                    self.dialogue = None;
+                    self.started = false;
+                    self.open_page = false;
+                    return Poll::Pending;
+                }
                 Poll::Ready(Err(error))
             }
             Poll::Ready(Ok(DialogueOutcome::Completed)) => {
@@ -433,14 +496,17 @@ impl TalkRun {
 
 impl StepRun for TalkRun {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
-        if self.pending_clear_attacker {
+        let held = if self.pending_clear_attacker {
             self.pending_clear_attacker = false;
-            if let Some(poll) = self.try_begin_clear_attacker(cx) {
-                return poll;
-            }
-            return Poll::Ready(Err(ActionError::CombatInterrupted));
-        }
-        if let Some(poll) = self.poll_clear_combat(cx) {
+            Some(
+                self.try_begin_clear_attacker(cx)
+                    .unwrap_or(Poll::Ready(Err(ActionError::CombatInterrupted))),
+            )
+        } else {
+            self.poll_clear_combat(cx)
+                .or_else(|| self.poll_combat_settle(cx))
+        };
+        if let Some(poll) = held {
             return poll;
         }
         if let Some(poll) = self.poll_anchor_walk(cx) {
@@ -545,4 +611,11 @@ fn is_unexpected_attacker(
     npc_has_attack_op(npc)
         && (dialogue::npc_actor(npc, local_target, -1).attacks()
             || (in_combat && npc.target == Some(local_target)))
+}
+
+/// Whether the client's health-bar window is up: a fight is going on or ended within 300 cycles.
+fn in_combat(cx: &crate::native::ActionContext<'_>) -> bool {
+    cx.snapshot()
+        .in_combat()
+        .is_some_and(|combat| combat.value.in_combat)
 }

@@ -613,6 +613,122 @@
               "advances": false
             },
             {
+              "id": "withdraw-manor-supplies",
+              "kind": "bank",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "items": [
+                  {
+                    "obj": "lobster",
+                    "qty": 12
+                  },
+                  {
+                    "obj": "coins",
+                    "qty": 500
+                  }
+                ],
+                "partial_ok": true
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "magic_whistle",
+                        "qty": 2
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "fisher_old"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "west_of_titan"
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 12
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "coins",
+                            "qty": 500
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "bank_known",
+                          "version": 1,
+                          "args": {}
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "bank_has",
+                            "version": 1,
+                            "args": {
+                              "obj": "lobster",
+                              "qty": 1
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "bank_has",
+                            "version": 1,
+                            "args": {
+                              "obj": "coins",
+                              "qty": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              },
+              "comment": "owns_inventory: bank-entrana-gear leaves the pack empty but for coins and lobster, and the whistle room is the top floor of Draynor Manor (maps/m48_52.jm2:8893; house_ghost 104 and skeleton_unarmed 90 spawns at m48_52.jm2 npc rows 0 38 39 and 1 22-36 28-31). The 1210 sweep opened its door with no food: survival parked 'would die: needs 1-26 food' and the player died (the Wave 5 grail run, tick 2269). Twelve lobsters ride along. scripts/areas/area_taverly/scripts/lady_of_the_lake.rs2:20-34: reissue-excalibur pays 500 coins from held coins only ('I don't have that kind of money...' otherwise, after which the dialogue repeats until the step settle times out), so the 500 coins are drawn here too, before the manor where a death would drop them."
+            },
+            {
               "id": "open-whistle-room",
               "kind": "interact",
               "version": 1,
@@ -1267,6 +1383,122 @@
               },
               "comment": "scripts/areas/area_seers/scripts/brother_galahad.rs2:30-36,52-55,95-98",
               "advances": false
+            },
+            {
+              "id": "retry-withdraw-manor-supplies",
+              "kind": "bank",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "items": [
+                  {
+                    "obj": "lobster",
+                    "qty": 12
+                  },
+                  {
+                    "obj": "coins",
+                    "qty": 500
+                  }
+                ],
+                "partial_ok": true
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "magic_whistle",
+                        "qty": 2
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "fisher_old"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "west_of_titan"
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 12
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "coins",
+                            "qty": 500
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "bank_known",
+                          "version": 1,
+                          "args": {}
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "bank_has",
+                            "version": 1,
+                            "args": {
+                              "obj": "lobster",
+                              "qty": 1
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "bank_has",
+                            "version": 1,
+                            "args": {
+                              "obj": "coins",
+                              "qty": 1
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              },
+              "comment": "owns_inventory: bank-entrana-gear leaves the pack empty but for coins and lobster, and the whistle room is the top floor of Draynor Manor (maps/m48_52.jm2:8893; house_ghost 104 and skeleton_unarmed 90 spawns at m48_52.jm2 npc rows 0 38 39 and 1 22-36 28-31). The 1210 sweep opened its door with no food: survival parked 'would die: needs 1-26 food' and the player died (the Wave 5 grail run, tick 2269). Twelve lobsters ride along. scripts/areas/area_taverly/scripts/lady_of_the_lake.rs2:20-34: reissue-excalibur pays 500 coins from held coins only ('I don't have that kind of money...' otherwise, after which the dialogue repeats until the step settle times out), so the 500 coins are drawn here too, before the manor where a death would drop them."
             },
             {
               "id": "retry-open-whistle-room",

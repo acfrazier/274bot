@@ -2651,11 +2651,11 @@
                 "npc": "mining_slave_male",
                 "anchor": {
                   "tile": [
-                    3293,
+                    3287,
                     3016,
                     0
                   ],
-                  "source": "C maps/m51_47.jm2:5043 (mining_slave_male 825 at 3293,3016, south end of the camp, 10 tiles south of all three rowdymineguard spawns at 3280,3026 / 3287,3030 / 3296,3026; wander 1)"
+                  "source": "C maps/m51_47.jm2:5036 (mining_slave_male 825 at 3287,3016, the camp's south-west slave, 13 tiles from the gate). The 3293,3016 slave sat three tiles further along the route that passes the rowdymineguard 842 spawn at 3280,3026 (m51_47.jm2:5033; huntmode=cowardly, huntrange=1, wanderrange=3, maxrange=40, desertrescue.npc:364-396; scripts/_unpack/225/all.hunt:37-45); collision BFS on the 1210 navflags puts the shortest gate-to-3287,3016 route at least 3 tiles from that spawn (the 3293,3016 route went within 2). The guard hunts any player within a tile of where it wandered and chases to maxrange 40, so the fight itself is handled by talk's attacker clearing and its post-combat settle wait."
                 },
                 "leash": 5,
                 "strict": true,
