@@ -114,7 +114,8 @@ pub(in crate::router) fn fixed_allowed<'a>(
         && state.worn_req_allows(edge)
         && (relax == Relax::EntranceExclusions || state.worn_all_req_allows(edge))
         && match relax {
-            Relax::Strict | Relax::EntranceExclusions => state.quest_gates(edge) == Truth::True,
+            Relax::Strict => state.quest_gates_admit(edge),
+            Relax::EntranceExclusions => state.quest_gates(edge) == Truth::True,
             Relax::UnknownQuest => state.quest_gates(edge) != Truth::False,
             Relax::ActionableQuest(relaxation) => relaxation.allows(state, edge),
             Relax::CarryWorn | Relax::CarryWornUnknownQuest => {

@@ -87,6 +87,11 @@ fn summed_bound(
     Ok((summary, bound))
 }
 
+/// The death bound with the guard eating carried food. Every carried ordinary
+/// kind shares the two-tick eat timing (`FoodFact::is_ordinary`), so kinds pool
+/// into one supply ([`pooled_food`]). Food the walk keeps (`protected_items`)
+/// never reaches the input, and kinds past the six retained ones (`more_food`)
+/// are left out, which only lowers the credit.
 fn scheduled_bound(
     events: &[odds::Event],
     ctx: Ctx<'_>,
@@ -94,25 +99,62 @@ fn scheduled_bound(
     charge: &risk::poison::Charge,
 ) -> Result<odds::DeathBound, UnknownWhy> {
     let input = ctx.input;
-    if !context.allow.food || input.food_len != 1 || input.more_food() {
+    if !context.allow.food {
         return odds::death_bound(events, input.hp);
     }
-    let id = input.food_ids[0];
-    let Some(food) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
+    let Some(food) = pooled_food(ctx, context)? else {
         return odds::death_bound(events, input.hp);
     };
     let observed_account = poison_pulse_now(input.poison, context.risks.poison_unknown_v);
-    guarded_bound(
-        events,
-        input.hp,
-        input.hp_max,
-        Food {
+    guarded_bound(events, input.hp, input.hp_max, food, |tick| {
+        guard_tick(ctx, context, charge, observed_account, tick)
+    })
+}
+
+/// The carried ordinary food as one supply: the kinds that heal at least `h`,
+/// each bite credited `h`, where `h` is the carried heal that credits the most
+/// healing (`bites * h`), so low-heal clutter (one cabbage beside lobsters) does
+/// not shrink the pool. A cautious bite is admitted only when the pool's largest
+/// heal fits (`fit_heal`): the real eater then eats a pooled kind that heals at
+/// least `h`, so pooling never credits more than it heals. `None` when the pack
+/// carries no ordinary food.
+fn pooled_food(ctx: Ctx<'_>, context: &Estimate<'_>) -> Result<Option<Food>, UnknownWhy> {
+    let mut best: Option<(u32, Food)> = None;
+    for (id, _) in ctx.input.food_iter() {
+        let Some(heal) = ordinary_heal(context, id)? else {
+            continue;
+        };
+        let mut pool = Food {
             item: id,
-            heal: u8::try_from(food.heal).map_err(|_| UnknownWhy::Overflow)?,
-            count: input.food_counts[0],
-        },
-        |tick| guard_tick(ctx, context, charge, observed_account, tick),
-    )
+            heal,
+            fit_heal: heal,
+            count: 0,
+        };
+        for (other, count) in ctx.input.food_iter() {
+            if let Some(other_heal) =
+                ordinary_heal(context, other)?.filter(|&other_heal| other_heal >= heal)
+            {
+                pool.count = pool.count.saturating_add(count);
+                pool.fit_heal = pool.fit_heal.max(other_heal);
+            }
+        }
+        pool.count = pool.count.min(supplies::MAX_FOOD);
+        let credit = u32::from(pool.count) * u32::from(heal);
+        if best.is_none_or(|(top, food)| credit > top || (credit == top && heal > food.heal)) {
+            best = Some((credit, pool));
+        }
+    }
+    Ok(best.map(|(_, food)| food))
+}
+
+/// One bite's heal of an ordinary food kind; `None` for any other item.
+fn ordinary_heal(context: &Estimate<'_>, id: i32) -> Result<Option<u8>, UnknownWhy> {
+    let Some(fact) = context.combat.food(id).filter(|food| food.is_ordinary()) else {
+        return Ok(None);
+    };
+    u8::try_from(fact.heal)
+        .map(Some)
+        .map_err(|_| UnknownWhy::Overflow)
 }
 
 /// The damage pressure at one tick: each live attacker and each plan row

@@ -26,14 +26,10 @@ pub(crate) fn npc_approach_replan_budget(cx: &ActionContext<'_>, npc_id: i32) ->
 /// Why an approach route ended without the bot in reach of the NPC.
 #[derive(Debug)]
 pub(in crate::quester::families) enum WalkFailure {
-    /// The router found no route within its configured bounds.
-    NoRoute(Arc<str>),
     /// The walk's own receipt ended the route.
     Ended(Arc<str>),
     /// The route's observed-tick budget ran out.
     Late,
-    /// The router did not answer a route assessment in time.
-    NoAnswer,
     /// Every replan was spent on a moving NPC.
     NpcKeepsMoving,
 }
@@ -195,6 +191,9 @@ pub(in crate::quester::families) fn approach_end_error(
     ActionError::Failed(Arc::from(text))
 }
 
+/// Whether the nearest `wanted` NPC stands inside the anchor's leash and the dialogue's own local
+/// approach serves it from here: the same goal [`Dialogue::target_ready`] reads, so an
+/// `[apnpc]` NPC behind bars counts through its approach range and line of sight.
 pub(in crate::quester::families) fn locally_reachable(
     cx: &ActionContext<'_>,
     wanted: i32,
@@ -204,8 +203,10 @@ pub(in crate::quester::families) fn locally_reachable(
         return false;
     };
     let (tile, leash) = anchor;
-    reach::within(target.tile, tile, leash)
-        && Target::npc(target.npc).steps(cx.snapshot()).is_some()
+    reach::within(target.tile, tile, leash) && {
+        let goal = approach_goal(cx, &target, true);
+        goal.close || goal.route_steps.is_some()
+    }
 }
 
 pub(in crate::quester::families) fn nearest_talk<'a>(

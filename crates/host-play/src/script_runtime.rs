@@ -48,7 +48,7 @@ pub fn resolve_script_cross_zones_for_live_test(
     let decision = crate::WalkGlobals::default().danger_decision(
         Default::default(),
         Default::default(),
-        !exclusions.cross.is_empty(),
+        crate::walk_permissions::named_crossings(Some(world), &exclusions.cross),
     );
     Ok(nav_planner::router::FindOptions {
         zones: decision.zones(),

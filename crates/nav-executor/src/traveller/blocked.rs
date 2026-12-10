@@ -189,9 +189,6 @@ pub enum BlockedWhy {
     /// The active journey dialogue page had no recognized choice.
     #[error("unrecognized journey dialogue")]
     UnrecognizedJourneyDialogue,
-    /// A crossing dialogue has several answers that permit the crossing and the caller did not choose one.
-    #[error(transparent)]
-    AmbiguousCrossingDialogue(api::crossing_dialogue::AmbiguousAnswers),
     /// No standable tile was found adjacent to the expected troll door.
     #[error(
         "troll door loc {loc_id} has no standable tile within 1 of {tile:?} in the loaded scene"

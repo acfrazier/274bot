@@ -206,7 +206,7 @@ pub(super) fn request(
             crate::walk_permissions::DangerLevel::Never.decide(
                 Default::default(),
                 Default::default(),
-                false,
+                nav_planner::zones::ZoneExempt::NONE,
             ),
             WalkAllow::default(),
             admission::RiskInput::default(),
@@ -334,6 +334,7 @@ fn decode_world_state(captured: &serde_json::Value) -> WorldState {
         establishable: None,
         quest_evidence: None,
         loc_state: None,
+        admit_unknown_quest_gates: false,
     }
 }
 

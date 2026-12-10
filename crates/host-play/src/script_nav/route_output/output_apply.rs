@@ -86,7 +86,7 @@ fn advisory_receipt(
         .map_or(0, |(lease, route)| compact_route_ticks(lease, route));
     let food_route = output.food_route.take();
     let no_path = matches!(output.outcome, RouteJobOutcome::NoPath);
-    let detail = advisory_detail(output, no_path, food_route.as_ref());
+    let detail = advisory_detail(output, no_path);
     let refusal = output.refusal.take().or_else(|| {
         no_path.then_some(script::native::WalkRefusal::NoRouteWithinBounds {
             tried: 0,
@@ -104,33 +104,20 @@ fn advisory_receipt(
     }
 }
 
-/// The advisory reason, the search result it came from, and the food-exposure note.
-fn advisory_detail(
-    output: &RouteJobOutput,
-    no_path: bool,
-    food_route: Option<&Arc<script::quester::FoodRoute>>,
-) -> Option<Arc<str>> {
+/// The advisory reason and the search result it came from.
+fn advisory_detail(output: &RouteJobOutput, no_path: bool) -> Option<Arc<str>> {
     let reason = match output.assessment.as_ref() {
         Some(assessment) => Some(Arc::clone(&assessment.reason)),
         None if no_path => Some(Arc::from("No route within the request's hard constraints")),
         None => None,
     };
-    let reason = match (output.search_result, reason) {
+    match (output.search_result, reason) {
         (Some(search_result), Some(reason)) => Some(Arc::from(format!(
             "search_result={search_result}; {reason}"
         ))),
         (Some(search_result), None) => Some(Arc::from(format!("search_result={search_result}"))),
         (None, reason) => reason,
-    };
-    Some(Arc::from(format!(
-        "{}; food exposure: {}",
-        reason.as_deref().unwrap_or("route assessment"),
-        if food_route.is_some() {
-            "planned route"
-        } else {
-            "walking hunt-range fallback (no assessed route)"
-        },
-    )))
+    }
 }
 
 /// Applies one walk result: makes its route and custody, then publishes it

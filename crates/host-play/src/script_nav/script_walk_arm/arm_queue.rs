@@ -45,7 +45,7 @@ impl ScriptWalkArm {
         manual_bank_fetch: Option<bool>,
     ) -> Option<ScriptRouteRequest> {
         let (world, from) = self.advisory_gate(snapshot, &request, authority, evidence)?;
-        self.advisory_state(
+        let prereq_catalog = self.advisory_state(
             snapshot,
             request.evidence.take(),
             request.required_after,
@@ -93,7 +93,7 @@ impl ScriptWalkArm {
             opts: options,
             admission,
             state,
-            prereq_catalog: None,
+            prereq_catalog,
             compat_tile_intent: false,
             bank_origin: bank.origin,
             bank: bank.rows,
@@ -151,7 +151,8 @@ impl ScriptWalkArm {
     }
 
     /// Takes the arm's state and attaches the request's captured quest
-    /// evidence. An allocation failure refuses the assessment.
+    /// evidence, returning the bot's prerequisite catalog as a walk's own
+    /// request carries it. An allocation failure refuses the assessment.
     fn advisory_state(
         &mut self,
         snapshot: &GameSnapshot,
@@ -159,13 +160,20 @@ impl ScriptWalkArm {
         required_after: EvidenceStamp,
         authority: &script::native::HostAuthority,
         evidence: EvidenceStamp,
-    ) -> Option<()> {
+    ) -> Option<Option<Arc<api::prereq_steps::PrereqCatalog>>> {
         let state = route_world_state(snapshot, self.state.take());
-        let quest_evidence = self.advisory_quest_evidence(snapshot, explicit, required_after);
+        let context = self
+            .navs
+            .lock()
+            .expect("navs mutex poisoned")
+            .get(&self.name)
+            .and_then(|bot| bot.quest_context.clone());
+        let quest_evidence =
+            captured_route_quests(context.as_ref(), snapshot, explicit, required_after);
         match patch_route_quest_evidence(state, quest_evidence) {
             Ok(state) => {
                 self.state = Some(state);
-                Some(())
+                Some(context.and_then(|context| context.prereq_catalog))
             }
             Err(_) => {
                 refuse_advisory(
@@ -193,7 +201,7 @@ impl ScriptWalkArm {
     ) -> Result<(ScriptRouteExclusions, FindOptions, DangerDecision), String> {
         let (exclusions, mut options, decision) = native_walk_danger(
             &self.navs,
-            &self.name,
+            (&self.name, Some(world)),
             (&request.avoid, &request.cross, request.options),
             session_permissions,
             None,
@@ -214,22 +222,6 @@ impl ScriptWalkArm {
             .expect("navs mutex poisoned")
             .get(&self.name)
             .map_or_default(|bot| bot.bank_preferences)
-    }
-
-    /// The quest evidence an advisory request captures from its bot's context.
-    fn advisory_quest_evidence(
-        &self,
-        snapshot: &GameSnapshot,
-        explicit: Option<Arc<dyn api::quest_progress::EvidenceProvider>>,
-        required_after: EvidenceStamp,
-    ) -> Option<nav_planner::quest_gates::QuestEvidence> {
-        let context = self
-            .navs
-            .lock()
-            .expect("navs mutex poisoned")
-            .get(&self.name)
-            .and_then(|bot| bot.quest_context.clone());
-        captured_route_quests(context.as_ref(), snapshot, explicit, required_after)
     }
 
     /// The admission an advisory request carries, captured from the bot's
@@ -325,9 +317,7 @@ fn refuse_advisory(
             tried: 0,
             last: None,
         }),
-        detail: Some(Arc::from(format!(
-            "{detail}; food exposure: walking hunt-range fallback"
-        ))),
+        detail: Some(Arc::from(detail)),
     };
     let displaced = {
         let mut navs = navs.lock().expect("navigation state mutex is not poisoned");

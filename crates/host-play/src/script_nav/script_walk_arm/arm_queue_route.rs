@@ -82,7 +82,10 @@ impl ScriptWalkArm {
         request_id: u64,
     ) -> bool {
         let (opts, danger) = crate::script_runtime::walk_permissions::compiled_options(
-            &self.navs, &self.name, opts, false,
+            &self.navs,
+            &self.name,
+            opts,
+            ZoneExempt::NONE,
         );
         self.queue_route_impl(
             RouteAsk {

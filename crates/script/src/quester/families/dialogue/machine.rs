@@ -28,7 +28,7 @@ pub struct Dialogue {
     pub(super) npc_index: i32,
     pub(super) npc_action: Arc<str>,
     pub(super) deadline_ms: u64,
-    /// Deadline for the current approach route, route assessment or first-page
+    /// Deadline for the current approach route or first-page
     /// wait.
     pub(super) content_deadline_tick: u64,
     pub(super) walk_request_id: u64,
@@ -51,8 +51,10 @@ pub struct Dialogue {
     /// NPC tile from the newest snapshot that showed the NPC. While the NPC
     /// is missing from the snapshot, the approach holds this tile.
     pub(super) last_seen_tile: api::WorldTile,
-    /// Compute-only route assessment awaited in `Phase::Plan`; 0 when none.
-    pub(super) assess_request_id: u64,
+    /// The last route-follower progress post read for a walk the live flood could not measure
+    /// ([`NO_WALK_PROGRESS`] before the first); `None` for a measured walk, whose route length is
+    /// its budget.
+    pub(super) walk_progress_seq: Option<u32>,
     pub(super) talk_request_id: Option<u64>,
     pub(super) talk_baseline: Option<PageAcknowledgement>,
     pub(super) talk_chat_mark: Option<i32>,
@@ -128,7 +130,7 @@ impl NativeMachine for Dialogue {
                 z: 0,
                 level: 0,
             },
-            assess_request_id: 0,
+            walk_progress_seq: None,
             surface: Surface::Unselected,
             talk_request_id: None,
             talk_baseline: None,
@@ -173,7 +175,7 @@ impl NativeMachine for Dialogue {
         let tick = cx.evidence().tick;
         match self.phase {
             Phase::Open => self.resume_talk_after_hold(cx),
-            Phase::Approach | Phase::Plan => self.resume_route_after_hold(cx, tick),
+            Phase::Approach => self.resume_route_after_hold(cx, tick),
             _ => Ok(HoldResume::Kept("no request is in flight")),
         }
     }
@@ -222,8 +224,7 @@ impl Dialogue {
             && cx.walk_unsent(self.walk_request_id)
             && cx.walk_receipt(self.walk_request_id).is_none();
         let out_of_budget = tick >= self.content_deadline_tick
-            && (self.phase == Phase::Plan
-                || (self.walk_request_id != 0 && cx.walk_receipt(self.walk_request_id).is_none()));
+            && (self.walk_request_id == 0 || cx.walk_receipt(self.walk_request_id).is_none());
         if !(walk_lost || out_of_budget) {
             return Ok(HoldResume::Kept("the approach is still followed"));
         }

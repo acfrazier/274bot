@@ -84,6 +84,7 @@ impl Plan<'_> {
         let no_food = Food {
             item: 0,
             heal: 0,
+            fit_heal: 0,
             count: 0,
         };
         let (mut bound, mut unknown) = supply_score(risk::supply_bound(
@@ -168,6 +169,7 @@ impl Plan<'_> {
             .tables
             .food(item.id)
             .ok_or(UnknownWhy::MissingFacts)?;
+        let heal = u8::try_from(fact.heal).map_err(|_| UnknownWhy::Overflow)?;
         let reserved = FoodReserve::reserved(food_reserves(self.owner), item.id);
         Ok(supply_score(risk::supply_bound(
             &self.stage.exposures,
@@ -175,7 +177,8 @@ impl Plan<'_> {
             &self.survival.tables,
             Food {
                 item: item.id,
-                heal: u8::try_from(fact.heal).map_err(|_| UnknownWhy::Overflow)?,
+                heal,
+                fit_heal: heal,
                 count: FoodReserve::spendable(
                     food_reserves(self.owner),
                     item.id,

@@ -275,7 +275,7 @@ impl CompatWalkBot for NavBot {
         };
         options.allow_teleports = script::native::WalkBit::from(Some(key.2));
         options.allow_wilderness = script::native::WalkBit::from(Some(key.3));
-        options.allow_danger_zones = if admission.grants != ZoneExempt::NONE {
+        options.allow_danger_zones = if admission.grants.is_all() {
             script::native::WalkBit::Allow
         } else {
             script::native::WalkBit::Inherit

@@ -79,6 +79,10 @@ pub(super) enum RouteSearchPurpose {
     FetchableFirst,
     Blocking,
     Unresolved,
+    /// The fallback route search after [`Self::Unresolved`] named gates the
+    /// evidence leaves `Unknown`: it admits those gates, so the walk tries the
+    /// crossing and the server decides.
+    UnknownGates,
     Actionable,
     MissingCarry,
     Entrance,

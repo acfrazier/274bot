@@ -197,7 +197,12 @@ impl CompiledSurvival {
             &stage.exposures,
             input,
             &self.tables,
-            Food { item, heal, count },
+            Food {
+                item,
+                heal,
+                fit_heal: heal,
+                count,
+            },
         )
         .map(|bound| bound.admits(risk::consts::DEATH_BOUND))
     }
