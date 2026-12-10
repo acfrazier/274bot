@@ -18,18 +18,16 @@ use super::super::compile::{
     CompileContext, CompileError, StepContext, StepOutcome, StepPlan, StepRun,
 };
 use super::common::completed_step;
+use super::gather_tool::{select_gather_tool, GatherToolSelection};
 use super::item_arg::ItemArg;
-use crate::gatherer::gather::{GatherEnd, GatherRun, GatherRunArgs, DEFAULT_STALL_TICKS};
-use crate::gatherer::select::{
-    select_for_quest, FishingSurvey, PlacementClass, SelectedTarget, SelectionObservation,
-};
-use crate::gatherer::settings::stat_name_of;
-use crate::gatherer::settings::{admit_quest_method, GathererSettings};
-use crate::gatherer::supply::method_ready;
-use crate::gatherer::{AreaMode, WorkArea};
+use crate::acquire::{self, run::AcquireRun};
+use crate::gatherer::{self, gather, select, settings, supply};
 use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, WalkDangerQuery};
+use crate::native_bank::{BankAction, BankItem};
 use crate::quester::prereq::walk::PrereqWalk;
-use api::gather_methods::{GatherCatalog, GatherMethod, GatherSkill};
+use api::bank_memory::Origin;
+use api::gather_methods::{self, GatherCatalog, GatherMethod, GatherSkill};
+use api::named_banks::NamedBank;
 use api::snapshot::{SnapshotView, WorldTile};
 use serde::Deserialize;
 use std::sync::Arc;
@@ -113,13 +111,13 @@ fn matched_methods(
         if method.skill != args.skill.catalog() || !selects_method(args, method) {
             continue;
         }
-        if !api::gather_methods::known_rows(&method.products)
+        if !gather_methods::known_rows(&method.products)
             .iter()
             .any(|product| product.item == item_id)
         {
             continue;
         }
-        admit_quest_method("gather", method)
+        settings::admit_quest_method("gather", method)
             .map_err(|_| CompileError::code("gather-method-incomplete"))?;
         methods.push(index);
     }
@@ -152,7 +150,7 @@ fn build_tool_need(
     let (item_id, methods) = matched_methods(args, &catalog, selected)?;
     let mut tools = Vec::new();
     for &index in &methods {
-        for tool in api::gather_methods::known_rows(&catalog.methods()[index].tools) {
+        for tool in gather_methods::known_rows(&catalog.methods()[index].tools) {
             if tools
                 .iter()
                 .any(|existing: &crate::native_bank::BankItem| existing.id == tool.item)
@@ -203,9 +201,12 @@ pub(super) fn compile(
     Ok(Arc::new(Plan {
         catalog,
         methods: Arc::clone(&tool_need.methods),
-        settings: Arc::new(GathererSettings {
+        tools: Arc::clone(&tool_need.tools),
+        bank: cx.bank,
+        bank_required: cx.bank_required,
+        settings: Arc::new(settings::GathererSettings {
             target_preference: "Nearest".into(),
-            ..GathererSettings::default()
+            ..settings::GathererSettings::default()
         }),
         skill: args.skill,
         item_id: tool_need.item_id,
@@ -220,7 +221,10 @@ pub(super) fn compile(
 struct Plan {
     catalog: Arc<GatherCatalog>,
     methods: Arc<[usize]>,
-    settings: Arc<GathererSettings>,
+    tools: Arc<[BankItem]>,
+    bank: Option<NamedBank>,
+    bank_required: bool,
+    settings: Arc<settings::GathererSettings>,
     skill: Skill,
     item_id: i32,
     qty: super::s2::QuantityPlan,
@@ -239,12 +243,15 @@ impl StepPlan for Plan {
         Ok(Box::new(Run {
             catalog: Arc::clone(&self.catalog),
             methods: Arc::clone(&self.methods),
+            tools: Arc::clone(&self.tools),
+            bank: self.bank,
+            bank_required: self.bank_required,
             settings: Arc::clone(&self.settings),
             skill: self.skill,
             item_id: self.item_id,
             qty,
-            area: self.anchor.map(|anchor| WorkArea {
-                mode: AreaMode::Custom,
+            area: self.anchor.map(|anchor| gatherer::WorkArea {
+                mode: gatherer::AreaMode::Custom,
                 anchor,
                 radius: self.radius,
             }),
@@ -256,9 +263,11 @@ impl StepPlan for Plan {
             approach_paused_at: None,
             inventory_high_water: 0,
             duration: self.duration,
-            fishing: FishingSurvey::default(),
+            fishing: select::FishingSurvey::default(),
             gather: None,
             walk: None,
+            tool_withdraw: None,
+            tool_bank_state: ToolBankState::Unchecked,
             recovery: super::ApproachRecovery::default(),
             last_attempt: None,
         }))
@@ -268,14 +277,24 @@ impl StepPlan for Plan {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolBankState {
+    Unchecked,
+    Scanned,
+    Withdrawn,
+}
+
 struct Run {
     catalog: Arc<GatherCatalog>,
     methods: Arc<[usize]>,
-    settings: Arc<GathererSettings>,
+    tools: Arc<[BankItem]>,
+    bank: Option<NamedBank>,
+    bank_required: bool,
+    settings: Arc<settings::GathererSettings>,
     skill: Skill,
     item_id: i32,
     qty: i32,
-    area: Option<WorkArea>,
+    area: Option<gatherer::WorkArea>,
     radius: u16,
     approach: Option<WorldTile>,
     deadline: Option<Duration>,
@@ -283,9 +302,11 @@ struct Run {
     approach_paused_at: Option<Duration>,
     inventory_high_water: i32,
     duration: Duration,
-    fishing: FishingSurvey,
-    gather: Option<ActionHandle<GatherRun>>,
+    fishing: select::FishingSurvey,
+    gather: Option<ActionHandle<gather::GatherRun>>,
     walk: Option<PrereqWalk>,
+    tool_withdraw: Option<AcquireRun>,
+    tool_bank_state: ToolBankState,
     recovery: super::ApproachRecovery,
     last_attempt: Option<u64>,
     cross: Arc<[Arc<str>]>,
@@ -327,6 +348,126 @@ impl Run {
         }
     }
 
+    fn resume_pre_harvest_deadline(&mut self, now: Duration) {
+        if let Some(paused_at) = self.approach_paused_at.take() {
+            if let Some(deadline) = self.pre_harvest_deadline.as_mut() {
+                *deadline = (*deadline).saturating_add(now.saturating_sub(paused_at));
+            }
+        }
+    }
+
+    fn poll_tool_withdraw(&mut self, cx: &mut StepContext<'_, '_>) -> Result<bool, ActionError> {
+        let Some(run) = self.tool_withdraw.as_mut() else {
+            return Ok(false);
+        };
+        let result = run.poll(cx.tick, acquire::OpenGate::Open);
+        if result.is_ready() {
+            self.tool_withdraw = None;
+            self.resume_pre_harvest_deadline(cx.tick.cx.active_now());
+        }
+        match result {
+            Poll::Pending => Ok(true),
+            Poll::Ready(Err(error)) => Err(error),
+            Poll::Ready(Ok(acquire::AcquireOutcome::Done(_))) => Ok(false),
+            Poll::Ready(Ok(acquire::AcquireOutcome::ChildDue { .. })) => Err(
+                ActionError::Unavailable("gather tool bank step requested a child".into()),
+            ),
+        }
+    }
+
+    /// Ensures a compatible gather tool is available, withdrawing one from the bank (or
+    /// scanning an unknown bank once) before walking to the gather anchor.
+    fn ensure_tool(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
+        let snapshot = cx.tick.cx.snapshot();
+        let stock = snapshot.stock();
+        let (banked, has_legal) =
+            match select_gather_tool(snapshot, &stock, &self.catalog, &self.methods, &self.tools) {
+                GatherToolSelection::Ready => return Poll::Ready(Ok(())),
+                GatherToolSelection::Unobserved => return Poll::Pending,
+                GatherToolSelection::Refused(reason) => {
+                    return Poll::Ready(Err(ActionError::Unavailable(reason.into())));
+                }
+                GatherToolSelection::NeedTool {
+                    banked,
+                    first_legal,
+                } => (banked.cloned(), first_legal.is_some()),
+            };
+        let Some(action) = self.next_tool_bank_action(banked, has_legal, stock.banked_origin())
+        else {
+            return Poll::Ready(Err(ActionError::Unavailable(
+                supply::MISSING_USABLE_TOOL.into(),
+            )));
+        };
+        self.begin_tool_bank_action(cx, action)
+    }
+
+    fn next_tool_bank_action(
+        &mut self,
+        banked: Option<BankItem>,
+        has_legal: bool,
+        origin: Origin,
+    ) -> Option<BankAction> {
+        if let Some(item) = banked.filter(|_| self.tool_bank_state != ToolBankState::Withdrawn) {
+            self.tool_bank_state = ToolBankState::Withdrawn;
+            return Some(BankAction::Withdraw { item, qty: 1 });
+        }
+        if origin == Origin::Unknown
+            && self.tool_bank_state == ToolBankState::Unchecked
+            && has_legal
+        {
+            self.tool_bank_state = ToolBankState::Scanned;
+            return Some(BankAction::Scan);
+        }
+        None
+    }
+
+    fn begin_tool_bank_action(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        action: BankAction,
+    ) -> Poll<Result<(), ActionError>> {
+        let request = acquire::AcquireRequest::bank_actions(
+            self.bank,
+            acquire::BankSequence {
+                required: self.bank_required,
+                partial_ok: false,
+            },
+            Arc::from([action]),
+            cx.required_after,
+        );
+        if self.pre_harvest_deadline.is_some() {
+            self.approach_paused_at
+                .get_or_insert(cx.tick.cx.active_now());
+        }
+        self.tool_withdraw = Some(AcquireRun::new(
+            request,
+            acquire::AcquirePlan::authored(),
+            cx.banks,
+            &cx.tick.cx,
+        ));
+        match self.poll_tool_withdraw(cx) {
+            Ok(true) => Poll::Pending,
+            Ok(false) if self.tool_bank_state == ToolBankState::Scanned => Poll::Pending,
+            Ok(false) => self.recheck_tool_ready(&cx.tick.cx),
+            Err(error) => Poll::Ready(Err(error)),
+        }
+    }
+
+    fn recheck_tool_ready(&self, cx: &ActionContext<'_>) -> Poll<Result<(), ActionError>> {
+        let snapshot = cx.snapshot();
+        let stock = snapshot.stock();
+        match select_gather_tool(snapshot, &stock, &self.catalog, &self.methods, &self.tools) {
+            GatherToolSelection::Ready => Poll::Ready(Ok(())),
+            GatherToolSelection::Unobserved => Poll::Pending,
+            GatherToolSelection::NeedTool { .. } => Poll::Ready(Err(ActionError::Unavailable(
+                supply::MISSING_USABLE_TOOL.into(),
+            ))),
+            GatherToolSelection::Refused(reason) => {
+                Poll::Ready(Err(ActionError::Unavailable(reason.into())))
+            }
+        }
+    }
+
     /// Polls the running gather action. `Ready(Ok)` continues the pass; any other poll ends it.
     fn poll_gather(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<(), ActionError>> {
         let Some(handle) = &self.gather else {
@@ -338,16 +479,16 @@ impl Run {
             Poll::Ready(Ok(result)) => {
                 self.gather = None;
                 match result.end {
-                    GatherEnd::Full => Poll::Ready(Err(ActionError::Failed(
+                    gather::GatherEnd::Full => Poll::Ready(Err(ActionError::Failed(
                         "gather inventory full before goal".into(),
                     ))),
-                    GatherEnd::Refused => Poll::Ready(Ok(())),
-                    GatherEnd::Hazard => Poll::Ready(Err(ActionError::Failed(
+                    gather::GatherEnd::Refused => Poll::Ready(Ok(())),
+                    gather::GatherEnd::Hazard => Poll::Ready(Err(ActionError::Failed(
                         "gather resource became hazardous".into(),
                     ))),
-                    GatherEnd::Depleted | GatherEnd::TargetGone | GatherEnd::Idle => {
-                        Poll::Ready(Ok(()))
-                    }
+                    gather::GatherEnd::Depleted
+                    | gather::GatherEnd::TargetGone
+                    | gather::GatherEnd::Idle => Poll::Ready(Ok(())),
                 }
             }
         }
@@ -393,38 +534,6 @@ impl Run {
         Poll::Pending
     }
 
-    /// The method gate: `Ready(Ok)` when a compiled method is ready, `Pending` while its
-    /// observation is missing, and the refusal when every method was refused.
-    fn methods_ready(&self, cx: &ActionContext<'_>) -> Poll<Result<(), ActionError>> {
-        let snapshot = cx.snapshot();
-        let mut ready = false;
-        let mut unobserved = false;
-        let mut refusal = None;
-        for &index in self.methods.iter() {
-            match method_ready(snapshot, &self.catalog.methods()[index], true) {
-                Ok(true) => {
-                    ready = true;
-                    break;
-                }
-                Ok(false) => unobserved = true,
-                Err(error) => {
-                    refusal.get_or_insert(error);
-                }
-            }
-        }
-        if ready {
-            Poll::Ready(Ok(()))
-        } else if unobserved {
-            Poll::Pending
-        } else {
-            Poll::Ready(Err(ActionError::Unavailable(
-                refusal
-                    .expect("compiled gather methods are nonempty")
-                    .into(),
-            )))
-        }
-    }
-
     fn poll_acquire(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -442,10 +551,11 @@ impl Run {
         };
         let Some(stat) = stats.value.iter().find(|stat| {
             stat.name
-                .eq_ignore_ascii_case(stat_name_of(self.skill.catalog()))
+                .eq_ignore_ascii_case(settings::stat_name_of(self.skill.catalog()))
         }) else {
             return Poll::Pending;
         };
+        std::task::ready!(self.ensure_tool(cx))?;
         let crossing = cx.tick.cx.crossing_declared(&self.cross);
         let walk_danger = cx
             .tick
@@ -458,18 +568,17 @@ impl Run {
             self.approach = None;
             self.recovery.reset();
         }
-        let area = *self.area.get_or_insert(WorkArea {
-            mode: AreaMode::Start,
+        let area = *self.area.get_or_insert(gatherer::WorkArea {
+            mode: gatherer::AreaMode::Start,
             anchor: here.value,
             radius: self.radius,
         });
-        std::task::ready!(self.methods_ready(&cx.tick.cx))?;
-        let selected = select_for_quest(
+        let selected = select::select_for_quest(
             &self.catalog,
             &self.methods,
             &self.settings,
             area,
-            SelectionObservation {
+            select::SelectionObservation {
                 snapshot: Some(snapshot),
                 walk_danger,
                 world: world.value,
@@ -483,12 +592,12 @@ impl Run {
             },
             snapshot,
         );
-        if let crate::gatherer::select::Selection::Danger(failure) = selected.outcome {
+        if let select::Selection::Danger(failure) = selected.outcome {
             return Poll::Ready(Err(ActionError::Unavailable(failure.to_string().into())));
         }
         let Some(target) = selected
             .target
-            .filter(|target| target.class == PlacementClass::Live)
+            .filter(|target| target.class == select::PlacementClass::Live)
         else {
             return Poll::Pending;
         };
@@ -501,7 +610,7 @@ impl Run {
         cx: &mut StepContext<'_, '_>,
         snapshot: SnapshotView<'_>,
         walk_danger: Option<&dyn WalkDangerQuery>,
-        target: SelectedTarget,
+        target: select::SelectedTarget,
         inventory_count: Option<i32>,
     ) -> Poll<Result<StepOutcome, ActionError>> {
         if let Some(mut request) = target
@@ -521,11 +630,11 @@ impl Run {
             return Poll::Pending;
         }
         let gather = std::task::ready!(crate::native::defer_budget(
-            cx.tick.actions.begin::<GatherRun>(
-                GatherRunArgs {
+            cx.tick.actions.begin::<gather::GatherRun>(
+                gather::GatherRunArgs {
                     target: target.plan,
                     catalog: Arc::clone(&self.catalog),
-                    stall_ticks: DEFAULT_STALL_TICKS,
+                    stall_ticks: gather::DEFAULT_STALL_TICKS,
                     quest_owned: true,
                     timing: None,
                 },
@@ -558,6 +667,10 @@ fn carried_count(cx: &ActionContext<'_>, item_id: i32) -> Option<i32> {
 
 impl StepRun for Run {
     fn poll(&mut self, cx: &mut StepContext<'_, '_>) -> Poll<Result<StepOutcome, ActionError>> {
+        let tool_pending = match self.poll_tool_withdraw(cx) {
+            Ok(pending) => pending,
+            Err(error) => return Poll::Ready(Err(error)),
+        };
         let walk_pending = match self.poll_walk(cx) {
             Ok(pending) => pending,
             Err(early) => return early,
@@ -566,6 +679,7 @@ impl StepRun for Run {
         if inventory_count.is_some_and(|count| count >= self.qty) {
             self.gather = None;
             self.walk = None;
+            self.tool_withdraw = None;
             return Poll::Ready(Ok(completed_step(&cx.tick.cx)));
         }
         let now = cx.tick.cx.active_now();
@@ -573,18 +687,34 @@ impl StepRun for Run {
             return Poll::Ready(Err(ActionError::Failed("gather deadline exhausted".into())));
         }
         self.track_inventory(inventory_count, now);
-        if walk_pending {
+        if tool_pending || walk_pending {
             return Poll::Pending;
         }
         std::task::ready!(self.poll_gather(cx))?;
         self.poll_acquire(cx, inventory_count)
     }
 
-    fn cancel(&mut self, _actions: &mut NativeActions) {
+    fn cancel(&mut self, actions: &mut NativeActions) {
+        if let Some(run) = self.tool_withdraw.as_mut() {
+            run.cancel(actions);
+        }
         if let Some(walk) = self.walk.as_mut() {
             walk.cancel();
         }
+        self.tool_withdraw = None;
         self.gather = None;
         self.walk = None;
+    }
+
+    fn transfer_in_flight(&self) -> bool {
+        self.tool_withdraw
+            .as_ref()
+            .is_some_and(AcquireRun::transfer_in_flight)
+    }
+
+    fn interrupt_transfer(&mut self, actions: &mut NativeActions) {
+        if let Some(run) = self.tool_withdraw.as_mut() {
+            run.interrupt_transfer(actions);
+        }
     }
 }

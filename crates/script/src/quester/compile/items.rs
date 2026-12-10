@@ -6,25 +6,141 @@ use super::types::{
 };
 use crate::native_bank::BankItem;
 use crate::quester::path::{
-    QuestItemDocument, QuestRequirementDocument, QuestRequirementKindDocument,
+    PathRoleDocument, PredicateDocument, QuestHeaderDocument, QuestItemDocument,
+    QuestRequirementDocument, QuestRequirementKindDocument, StepDocument,
 };
 use api::game_data::SelectedGameData;
 use api::selected::{FactKey, ItemAmount, QuestGate, RequirementKind, SkillMinimum};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 pub(in crate::quester) fn food_reserves(
+    header: &QuestHeaderDocument,
+    role: &PathRoleDocument,
     items: &[CompiledQuestItem],
+    selected: &SelectedGameData,
 ) -> Option<Arc<[crate::combat::FoodReserve]>> {
-    let reserves: Vec<_> = items
+    let mut reserved: BTreeMap<i32, u32> = BTreeMap::new();
+    for item in items {
+        if item.kind == CompiledItemKind::MustHave && item.qty > 0 {
+            bump_reserve(&mut reserved, item.id, item.qty);
+        }
+    }
+    let consumables: HashSet<i32> = selected
+        .consumption_facts()
         .iter()
-        .filter(|item| item.kind == CompiledItemKind::MustHave && item.qty > 0)
-        .map(|item| crate::combat::FoodReserve {
-            id: item.id,
-            qty: item.qty,
-        })
+        .map(|fact| fact.item.id)
+        .collect();
+    for item in items {
+        if item.kind == CompiledItemKind::Acquirable
+            && item.qty > 0
+            && consumables.contains(&item.id)
+        {
+            bump_reserve(&mut reserved, item.id, item.qty);
+        }
+    }
+    let mut add_consumable_alias = |alias: &str, qty: u32| {
+        if let Some(row) = selected.item_by_alias(alias) {
+            if consumables.contains(&row.id) {
+                bump_reserve(&mut reserved, row.id, qty);
+            }
+        }
+    };
+    for step in header
+        .acquire
+        .values()
+        .flat_map(|steps| steps.iter())
+        .chain(role.prelude.iter())
+        .chain(role.sequences.iter().flat_map(|seq| seq.steps.iter()))
+    {
+        scan_step_quest_consumables(step, &mut add_consumable_alias);
+    }
+    let reserves: Vec<_> = reserved
+        .into_iter()
+        .map(|(id, qty)| crate::combat::FoodReserve { id, qty })
         .collect();
     (!reserves.is_empty()).then(|| Arc::from(reserves))
+}
+
+fn bump_reserve(reserved: &mut BTreeMap<i32, u32>, id: i32, qty: u32) {
+    let entry = reserved.entry(id).or_insert(0);
+    *entry = (*entry).max(qty.max(1));
+}
+
+/// Collects consumable quest items referenced by step targets, ingredients, or
+/// `has_item` predicates while excluding combat-food provisioning steps
+/// (`buy` / `interact(loc)` with `item_count_at_least` and `bank.keep`).
+fn scan_step_quest_consumables(step: &StepDocument, add: &mut impl FnMut(&str, u32)) {
+    match step.kind.as_str() {
+        "interact" => scan_interact_consumables(&step.args, add),
+        "use_on" => scan_use_on_consumables(&step.args, add),
+        "make" => scan_make_consumables(&step.args, add),
+        _ => {}
+    }
+    scan_predicate_has_item(&step.skip_if, add);
+    scan_predicate_has_item(&step.settle, add);
+}
+
+fn scan_interact_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(ground) = args
+        .get("target")
+        .and_then(|target| target.get("ground"))
+        .and_then(serde_json::Value::as_str)
+    {
+        add(ground, 1);
+    }
+}
+
+fn scan_use_on_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(item) = args.get("item").and_then(serde_json::Value::as_str) {
+        add(item, 1);
+    }
+    if let Some(item) = args
+        .get("target")
+        .and_then(|target| target.get("item"))
+        .and_then(serde_json::Value::as_str)
+    {
+        add(item, 1);
+    }
+    if let Some(product) = args.get("product").and_then(serde_json::Value::as_str) {
+        add(product, 1);
+    }
+}
+
+fn scan_make_consumables(args: &serde_json::Value, add: &mut impl FnMut(&str, u32)) {
+    if let Some(product) = args.get("product").and_then(serde_json::Value::as_str) {
+        add(product, 1);
+    }
+    let Some(inputs) = args.get("inputs").and_then(serde_json::Value::as_array) else {
+        return;
+    };
+    for input in inputs {
+        if let Some(obj) = input.get("obj").and_then(serde_json::Value::as_str) {
+            let qty = input
+                .get("qty")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .unwrap_or(1);
+            add(obj, qty);
+        }
+    }
+}
+
+fn scan_predicate_has_item(predicate: &PredicateDocument, add: &mut impl FnMut(&str, u32)) {
+    match predicate {
+        PredicateDocument::Fact { kind, args, .. } if kind == "has_item" => {
+            if let Some(obj) = args.get("obj").and_then(serde_json::Value::as_str) {
+                add(obj, 1);
+            }
+        }
+        PredicateDocument::All(items) | PredicateDocument::Any(items) => {
+            for item in items {
+                scan_predicate_has_item(item, add);
+            }
+        }
+        PredicateDocument::Not(inner) => scan_predicate_has_item(inner, add),
+        PredicateDocument::Fact { .. } => {}
+    }
 }
 
 pub(super) fn compile_requirement(

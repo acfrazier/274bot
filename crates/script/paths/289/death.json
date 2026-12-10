@@ -118,6 +118,32 @@
           ]
         ],
         "source": "C maps/m45_55.jm2:5286-5420 castlewall ring around the pedestals 5332-5372; east column x=2896 open to the hall"
+      },
+      "gnome_stronghold": {
+        "boxes": [
+          [
+            2458,
+            3385,
+            2465,
+            3391,
+            0
+          ],
+          [
+            2368,
+            3392,
+            2495,
+            3519,
+            0
+          ],
+          [
+            2432,
+            3392,
+            2495,
+            3519,
+            1
+          ]
+        ],
+        "source": "content/maps/m38_52.jm2:4801 (gnome_areagate at 2459,3383; gnome_gate.rs2:26 north landing 2461,3385); content/maps/m38_53.jm2; content/maps/m38_54.jm2:8820,8879,8882 (Grand Tree and Blurberry Bar)"
       }
     },
     "tools": [
@@ -1879,6 +1905,24 @@
               "skip_if": {
                 "Any": [
                   {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_iou"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  },
+                  {
                     "Any": [
                       {
                         "Fact": {
@@ -1935,6 +1979,162 @@
               },
               "settle": {
                 "All": []
+              }
+            },
+            {
+              "id": "walk-to-blurberry-bar",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2480,
+                  3490,
+                  1
+                ],
+                "radius": 4,
+                "source": "content/maps/m38_54.jm2:8879,8882; content/maps/m38_52.jm2:4801,5846",
+                "dialogue": {
+                  "prefer": [
+                    "OK then"
+                  ]
+                }
+              },
+              "comment": "The first entry through the Gnome Stronghold gate from the south with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846) opens her 2-answer box dialogue (gnome_gate.rs2:21-23; femi.rs2:75-112). Shop steps pass no crossing-dialogue preference, so walk into the Stronghold to Blurberry Bar first with \"OK then\" (%femi_help = 2, keeping Femi's Grand Tree sneak-in free).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "premade_blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_iou"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "gnome_stronghold"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2480,
+                      3490,
+                      1
+                    ],
+                    "radius": 4
+                  }
+                }
+              }
+            },
+            {
+              "id": "buy-blurberry-special",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "blurberrybarmen",
+                  "anchor": {
+                    "tile": [
+                      2482,
+                      3487,
+                      1
+                    ],
+                    "source": "content/maps/m38_54.jm2:8882; content/pack/npc.pack:850; content/scripts/areas/area_gnome/configs/gnome.npc:231-252; content/scripts/areas/area_gnome/configs/gnome.inv:138-146"
+                  }
+                },
+                "obj": "premade_blurberry_special",
+                "qty": 1,
+                "est_gp": 30
+              },
+              "comment": "Buy a premade Blurberry Special (30 gp, cocktails.obj:105, gnome.inv:146, gnome.npc:231-252) when not already held or banked so Harold is guaranteed very drunk and loses the dice game deterministically (death_guard_equiproom.rs2:134,275-300).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "premade_blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "blurberry_special"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_iou"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "premade_blurberry_special"
+                  }
+                }
               }
             },
             {
@@ -2001,28 +2201,50 @@
               },
               "comment": "death_guard_equiproom.rs2:275-300: at stage 50 (sober) 'Can I buy you a drink?' runs harold_drink2, which takes a Blurberry Special and sets the ^harold_verydrunk bit (not visible in the journal). No chat message, so the settle is the cocktail leaving the pack. gap_ticks 10: death_guard_equiproom.rs2:289-297 closes the chat (if_close) then p_delay(0)+p_delay(2)+p_delay(2)+p_delay(2) before the next page (10 engine ticks, no re-arm signal).",
               "skip_if": {
-                "Not": {
-                  "Any": [
-                    {
-                      "Fact": {
-                        "kind": "has_item",
-                        "version": 1,
-                        "args": {
-                          "obj": "premade_blurberry_special"
-                        }
-                      }
-                    },
-                    {
-                      "Fact": {
-                        "kind": "has_item",
-                        "version": 1,
-                        "args": {
-                          "obj": "blurberry_special"
-                        }
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_iou"
                       }
                     }
-                  ]
-                }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Any": [
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "premade_blurberry_special"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "blurberry_special"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
               },
               "settle": {
                 "All": [

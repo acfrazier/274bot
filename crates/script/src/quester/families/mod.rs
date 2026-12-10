@@ -4,6 +4,7 @@ pub mod cast;
 pub mod combat;
 pub mod dialogue;
 pub mod gather;
+pub(in crate::quester) mod gather_tool;
 mod herd;
 pub mod item_arg;
 mod npc_area;

@@ -112,6 +112,34 @@ impl Dialogue {
         result
     }
 
+    /// Tabs hidden (`if_settab(null, 0..13)`) with a non-document main modal
+    /// indicates an in-flight travel/cutscene interface (`sail.rs2:5-26`,
+    /// `routequest_morton.rs2:35-55`) that closes itself after `p_delay`.
+    fn is_cutscene_modal(cx: &ActionContext<'_>, main: &MainObs<'_>) -> bool {
+        main.open() && main.kind == MainKind::Unsupported && cx.snapshot().inventory().is_none()
+    }
+
+    /// Waits for a tabs-hidden cutscene modal opened from chat (`sail.rs2:22`
+    /// max `p_delay(14)` = 15 engine ticks plus 1 observation tick) before
+    /// draining any arrival message box or completing.
+    fn poll_cutscene_gap(
+        &mut self,
+        obs: &ChatObs<'_>,
+    ) -> Poll<Result<DialogueOutcome, ActionError>> {
+        const CUTSCENE_WAIT_TICKS: u64 = 16;
+        if self.phase != Phase::WaitGap {
+            self.phase = Phase::WaitGap;
+            self.due_tick = obs
+                .tick
+                .saturating_add(self.gap_ticks().max(CUTSCENE_WAIT_TICKS));
+        }
+        if obs.tick < self.due_tick {
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(DialogueOutcome::Completed))
+        }
+    }
+
     fn poll_chat_surface(
         &mut self,
         cx: &mut ActionContext<'_>,
@@ -136,6 +164,9 @@ impl Dialogue {
                             self.surface = Surface::Main;
                         }
                         return result;
+                    }
+                    ChatTransitionAck::Accepted if Self::is_cutscene_modal(cx, main) => {
+                        return self.poll_cutscene_gap(obs);
                     }
                     ChatTransitionAck::Accepted => {
                         return Poll::Ready(Ok(DialogueOutcome::Completed));
@@ -167,6 +198,9 @@ impl Dialogue {
             {
                 self.surface = Surface::Main;
                 return Some(self.poll_main(cx, main, now));
+            }
+            if Self::is_cutscene_modal(cx, main) && obs.tick < self.content_deadline_tick {
+                return Some(Poll::Pending);
             }
             return Some(Poll::Ready(Ok(DialogueOutcome::Failed)));
         }
@@ -250,7 +284,12 @@ impl Dialogue {
         if obs.ready {
             self.talk_chat_mark = None;
             self.refusal_recovery_active = false;
+            self.attack_baseline = local_attack_marks(cx);
             return self.drive(cx, obs);
+        }
+        if self.talk_request_id.is_none() && self.npc_id().is_some() {
+            std::task::ready!(crate::native::defer_budget(self.open(cx)))?;
+            return Poll::Pending;
         }
         let approach_end = self
             .talk_request_id
@@ -337,6 +376,9 @@ impl Dialogue {
             self.ack_page
                 .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint());
         if page_changed {
+            if obs.ready {
+                self.attack_baseline = local_attack_marks(cx);
+            }
             self.phase = Phase::Drive;
             return self.drive(cx, obs);
         }
@@ -364,6 +406,9 @@ impl Dialogue {
             .acknowledged(obs.modal, obs.r#continue, obs.page_fingerprint())
         {
             self.mark_answer_once(cx);
+            if obs.ready {
+                self.attack_baseline = local_attack_marks(cx);
+            }
             if !obs.ready || obs.modal != self.ack_page.modal {
                 self.phase = Phase::Drive;
                 return self.drive(cx, obs);
