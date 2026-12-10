@@ -106,16 +106,25 @@ impl ClueRuntime {
     ) -> Value {
         if count_open(pages) {
             return match challenge_answer(selected, talk) {
-                Some(value) => json!({
-                    "kind": "answer-count",
-                    "token": self.token,
-                    "value": value,
-                }),
+                Some(value) => {
+                    self.arm_talk_settle();
+                    json!({
+                        "kind": "answer-count",
+                        "token": self.token,
+                        "value": value,
+                    })
+                }
                 None => self.emit("wait"),
             };
         }
         if dialog_ready(pages) {
             return self.emit("wait");
+        }
+        if let Some(until) = self.talk_settle_until {
+            if self.clock.now() < until {
+                return self.emit("wait");
+            }
+            self.talk_settle_until = None;
         }
         if !pages.has_npcs() {
             return self.emit("wait");
@@ -170,5 +179,11 @@ impl ClueRuntime {
             },
             None => self.emit("wait"),
         }
+    }
+
+    /// Arm the post-dialog settle window so `talk` does not re-interact with
+    /// the NPC during a server `p_delay(0)` gap.
+    pub(super) fn arm_talk_settle(&mut self) {
+        self.talk_settle_until = Some(self.clock.now() + Duration::from_millis(TALK_SETTLE_MS));
     }
 }

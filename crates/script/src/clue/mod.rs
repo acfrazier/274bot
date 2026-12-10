@@ -273,6 +273,9 @@ struct ClueRuntime {
     /// negative missing.
     hard_guardian: i32,
     hard2_guardian: i32,
+    /// Earliest instant `talk` may re-interact with an NPC after sending
+    /// `continue` or `answer-count`, bridging server `p_delay(0)` gaps.
+    talk_settle_until: Option<Instant>,
 }
 
 impl ClueRuntime {
@@ -303,6 +306,7 @@ impl ClueRuntime {
             next_delegation: 0,
             hard_guardian: 0,
             hard2_guardian: 0,
+            talk_settle_until: None,
         }
     }
 
@@ -359,6 +363,9 @@ impl ClueRuntime {
         if let Some(since) = self.guardian.as_mut().and_then(|g| g.lost_since.as_mut()) {
             *since += gap;
         }
+        if let Some(until) = self.talk_settle_until.as_mut() {
+            *until += gap;
+        }
     }
 
     /// Drop the step-scoped state on a re-arm, a leave or an abort.
@@ -376,6 +383,7 @@ impl ClueRuntime {
         self.acquire = None;
         self.strip = None;
         self.restore = None;
+        self.talk_settle_until = None;
     }
 
     /// Whether this token survives `none-held`: only the collect arm —
@@ -680,6 +688,7 @@ impl ClueRuntime {
             return step;
         }
         if !count_open(pages) && continue_posted(pages) && !options_posted(pages) {
+            self.arm_talk_settle();
             return self.emit(CONTINUE);
         }
         match casket_name(selected, row) {
