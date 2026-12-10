@@ -202,7 +202,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
         shapes: Some(shapes),
         ..EntityPages::default()
     }));
-    if runtime.isolate().set_slot(state) {
+    if runtime.set_slot(state) {
         Ok(())
     } else {
         Err("entity page mapping already installed".into())
@@ -211,7 +211,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 
 /// Read the private mapping slot without exposing it to JavaScript.
 pub(crate) fn state(scope: &v8::PinScope) -> Option<Rc<RefCell<EntityPages>>> {
-    scope.get_slot::<Rc<RefCell<EntityPages>>>().cloned()
+    crate::runtime::v8_runtime::slot::<RefCell<EntityPages>>(scope)
 }
 
 /// Ensure standalone Runtime materialization has a mapping and row templates.
@@ -220,11 +220,7 @@ pub(crate) fn state(scope: &v8::PinScope) -> Option<Rc<RefCell<EntityPages>>> {
 /// handle, including the templates; the next snapshot rebuilds them on this
 /// same isolate thread.
 pub(crate) fn ensure(runtime: &mut Runtime) -> Result<(), String> {
-    let Some(state) = runtime
-        .isolate()
-        .get_slot::<Rc<RefCell<EntityPages>>>()
-        .cloned()
-    else {
+    let Some(state) = runtime.slot::<RefCell<EntityPages>>() else {
         return install(runtime);
     };
     if state.borrow().shapes.is_some() {
@@ -240,11 +236,7 @@ pub(crate) fn ensure(runtime: &mut Runtime) -> Result<(), String> {
 
 /// Clear all row roots and native owners while the isolate is still alive.
 pub(crate) fn reset(runtime: &mut Runtime) {
-    let Some(state) = runtime
-        .isolate()
-        .get_slot::<Rc<RefCell<EntityPages>>>()
-        .cloned()
-    else {
+    let Some(state) = runtime.slot::<RefCell<EntityPages>>() else {
         return;
     };
     let retired = {

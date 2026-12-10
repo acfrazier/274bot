@@ -104,7 +104,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
         history: RefCell::new(History::default()),
         unary_minus,
     });
-    if !runtime.isolate().set_slot(state) {
+    if !runtime.set_slot(state) {
         return Err("GameMessages state already installed".to_string());
     }
     cb::install(runtime, NAME, game_messages_callback)
@@ -164,9 +164,7 @@ fn ingest_row<'s>(
 /// Clear history and the posted-host cursor at the ResetSession boundary.
 pub(crate) fn reset_session(runtime: &mut Runtime) -> Result<(), String> {
     let state = runtime
-        .isolate()
-        .get_slot::<Rc<ChatboxState>>()
-        .cloned()
+        .slot::<ChatboxState>()
         .ok_or_else(|| "GameMessages native state is not installed".to_string())?;
     state.history.borrow_mut().clear_session();
     Ok(())
@@ -180,7 +178,7 @@ pub(crate) fn native_mark(scope: &v8::PinScope) -> f64 {
 }
 
 fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<ChatboxState>> {
-    scope.get_slot::<Rc<ChatboxState>>().cloned()
+    crate::runtime::v8_runtime::slot::<ChatboxState>(scope)
 }
 
 fn game_messages_callback<'s>(

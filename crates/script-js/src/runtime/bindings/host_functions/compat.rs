@@ -1,7 +1,7 @@
 //! Host functions that hand a request to one compat module's dispatcher, and
 //! the clue and inspect reads that sit beside them.
 
-use super::{dispatch, reply, Args, HostFacts};
+use super::{dispatch, facts, reply, Args};
 
 pub(super) fn duel<'s>(scope: &mut v8::PinScope<'s, '_>, args: Args<'s>, rv: v8::ReturnValue) {
     dispatch(scope, &args, rv, |_, request| {
@@ -52,10 +52,7 @@ pub(super) fn clue_requirements<'s>(
     args: Args<'s>,
     rv: v8::ReturnValue,
 ) {
-    let Some(wilderness) = scope
-        .get_slot::<HostFacts>()
-        .map(|facts| facts.wilderness.clone())
-    else {
+    let Some(wilderness) = facts(scope).map(|facts| facts.wilderness.clone()) else {
         return;
     };
     crate::materialize::clue_requirements_v8::requirements(scope, args, rv, &*wilderness);

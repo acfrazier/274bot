@@ -22,7 +22,7 @@ struct Catalog {
 }
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    if !runtime.isolate().set_slot(Shared::default()) {
+    if !runtime.set_slot(Shared::default()) {
         return Err("walk destination cache already installed".into());
     }
     cb::install(runtime, "__rs2b0t_walk_catalog", catalog_callback)
@@ -40,9 +40,7 @@ fn catalog_callback<'s>(
 }
 
 fn shared<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Shared> {
-    scope
-        .get_slot::<Shared>()
-        .cloned()
+    crate::runtime::v8_runtime::slot::<RefCell<Catalog>>(scope)
         .ok_or_else(|| cb::not_impl(scope, "walk destinations"))
 }
 

@@ -32,6 +32,56 @@ pub(crate) struct IsolateLoad {
     pub(crate) local_state: Option<std::sync::Arc<script::local_state::SlotState>>,
 }
 
+/// A test card prepared once and started any number of times: what a slot keeps of a card
+/// between runs (`surface::JsStartCard`), with the content its runs select.
+#[cfg(any(test, feature = "test-hooks"))]
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct TestCard {
+    js: Arc<str>,
+    checked: crate::library::prepare::CheckedLoad,
+    siblings: Arc<[(String, String)]>,
+    game_data: Option<Arc<api::game_data::SelectedGameData>>,
+    named_banks: Arc<api::named_banks::NamedBankFacts>,
+}
+
+#[cfg(any(test, feature = "test-hooks"))]
+impl TestCard {
+    /// Prepare raw origin through the common origin check. `shape` is the shape the test
+    /// asserts.
+    pub fn prepare(
+        origin: &str,
+        shape: LoadShape,
+        siblings: Vec<(String, String)>,
+        game_data: Option<Arc<api::game_data::SelectedGameData>>,
+        named_banks: Arc<api::named_banks::NamedBankFacts>,
+    ) -> Result<Self, LoadIsolateError> {
+        let (js, checked) = prepare_test_origin(origin, shape, &siblings)?;
+        Ok(Self {
+            js: js.into(),
+            checked,
+            siblings: siblings.into(),
+            game_data,
+            named_banks,
+        })
+    }
+
+    /// The load of one run, as the slot's factory builds it from its start card.
+    pub(in crate::runtime) fn load(&self) -> IsolateLoad {
+        IsolateLoad {
+            js: self.js.to_string(),
+            card_name: "test card".into(),
+            checked: self.checked,
+            siblings: self.siblings.to_vec(),
+            game_data: self.game_data.clone(),
+            named_banks: Arc::clone(&self.named_banks),
+            wilderness_rules: script::surface::no_wilderness(),
+            execution: None,
+            local_state: None,
+        }
+    }
+}
+
 /// The only production gameplay construction path is the slot-owned factory.
 /// UI and control callers cannot create an isolate with this crate-private type.
 #[derive(Default)]
@@ -166,19 +216,21 @@ impl LoadIsolate {
         game_data: Option<std::sync::Arc<api::game_data::SelectedGameData>>,
         named_banks: std::sync::Arc<api::named_banks::NamedBankFacts>,
     ) -> Result<Self, LoadIsolateError> {
-        let (js, checked) = prepare_test_origin(&origin, shape, &siblings)?;
+        Self::spawn_test_card(&TestCard::prepare(
+            &origin,
+            shape,
+            siblings,
+            game_data,
+            named_banks,
+        )?)
+    }
+
+    /// Spawn one run of a prepared test card.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn spawn_test_card(card: &TestCard) -> Result<Self, LoadIsolateError> {
         Self::spawn_inner(
-            IsolateLoad {
-                js,
-                card_name: "test card".into(),
-                checked,
-                siblings,
-                game_data,
-                named_banks,
-                wilderness_rules: script::surface::no_wilderness(),
-                execution: None,
-                local_state: None,
-            },
+            card.load(),
             #[cfg(feature = "memory-profile")]
             None,
         )
@@ -250,7 +302,7 @@ impl LoadIsolate {
 
 /// Whether the card's code names a projection reader: such a card raises the demand before its
 /// first tick, so its first read sees a built scene.
-fn projection_interest(load: &IsolateLoad) -> Arc<AtomicBool> {
+pub(super) fn projection_interest(load: &IsolateLoad) -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(names_projection_reader(
         &load.js,
         &load.siblings,

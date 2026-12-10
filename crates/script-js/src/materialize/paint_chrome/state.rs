@@ -134,11 +134,9 @@ impl ChromeState {
     }
 }
 
-/// The isolate-slot shape cache built by `build_shapes`.
+/// The context-slot shape cache built by `build_shapes`.
 pub(super) fn shape_cache(scope: &mut v8::PinScope) -> Result<Rc<PaintChromeShapes>, String> {
-    scope
-        .get_slot::<Rc<PaintChromeShapes>>()
-        .cloned()
+    crate::runtime::v8_runtime::slot::<PaintChromeShapes>(scope)
         .ok_or_else(|| "paint chrome object shape cache is not installed".to_string())
 }
 
@@ -228,7 +226,7 @@ fn object_template(
     Ok(v8::Global::new(scope, template))
 }
 
-/// Builds the shape cache installed into the isolate slot.
+/// Builds the shape cache installed into the context slot.
 pub(super) fn build_shapes(runtime: &mut Runtime) -> Result<Rc<PaintChromeShapes>, String> {
     crate::runtime::v8_runtime::scope!(scope, runtime);
     let global = scope.get_current_context().global(scope);

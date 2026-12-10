@@ -32,7 +32,7 @@ pub(super) fn food_of<'s>(
         .into_iter()
         .flatten()
         .filter_map(|row| row.get("item").and_then(Value::as_str));
-    match script::loadout_plan::food_of_name(selected(scope), names) {
+    match script::loadout_plan::food_of_name(selected(scope).as_deref(), names) {
         Some(name) => reply(scope, rv, &name),
         None if args.length() > 1 => {
             let Some(fallback) = payload(scope, args.get(1)) else {
@@ -83,7 +83,7 @@ pub(super) fn combat_keep_names<'s>(
         return;
     };
     let options = crate::compat::keep_list::from_args(&args);
-    let names = selected(scope).map(|data| script::keep_list::combat_keep_names(data, &options));
+    let names = selected(scope).map(|data| script::keep_list::combat_keep_names(&data, &options));
     match names {
         Some(names) => reply(scope, rv, &names),
         None => throw_error(scope, "combatKeepNames requires selected game data"),

@@ -43,8 +43,7 @@ pub(super) fn walk_to_tile<'s>(
 
 /// Raise this isolate's projection demand (read by the slot publisher).
 pub(super) fn request_projection(scope: &mut v8::PinScope<'_, '_>) -> Result<(), String> {
-    scope
-        .get_slot::<Arc<AtomicBool>>()
+    crate::runtime::v8_runtime::slot::<Arc<AtomicBool>>(scope)
         .ok_or_else(|| "loc projection interest is not installed".to_string())?
         .store(true, Ordering::Release);
     Ok(())

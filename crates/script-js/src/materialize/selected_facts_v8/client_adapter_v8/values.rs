@@ -7,9 +7,7 @@ pub(crate) fn new_object<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     shape: ClientAdapterObjectShape,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
-    let cache = scope
-        .get_slot::<Rc<RefCell<ClientAdapterObjectShapes>>>()
-        .cloned()
+    let cache = crate::runtime::v8_runtime::slot::<RefCell<ClientAdapterObjectShapes>>(scope)
         .ok_or_else(|| "ClientAdapter object shape cache is not installed".to_string())?;
     let template = {
         let cache = cache.borrow();

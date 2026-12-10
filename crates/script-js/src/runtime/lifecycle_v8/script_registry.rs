@@ -17,7 +17,7 @@ pub(super) struct RegistryState {
 }
 
 pub(super) fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<RegistryState>> {
-    scope.get_slot::<Rc<RegistryState>>().cloned()
+    crate::runtime::v8_runtime::slot::<RegistryState>(scope)
 }
 
 pub(super) fn registry_callback<'s>(

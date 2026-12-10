@@ -21,11 +21,12 @@ impl LoopState {
             #[cfg(feature = "test-hooks")]
             HostCmd::TestNoop => Flow::Continue,
             #[cfg(feature = "test-hooks")]
-            HostCmd::TestCollectHeap(reply) => {
-                let isolate = self.runtime.isolate();
-                isolate.low_memory_notification();
-                let used_heap_size = isolate.get_heap_statistics().used_heap_size();
-                let _ = reply.send(used_heap_size);
+            HostCmd::TestHeapUsage { collect, reply } => {
+                let mut isolate = self.runtime.isolate();
+                if collect {
+                    isolate.low_memory_notification();
+                }
+                let _ = reply.send(crate::HeapUsage::read(&mut isolate));
                 Flow::Continue
             }
             #[cfg(feature = "test-hooks")]

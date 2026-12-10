@@ -44,7 +44,7 @@ pub(crate) fn install(
     local_state: Option<Arc<SlotState>>,
 ) -> Result<(), String> {
     let registry = Rc::new(RegistryState::default());
-    if !runtime.isolate().set_slot(registry) {
+    if !runtime.set_slot(registry) {
         return Err("runtime registry state already installed".into());
     }
     cb::install(runtime, REGISTRY_DISPATCHER, registry_callback)?;
@@ -54,7 +54,7 @@ pub(crate) fn install(
         next_order: Cell::new(0),
         listeners: RefCell::new(Vec::new()),
     });
-    if !runtime.isolate().set_slot(settings) {
+    if !runtime.set_slot(settings) {
         return Err("runtime settings state already installed".into());
     }
     cb::install(runtime, SETTINGS_DISPATCHER, settings_callback)?;
@@ -68,9 +68,7 @@ pub(crate) fn bind_runtime_context(
     context: Arc<ScriptRuntimeContext>,
 ) -> Result<(), String> {
     let state = runtime
-        .isolate()
-        .get_slot::<Rc<RegistryState>>()
-        .cloned()
+        .slot::<RegistryState>()
         .ok_or_else(|| "runtime registry state is not installed".to_string())?;
     *state.runtime_context.borrow_mut() = Some(context);
     Ok(())
@@ -78,14 +76,14 @@ pub(crate) fn bind_runtime_context(
 
 /// Release callback handles and registry metadata before the isolate exits.
 pub(crate) fn clear_all(runtime: &mut Runtime) {
-    if let Some(registry) = runtime.isolate().get_slot::<Rc<RegistryState>>().cloned() {
+    if let Some(registry) = runtime.slot::<RegistryState>() {
         registry.entries.borrow_mut().clear();
         registry.by_name.borrow_mut().clear();
         registry.by_origin.borrow_mut().clear();
         registry.runtime_context.borrow_mut().take();
         registry.clean_stop.borrow_mut().take();
     }
-    if let Some(settings) = runtime.isolate().get_slot::<Rc<SettingsState>>().cloned() {
+    if let Some(settings) = runtime.slot::<SettingsState>() {
         settings.listeners.borrow_mut().clear();
         settings.next_order.set(0);
     }

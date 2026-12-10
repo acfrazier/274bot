@@ -24,7 +24,7 @@ use console::*;
 use format::*;
 use microtask::*;
 
-use super::v8_runtime::{Runtime, Uncaught};
+use super::v8_runtime::{slot, Runtime, Uncaught};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
@@ -63,7 +63,7 @@ const DOM_EXCEPTION: &str = r#"(() => {
   return DOMException;
 })()"#;
 
-/// Per-isolate state of the host globals (an isolate slot).
+/// Per-script state of the host globals (a context slot).
 struct HostGlobals {
     dom_exception: v8::Global<v8::Function>,
     console: Console,
@@ -83,7 +83,7 @@ pub(super) fn install(runtime: &mut Runtime) -> Result<(), String> {
         super::crypto_stub::install(scope)?;
         v8::Global::new(scope, class)
     };
-    runtime.isolate().set_slot(Rc::new(HostGlobals {
+    runtime.set_slot(Rc::new(HostGlobals {
         dom_exception,
         console: Console::default(),
     }));
@@ -129,6 +129,6 @@ fn set_functions<'s, const N: usize>(
 pub(super) fn dom_exception<'s>(
     scope: &v8::PinScope<'s, '_>,
 ) -> Option<v8::Local<'s, v8::Function>> {
-    let globals = scope.get_slot::<Rc<HostGlobals>>()?;
+    let globals = slot::<HostGlobals>(scope)?;
     Some(v8::Local::new(scope, &globals.dom_exception))
 }

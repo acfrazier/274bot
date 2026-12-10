@@ -4,7 +4,6 @@
 use crate::materialize::value_v8;
 use serde_json::Value;
 use std::cell::RefCell;
-use std::rc::Rc;
 
 /// Most distinct object shapes one isolate caches for machine values.
 const MAX_VALUE_SHAPES: usize = 64;
@@ -55,7 +54,7 @@ fn shape_template<'s>(
     if map.is_empty() || map.len() > MAX_SHAPE_KEYS {
         return None;
     }
-    let shapes = scope.get_slot::<Rc<RefCell<ValueShapes>>>()?.clone();
+    let shapes = crate::runtime::v8_runtime::slot::<RefCell<ValueShapes>>(scope)?;
     if let Some(shape) = shapes.borrow().find(map) {
         return Some(v8::Local::new(scope, &shape.template));
     }

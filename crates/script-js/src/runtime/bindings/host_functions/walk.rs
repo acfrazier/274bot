@@ -2,7 +2,7 @@
 //! repath requests, and the last walk's outcome.
 
 use super::super::json_tile;
-use super::{int32, payload, reply, string, text, throw_error, Args, HostFacts};
+use super::{facts, int32, payload, reply, string, text, throw_error, Args};
 
 pub(super) fn walk_api<'s>(
     scope: &mut v8::PinScope<'s, '_>,
@@ -51,7 +51,7 @@ fn wilderness_level_at<'s>(
         return;
     };
     let level = json_tile(Some(&tile))
-        .zip(scope.get_slot::<HostFacts>())
+        .zip(facts(scope))
         .map_or(0, |(tile, facts)| facts.wilderness.level(tile));
     rv.set_int32(level);
 }

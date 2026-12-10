@@ -149,7 +149,7 @@ pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Res
             foreign_pending: Cell::new(false),
         })
     };
-    if runtime.isolate().set_slot(state) {
+    if runtime.set_slot(state) {
         Ok(())
     } else {
         Err("lineage carrier already installed".into())
@@ -157,11 +157,11 @@ pub(crate) fn install(runtime: &mut Runtime, interact_gate_enabled: bool) -> Res
 }
 
 fn state_for_scope(scope: &v8::PinScope) -> Option<Rc<CarrierState>> {
-    scope.get_slot::<Rc<CarrierState>>().cloned()
+    crate::runtime::v8_runtime::slot::<CarrierState>(scope)
 }
 
 fn state_for_runtime(runtime: &mut Runtime) -> Option<Rc<CarrierState>> {
-    runtime.isolate().get_slot::<Rc<CarrierState>>().cloned()
+    runtime.slot::<CarrierState>()
 }
 
 fn mark_foreign(state: &CarrierState) {
@@ -378,17 +378,26 @@ pub(crate) fn enter_activity<'s, R>(
     }
 }
 
+/// Reset the ambient CPED value to undefined.
 fn clear_context(runtime: &mut Runtime) {
     crate::runtime::v8_runtime::scope!(scope, runtime);
     let undefined = v8::undefined(scope);
     scope.set_continuation_preserved_embedder_data(undefined.into());
 }
 
+/// Reset the ambient CPED value to undefined for a root entry, and answer
+/// the carrier of the runtime's context from the same scope.
+fn open_root(runtime: &mut Runtime) -> Option<Rc<CarrierState>> {
+    crate::runtime::v8_runtime::scope!(scope, runtime);
+    let undefined = v8::undefined(scope);
+    scope.set_continuation_preserved_embedder_data(undefined.into());
+    state_for_scope(scope)
+}
+
 /// Run one Rust-to-JavaScript entry with an undefined ambient CPED value.
 pub(crate) fn enter_root<R>(runtime: &mut Runtime, call: impl FnOnce(&mut Runtime) -> R) -> R {
-    let state = state_for_runtime(runtime);
+    let state = open_root(runtime);
     let entry = state.as_ref().map(|state| EntryGuard::new(state.as_ref()));
-    clear_context(runtime);
     let result = catch_unwind(AssertUnwindSafe(|| call(runtime)));
     clear_context(runtime);
     drop(entry);

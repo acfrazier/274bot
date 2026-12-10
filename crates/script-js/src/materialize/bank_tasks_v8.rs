@@ -49,7 +49,7 @@ struct BankItemsCache {
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     let cache = Rc::new(RefCell::new(BankItemsCache::default()));
-    if !runtime.isolate().set_slot(cache) {
+    if !runtime.set_slot(cache) {
         return Err("Bank item snapshot cache already installed".to_string());
     }
     cb::install(
@@ -584,9 +584,7 @@ fn bank_state_answer<'s>(
 }
 
 fn bank_items<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let cache = scope
-        .get_slot::<Rc<RefCell<BankItemsCache>>>()
-        .cloned()
+    let cache = crate::runtime::v8_runtime::slot::<RefCell<BankItemsCache>>(scope)
         .ok_or_else(|| cb::type_error(scope, "Bank item snapshot cache is not installed"))?;
     crate::scene::observed::with(|scene| {
         let latest = scene.latest();

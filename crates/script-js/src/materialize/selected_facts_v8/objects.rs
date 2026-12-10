@@ -37,9 +37,7 @@ pub(super) fn selected_facts_object<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     shape: SelectedFactsObjectShape,
 ) -> Result<v8::Local<'s, v8::Object>, String> {
-    let shapes = scope
-        .get_slot::<Rc<SelectedFactsObjectShapes>>()
-        .cloned()
+    let shapes = crate::runtime::v8_runtime::slot::<SelectedFactsObjectShapes>(scope)
         .ok_or_else(|| "selected facts object shape cache is not installed".to_string())?;
     let template = match shape {
         SelectedFactsObjectShape::Catalog => &shapes.catalog,
@@ -143,9 +141,7 @@ pub(super) fn obj_records<'s>(
 pub(super) fn obj_record_rows<'s>(
     scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Array>, String> {
-    let shapes = scope
-        .get_slot::<Rc<SelectedFactsObjectShapes>>()
-        .cloned()
+    let shapes = crate::runtime::v8_runtime::slot::<SelectedFactsObjectShapes>(scope)
         .ok_or_else(|| "selected facts object shape cache is not installed".to_string())?;
     let Some(data) = selected_data::selected_data() else {
         return Ok(v8::Array::new(scope, 0));

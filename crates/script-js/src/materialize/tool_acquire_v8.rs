@@ -42,7 +42,7 @@ use self::tables::*;
 use self::tiers::*;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
-    if !runtime.isolate().set_slot(Shared::default()) {
+    if !runtime.set_slot(Shared::default()) {
         return Err("tool acquire state already installed".into());
     }
     cb::install(runtime, "__rs2b0t_tool_acquire", tool_acquire)
@@ -110,7 +110,7 @@ fn planner<'s>(
 }
 
 fn shared<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, Shared> {
-    match scope.get_slot::<Shared>().cloned() {
+    match crate::runtime::v8_runtime::slot::<RefCell<State>>(scope) {
         Some(shared) => Ok(shared),
         None => Err(cb::not_impl(scope, "ToolAcquire state")),
     }

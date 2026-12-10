@@ -87,7 +87,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
         Rc::new(RefCell::new(BankItemsCache::new(scope)?))
     };
 
-    if !runtime.isolate().set_slot(cache) {
+    if !runtime.set_slot(cache) {
         return Err("Bank item cache already installed".to_string());
     }
     cb::install(
@@ -109,9 +109,7 @@ fn bank_items<'s>(
 fn bank_items_result<'s>(
     scope: &mut v8::PinScope<'s, '_>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let cache = scope
-        .get_slot::<Rc<RefCell<BankItemsCache>>>()
-        .cloned()
+    let cache = crate::runtime::v8_runtime::slot::<RefCell<BankItemsCache>>(scope)
         .ok_or_else(|| cb::type_error(scope, "Bank item cache is not installed"))?;
     crate::scene::observed::with(|scene| -> JsResult<'s, v8::Local<'s, v8::Value>> {
         let latest = scene.latest();
@@ -260,9 +258,7 @@ fn new_item_object<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     shape: BankItemShape,
 ) -> JsResult<'s, v8::Local<'s, v8::Object>> {
-    let cache = scope
-        .get_slot::<Rc<RefCell<BankItemsCache>>>()
-        .cloned()
+    let cache = crate::runtime::v8_runtime::slot::<RefCell<BankItemsCache>>(scope)
         .ok_or_else(|| cb::type_error(scope, "Bank item shape cache is not installed"))?;
     let template = {
         let cache = cache.borrow();

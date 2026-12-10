@@ -76,9 +76,7 @@ fn install_console_groups<'s>(
 
 /// Write one console message, indented by the open groups.
 pub(super) fn emit(scope: &v8::PinScope, stream: Stream, message: &str) {
-    let indent = scope
-        .get_slot::<Rc<HostGlobals>>()
-        .map_or(0, |globals| globals.console.indent.get());
+    let indent = slot::<HostGlobals>(scope).map_or(0, |globals| globals.console.indent.get());
     let mut text = String::with_capacity(message.len() + indent + 1);
     for line in message.split('\n') {
         text.extend(std::iter::repeat_n(' ', indent));
@@ -186,7 +184,7 @@ pub(super) fn console_group<'s>(
         let message = format_args(scope, &args, 0);
         emit(scope, Stream::Out, &message);
     }
-    if let Some(globals) = scope.get_slot::<Rc<HostGlobals>>() {
+    if let Some(globals) = slot::<HostGlobals>(scope) {
         let indent = &globals.console.indent;
         indent.set((indent.get() + 2).min(64));
     }
@@ -197,7 +195,7 @@ pub(super) fn console_group_end<'s>(
     _args: v8::FunctionCallbackArguments<'s>,
     _rv: v8::ReturnValue,
 ) {
-    if let Some(globals) = scope.get_slot::<Rc<HostGlobals>>() {
+    if let Some(globals) = slot::<HostGlobals>(scope) {
         let indent = &globals.console.indent;
         indent.set(indent.get().saturating_sub(2));
     }
@@ -219,7 +217,7 @@ pub(super) fn console_count<'s>(
     _rv: v8::ReturnValue,
 ) {
     let label = label(scope, &args);
-    let Some(globals) = scope.get_slot::<Rc<HostGlobals>>().cloned() else {
+    let Some(globals) = slot::<HostGlobals>(scope) else {
         return;
     };
     let count = {
@@ -240,7 +238,7 @@ pub(super) fn console_count_reset<'s>(
     _rv: v8::ReturnValue,
 ) {
     let label = label(scope, &args);
-    if let Some(globals) = scope.get_slot::<Rc<HostGlobals>>() {
+    if let Some(globals) = slot::<HostGlobals>(scope) {
         globals.console.counts.borrow_mut().remove(&label);
     }
 }
@@ -251,7 +249,7 @@ pub(super) fn console_time<'s>(
     _rv: v8::ReturnValue,
 ) {
     let label = label(scope, &args);
-    if let Some(globals) = scope.get_slot::<Rc<HostGlobals>>() {
+    if let Some(globals) = slot::<HostGlobals>(scope) {
         let mut timers = globals.console.timers.borrow_mut();
         if timers.len() < MAX_CONSOLE_LABELS {
             timers.entry(label).or_insert_with(Instant::now);
@@ -265,7 +263,7 @@ pub(super) fn console_time_report<'s>(
     end: bool,
 ) {
     let label = label(scope, args);
-    let Some(globals) = scope.get_slot::<Rc<HostGlobals>>().cloned() else {
+    let Some(globals) = slot::<HostGlobals>(scope) else {
         return;
     };
     let started = if end {

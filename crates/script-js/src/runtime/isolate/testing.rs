@@ -71,12 +71,20 @@ impl LoadIsolate {
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
     pub fn collected_heap_bytes_for_test(&self) -> Result<usize, String> {
-        let (tx, rx) = mpsc::channel();
-        if !self.send(IsolateCmd::Host(HostCmd::TestCollectHeap(tx))) {
-            return Err("heap collection: isolate thread gone".into());
+        Ok(self.heap_usage_for_test(true)?.used_heap_size)
+    }
+
+    /// Read V8's account of the isolate's memory on the isolate thread, after a full collection
+    /// when `collect` is set.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub fn heap_usage_for_test(&self, collect: bool) -> Result<crate::HeapUsage, String> {
+        let (reply, rx) = mpsc::channel();
+        if !self.send(IsolateCmd::Host(HostCmd::TestHeapUsage { collect, reply })) {
+            return Err("heap usage: isolate thread gone".into());
         }
         rx.recv_timeout(Duration::from_secs(10))
-            .map_err(|error| format!("heap collection: {error}"))
+            .map_err(|error| format!("heap usage: {error}"))
     }
 
     /// The backlog counter that the dispatch check compares with its bound.

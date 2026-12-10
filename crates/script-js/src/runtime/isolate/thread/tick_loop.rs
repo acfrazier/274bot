@@ -147,7 +147,7 @@ pub(super) struct LoopState {
     pub(super) runner: Runner,
     pub(super) clean_stop: Option<CleanStop>,
     pub(super) last_tick: u64,
-    pub(super) heap_latch: crate::runtime::v8_runtime::HeapLatch,
+    pub(super) heap_latch: crate::runtime::engine::HeapLatch,
     #[cfg(feature = "memory-profile")]
     pub(super) counters: std::sync::Arc<crate::runtime::memory_profile::Counters>,
     #[cfg(feature = "memory-profile")]

@@ -54,13 +54,14 @@ pub use runtime::isolate::{
 
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
-pub use runtime::isolate::ThreadBlock;
+pub use runtime::isolate::{TestCard, ThreadBlock};
 
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub use runtime::bindings::main_module_for_import_gate_test;
 
 pub use runtime::platform::bootstrap_v8_platform;
+pub use runtime::pool::{ContextId, HeapUsage, Interrupt, SharedV8Pool, SlotError, V8ContextSlot};
 
 pub use library::js_cache::{default_js_cache_root, CacheMeta, CacheRole, CachedJs, JsCache};
 pub use library::rs2b0t_registry::{

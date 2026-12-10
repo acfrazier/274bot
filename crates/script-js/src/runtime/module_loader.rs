@@ -1,4 +1,4 @@
-//! In-memory ES module loading for one isolate.
+//! In-memory ES module loading for one script.
 //!
 //! Every module lives at a `file:` URL in one synthetic tree
 //! (`/rs2b0t/bot/...`); nothing is read from disk. A URL names a source in
@@ -127,7 +127,7 @@ pub(crate) fn resolve_import(specifier: &str, referrer: &str) -> Result<Url, Str
     }
 }
 
-/// The module registry of one isolate (an isolate slot).
+/// The module registry of one script (a context slot).
 #[derive(Default)]
 pub(crate) struct Loader {
     /// Sources admitted for this load and not compiled yet, by URL.
@@ -219,7 +219,7 @@ fn is_registered_as(
 }
 
 fn loader(scope: &v8::PinScope) -> Option<Rc<Loader>> {
-    scope.get_slot::<Rc<Loader>>().cloned()
+    v8_runtime::slot(scope)
 }
 
 /// Throw a `TypeError` and answer `None`, the shape V8's module callbacks
@@ -456,7 +456,7 @@ impl Runtime {
                 let (terminated, exception) = (tc.has_terminated(), tc.exception());
                 return Err(Runtime::failure_in(&heap, tc, terminated, exception));
             };
-            tc.perform_microtask_checkpoint();
+            v8_runtime::microtask_checkpoint(tc);
             if tc.has_terminated() {
                 return Err(Runtime::failure_in(&heap, tc, true, None));
             }

@@ -28,7 +28,11 @@ use self::teardown::Teardown;
 pub use self::teardown::TeardownProof;
 use frame_ack::*;
 use session_work::*;
+#[cfg(feature = "test-hooks")]
+pub use spawn::TestCard;
 pub(crate) use spawn::{GameplayFactory, IsolateLoad};
+#[cfg(feature = "test-hooks")]
+pub(super) use thread::wire_for_test;
 use thread::{isolate_main, IsolateHost};
 
 use super::bindings::{wire_runtime, WireInputs};
@@ -264,9 +268,13 @@ enum HostCmd {
     /// Test seam: a command that does nothing.
     #[cfg(feature = "test-hooks")]
     TestNoop,
-    /// Test seam: collect V8 garbage and return the isolate's used heap.
+    /// Test seam: read V8's account of the isolate's memory, after a full collection when
+    /// `collect` is set.
     #[cfg(feature = "test-hooks")]
-    TestCollectHeap(std::sync::mpsc::Sender<usize>),
+    TestHeapUsage {
+        collect: bool,
+        reply: std::sync::mpsc::Sender<crate::HeapUsage>,
+    },
 }
 
 /// The isolate thread's end of the command channel. Every receive
