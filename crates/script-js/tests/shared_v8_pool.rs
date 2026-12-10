@@ -279,7 +279,7 @@ fn a_termination_never_lands_in_another_slot() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let (mut rounds, mut cuts) = (0u64, 0u64);
     while issued.load(Ordering::Acquire) < REQUESTS && Instant::now() < deadline {
-        match a.eval("let n = 0; for (let i = 0; i < 2000; i++) n += i; n") {
+        match a.eval("(() => { let n = 0; for (let i = 0; i < 2000; i++) n += i; return n; })()") {
             Ok(value) => assert_eq!(value, json!(1_999_000)),
             Err(SlotError::Terminated) => cuts += 1,
             Err(other) => panic!("slot a: {other}"),
