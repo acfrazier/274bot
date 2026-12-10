@@ -126,7 +126,11 @@ pub(super) fn resolve_path(root: &Path, path: PathBuf) -> PathBuf {
 }
 
 pub(super) fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    manifest_dir
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
