@@ -15,7 +15,27 @@
     "bank": "nearest",
     "coin_float": 5,
     "loadouts": {},
-    "areas": {},
+    "areas": {
+      "khazard_compound": {
+        "boxes": [
+          [
+            2585,
+            3139,
+            2602,
+            3141,
+            0
+          ],
+          [
+            2608,
+            3140,
+            2619,
+            3150,
+            0
+          ]
+        ],
+        "source": "content/maps/m40_49.jm2:5260,8468; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:32-54"
+      }
+    },
     "tools": [
       "obj:khazard_helmet",
       "obj:khazard_platemail",
@@ -344,6 +364,51 @@
               "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:56-60; scripts/quests/quest_arena/scripts/khazard_guard.rs2:98-105."
             },
             {
+              "id": "enter-compound",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door1"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2585,
+                    3141,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:5260; content/pack/loc.pack:82"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "khazard_compound"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2585,
+                      3141,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "comment": "Khazard's compound, where arena_guard2 stands (maps/m40_49.jm2:8468), has no walkable way in. From outside, fightarena_door1 opens only with arena_guard1 within 5 tiles, %arenaquest >= ^arena_obtained_armour and a Khazard helmet or platemail worn; after the guard's chat it teleports the player onto the door tile (quest_arena.rs2:32-54; open_and_close_doors.rs2:20-35). arena_guard1 spawns beside the west door (maps/m40_49.jm2:8438).",
+              "advances": false
+            },
+            {
               "id": "learn-brew",
               "kind": "talk",
               "version": 1,
@@ -478,6 +543,51 @@
                 }
               },
               "comment": "content/scripts/quests/quest_arena/scripts/khazard_barman.rs2:6-8,28-38; content/maps/m40_49.jm2:8429.",
+              "advances": false
+            },
+            {
+              "id": "enter-compound-stage-3",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door1"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2585,
+                    3141,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:5260; content/pack/loc.pack:82"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "khazard_compound"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2585,
+                      3141,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "comment": "The Khali brew is bought outside the compound (khazard_barman.rs2:6-8; maps/m40_49.jm2:8429), so the player re-enters through fightarena_door1 to reach arena_guard2 (quest_arena.rs2:32-54).",
               "advances": false
             },
             {

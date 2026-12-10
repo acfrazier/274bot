@@ -491,6 +491,72 @@
               "advances": false
             },
             {
+              "id": "approach-wormbrain-cell",
+              "kind": "walk",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3012,
+                  3186,
+                  0
+                ],
+                "radius": 1,
+                "source": "content/maps/m47_49.jm2:4530-4536,5195; content/scripts/_unpack/225/all.loc:5458-5462; content/scripts/doors/configs/opened_doors.loc:28-32"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          3012,
+                          3186,
+                          0
+                        ],
+                        "radius": 1
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "mappart2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "dragonmap"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      3012,
+                      3186,
+                      0
+                    ],
+                    "radius": 1
+                  }
+                }
+              },
+              "comment": "Wormbrain's cell (3013-3015,3184-3188) is closed by railings and the inactive prison door loc_1541 at x=3012 (maps/m47_49.jm2:4530-4536; opened_doors.loc:28-32), so no route reaches his tile. Railings and that door set blockrange=no, and [apnpc1,wormbrain] talks from range when lineofsight holds (wormbrain.rs2:13-19), so the conversation happens from the jail corridor at x=3012.",
+              "advances": false
+            },
+            {
               "id": "buy-wormbrain-map",
               "kind": "talk",
               "version": 1,

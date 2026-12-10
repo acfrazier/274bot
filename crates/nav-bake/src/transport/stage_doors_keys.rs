@@ -145,6 +145,7 @@ fn key_direction(
         },
         relative_landing_safe: false,
         jumps: 0,
+        vertical_handoff: false,
     };
     let mut env = Env::from([("last_useitem".to_owned(), Val::Name(item.to_owned()))]);
     let Flow::Crossed(Arrival::Door(leaf), _) = eval.run(&ctx.handler.body, &mut env) else {
