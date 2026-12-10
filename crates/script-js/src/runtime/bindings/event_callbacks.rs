@@ -503,7 +503,7 @@ fn remove_at(registry: &mut Registry, index: usize) {
     };
     if listener.is_frame {
         if let Some(interest) = &registry.frame_interest {
-            let _ = interest.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            let _ = interest.try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
                 count.checked_sub(1)
             });
         }
