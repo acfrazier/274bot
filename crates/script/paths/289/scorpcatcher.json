@@ -32,6 +32,7 @@
     "areas": {
       "velrak_cell": { "boxes": [[2928, 9683, 2935, 9689, 0]], "source": "C:maps/m45_151.jm2:6711-6715,6741-6743,6766-6771,6793-6798" },
       "deep_gate_landing": { "boxes": [[2923, 9803, 2923, 9803, 0]], "source": "C:maps/m45_153.jm2:6707; C:scripts/areas/area_taverly/dungeon/scripts/jail_doors.rs2:8-12,21-35; C:scripts/doors/scripts/door_procs.rs2:68-74" },
+      "scorpion_room": { "boxes": [[2874, 9793, 2880, 9798, 0], [2879, 9799, 2880, 9800, 0]], "source": "289 maps/m44_153.jm2:7603 (scorpionwall 2117 on the south edge of 2875,9799). A walk flood on the 5b24ddcd navflags from 2878,9797 reaches 31 tiles, all inside these boxes; a flood from 2875,9799 reaches none of them." },
       "outpost": {
         "boxes": [
           [
@@ -383,6 +384,28 @@
                   }
                 }
               }
+            },
+            {
+              "id": "leave-scorpion-room",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "comment": "289 scripts/quests/quest_scorpcatcher/scripts/quest_scorpcatcher.rs2:46-53 opens the wall in either direction once %scorpcatcher >= ^scorpcatcher_first_hint; it is the only exit from the room. The navpack binds that non-transmitted varp gate to a completed Scorpion Catcher journal row, so no route leaves the room while the quest is in progress.",
+              "args": {
+                "target": {
+                  "loc": "scorpionwall",
+                  "tile": [2875, 9799, 0],
+                  "source": "289 maps/m44_153.jm2:7603; pack/loc.pack:2118"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [2875, 9798, 0],
+                  "source": "289 maps/m44_153.jm2:7603 (the room side of the wall)"
+                },
+                "radius": 1
+              },
+              "skip_if": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } } },
+              "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } } }
             },
             {
               "id": "second-seer-hint",

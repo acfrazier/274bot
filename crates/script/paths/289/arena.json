@@ -805,7 +805,8 @@
                   "source": "content/maps/m40_49.jm2:8450"
                 },
                 "leash": 6,
-                "prefer": []
+                "prefer": [],
+                "gap_ticks": 16
               },
               "skip_if": {
                 "Fact": {
@@ -835,7 +836,7 @@
                   }
                 }
               },
-              "comment": "content/scripts/quests/quest_arena/scripts/hengrad.rs2:1-70; content/maps/m40_49.jm2:8450.",
+              "comment": "content/scripts/quests/quest_arena/scripts/hengrad.rs2:1-70; content/maps/m40_49.jm2:8450. After the dialogue closes (:18) the guard script keeps the player in the cell for p_delay(0) + p_delay(9) = 11 ticks (:23-26; engine PlayerOps.ts:376-380 holds p_delay(n) for n+1 ticks), then forcemoves it through the prison door into the arena (:29-67) and opens a mesbox (:69) before the scorpion is released (:70). The jail has no walk route to the arena or back, so a re-talk or approach during that escort fails with NoPath; gap_ticks 16 keeps the conversation open past the 11 quiet ticks, movement re-arms it, and the conversation continues the closing mesbox.",
               "advances": false
             },
             {

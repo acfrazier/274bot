@@ -29,6 +29,13 @@ fn occupied_leg_facts(hop: &TransportHop) -> Option<(TransportKind, i32, u32)> {
     Some((edge.kind, edge.loc_id, edge.ticks.max(1) as u32))
 }
 
+/// Observed ticks a displaced player must stand on one tile before its
+/// crossing counts as ended off the landing. A failure arm's forcemove steps
+/// the player one tile per tick (289 `skill_agility/scripts/agility.rs2:18-43,125-128`);
+/// an interaction sent while the content still delays the player is dropped
+/// (289 engine `OpLocHandler.ts:14-18`), so an early resend costs only a try.
+const FAILED_CROSSING_STILL_TICKS: u32 = 2;
+
 fn emit_transport_busy(
     options: &mut TravelOptions<'_>,
     facts: OccupiedFacts,
@@ -335,6 +342,64 @@ impl FollowRun {
         );
         if matches!(poll, Poll::Watching) {
             hop.occupied.mark = facts.spent;
+        }
+        Some(poll)
+    }
+
+    /// Send an agility crossing again after its failure arm ended with the
+    /// player off the landing and away from the send tile: the crossing's
+    /// measured ticks have passed since the latest send, and the player has
+    /// stood still for [`FAILED_CROSSING_STILL_TICKS`]. 289
+    /// `quests/quest_horror/scripts/basalt_rocks.rs2:37-52` rolls
+    /// `stat_random(agility, 5, 255)` and forcemoves a slipped player four
+    /// tiles back to shore. A player still on the send tile is the occupied
+    /// recovery's case. Every retry draws on the one hop budget.
+    pub(crate) fn recover_failed_crossing<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        options: &mut TravelOptions<'_>,
+    ) -> Option<Poll> {
+        let (_, _, crossing_ticks) = occupied_leg_facts(hop)?;
+        let here = here(snapshot);
+        let landed = hop.to.level == here.level
+            && (hop.to.x - here.x).abs().max((hop.to.z - here.z).abs()) <= self.close_enough;
+        if landed
+            || hop.occupied.resume_tick.is_some()
+            || !hop.sent_tile.is_some_and(|sent| sent != here)
+        {
+            hop.occupied.still = None;
+            return None;
+        }
+        let spent = hop.ticks_waited.observe(snapshot.tick());
+        let since = match hop.occupied.still {
+            Some((tile, since)) if tile == here => since,
+            _ => {
+                hop.occupied.still = Some((here, spent));
+                return None;
+            }
+        };
+        if spent.saturating_sub(hop.occupied.mark) <= crossing_ticks
+            || spent.saturating_sub(since) < FAILED_CROSSING_STILL_TICKS
+        {
+            return None;
+        }
+        let edge = transport_edge_of(hop).clone();
+        let target = find_transport_target_instance(snapshot, &edge, hop.npc_index)?;
+        let poll = self.resend_transport(
+            d,
+            snapshot,
+            hop,
+            options,
+            ResendOp {
+                target,
+                action: &edge,
+            },
+        );
+        if matches!(poll, Poll::Watching) {
+            hop.occupied.mark = spent;
+            hop.occupied.still = None;
         }
         Some(poll)
     }
