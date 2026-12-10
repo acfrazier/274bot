@@ -1,5 +1,5 @@
 //! Consent, admission and precondition gates that run before a prerequisite is approached.
-use super::{PrereqBudget, PrereqRun, RunEntry, StepOutcome};
+use super::{PrereqRun, RunEntry, StepOutcome};
 use crate::local_state::SlotState;
 use crate::native::{ActionContext, PrereqMissing, PrereqRefusal, PrereqSwitch};
 use api::prereq_knowledge::{Observation, RefusalObservation, SessionMemory};
@@ -40,8 +40,6 @@ fn frame_observation(
 impl PrereqRun {
     pub(super) fn step_resolve(
         &mut self,
-        budget: &mut PrereqBudget,
-        ordinal: u16,
         row: &PrereqStep,
     ) -> StepOutcome {
         let switch = match row.consent {
@@ -56,11 +54,6 @@ impl PrereqRun {
             return StepOutcome::Ready(Err(PrereqRefusal::NotAllowed {
                 step: self.step(row),
                 switch,
-            }));
-        }
-        if !budget.row(ordinal) {
-            return StepOutcome::Ready(Err(PrereqRefusal::StepRepeated {
-                gate: self.gate.gate.clone(),
             }));
         }
         self.repeats_left = Some(

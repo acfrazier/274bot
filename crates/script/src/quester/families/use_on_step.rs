@@ -21,6 +21,11 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
+/// How long a missing source waits for the inventory to catch up (three game
+/// ticks) before the round fails: a grant, craft or pickup of the previous step
+/// can land one snapshot behind the settle that ended it.
+const SOURCE_SETTLE_GRACE: Duration = Duration::from_millis(1_800);
+
 /// Control-flow decision for one pass of [`UseOnRun::begin_use_on_interaction`].
 pub(super) enum UseOnLoopStep {
     Continue,
@@ -324,6 +329,20 @@ impl UseOnRun {
             ))));
         }
         Ok((source.map(|row| row.def.id), source.map(|row| row.slot)))
+    }
+
+    /// A missing source waits out the inventory-settle grace, then fails naming the item.
+    fn source_missing(&self, cx: &crate::native::ActionContext<'_>) -> UseOnLoopStep {
+        let started = self.deadline.map_or(Duration::ZERO, |deadline| {
+            deadline.saturating_sub(self.settle_duration)
+        });
+        if cx.active_now() < started + SOURCE_SETTLE_GRACE {
+            return UseOnLoopStep::Return(Poll::Pending);
+        }
+        UseOnLoopStep::Return(Poll::Ready(Err(ActionError::Failed(Arc::from(format!(
+            "use_on source missing: {} ({})",
+            self.item, self.item_id
+        ))))))
     }
 
     /// The request this round sends: a cast on the target, or the held item used on it.

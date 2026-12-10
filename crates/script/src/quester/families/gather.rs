@@ -385,7 +385,7 @@ impl Run {
                 GatherToolSelection::Ready => return Poll::Ready(Ok(())),
                 GatherToolSelection::Unobserved => return Poll::Pending,
                 GatherToolSelection::Refused(reason) => {
-                    return Poll::Ready(Err(ActionError::Unavailable(reason.into())));
+                    return Poll::Ready(Err(ActionError::Unavailable(reason)));
                 }
                 GatherToolSelection::NeedTool {
                     banked,
@@ -463,7 +463,7 @@ impl Run {
                 supply::MISSING_USABLE_TOOL.into(),
             ))),
             GatherToolSelection::Refused(reason) => {
-                Poll::Ready(Err(ActionError::Unavailable(reason.into())))
+                Poll::Ready(Err(ActionError::Unavailable(reason)))
             }
         }
     }

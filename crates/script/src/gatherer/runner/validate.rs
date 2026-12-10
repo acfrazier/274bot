@@ -194,11 +194,12 @@ impl Gatherer {
             let Some(method) = self.prepared.catalog.methods().get(index) else {
                 continue;
             };
+            let level = method_level(method, inputs.skill.index);
             if !supply::meets_gate(
                 inputs.stats,
                 api::selected::SkillMinimum {
                     skill: inputs.skill.index as u8,
-                    level: method_level(method, inputs.skill.index) as u16,
+                    level: level as u16,
                 },
             ) {
                 self.fail("level-too-low", format!("level-too-low:{}", method.id.0));

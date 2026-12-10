@@ -51,7 +51,6 @@ use api::local_state::{
     StoreVersion, SubmitReceipt, KNOWLEDGE_SCHEMA_VERSION,
 };
 use api::process_condition::Recoverability;
-use std::sync::Arc;
 use std::task::Poll;
 
 /// A load step: still pending, or the load's final result.
@@ -100,6 +99,9 @@ pub(super) enum Loaded {
     Corrupt,
     /// The service refused the account's store: the run learns without saving.
     Refused(ErrorCode),
+    /// The read did not settle within [`LOAD_TICKS`]: the run learns the grid
+    /// live without saving, as every new account does.
+    TimedOut,
     /// The slot has no state capability: the run learns without saving.
     NoCapability,
     /// An earlier step of this run already read the route: the run's own copy
@@ -137,6 +139,10 @@ impl Loaded {
             Loaded::Refused(code) => (
                 Level::Warn,
                 format!("the saved route of {account} is not readable ({code}); learned for this run only"),
+            ),
+            Loaded::TimedOut => (
+                Level::Warn,
+                format!("the saved route of {account} was not readable in time; learned for this run only"),
             ),
             Loaded::NoCapability => (
                 Level::Info,
@@ -289,10 +295,9 @@ impl RouteStore {
     fn wait(&mut self, tick: u64) -> Poll<Result<(GridMemory, Loaded), ActionError>> {
         let since = *self.load_since.get_or_insert(tick);
         if tick.saturating_sub(since) > LOAD_TICKS {
-            return Poll::Ready(Err(ActionError::Failed(Arc::from(
-                "Underground Pass grid: the account's saved route was not readable \
-                 within the wait; it cannot be told from a route not yet learned",
-            ))));
+            self.mode = Mode::MemoryOnly;
+            self.ticket = None;
+            return Poll::Ready(Ok((GridMemory::default(), Loaded::TimedOut)));
         }
         Poll::Pending
     }
@@ -557,6 +562,7 @@ pub mod probe {
         Invalidated,
         Corrupt,
         Refused(ErrorCode),
+        TimedOut,
     }
 
     impl Default for RouteProbe {
@@ -587,6 +593,7 @@ pub mod probe {
                         Loaded::Invalidated => ProbeLoaded::Invalidated,
                         Loaded::Corrupt => ProbeLoaded::Corrupt,
                         Loaded::Refused(code) => ProbeLoaded::Refused(code),
+                        Loaded::TimedOut => ProbeLoaded::TimedOut,
                         Loaded::NoCapability | Loaded::Kept { .. } => {
                             unreachable!("a probe always has a capability and reads")
                         }

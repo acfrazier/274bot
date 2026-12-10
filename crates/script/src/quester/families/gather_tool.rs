@@ -6,6 +6,7 @@ use api::gather_methods::{GatherCatalog, GatherMethod};
 use api::selected::Truth;
 use api::snapshot::{SnapshotView, StatView};
 use api::stock::Stock;
+use std::sync::Arc;
 
 /// Outcome of evaluating a compiled gather step's methods against snapshot and bank stock.
 pub(in crate::quester) enum GatherToolSelection<'a> {
@@ -15,7 +16,7 @@ pub(in crate::quester) enum GatherToolSelection<'a> {
         banked: Option<&'a BankItem>,
         first_legal: Option<&'a BankItem>,
     },
-    Refused(&'static str),
+    Refused(Arc<str>),
 }
 
 #[derive(Default)]

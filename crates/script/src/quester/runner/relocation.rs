@@ -164,7 +164,8 @@ impl Quester {
     /// The server moved the player while this step's walk or approach was in
     /// flight. Drop the step handle and read progress again; selection restarts
     /// from the top (an `Ordered` sequence keeps its cursor). Relocations count
-    /// in one streak against the moved step's attempt budget.
+    /// in one streak against the moved step's attempt budget, never below
+    /// [`CHANCE_RETRY_FLOOR`]: a slip is a roll, not a defect.
     pub(super) fn step_relocated(
         &mut self,
         relocation: Arc<crate::native::WalkRelocation>,

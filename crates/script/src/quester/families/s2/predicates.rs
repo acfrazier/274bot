@@ -125,21 +125,27 @@ pub(in crate::quester::families) fn compile_loadout_ready(
         .ok_or_else(|| CompileError::code("unknown-loadout"))?
         .row();
     let carry = compile_loadout_carry(&qualified, row, cx)?;
+    let doses = dose_families(cx, &carry);
+    let mut flexible = Vec::with_capacity(row.worn.len());
     let worn = row
         .worn
         .iter()
         .map(|(slot, wanted)| {
             let wanted_item = named_item(cx, wanted)?;
+            let flex = !args.exclusive && armor_flexible(slot, wanted);
+            flexible.push(flex);
             Ok(Arc::from(slot_ids(
                 cx,
                 slot,
                 &wanted_item,
-                args.allow_lower_tier,
+                args.allow_lower_tier || flex,
             )))
         })
         .collect::<Result<Vec<_>, CompileError>>()?;
     Ok(Arc::new(LoadoutReady {
         carry,
+        doses,
+        flexible: Arc::from(flexible),
         worn: Arc::from(worn),
         keep_ids: Arc::from(cx.keep_ids),
         strip: args.strip,
@@ -149,6 +155,11 @@ pub(in crate::quester::families) fn compile_loadout_ready(
 
 pub(super) struct LoadoutReady {
     pub(super) carry: Arc<[CompiledCarry]>,
+    /// The dose family of each carried item, parallel to `carry`.
+    pub(super) doses: Arc<[Option<DoseFamily>]>,
+    /// Per worn slot: a non-quest metal armor piece that may stay unworn once
+    /// no tier of it is carried or banked.
+    pub(super) flexible: Arc<[bool]>,
     pub(super) worn: Arc<[Arc<[i32]>]>,
     pub(super) strip: bool,
     pub(super) keep_ids: Arc<[i32]>,
@@ -167,7 +178,8 @@ impl PredicatePlan for LoadoutReady {
         let carry_ready = self
             .carry
             .iter()
-            .all(|carry| stock.holds(carry.item.id, carry.qty) == Truth::True);
+            .zip(self.doses.iter())
+            .all(|(carry, family)| carry_met(&stock, carry, family.as_ref()) == Truth::True);
         let worn_ready = if self.strip {
             equipment
                 .value

@@ -1,7 +1,7 @@
 //! The journal owner step: one native journal read that must witness a prerequisite row.
 use super::journal_trace::JournalTrace;
 use super::outcome::{action_failure, failed, journal_identity};
-use super::{Done, JournalAttempt, Phase, PrereqBudget, PrereqRun, JOURNAL_TIMEOUT_RETRIES};
+use super::{Done, JournalAttempt, Phase, PrereqRun, JOURNAL_TIMEOUT_RETRIES};
 use crate::local_state::SlotState;
 use crate::native::{
     ActionContext, ActionError, ActionHandle, NativeActions, PrereqFailure, PrereqRefusal,
@@ -57,18 +57,12 @@ impl PrereqRun {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
         state: Option<&SlotState>,
-        budget: &mut PrereqBudget,
         ordinal: u16,
         journal: &PrereqJournal,
     ) -> Poll<Result<Done, PrereqRefusal>> {
         let step = journal_identity(journal);
         let floor = *self.required_after.get_or_insert(cx.evidence());
         if matches!(self.phase, Phase::Resolve) {
-            if !budget.row(ordinal) {
-                return Poll::Ready(Err(PrereqRefusal::StepRepeated {
-                    gate: self.gate.gate.clone(),
-                }));
-            }
             self.phase = Phase::Journal(JournalOwner::new());
         }
         let Phase::Journal(owner) = &mut self.phase else {

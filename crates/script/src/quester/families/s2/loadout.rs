@@ -3,6 +3,7 @@
 use super::loadout_run::{LoadoutObservationWait, LoadoutRun};
 use super::*;
 use api::snapshot::SnapshotView;
+use api::stock::Stock;
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
@@ -53,19 +54,16 @@ pub(in crate::quester::families) fn compile_loadout(
     for entry in carry.iter() {
         push_unique(&mut resolved, &entry.item);
     }
-    let mut worn_items = Vec::with_capacity(row.worn.len());
-    for (slot, wanted) in &row.worn {
-        let item = named_item(cx, wanted)?;
-        push_unique(&mut resolved, &item);
-        worn_items.push((slot.clone(), item));
-    }
+    let worn_items = resolve_worn_items(cx, row, &mut resolved)?;
     let melee_family = melee_family(cx);
     add_matching_candidates(cx, &carry, &worn_items, &mut resolved);
+    let doses = dose_families(cx, &carry);
     Ok(Arc::new(LoadoutPlan {
         bank: cx.bank,
         bank_required: cx.bank_required,
         row: Arc::new(row.clone()),
         carry,
+        doses,
         resolved: Arc::from(resolved),
         melee_family,
         keep_ids: Arc::from(cx.keep_ids),
@@ -73,6 +71,21 @@ pub(in crate::quester::families) fn compile_loadout(
         strip: args.strip,
         exclusive: args.exclusive,
     }))
+}
+
+/// The loadout's worn items by slot, each added to `resolved`.
+fn resolve_worn_items(
+    cx: &CompileContext<'_>,
+    row: &api::loadout::Loadout,
+    resolved: &mut Vec<BankItem>,
+) -> Result<Vec<(String, BankItem)>, CompileError> {
+    let mut worn_items = Vec::with_capacity(row.worn.len());
+    for (slot, wanted) in &row.worn {
+        let item = named_item(cx, wanted)?;
+        push_unique(resolved, &item);
+        worn_items.push((slot.clone(), item));
+    }
+    Ok(worn_items)
 }
 
 /// The equipment melee-weapon families the content names, for tier resolution.
@@ -160,6 +173,8 @@ pub(super) struct LoadoutPlan {
     pub(super) bank_required: bool,
     pub(super) row: Arc<api::loadout::Loadout>,
     pub(super) carry: Arc<[CompiledCarry]>,
+    /// The dose family of each carried item, parallel to `carry`.
+    pub(super) doses: Arc<[Option<DoseFamily>]>,
     pub(super) resolved: Arc<[BankItem]>,
     pub(super) melee_family: Arc<[api::game_data::EquipmentNameEntry]>,
     pub(super) keep_ids: Arc<[i32]>,
@@ -259,20 +274,29 @@ impl LoadoutPlan {
             .ok_or_else(|| ActionError::Unavailable(Arc::from("unresolved loadout item")))
     }
 
-    /// Withdrawals for each carried item that the bank must supply.
+    /// Withdrawals for each carried item that the bank must supply. A dose
+    /// potion is met by any mix of its doses; when the bank cannot make up the
+    /// rest, the run proceeds with the doses it holds.
     fn carry_bank_actions(&self, snapshot: SnapshotView<'_>, bank_actions: &mut Vec<BankAction>) {
         let stock = snapshot.stock();
-        for carry in self.carry.iter() {
-            if stock.holds(carry.item.id, carry.qty) != Truth::True {
-                bank_actions.push(BankAction::Withdraw {
-                    item: carry.item.clone(),
-                    qty: carry.qty,
-                });
+        for (carry, family) in self.carry.iter().zip(self.doses.iter()) {
+            if carry_met(&stock, carry, family.as_ref()) == Truth::True {
+                continue;
             }
+            let qty = match family {
+                Some(family) => family.withdraw_target(&stock, carry),
+                None => carry.qty,
+            };
+            bank_actions.push(BankAction::Withdraw {
+                item: carry.item.clone(),
+                qty,
+            });
         }
     }
 
     /// The items one worn slot accepts, and the withdrawals it needs when none is carried.
+    /// A non-quest metal armor piece takes any lower tier, and is left unworn when no tier
+    /// is carried or banked (it was lost on a death): the fight goes on with what is worn.
     fn worn_slot_items(
         &self,
         snapshot: SnapshotView<'_>,
@@ -283,7 +307,9 @@ impl LoadoutPlan {
         bank_actions: &mut Vec<BankAction>,
     ) -> Result<Arc<[BankItem]>, ActionError> {
         let stock = snapshot.stock();
-        let names = if self.allow_lower_tier {
+        let flexible = !self.exclusive && armor_flexible(slot, name);
+        let lower_tier = self.allow_lower_tier || flexible;
+        let names = if lower_tier {
             crate::quester::loadouts::tier_candidates(
                 slot,
                 name,
@@ -294,6 +320,9 @@ impl LoadoutPlan {
         } else {
             vec![name.to_owned()]
         };
+        if names.is_empty() && flexible {
+            return Ok(Arc::from([]));
+        }
         if names.is_empty() {
             return Err(ActionError::Unavailable(Arc::from(
                 "no stat/quest-legal loadout tier",
@@ -307,26 +336,15 @@ impl LoadoutPlan {
             .iter()
             .any(|item| stock.has(item.id, 1) == Truth::True);
         if !carried {
-            if let Some(banked) = items
-                .iter()
-                .find(|item| stock.bank_has(item.id, 1) == Truth::True)
-                .filter(|_| stock.banked_origin() == Origin::Session)
-            {
-                bank_actions.push(BankAction::Withdraw {
-                    item: banked.clone(),
-                    qty: 1,
-                });
-            } else if self.allow_lower_tier {
-                bank_actions.push(BankAction::WithdrawAny {
-                    items: Arc::from(items.clone()),
-                    qty: 1,
-                });
-            } else {
-                bank_actions.push(BankAction::Withdraw {
-                    item: items[0].clone(),
-                    qty: 1,
-                });
+            if flexible && slot_unobtainable(&stock, items.iter().map(|item| item.id)) {
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Warn,
+                    "quester loadout: no {name} tier is carried or banked; the {slot} slot stays as worn"
+                );
+                return Ok(Arc::from([]));
             }
+            bank_actions.push(slot_withdrawal(&stock, &items, lower_tier));
         }
         Ok(Arc::from(items))
     }

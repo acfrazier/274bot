@@ -6,6 +6,26 @@ use super::*;
 use crate::native::WalkRecoveryFrame;
 use std::task::Poll;
 
+/// The error of a combat step whose abort walk arrived with no live attacker. It names the
+/// typed abort reason after [`ABORTED_COMBAT_STEP_REASON`]. A fight left for want of food or
+/// stopped by single-way combat is retryable (`Failed`): the Quester restocks from the bank
+/// and fights again. Any other abort needs the caller (`Blocked`).
+fn aborted_combat_error(end: Option<CombatEnd>) -> ActionError {
+    let reason = match end {
+        Some(CombatEnd::Aborted(reason)) => Some(reason),
+        _ => None,
+    };
+    let message: Arc<str> = match reason {
+        Some(reason) => Arc::from(format!("{ABORTED_COMBAT_STEP_REASON}: {reason:?}")),
+        None => Arc::from(ABORTED_COMBAT_STEP_REASON),
+    };
+    match reason {
+        Some(AbortReason::Unprotected(crate::combat::Unprotected::NoFood))
+        | Some(AbortReason::SingleWayBlocked) => ActionError::Failed(message),
+        _ => ActionError::Blocked(message),
+    }
+}
+
 impl CombatRun {
     /// The next attempt of the abort walk's episode, sent on a later observed tick: the next tier,
     /// planned from the observed position.
@@ -105,7 +125,9 @@ impl CombatRun {
                 } else if self.abort_hands_back_to_caller() {
                     self.finish(cx)
                 } else {
-                    Poll::Ready(Err(ActionError::Blocked(Arc::clone(&ABORTED_COMBAT_STEP))))
+                    Poll::Ready(Err(aborted_combat_error(
+                        self.last_report.map(|report| report.end),
+                    )))
                 }
             }
         }

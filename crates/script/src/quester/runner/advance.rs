@@ -537,7 +537,16 @@ impl Quester {
                 Some(self.step_relocated(relocation, tick))
             }
             error => {
+                let restock = matches!(
+                    &error,
+                    ActionError::Failed(reason)
+                        if reason.starts_with(super::super::families::combat::ABORTED_COMBAT_STEP_REASON)
+                );
                 self.fail_step(tick, error);
+                if restock && !self.parked {
+                    self.survival_deferred = true;
+                    self.dirty = true;
+                }
                 None
             }
         }

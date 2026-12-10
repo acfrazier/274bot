@@ -50,7 +50,13 @@ impl Quester {
     }
 
     pub(super) fn park_at_attempt_budget(&mut self, budget: &StepAttemptBudget) {
-        if self.step_attempts < budget.max_attempts {
+        self.park_at_attempt_limit(budget, budget.max_attempts);
+    }
+
+    /// Parks once the step's attempts reach `limit`, the budget's own count or
+    /// the chance-obstacle floor above it.
+    fn park_at_attempt_limit(&mut self, budget: &StepAttemptBudget, limit: u32) {
+        if self.step_attempts < limit {
             return;
         }
         let Some((sequence_index, step_index, in_prelude, step_id)) =
@@ -214,6 +220,8 @@ impl Quester {
         self.record_step_failure_with_outcome(error, tick, false);
     }
 
+    /// `include_outcome` marks a settle timeout: the server accepted the operation and its roll
+    /// failed, so it gets the chance-obstacle floor.
     pub(super) fn record_step_failure_with_outcome(
         &mut self,
         error: ActionError,
@@ -232,7 +240,7 @@ impl Quester {
         if !user_input {
             if let Some(budget) = &budget {
                 self.record_budgeted_attempt(budget, include_outcome);
-                self.park_at_attempt_budget(budget);
+                self.park_at_attempt_limit(budget, budget.max_attempts.max(chance_floor));
                 if !self.parked
                     && u32::from(self.fail_streak) >= super::super::path::MAX_STEP_ATTEMPTS
                 {

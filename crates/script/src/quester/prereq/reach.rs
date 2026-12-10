@@ -173,18 +173,13 @@ impl<M: PrereqMachine> PrereqAction<M> {
         match &mut self.phase {
             Phase::Reaching(handle) => {
                 actions.resume_kept(kind, handle, cx)?;
-                self.budget.session_changed();
                 Ok(())
             }
             Phase::Resolving(_) => {
-                self.budget.session_changed();
                 self.phase = Phase::Reissue;
                 Ok(())
             }
-            Phase::Reissue => {
-                self.budget.session_changed();
-                Ok(())
-            }
+            Phase::Reissue => Ok(()),
             Phase::Cancelled | Phase::Complete => Err(ActionError::Stale),
         }
     }

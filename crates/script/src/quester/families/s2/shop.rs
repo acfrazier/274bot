@@ -286,7 +286,7 @@ impl BuyRun {
         if min_coins > 0 && held_coins < min_coins && !self.fetched_pre_walk && !self.retried_coins
         {
             self.fetched_pre_walk = true;
-            let allow_blocked_fallback = self.pricing.is_none() && held_coins > 0;
+            let allow_blocked_fallback = held_coins > 0;
             if self.start_coin_fetch(min_coins, reserve_coins, allow_blocked_fallback, cx)? {
                 return Poll::Pending;
             }

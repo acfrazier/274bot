@@ -50,17 +50,23 @@ const PROVISION_REPLANS: u8 = 3;
 /// Three 8-tick close operations fit within 24 open-page observations.
 /// Refused begins and spent interaction events use the same bound.
 const PARK_PAGE_LIMIT: u8 = 24;
-/// Consecutive failures, or server relocations without a settled step, of a
-/// step that declares no `max_attempts` before the runner parks it. This is
-/// the runner's own cap, not a content timer: a step that declares
-/// `max_attempts` uses that count.
+/// Consecutive hard failures of a step that declares no `max_attempts` before
+/// the runner parks it. This is the runner's own cap, not a content timer: a
+/// step that declares `max_attempts` uses that count. Hard failures are
+/// rejections the server or the plan gave; accepted-operation retries use
+/// [`CHANCE_RETRY_FLOOR`] instead.
 const UNBUDGETED_STEP_FAILURES: u8 = 5;
+/// Attempts a chance obstacle gets before the runner parks it: the floor for a
+/// settle timeout (the server accepted the operation and the roll failed) and
+/// for server relocations (an agility slip), whatever a tighter authored
+/// `max_attempts` says. A 64% slip rate fails 5 tries in a row about 11% of
+/// the time; 16 tries make that negligible.
+const CHANCE_RETRY_FLOOR: u32 = 16;
 /// Interruptions of one dialogue step by a real attack that the Quester
 /// absorbs before the step fails, when the step declares no `max_attempts`.
-/// A step without a budget already parks after 5 failures in a row
-/// (`record_step_failure`, `record_step_begin_failure`); an interrupted
-/// conversation uses the same count. The Nth interruption fails the step.
-const DIALOGUE_COMBAT_ATTEMPTS: u8 = 5;
+/// The Nth interruption fails the step. Each interruption is a real fight the
+/// combat step fights with survival prep between, so the bound is generous.
+const DIALOGUE_COMBAT_ATTEMPTS: u8 = 16;
 
 /// A selected step's position, independent of its live machine handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,7 +354,8 @@ pub struct Quester {
     attempt_step: Option<FactKey>,
     /// Server moves during a walk or approach since a main step last settled.
     /// One streak for the run, not per step; a settled step or `cancel_step`
-    /// clears it, a survival interruption does not.
+    /// clears it, a survival interruption does not. Bounded by the step's
+    /// `max_attempts`, never below [`CHANCE_RETRY_FLOOR`].
     relocations: u8,
     fail_streak: u8,
     parked: bool,

@@ -62,8 +62,6 @@ pub const ABORT_ESCAPE_UNSAFE_REASON: &str =
 pub const ABORT_ESCAPE_STALLED_REASON: &str =
     "combat abort escape walk made no settled progress within its tick budget";
 
-static ABORTED_COMBAT_STEP: std::sync::LazyLock<Arc<str>> =
-    std::sync::LazyLock::new(|| Arc::from(ABORTED_COMBAT_STEP_REASON));
 static ABORT_WALK_FAILED: std::sync::LazyLock<Arc<str>> =
     std::sync::LazyLock::new(|| Arc::from(ABORT_WALK_FAILED_REASON));
 static COMBAT_FINISH_TIMEOUT: std::sync::LazyLock<Arc<str>> =

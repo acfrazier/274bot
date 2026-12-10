@@ -274,7 +274,7 @@ impl PrereqRun {
             return Poll::Ready(Err(self.no_row()));
         };
         if let Some((ordinal, journal)) = catalog.for_journal(&self.gate.gate) {
-            return self.poll_journal(actions, cx, state, budget, ordinal, journal);
+            return self.poll_journal(actions, cx, state, ordinal, journal);
         }
         let Some((ordinal, row)) = catalog.for_gate(&self.gate.gate, &self.gate.crossing) else {
             return Poll::Ready(Err(self.no_row()));
@@ -334,7 +334,7 @@ impl PrereqRun {
         } = at;
         let phase = std::mem::replace(&mut self.phase, Phase::Complete);
         match phase {
-            Phase::Resolve => self.step_resolve(budget, ordinal, row),
+            Phase::Resolve => self.step_resolve(row),
             Phase::ProbeApproach(handle) => {
                 self.step_probe_approach(actions, cx, budget, repair, row, handle)
             }

@@ -10,17 +10,18 @@ use api::gather_tools::GatherTool;
 use api::selected::{Knowledge, Requirement, RequirementKind, SkillMinimum, Truth};
 use api::snapshot::{ItemView, SnapshotView, StatView};
 use api::stock::Stock;
+use std::sync::Arc;
 
 /// Reason string returned when a gather method has no carried or worn usable tool.
 pub(crate) const MISSING_USABLE_TOOL: &str = "gather usable tool missing";
 
 /// Structured readiness outcome for one gather method on the current snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum MethodReadiness {
     Ready,
     Unobserved,
     MissingTool,
-    Refused(&'static str),
+    Refused(Arc<str>),
 }
 
 /// Admission shares supply planning's tool and effective-stat rules. Quest Paths
@@ -42,7 +43,7 @@ pub(crate) fn method_readiness(
     };
     let stock = snapshot.stock();
     let Some(requirements) = method_requirements(method, quest_owned) else {
-        return MethodReadiness::Refused("gather requirements are incomplete");
+        return MethodReadiness::Refused(Arc::from("gather requirements are incomplete"));
     };
     match requirements_ready(requirements, stats.value, world.value.members, stock) {
         Ok(true) => {
@@ -57,11 +58,11 @@ pub(crate) fn method_ready(
     snapshot: SnapshotView<'_>,
     method: &GatherMethod,
     quest_owned: bool,
-) -> Result<bool, &'static str> {
+) -> Result<bool, Arc<str>> {
     match method_readiness(snapshot, method, quest_owned) {
         MethodReadiness::Ready => Ok(true),
         MethodReadiness::Unobserved => Ok(false),
-        MethodReadiness::MissingTool => Err(MISSING_USABLE_TOOL),
+        MethodReadiness::MissingTool => Err(Arc::from(MISSING_USABLE_TOOL)),
         MethodReadiness::Refused(reason) => Err(reason),
     }
 }
@@ -73,31 +74,34 @@ fn requirements_ready(
     stats: &[StatView],
     members: bool,
     stock: Stock<'_>,
-) -> Result<bool, &'static str> {
+) -> Result<bool, Arc<str>> {
     for requirement in requirements.iter() {
         match requirement.kind {
             RequirementKind::Skill(minimum) => {
-                if !stats
+                let Some(stat) = stats
                     .iter()
-                    .any(|stat| stat.index == i32::from(minimum.skill))
-                {
+                    .find(|stat| stat.index == i32::from(minimum.skill))
+                else {
                     return Ok(false);
-                }
+                };
                 if !meets_gate(stats, minimum) {
-                    return Err("gather level too low");
+                    return Err(Arc::from(format!(
+                        "gather level too low: {} have {} (base {}), need {}",
+                        stat.name, stat.effective, stat.base, minimum.level
+                    )));
                 }
             }
             RequirementKind::MembersWorld if !members => {
-                return Err("gather requires a members world");
+                return Err(Arc::from("gather requires a members world"));
             }
             RequirementKind::MembersWorld => {}
             RequirementKind::Item(item)
                 if stock.has(item.item, amount(item.count)) != Truth::True =>
             {
-                return Err("gather required item missing");
+                return Err(Arc::from("gather required item missing"));
             }
             RequirementKind::Item(_) => {}
-            _ => return Err("gather requirement is not observed"),
+            _ => return Err(Arc::from("gather requirement is not observed")),
         }
     }
     Ok(true)
@@ -114,7 +118,7 @@ fn tools_and_bait_ready(
 ) -> MethodReadiness {
     let (Knowledge::Known(tools), Knowledge::Known(consumes)) = (&method.tools, &method.consumes)
     else {
-        return MethodReadiness::Refused("gather supplies are incomplete");
+        return MethodReadiness::Refused(Arc::from("gather supplies are incomplete"));
     };
     if !tools.is_empty()
         && best_method_tool(method, stats, |id| carried_tool(inventory, equipment, id)).is_none()
@@ -125,7 +129,7 @@ fn tools_and_bait_ready(
         .iter()
         .any(|item| stock.holds(item.item, amount(item.count)) != Truth::True)
     {
-        return MethodReadiness::Refused("gather bait missing");
+        return MethodReadiness::Refused(Arc::from("gather bait missing"));
     }
     MethodReadiness::Ready
 }

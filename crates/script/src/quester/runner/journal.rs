@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::native::ActionError;
-use crate::quest_journal::{JournalRequest, ROOT_289};
+use crate::quest_journal::{passive_modal_closeable, JournalRequest, ROOT_289};
 use crate::quester::compile::StepContext;
 use crate::quester::families::dialogue::{DialogueArgs, DialogueOptions, DialogueTarget};
 use crate::quester::progress::{quest_colour, resolve_colour, resolve_journal};
@@ -355,11 +355,11 @@ impl Quester {
     /// Opens the journal to read an in-progress quest's stage: the modal must be
     /// this quest's own, and a retry waits out its quiet period first.
     fn open_journal_read(&mut self, tick: &mut NativeTick<'_>, retarget: bool) -> bool {
-        let modal_close = &self.path.modal_close;
-        if tick.cx.snapshot().main_modal().is_some_and(|modal| {
+        let snapshot = tick.cx.snapshot();
+        if snapshot.main_modal().is_some_and(|modal| {
             let foreign = modal.value.root != ROOT_289
                 && (modal.value.root != -1 || !modal.value.texts.is_empty());
-            foreign && !modal_close.allows(modal.value.root)
+            foreign && !passive_modal_closeable(snapshot, ROOT_289, modal.value.root)
         }) {
             return self.wait_for_journal_read(tick, "journal blocked by an occupied modal");
         }

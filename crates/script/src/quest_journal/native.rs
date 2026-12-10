@@ -1,4 +1,4 @@
-//! One click, selected title/root validation, capture, permitted modal close,
+//! One click, selected title/root validation, capture, passive modal close,
 //! observed close.
 use crate::interact::{InteractReq, ModalCloseCapability};
 use crate::native::{ActionContext, ActionError, NativeMachine, QuietReadLease, WaitDeadline};
@@ -75,8 +75,8 @@ pub struct JournalRequest {
 }
 
 enum Phase {
-    CloseAllowedModal,
-    ClosingAllowedModal { request: u64, target_root: i32 },
+    ClosePassiveModal,
+    ClosingPassiveModal { request: u64, target_root: i32 },
     Click,
     Acquire { request: u64 },
     Adopt { before: EvidenceStamp },
@@ -90,7 +90,6 @@ pub struct JournalMachine {
     component: i32,
     colour: i32,
     layout: Layout,
-    modal_close: ModalCloseCapability,
     lease: Option<QuietReadLease>,
     phase: Phase,
     deadline_tick: u64,
@@ -148,6 +147,28 @@ fn chat_occupied(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
         .is_none_or(|chat| chat.value.root != -1 || !chat.value.texts.is_empty())
 }
 
+/// Whether the main modal is a passive interface the journal may close, as a
+/// player does before clicking the quest tab: a scroll, book, letter, plaque or
+/// any other interface that holds no transaction. A bank, shop, trade or
+/// production menu is a transaction another owner drives and is never closed,
+/// and `journal_root` is the page being read.
+pub(crate) fn passive_modal_closeable(
+    snapshot: api::snapshot::SnapshotView<'_>,
+    journal_root: i32,
+    root: i32,
+) -> bool {
+    root >= 0
+        && root != journal_root
+        && !snapshot.bank_session().is_some_and(|bank| bank.value.open)
+        && !snapshot.shop().is_some_and(|shop| shop.value.open)
+        && !snapshot
+            .trade()
+            .is_some_and(|trade| trade.value.offer_open || trade.value.confirm_open)
+        && !snapshot
+            .main_make()
+            .is_some_and(|products| !products.value.is_empty())
+}
+
 /// The chat modal or a count dialog blocks a close click.
 fn close_guard_blocks(snapshot: api::snapshot::SnapshotView<'_>) -> bool {
     snapshot.chat_modal().is_none_or(|chat| {
@@ -173,7 +194,6 @@ fn layout_for(revision: ClientRevision) -> Result<Layout, ActionError> {
 fn initial_phase(
     snapshot: api::snapshot::SnapshotView<'_>,
     layout: Layout,
-    modal_close: &ModalCloseCapability,
     title: &str,
 ) -> Result<Phase, ActionError> {
     let pair = snapshot.main_modal().ok_or(ActionError::Busy)?;
@@ -196,14 +216,14 @@ fn initial_phase(
             None => Err(ActionError::Busy),
         };
     }
-    if modal_close.allows(pair.value.root) {
+    if passive_modal_closeable(snapshot, layout.root(), pair.value.root) {
         if snapshot
             .count_dialog_open()
             .is_none_or(|dialog| dialog.value)
         {
             return Err(ActionError::Busy);
         }
-        return Ok(Phase::CloseAllowedModal);
+        return Ok(Phase::ClosePassiveModal);
     }
     if pair.value.root != -1 || !pair.value.texts.is_empty() {
         return Err(
@@ -252,10 +272,9 @@ impl NativeMachine for JournalMachine {
         } else {
             None
         };
-        let modal_close = args.modal_close;
 
         let snapshot = cx.snapshot();
-        let phase = initial_phase(snapshot, layout, &modal_close, title)?;
+        let phase = initial_phase(snapshot, layout, title)?;
         let (component, colour) = quest_row(snapshot, &facts.display, expected_component)?;
         let title = Arc::clone(title);
         let deadline_tick = cx.evidence().tick + WINDOW_TICKS;
@@ -266,7 +285,6 @@ impl NativeMachine for JournalMachine {
             component,
             colour,
             layout,
-            modal_close,
             lease: Some(lease),
             phase,
             deadline_tick,
@@ -291,11 +309,11 @@ impl NativeMachine for JournalMachine {
         };
         loop {
             let step = match self.phase {
-                Phase::CloseAllowedModal => self.step_close_allowed(snapshot, modal, cx),
-                Phase::ClosingAllowedModal {
+                Phase::ClosePassiveModal => self.step_close_passive(snapshot, modal, cx),
+                Phase::ClosingPassiveModal {
                     request,
                     target_root,
-                } => self.step_closing_allowed(snapshot, modal, request, target_root, cx),
+                } => self.step_closing_passive(snapshot, modal, request, target_root, cx),
                 Phase::Click => self.step_click(snapshot, modal, cx),
                 Phase::Acquire { request } => self.step_acquire(snapshot, modal, request, cx),
                 Phase::Adopt { before } => self.step_adopt(snapshot, before, cx),
@@ -326,7 +344,7 @@ impl JournalMachine {
 /// The phase step functions below return `None` to re-enter the phase loop
 /// (the original `continue`) and `Some` to end this poll with that result.
 impl JournalMachine {
-    fn step_close_allowed(
+    fn step_close_passive(
         &mut self,
         snapshot: api::snapshot::SnapshotView<'_>,
         modal: MainModal<'_>,
@@ -340,7 +358,7 @@ impl JournalMachine {
             self.arm_window(cx);
             return None;
         }
-        if !self.modal_close.allows(modal.root) {
+        if !passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
             return Some(Poll::Ready(Err(foreign_modal_failure(
                 modal.root,
                 modal.texts,
@@ -349,7 +367,7 @@ impl JournalMachine {
         }
         match cx.emit(InteractReq::CloseModal) {
             Ok(request) => {
-                self.phase = Phase::ClosingAllowedModal {
+                self.phase = Phase::ClosingPassiveModal {
                     request,
                     target_root: modal.root,
                 };
@@ -375,7 +393,7 @@ impl JournalMachine {
         None
     }
 
-    fn step_closing_allowed(
+    fn step_closing_passive(
         &mut self,
         snapshot: api::snapshot::SnapshotView<'_>,
         modal: MainModal<'_>,
@@ -395,22 +413,27 @@ impl JournalMachine {
         if close_guard_blocks(snapshot) {
             return Some(Poll::Ready(Err(ActionError::Busy)));
         }
-        if !self.modal_close.target_closed(target_root, modal.root) {
+        if target_root == modal.root {
             return Some(Poll::Pending);
         }
-        self.after_target_closed(modal, cx)
+        self.after_target_closed(snapshot, modal, cx)
     }
 
     /// The allowed modal closed: the journal's own click follows once the main
     /// modal is clear, or the next allowed modal is closed.
-    fn after_target_closed(&mut self, modal: MainModal<'_>, cx: &mut ActionContext<'_>) -> Step {
+    fn after_target_closed(
+        &mut self,
+        snapshot: api::snapshot::SnapshotView<'_>,
+        modal: MainModal<'_>,
+        cx: &mut ActionContext<'_>,
+    ) -> Step {
         if modal.root == -1 && modal.texts.is_empty() {
             self.phase = Phase::Click;
             self.arm_window(cx);
             return None;
         }
-        if self.modal_close.allows(modal.root) {
-            self.phase = Phase::CloseAllowedModal;
+        if passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
+            self.phase = Phase::ClosePassiveModal;
             self.arm_window(cx);
             return None;
         }
@@ -477,8 +500,8 @@ impl JournalMachine {
         modal: MainModal<'_>,
         cx: &mut ActionContext<'_>,
     ) -> Step {
-        if self.modal_close.allows(modal.root) {
-            self.phase = Phase::CloseAllowedModal;
+        if passive_modal_closeable(snapshot, self.layout.root(), modal.root) {
+            self.phase = Phase::ClosePassiveModal;
             self.arm_window(cx);
             return None;
         }

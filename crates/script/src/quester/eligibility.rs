@@ -1,10 +1,8 @@
-//! Queue-row eligibility from quest-tab, skill, varp, world and bank evidence.
-use super::compile::{CompiledEligibility, CompiledItemKind, CompiledPath, CompiledRequirement};
-use api::bank_memory::Origin;
+//! Queue-row eligibility from quest-tab, skill, varp and world evidence.
+use super::compile::{CompiledEligibility, CompiledPath, CompiledRequirement};
 use api::quest_facts::QuestCatalog;
 use api::selected::{QuestGate, RequirementKind, SkillMinimum};
 use api::snapshot::{QuestListStatus, SnapshotView, StatView};
-use api::stock::Stock;
 use std::sync::Arc;
 
 const QUEST_POINTS_VARP: i32 = 101;
@@ -49,8 +47,7 @@ pub struct EligibilityResult {
 }
 
 /// Evaluate one compiled queue row. A completed quest is terminal before any
-/// requirements; item requirements apply only before the quest starts and
-/// read the frame's `Stock` (pack, worn and the account's bank memory).
+/// requirements.
 pub fn evaluate(
     path: &CompiledPath,
     view: &SnapshotView<'_>,
@@ -98,7 +95,6 @@ fn evaluate_path(
         );
     }
 
-    let started = status == QuestListStatus::InProgress;
     let mut reasons = Vec::new();
     if header.members {
         check_membership(
@@ -110,11 +106,7 @@ fn evaluate_path(
         );
     }
 
-    check_requirements(header, view, quests, started, &mut skills, &mut reasons);
-
-    if !started {
-        check_must_have_items(header, view, &mut reasons);
-    }
+    check_requirements(header, view, quests, &mut skills, &mut reasons);
 
     if reasons.is_empty() {
         EligibilityResult {
@@ -126,13 +118,14 @@ fn evaluate_path(
     }
 }
 
-/// Checks the header's requirements that gate the path's start. Item requirements
-/// apply only before the quest is started.
+/// Checks the header's skill, quest, quest-point and membership requirements
+/// that gate the path's start. Item requirements are not checked here: the step
+/// that needs an item withdraws, buys or gathers it and stops at that step with
+/// the exact shortage, so a bank-memory snapshot never refuses a quest.
 fn check_requirements(
     header: &CompiledEligibility,
     view: &SnapshotView<'_>,
     quests: &QuestCatalog,
-    started: bool,
     skills: &mut Vec<SkillGate>,
     reasons: &mut Vec<BlockReason>,
 ) {
@@ -144,9 +137,6 @@ fn check_requirements(
         match &requirement.kind {
             RequirementKind::Skill(minimum) => {
                 check_skill(requirement, *minimum, stats, skills, reasons);
-            }
-            RequirementKind::Item(item) if !started => {
-                check_item(requirement, item.item, item.count, &view.stock(), reasons);
             }
             RequirementKind::Item(_) => {}
             RequirementKind::Quest(gate) => {
@@ -169,33 +159,6 @@ fn check_requirements(
                 reasons,
             ),
         }
-    }
-}
-
-/// Checks the must-have items the header names before the quest starts.
-fn check_must_have_items(
-    header: &CompiledEligibility,
-    view: &SnapshotView<'_>,
-    reasons: &mut Vec<BlockReason>,
-) {
-    let stock = view.stock();
-    for item in header
-        .items
-        .iter()
-        .filter(|item| item.kind == CompiledItemKind::MustHave)
-    {
-        check_item(
-            &CompiledRequirement {
-                id: api::selected::FactKey::new(&item.name),
-                at_start: true,
-                source: Arc::from(""),
-                kind: RequirementKind::MembersWorld,
-            },
-            item.id,
-            item.qty,
-            &stock,
-            reasons,
-        );
     }
 }
 
@@ -247,48 +210,6 @@ fn check_skill(
 /// The live row of skill `index` when the skill is in use.
 fn find_live_skill(stats: &[StatView], index: i32) -> Option<&StatView> {
     stats.iter().find(|stat| stat.index == index && stat.used)
-}
-
-/// A `mustHave` row blocks only on a shortage the account's bank memory
-/// observed this session (design-bank-snapshot §2.4): an `Unknown` or
-/// `Hint` bank fails open and the provisioner's verifying scan decides.
-/// Worn items count (a quest item you wear is carried).
-fn check_item(
-    requirement: &CompiledRequirement,
-    item_id: i32,
-    required: u32,
-    stock: &Stock<'_>,
-    reasons: &mut Vec<BlockReason>,
-) {
-    if stock.banked_origin() != Origin::Session {
-        return;
-    }
-    let banked = u64::try_from(stock.banked(item_id).unwrap_or(0).max(0)).unwrap_or(0);
-    let required = u64::from(required);
-    if banked >= required {
-        return;
-    }
-    let Some(held) = stock.held(item_id) else {
-        reasons.push(requirement_reason(
-            requirement,
-            "inventory is not observed while checking this required item",
-        ));
-        return;
-    };
-    let worn = u64::try_from(stock.worn(item_id).unwrap_or(0).max(0)).unwrap_or(0);
-    let total = u64::try_from(held.max(0))
-        .unwrap_or(0)
-        .saturating_add(worn)
-        .saturating_add(banked);
-    if total < required {
-        reasons.push(requirement_reason(
-            requirement,
-            &format!(
-                "item {} requires {required}, only {total} is carried or in the bank seen this session",
-                requirement.id.0
-            ),
-        ));
-    }
 }
 
 fn check_quest(

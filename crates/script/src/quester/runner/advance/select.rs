@@ -284,6 +284,9 @@ impl Quester {
         StepSelectOutcome::Continue
     }
 
+    /// Only a hit that kills at full Hitpoints is refused up front; a hit that merely reaches
+    /// the eat line is survived by healing to full first (`survival_deferred`), and the live
+    /// combat guard eats between hits.
     fn check_selected_hazard(
         &mut self,
         tick: &mut NativeTick<'_>,
@@ -327,7 +330,7 @@ impl Quester {
             ),
         );
         self.selected_hazard.handled = true;
-        if line >= hp_max {
+        if max >= hp_max {
             let id = Arc::clone(&step.id.0);
             self.parked_step = Some(ParkedStep {
                 sequence_index: self.seq_index,
@@ -338,7 +341,7 @@ impl Quester {
             self.set_last_error(
                 QuesterFailureKind::HazardUnsurvivable,
                 Arc::from(format!(
-                    "step {id}: its damage {max} needs more than {hp_max} Hitpoints to clear the eat line {line}"
+                    "step {id}: its damage {max} is lethal at full {hp_max} Hitpoints"
                 )),
             );
             self.parked = true;
