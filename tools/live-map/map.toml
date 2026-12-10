@@ -253,6 +253,7 @@ globs = [
   "crates/host-play/tests/gatherer_live.rs",
   "crates/host-play/tests/sherlock_e2e_live.rs",
   "crates/host-play/tests/gatherer_e2e_live.rs",
+  "crates/host-play/tests/combat_wilderness_e2e_live.rs",
   "crates/frontend-core/src/**",
   "crates/panel/src/**",
   "crates/panel/assets/**",
@@ -823,6 +824,7 @@ exceptions = [
   "crates/host-play/tests/gatherer_live.rs",
   "crates/host-play/tests/sherlock_e2e_live.rs",
   "crates/host-play/tests/gatherer_e2e_live.rs",
+  "crates/host-play/tests/combat_wilderness_e2e_live.rs",
   "tools/live-map/upstream-cases.json",
   "crates/host-play/tests/upstream_e2e.rs",
   "crates/host-play/tests/upstream_e2e/**",
@@ -3120,4 +3122,19 @@ cells = [
   "e2e.gatherer-fishing-moving-spot|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_fishing_supply_and_moving_spot_shift --nocapture --test-threads=1",
   "e2e.gatherer-woodcutting-shop-relog|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_woodcutting_shop_buy_and_relog_shift --nocapture --test-threads=1",
   "e2e.gatherer-hazard-multitool-upgrade|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test gatherer_e2e_live -- --ignored --exact gatherer_e2e_hazard_or_multitool_upgrade_shift --nocapture --test-threads=1",
+]
+
+# Real-content E2E Combat & Wilderness suite (four R289 combat/prayer/retreat/wilderness scenarios).
+[[cover]]
+globs = [
+  "crates/script/src/api_combat.rs",
+  "crates/script/src/api_combat/**",
+  "crates/script/src/quester/families/combat/**",
+  "crates/host-play/tests/combat_wilderness_e2e_live.rs",
+]
+cells = [
+  "e2e.combat-melee-kill-eat-loot|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_melee_kill_eat_loot --nocapture --test-threads=1",
+  "e2e.combat-protection-prayer-potion|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_protection_prayer_and_potion --nocapture --test-threads=1",
+  "e2e.combat-low-hp-retreat|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_low_hp_supply_exhaustion_retreat --nocapture --test-threads=1",
+  "e2e.combat-wilderness-incursion-escape|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_wilderness_incursion_and_escape --nocapture --test-threads=1",
 ]

@@ -536,8 +536,8 @@ class LiveMapTests(unittest.TestCase):
         with redirect_stdout(list_out):
             self.assertEqual(main(["--list", "e2e.", "--json"]), 0)
         payload = json.loads(list_out.getvalue())
-        self.assertEqual(payload["count"], 9)
-        self.assertEqual(payload["by_prefix"], {"e2e": 9})
+        self.assertGreaterEqual(payload["count"], 13)
+        self.assertEqual(payload["by_prefix"], {"e2e": payload["count"]})
 
         paths_out = StringIO()
         with redirect_stdout(paths_out):
@@ -545,12 +545,13 @@ class LiveMapTests(unittest.TestCase):
                 "--paths",
                 "crates/script/src/clue/talk.rs",
                 "crates/script/src/gatherer/runner.rs",
+                "crates/script/src/api_combat/report.rs",
                 "--json",
             ])
         self.assertEqual(code, 0)
         plan_payload = json.loads(paths_out.getvalue())
         names = {cell["name"] for cell in plan_payload["cells"]}
-        self.assertEqual(len([name for name in names if name.startswith("e2e.")]), 9)
+        self.assertGreaterEqual(len([name for name in names if name.startswith("e2e.")]), 13)
         self.assertEqual(plan_payload["uncovered"], [])
         self.assertEqual(plan_payload["unclassified"], [])
 

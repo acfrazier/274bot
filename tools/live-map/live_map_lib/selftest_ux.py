@@ -60,9 +60,11 @@ class LiveMapUxTests(unittest.TestCase):
         self.assertEqual(plan_to_dict(plan)["uncovered"], [])
 
         e2e_cells = list_cells(config, "e2e.")
-        self.assertIn("By prefix: e2e=9", format_cell_list(e2e_cells, "e2e."))
+        count = len(e2e_cells)
+        self.assertGreaterEqual(count, 13)
+        self.assertIn(f"By prefix: e2e={count}", format_cell_list(e2e_cells, "e2e."))
         self.assertIn("Command:", format_cell_list(e2e_cells, "e2e.", verbose=True))
-        self.assertEqual(cell_list_to_dict(e2e_cells, "e2e.")["by_prefix"], {"e2e": 9})
+        self.assertEqual(cell_list_to_dict(e2e_cells, "e2e.")["by_prefix"], {"e2e": count})
 
     def test_e2e_suites_and_tui_vector_are_wired(self) -> None:
         config = load_map()
