@@ -124,6 +124,28 @@ fn lead_rotates_through_the_active_subset_and_keeps_roles() {
 }
 
 #[test]
+fn a_follower_suspending_or_rejoining_never_moves_a_rotated_leader() {
+    let hub = four_active();
+    hub.apply("alice", TeamOp::Lead, MemberState::Active)
+        .unwrap();
+    let leader = |account: &str| hub.snapshot(account).unwrap().leader;
+    assert_eq!(leader("dave"), Some(2));
+    hub.set_state("alice", MemberState::Suspended);
+    assert_eq!(leader("dave"), Some(2), "an earlier follower suspends");
+    hub.set_state("dave", MemberState::Suspended);
+    assert_eq!(leader("carol"), Some(2), "a later follower suspends");
+    hub.set_state("alice", MemberState::Active);
+    hub.set_state("dave", MemberState::Active);
+    assert_eq!(leader("dave"), Some(2), "both rejoin");
+    hub.set_state("bob", MemberState::Suspended);
+    assert_eq!(
+        leader("dave"),
+        Some(3),
+        "only the leader's own exit moves it"
+    );
+}
+
+#[test]
 fn member_signals_survive_suspension_and_clear_on_absence() {
     let hub = four_active();
     let at = SignalValue::Record(vec![("x".into(), Primitive::Number(3.0))]);

@@ -165,6 +165,7 @@ pub(super) fn dispatch_walk_request(
     };
     if queued {
         if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
+            bot.requested_danger_zones = args.allow_danger_zones;
             bot.arm_door_crossing(args.request_id, args.track_door_crossing);
             if let Some(prereq_allow) = prereq_allow {
                 bot.retain_compat_walk(

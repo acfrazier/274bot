@@ -591,6 +591,7 @@ fn queue_request(
     };
     if target.walking {
         bot.requested_route = target.first.map(|index| job.request.route_key(index));
+        bot.requested_danger_zones = false;
     }
     queue_work(bot, job, near, name, scope)
 }

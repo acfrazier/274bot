@@ -151,8 +151,10 @@ struct Entry {
 struct Team {
     names: Vec<String>,
     states: Vec<MemberState>,
-    /// Rotation within the active subset; zero elects the lowest active index.
-    lead_offset: usize,
+    /// Roster index where the election starts; the first active member at or
+    /// after it, wrapping, leads. Zero elects the lowest active index, and a
+    /// member suspending or resuming never moves an active leader.
+    lead_anchor: usize,
     member_signals: Vec<Entry>,
     team_signals: Vec<Entry>,
 }
@@ -232,10 +234,10 @@ fn check_value(value: &SignalValue) -> Result<(), TeamError> {
 
 impl Team {
     fn leader(&self) -> Option<usize> {
-        let active: Vec<usize> = (0..self.states.len())
-            .filter(|&i| self.states[i] == MemberState::Active)
-            .collect();
-        (!active.is_empty()).then(|| active[self.lead_offset % active.len()])
+        let len = self.states.len();
+        (0..len)
+            .map(|step| (self.lead_anchor + step) % len)
+            .find(|&index| self.states[index] == MemberState::Active)
     }
 
     /// Mark a member absent and clear what it owned. Latched team signals stay.
@@ -317,7 +319,7 @@ impl HubState {
         let team = self.teams.entry(key.clone()).or_insert_with(|| Team {
             states: vec![MemberState::Absent; key.len()],
             names: key.clone(),
-            lead_offset: 0,
+            lead_anchor: 0,
             member_signals: Vec::new(),
             team_signals: Vec::new(),
         });
@@ -400,7 +402,8 @@ impl TeamHub {
             }
             TeamOp::Lead => {
                 let (team, _) = hub.member_mut(account)?;
-                team.lead_offset = team.lead_offset.wrapping_add(1);
+                let current = team.leader().unwrap_or(team.lead_anchor);
+                team.lead_anchor = (current + 1) % team.names.len();
                 Ok(())
             }
             TeamOp::Signal {
@@ -426,6 +429,11 @@ impl TeamHub {
     /// Remove the account from its team: stop, error, retire, or slot drop.
     pub fn leave(&self, account: &str) {
         self.lock().leave(account);
+    }
+
+    /// Whether the account currently belongs to a team.
+    pub fn tracks(&self, account: &str) -> bool {
+        self.lock().home.contains_key(account)
     }
 
     /// The account's team as it reads now; `None` when it has not joined.

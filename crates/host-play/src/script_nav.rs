@@ -166,6 +166,10 @@ pub(crate) struct NavBot {
     pub(crate) route_dialogue_prefer: Option<api::crossing_dialogue::AnswerPreference>,
     /// Dest, radius, FindOptions bits, and the per-walk zone exemptions.
     pub(crate) requested_route: Option<(WorldTile, i32, bool, bool, bool, ZoneExempt)>,
+    /// Whether the script's wire request for `requested_route` carried the
+    /// blanket danger-zone flag. Kept as asked: the resolved exemptions above
+    /// also reflect the walk permissions, so a reconnect cannot rebuild it.
+    pub(crate) requested_danger_zones: bool,
     /// The current route came from a compat tile-destination walk.
     pub(crate) route_compat_tile_intent: bool,
     /// Explicit loc identity; tile walks never infer it from scene contents.

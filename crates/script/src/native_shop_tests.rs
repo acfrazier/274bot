@@ -1,22 +1,98 @@
 use super::*;
-use api::selected::ClientRevision;
+
+fn npc_row(id: i32, config: &str, display: &str, ops: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "config": config, "display": display, "ops": ops,
+        "size": 1, "wanderrange": 5, "maxrange": 7, "attackrange": 0,
+        "huntrange": 0, "vislevel": 0, "hitpoints": 1, "attack": 1,
+        "defence": 1, "magic": 1, "attackbonus": 0, "rangeattack": 0,
+        "magicattack": 0, "stabdefence": 0, "slashdefence": 0,
+        "crushdefence": 0, "magicdefence": 0, "rangedefence": 0,
+        "max_dealt": 1000,
+    })
+}
+
+/// Two towns' `Shop keeper` types, a lone keeper, and a non-trading namesake.
+fn synthetic_data() -> api::game_data::SelectedGameData {
+    let item = serde_json::json!({
+        "alias": "shantay_pass", "id": 1854, "name": "Shantay pass", "cost": 5,
+        "stackable": false, "members": false, "certificate_link": -1,
+        "certificate_template": -1, "wear_position": -1, "wear_position_2": -1,
+        "wear_position_3": -1, "worn_model": false, "tradeable": true,
+        "stack_variant": false,
+    });
+    let rows = [
+        npc_row(836, "shantay", "Shantay", &["Talk-to", "Trade"]),
+        npc_row(520, "shop_keeper_a", "Shop keeper", &["Trade"]),
+        npc_row(524, "shop_keeper_b", "Shop keeper", &["Trade"]),
+        npc_row(530, "shop_keeper_c", "Shop keeper", &["Talk-to"]),
+    ];
+    serde_json::from_value(serde_json::json!({
+        "schema_version": 5, "revision": 289, "items": [item],
+        "consumption": [], "pickpocket": [],
+        "npc_names": {"combat_facts_version": api::game_data::NPC_COMBAT_FACTS_VERSION, "rows": rows},
+    }))
+    .expect("synthetic keeper content")
+}
 
 #[test]
-fn keeper_plan_names_resolve_against_real_content_and_refuse_what_is_not_there() {
-    if !crate::native::has_local_game_data_for_test(ClientRevision::R289) {
-        return;
-    }
-    let data = api::game_data::for_revision(ClientRevision::R289).expect("289 content");
-    let plan = KeeperPlan::resolve(&data, "shantay", "Shantay pass", 3).expect("Shantay");
-    assert_eq!((plan.npc_id, plan.item_id), (836, 1854));
-    assert_eq!(plan.request(2).map(|request| request.qty), Some(5));
-    assert!(plan.request(i32::MAX).is_none());
+fn keeper_plan_keeps_every_trading_type_that_answers_to_the_name() {
+    let data = synthetic_data();
+    let single = KeeperPlan::resolve(&data, "shantay", "Shantay pass", 3).expect("Shantay");
+    assert_eq!(&*single.npc_ids, &[836]);
+    assert_eq!(single.item_id(), 1854);
+    let request = single.request(2, 836).expect("request");
+    assert_eq!((request.npc_id, request.qty), (836, 5));
+
+    let shared = KeeperPlan::resolve(&data, "Shop keeper", "Shantay pass", 1).expect("shared");
+    assert_eq!(
+        &*shared.npc_ids,
+        &[520, 524],
+        "the non-trading namesake is out"
+    );
+}
+
+#[test]
+fn the_keeper_in_scene_wins_and_the_closest_of_several_is_chosen() {
+    let data = synthetic_data();
+    let plan = KeeperPlan::resolve(&data, "Shop keeper", "Shantay pass", 1).expect("plan");
+    let tile = |x| api::WorldTile {
+        x,
+        z: 3200,
+        level: 0,
+    };
+    let here = Some(tile(3200));
+    let scene = [
+        (Some(836), tile(3201)),
+        (Some(520), tile(3210)),
+        (Some(524), tile(3204)),
+        (None, tile(3200)),
+    ];
+    assert_eq!(plan.scene_npc_id(here, scene), 524);
+    assert_eq!(plan.scene_npc_id(here, [(Some(836), tile(3201))]), 520);
+    assert_eq!(plan.scene_npc_id(here, []), 520, "none in scene falls back");
+}
+
+#[test]
+fn keeper_plan_refuses_what_cannot_be_bought_without_waiting_on_it() {
+    let data = synthetic_data();
+    let plan = KeeperPlan::resolve(&data, "Shantay", "Shantay pass", 3).expect("Shantay");
+    assert!(
+        plan.request(i32::MAX, 836).is_none(),
+        "held plus quantity overflows"
+    );
     for (keeper, item, quantity, why) in [
         (
             "Shantay",
             "Shantay pass",
             0,
             "buy quantity must be positive",
+        ),
+        (
+            "Shantay",
+            "Shantay pass",
+            u32::MAX,
+            "buy quantity is too large",
         ),
         ("Shantay", "No such item", 1, "no item has that name"),
         (

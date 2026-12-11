@@ -16,6 +16,7 @@ use crate::script_runtime::{poll_start, script_slot, NavBot, ScriptWall};
 #[derive(Clone)]
 pub struct ScriptStartHandle {
     scripts: ScriptWall,
+    teams: Arc<script::team::TeamHub>,
     hold: Arc<Mutex<std::sync::Weak<String>>>,
     navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     statuses: Arc<Mutex<Vec<crate::SlotStatus>>>,
@@ -103,6 +104,7 @@ impl ScriptStartHandle {
     pub(crate) fn from_play(play: &crate::Play) -> Self {
         Self {
             scripts: Arc::clone(&play.scripting.scripts),
+            teams: Arc::clone(&play.scripting.teams),
             hold: Arc::clone(&play.scripting.script_start_hold),
             navs: Arc::clone(&play.nav.navs),
             statuses: Arc::clone(&play.statuses),
@@ -585,12 +587,19 @@ impl ScriptStartHandle {
 
     /// Stop from a slot-thread pump, revoking both script and navigation work.
     pub fn stop(&self, name: &str) -> Result<(), String> {
-        stop_script_slot(&self.scripts, &self.navs, &self.statuses, name, |_| true)
-            .map(drop)
-            .map_err(|miss| match miss {
-                StopMiss::NoSlot => format!("no slot: {name}"),
-                StopMiss::Retiring => format!("script slot retiring: {name}"),
-            })
+        stop_script_slot(
+            &self.scripts,
+            &self.teams,
+            &self.navs,
+            &self.statuses,
+            name,
+            |_| true,
+        )
+        .map(drop)
+        .map_err(|miss| match miss {
+            StopMiss::NoSlot => format!("no slot: {name}"),
+            StopMiss::Retiring => format!("script slot retiring: {name}"),
+        })
     }
     #[cfg(any(
         test,

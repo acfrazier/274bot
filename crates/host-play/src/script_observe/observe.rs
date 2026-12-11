@@ -154,7 +154,7 @@ where
             teams,
             arm,
             frame.name,
-            pass.run_state,
+            pass.run_state.map(|state| (state, pass.run_generation)),
             !frame.up || frame.hold || frame.guardian_hold,
             &mut pass.interact,
         );
@@ -241,6 +241,7 @@ fn observe_locked_slot(
     #[cfg(not(feature = "memory-profile"))]
     observe_script_slot(frame, driver, snapshot, &mut slot, pass);
     pass.run_state = Some(slot.state());
+    pass.run_generation = slot.runtime_generation();
     #[cfg(feature = "memory-profile")]
     if consumed_tick {
         crate::work_oracle_profile::consume_latest(frame.name, frame.tick);

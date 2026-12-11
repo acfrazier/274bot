@@ -145,6 +145,49 @@ fn shop_plan(
     })
 }
 
+/// The keeper request for this frame: the item's held count on top of which
+/// `quantity` more are asked of the keeper type visible nearest the player.
+/// `None` while the held count is not observable, or when it overflows.
+fn keeper_request(
+    plan: &KeeperPlan,
+    cx: &ActionContext<'_>,
+) -> Option<crate::acquire::buy::BuyRequest> {
+    let snapshot = cx.snapshot();
+    let held = snapshot.stock().held(plan.item_id())?;
+    let here = snapshot
+        .local_player()
+        .map(|player| player.value.player.network);
+    let scene = snapshot
+        .npcs()
+        .into_iter()
+        .flat_map(|npcs| npcs.value.iter())
+        .map(|npc| (npc.r#type, npc.network));
+    plan.request(held, plan.scene_npc_id(here, scene))
+}
+
+/// Drive a keeper purchase one frame. A held count that cannot take the
+/// quantity finishes as a refusal; one not observable yet only waits.
+fn drive_keeper(
+    actions: &mut NativeActions,
+    keeper: &mut KeeperRun,
+    needs_resume: &mut bool,
+    cx: &mut ActionContext<'_>,
+) -> Option<ShopOutcome> {
+    let KeeperRun { plan, handle } = keeper;
+    let stock_seen = cx.snapshot().stock().held(plan.item_id()).is_some();
+    if handle.is_none() && stock_seen && keeper_request(plan, cx).is_none() {
+        return Some(ShopOutcome::Receipt(KeeperBuyReceipt::refused(
+            "held count plus quantity is too large",
+        )));
+    }
+    let request = |cx: &ActionContext<'_>| keeper_request(plan, cx);
+    let result = step_shop(actions, handle, needs_resume, request, cx)?;
+    Some(ShopOutcome::Receipt(match result {
+        Ok(receipt) => KeeperBuyReceipt::from_machine(&receipt),
+        Err(error) => KeeperBuyReceipt::refused(error.to_string()),
+    }))
+}
+
 #[derive(Default)]
 pub(super) struct ShopSeat {
     active: Option<Box<ShopRun>>,
@@ -392,17 +435,7 @@ impl SlotScript {
                     result.map_or(0, |receipt| receipt.bought),
                 ))
             }
-            ShopPlan::Keeper(keeper) => {
-                let KeeperRun { plan, handle } = &mut **keeper;
-                let item_id = plan.item_id();
-                let begin =
-                    |cx: &ActionContext<'_>| plan.request(cx.snapshot().stock().held(item_id)?);
-                let result = step_shop(&mut actions, handle, needs_resume, begin, &mut cx)?;
-                Some(ShopOutcome::Receipt(match result {
-                    Ok(receipt) => KeeperBuyReceipt::from_machine(&receipt),
-                    Err(error) => KeeperBuyReceipt::refused(error.to_string()),
-                }))
-            }
+            ShopPlan::Keeper(keeper) => drive_keeper(&mut actions, keeper, needs_resume, &mut cx),
         }
     }
 }

@@ -215,6 +215,8 @@ pub(super) struct ObservePassState {
     pub(super) child_rows: bool,
     /// The slot's run state after this frame's tick, for the team hub.
     pub(super) run_state: Option<script::RunState>,
+    /// The runtime generation of the run that state belongs to.
+    pub(super) run_generation: u64,
 }
 
 /// Per-tick inputs passed into `tick_running_slot`.

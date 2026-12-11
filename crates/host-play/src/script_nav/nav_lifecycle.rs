@@ -112,8 +112,8 @@ pub(crate) fn hold_script_nav(
         } else if let (Some(runtime_generation), true, Some(requested), None) =
             (carry, armed, nav.requested_route, &nav.native_walk)
         {
-            let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, zones) =
-                requested;
+            let (to, radius, allow_teleports, allow_wilderness, allow_bank_fetch, _) = requested;
+            let allow_danger_zones = nav.requested_danger_zones;
             let request_id = nav.walk_request_id;
             let track_door_crossing = nav.track_door_crossing;
             let (allow_prereq_dialogue, allow_quest_start) = nav
@@ -153,7 +153,7 @@ pub(crate) fn hold_script_nav(
                     track_door_crossing,
                     avoid,
                     cross,
-                    allow_danger_zones: zones == nav_planner::zones::ZoneExempt::all(),
+                    allow_danger_zones,
                 }
             } else {
                 script::interact::InteractReq::Walk {
@@ -169,7 +169,7 @@ pub(crate) fn hold_script_nav(
                     track_door_crossing,
                     avoid,
                     cross,
-                    allow_danger_zones: zones == nav_planner::zones::ZoneExempt::all(),
+                    allow_danger_zones,
                 }
             };
             nav.carried_walk = Some(Box::new(CarriedWalk {

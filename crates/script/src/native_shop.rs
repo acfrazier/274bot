@@ -39,9 +39,11 @@ impl ShopBuyByIdArgs {
 pub enum ShopSeatArgs {
     /// `Shop.buyById`: press Buy on the shop the script already opened.
     ById(ShopBuyByIdArgs),
-    /// Open the named keeper's shop (walking to the keeper when needed) and
-    /// buy `quantity` more of the item with the acquisition machine,
-    /// [`crate::acquire::buy::BuyMachine`].
+    /// Buy `quantity` more of the item from the named keeper with the
+    /// acquisition machine, [`crate::acquire::buy::BuyMachine`]. The machine
+    /// opens the shop (walking up when needed) but only approaches a keeper
+    /// that is visible in `snapshot.npcs()`; it does not search the world for
+    /// one, so the script must already be near the shop.
     BuyFromKeeper {
         keeper: String,
         item_name: String,
@@ -98,7 +100,9 @@ fn is_keeper(row: &api::game_data::NpcNameRow, keeper: &str) -> bool {
 /// A keeper purchase with its names resolved to content ids.
 #[derive(Debug, Clone)]
 pub(crate) struct KeeperPlan {
-    npc_id: i32,
+    /// Every `Trade` NPC type that answers to the keeper name: a display name
+    /// such as `Shop keeper` names a different type in each town.
+    npc_ids: Box<[i32]>,
     npc_name: Arc<str>,
     item_id: i32,
     item_name: Arc<str>,
@@ -118,14 +122,19 @@ impl KeeperPlan {
         let item = data
             .resolve_item_name(item_name)
             .ok_or("no item has that name")?;
-        let npc = data
+        i32::try_from(quantity).map_err(|_| "buy quantity is too large")?;
+        let npc_ids: Box<[i32]> = data
             .npc_names()
             .into_iter()
             .flat_map(|facts| &facts.rows)
-            .find(|row| is_keeper(row, keeper))
-            .ok_or("no shopkeeper has that name")?;
+            .filter(|row| is_keeper(row, keeper))
+            .map(|row| row.id)
+            .collect();
+        if npc_ids.is_empty() {
+            return Err("no shopkeeper has that name");
+        }
         Ok(Self {
-            npc_id: npc.id,
+            npc_ids,
             npc_name: Arc::from(keeper),
             item_id: item.id,
             item_name: Arc::from(item_name),
@@ -133,10 +142,39 @@ impl KeeperPlan {
         })
     }
 
-    /// The machine request for `quantity` more units on top of `held`.
-    pub(crate) fn request(&self, held: i32) -> Option<crate::acquire::buy::BuyRequest> {
+    /// The keeper type to approach: among the matching types in `scene`
+    /// (type and tile of each visible NPC), the one closest to `here`. With
+    /// none in scene, the first match, so the machine fails cleanly.
+    pub(crate) fn scene_npc_id(
+        &self,
+        here: Option<api::WorldTile>,
+        scene: impl IntoIterator<Item = (Option<usize>, api::WorldTile)>,
+    ) -> i32 {
+        let mut best: Option<(i32, i32)> = None;
+        for (kind, tile) in scene {
+            let Some(id) = kind.and_then(|kind| i32::try_from(kind).ok()) else {
+                continue;
+            };
+            if !self.npc_ids.contains(&id) {
+                continue;
+            }
+            let away = here.map_or(0, |here| api::query::chebyshev_to(here, tile));
+            if best.is_none_or(|(_, nearest)| away < nearest) {
+                best = Some((id, away));
+            }
+        }
+        best.map_or(self.npc_ids[0], |(id, _)| id)
+    }
+
+    /// The machine request for `quantity` more units on top of `held`, for
+    /// the keeper type `npc_id`. `None` when `held + quantity` overflows.
+    pub(crate) fn request(
+        &self,
+        held: i32,
+        npc_id: i32,
+    ) -> Option<crate::acquire::buy::BuyRequest> {
         Some(crate::acquire::buy::BuyRequest {
-            npc_id: self.npc_id,
+            npc_id,
             npc_name: Arc::clone(&self.npc_name),
             item_id: self.item_id,
             item_name: Arc::clone(&self.item_name),

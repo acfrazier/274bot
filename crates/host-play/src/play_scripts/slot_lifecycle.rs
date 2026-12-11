@@ -37,9 +37,11 @@ pub(super) enum StopMiss {
 
 /// The one Stop transaction: under `name`'s slot lock, when `accept` allows
 /// the slot, stop it and revoke its navigation work, then (lock released)
-/// retire its published status. `Ok(false)`: `accept` refused, nothing ran.
+/// retire its published status and its team membership, which an offline slot
+/// would otherwise keep suspended. `Ok(false)`: `accept` refused, nothing ran.
 pub(super) fn stop_script_slot(
     scripts: &ScriptWall,
+    teams: &script::team::TeamHub,
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     statuses: &Arc<Mutex<Vec<crate::SlotStatus>>>,
     name: &str,
@@ -53,6 +55,7 @@ pub(super) fn stop_script_slot(
     slot.stop();
     reset_script_nav(navs, name, None);
     drop(slot);
+    crate::script_team::forget(teams, name);
     retire_script_run_status(statuses, name);
     Ok(true)
 }
