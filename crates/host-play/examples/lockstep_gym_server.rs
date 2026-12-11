@@ -31,6 +31,7 @@ mod unix_server {
 
     const B64_TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const MIN_DITCH_ESCAPE_Z: i32 = 3490;
     const FORBIDDEN_SHARED_PORTS: &[u16] =
         &[81, 1080, 1180, 9898, 9988, 43594, 43595, 44594, 44694];
     const STAGE_TOP_LINKS: &[&str] = &[
@@ -166,16 +167,7 @@ mod unix_server {
         escape_z: Option<i32>,
         max_ticks: u32,
         prev_dist: i32,
-    }
-
-    impl Default for EpisodeTask {
-        fn default() -> Self {
-            Self {
-                escape_z: None,
-                max_ticks: 200,
-                prev_dist: 0,
-            }
-        }
+        slot_died: [bool; 2],
     }
 
     #[derive(Deserialize)]
@@ -208,7 +200,12 @@ mod unix_server {
 
         announce_ready(&cfg, engine.pid)?;
         let (stream, _) = listener.accept().map_err(|e| format!("accept: {e}"))?;
-        let mut task = EpisodeTask::default();
+        let mut task = EpisodeTask {
+            escape_z: None,
+            max_ticks: 200,
+            prev_dist: 0,
+            slot_died: [false; 2],
+        };
         handle_client(stream, &mut env, &mut task)?;
         drop(env);
         engine.terminate()
@@ -254,21 +251,18 @@ mod unix_server {
         }
     }
 
-    fn ok_or_err_reply(res: Result<Value, String>) -> (Value, bool) {
+    fn dispatch_line(raw: &str, env: &mut LockstepGymEnv, task: &mut EpisodeTask) -> (Value, bool) {
+        let res = match serde_json::from_str::<IpcRequest>(raw) {
+            Ok(IpcRequest::Reset { seed, scenario }) => {
+                handle_reset(env, task, seed, scenario.as_ref())
+            }
+            Ok(IpcRequest::Step { actions }) => handle_step(env, task, &actions),
+            Ok(IpcRequest::Shutdown) => return (json!({ "ok": true, "shutdown": true }), true),
+            Err(err) => Err(err.to_string()),
+        };
         match res {
             Ok(val) => (val, false),
             Err(err) => (json!({ "ok": false, "error": err }), false),
-        }
-    }
-
-    fn dispatch_line(raw: &str, env: &mut LockstepGymEnv, task: &mut EpisodeTask) -> (Value, bool) {
-        match serde_json::from_str::<IpcRequest>(raw) {
-            Ok(IpcRequest::Reset { seed, scenario }) => {
-                ok_or_err_reply(handle_reset(env, task, seed, scenario.as_ref()))
-            }
-            Ok(IpcRequest::Step { actions }) => ok_or_err_reply(handle_step(env, task, &actions)),
-            Ok(IpcRequest::Shutdown) => (json!({ "ok": true, "shutdown": true }), true),
-            Err(err) => (json!({ "ok": false, "error": err.to_string() }), false),
         }
     }
 
@@ -282,14 +276,21 @@ mod unix_server {
         let batch: ResetBatch = env
             .reset(seed, spec_val)
             .map_err(|e| format!("reset failed: {e}"))?;
-        let start_dist = match (escape_z, batch.observations.first()) {
-            (Some(ez), Some(obs0)) => obs0.tile.map_or(0, |tile| (tile.z - (ez - 1)).max(0)),
+        let obs = &batch.observations;
+        let start_dist = match (escape_z, obs.first()) {
+            (Some(ez), Some(s)) => s
+                .tile
+                .filter(|t| t.z >= MIN_DITCH_ESCAPE_Z)
+                .map_or(0, |t| (t.z - (ez - 1)).max(0)),
             _ => 0,
         };
+        let d0 = obs.first().is_some_and(|s| !s.logged_out && s.hp_eff <= 0);
+        let d1 = obs.get(1).is_some_and(|s| !s.logged_out && s.hp_eff <= 0);
         *task = EpisodeTask {
             escape_z,
             max_ticks,
             prev_dist: start_dist,
+            slot_died: [d0, d1],
         };
         Ok(encode_reset_reply(&batch, *task))
     }
@@ -308,13 +309,7 @@ mod unix_server {
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(200)
             .max(1);
-        let spec = if sc.get("spec").is_some() {
-            sc.get("spec")
-        } else if sc.get("players").is_some() {
-            Some(sc)
-        } else {
-            None
-        };
+        let spec = sc.get("spec").or_else(|| sc.get("players").and(Some(sc)));
         (spec, escape_z, max_ticks)
     }
 
@@ -406,24 +401,47 @@ mod unix_server {
     }
 
     fn evaluate_task_outcomes(batch: &StepBatch, task: &mut EpisodeTask) -> StepTaskEval {
+        for (idx, obs) in batch.observations.iter().enumerate().take(2) {
+            if !obs.logged_out && (obs.hp_eff <= 0 || batch.terminated[idx]) {
+                task.slot_died[idx] = true;
+            }
+        }
+        if let Some(escape_z) = task.escape_z {
+            return evaluate_escape_slot0(batch, task, escape_z);
+        }
+        evaluate_non_escape(batch, task)
+    }
+
+    fn evaluate_non_escape(batch: &StepBatch, task: &EpisodeTask) -> StepTaskEval {
         let n = batch.observations.len();
-        let Some(escape_z) = task.escape_z else {
-            let hit_cap = batch.episode_tick >= task.max_ticks && !batch.any_terminated();
-            return StepTaskEval {
-                rewards: batch.rewards.clone(),
-                terminated: batch.terminated.clone(),
-                truncated: vec![hit_cap; n],
-                outcome_label: if batch.any_terminated() {
-                    "terminated"
-                } else if hit_cap {
-                    "truncated"
-                } else {
-                    "ongoing"
-                },
-                escaped_via: None,
-            };
+        let any_dead = task.slot_died.iter().take(n).any(|&d| d);
+        let terminated: Vec<bool> = (0..n)
+            .map(|i| batch.terminated[i] || task.slot_died[i])
+            .collect();
+        let any_term = any_dead || batch.any_terminated();
+        let hit_cap = batch.episode_tick >= task.max_ticks && !any_term;
+        let rewards = if task.slot_died[0] && batch.rewards[0] > -1.0 {
+            if n == 2 {
+                vec![-1.0, 1.0]
+            } else {
+                vec![-1.0]
+            }
+        } else {
+            batch.rewards.clone()
         };
-        evaluate_escape_slot0(batch, task, escape_z)
+        let outcome_label = match (any_dead, any_term, hit_cap) {
+            (true, _, _) => "died",
+            (_, true, _) => "terminated",
+            (_, _, true) => "truncated",
+            _ => "ongoing",
+        };
+        StepTaskEval {
+            rewards,
+            terminated,
+            truncated: vec![hit_cap; n],
+            outcome_label,
+            escaped_via: None,
+        }
     }
 
     fn evaluate_escape_slot0(
@@ -432,24 +450,25 @@ mod unix_server {
         escape_z: i32,
     ) -> StepTaskEval {
         let obs0 = &batch.observations[0];
-        let died = batch.terminated[0] && !obs0.logged_out;
-        let crossed = !died && obs0.tile.is_some_and(|t| t.z < escape_z);
+        let died = task.slot_died[0];
+        let crossed = !died
+            && obs0
+                .tile
+                .is_some_and(|t| t.z >= MIN_DITCH_ESCAPE_Z && t.z < escape_z);
         let escaped = !died && (obs0.logged_out || crossed);
         let is_trunc = !died && !escaped && batch.episode_tick >= task.max_ticks;
         let dist = if escaped {
             0
         } else {
             obs0.tile
+                .filter(|t| !died && t.z >= MIN_DITCH_ESCAPE_Z)
                 .map_or(task.prev_dist, |t| (t.z - (escape_z - 1)).max(0))
         };
-        let (outcome, label) = if died {
-            (EscapeOutcome::Died, "died")
-        } else if escaped {
-            (EscapeOutcome::Escaped, "escaped")
-        } else if is_trunc {
-            (EscapeOutcome::Truncated, "truncated")
-        } else {
-            (EscapeOutcome::Ongoing, "ongoing")
+        let (outcome, label) = match (died, escaped, is_trunc) {
+            (true, _, _) => (EscapeOutcome::Died, "died"),
+            (_, true, _) => (EscapeOutcome::Escaped, "escaped"),
+            (_, _, true) => (EscapeOutcome::Truncated, "truncated"),
+            _ => (EscapeOutcome::Ongoing, "ongoing"),
         };
         let max_hp = ((obs0.obs.f32_slice()[1] * 99.0).round() as i32).max(1);
         let r0 = compute_escape_reward(
@@ -457,7 +476,7 @@ mod unix_server {
             EscapeStepMetrics {
                 prev_dist: task.prev_dist,
                 dist,
-                hp: obs0.hp_eff,
+                hp: if died { 0 } else { obs0.hp_eff },
                 max_hp,
             },
             outcome,
@@ -465,12 +484,10 @@ mod unix_server {
         task.prev_dist = dist;
         let n = batch.observations.len();
         let rewards = if n == 2 { vec![r0, -r0] } else { vec![r0] };
-        let via = if obs0.logged_out && escaped {
-            Some("logout")
-        } else if crossed {
-            Some("ditch")
-        } else {
-            None
+        let via = match (escaped && obs0.logged_out, crossed) {
+            (true, _) => Some("logout"),
+            (_, true) => Some("ditch"),
+            _ => None,
         };
         StepTaskEval {
             rewards,
@@ -483,22 +500,18 @@ mod unix_server {
 
     fn slot_info_json(slot: &SlotObservation, rep: Option<&ActionDispatchReport>) -> Value {
         let f = slot.obs.f32_slice();
-        let max_hp = ((f[1] * 99.0).round() as i32).max(1);
-        let pray_eff = (f[2] * 99.0).round() as i32;
-        let sa_energy = (f[12] * 1000.0).round() as i32;
-        let tile_val = slot.tile.map(|t| [t.x, t.z, t.level]);
         json!({
             "server_slot": slot.server_slot,
             "hp_eff": slot.hp_eff,
-            "max_hp": max_hp,
-            "prayer_eff": pray_eff,
-            "sa_energy": sa_energy,
+            "max_hp": ((f[1] * 99.0).round() as i32).max(1),
+            "prayer_eff": (f[2] * 99.0).round() as i32,
+            "sa_energy": (f[12] * 1000.0).round() as i32,
             "sa_armed": f[13] > 0.5,
             "prot_melee": f[20] > 0.5,
             "attack_rem": (f[26] * 8.0).round() as i32,
             "eat_rem": (f[27] * 3.0).round() as i32,
             "logout_lock_rem": (f[30] * 16.0).round() as i32,
-            "tile": tile_val,
+            "tile": slot.tile.map(|t| [t.x, t.z, t.level]),
             "wilderness_level": slot.wilderness_level,
             "logged_out": slot.logged_out,
             "pray_sent": rep.is_some_and(|r| r.pray_sent),
@@ -511,10 +524,7 @@ mod unix_server {
     fn encode_base64_2196(bytes: &[u8; OBS_BYTE_LEN]) -> String {
         let mut out = Vec::with_capacity((OBS_BYTE_LEN / 3) * 4);
         for &[c0, c1, c2] in bytes.as_chunks::<3>().0 {
-            let b0 = u32::from(c0);
-            let b1 = u32::from(c1);
-            let b2 = u32::from(c2);
-            let triple = (b0 << 16) | (b1 << 8) | b2;
+            let triple = (u32::from(c0) << 16) | (u32::from(c1) << 8) | u32::from(c2);
             out.push(B64_TABLE[((triple >> 18) & 0x3f) as usize]);
             out.push(B64_TABLE[((triple >> 12) & 0x3f) as usize]);
             out.push(B64_TABLE[((triple >> 6) & 0x3f) as usize]);
@@ -531,19 +541,18 @@ mod unix_server {
     }
 
     fn build_slot_configs(slots: usize) -> Vec<LockstepSlotConfig> {
-        let names = [
+        [
             ("alice", "gymsecret1", 11_001),
             ("bob", "gymsecret2", 22_002),
-        ];
-        names
-            .iter()
-            .take(slots)
-            .map(|&(u, p, uid)| LockstepSlotConfig {
-                username: u.to_owned(),
-                password: p.to_owned(),
-                uid,
-            })
-            .collect()
+        ]
+        .into_iter()
+        .take(slots)
+        .map(|(u, p, uid)| LockstepSlotConfig {
+            username: u.to_owned(),
+            password: p.to_owned(),
+            uid,
+        })
+        .collect()
     }
 
     fn build_template(
@@ -726,18 +735,10 @@ mod unix_server {
             "--work-dir" => raw.work_dir = Some(PathBuf::from(val)),
             "--ipc-sock" => raw.ipc_sock = Some(PathBuf::from(val)),
             "--slots" => raw.slots = val.parse().map_err(|_| "invalid --slots".to_owned())?,
-            "--game-port" => {
-                raw.ports.game = val.parse().map_err(|_| "invalid --game-port".to_owned())?;
-            }
-            "--web-port" => {
-                raw.ports.web = val.parse().map_err(|_| "invalid --web-port".to_owned())?;
-            }
-            "--mgmt-port" => {
-                raw.ports.mgmt = val.parse().map_err(|_| "invalid --mgmt-port".to_owned())?;
-            }
-            "--npc-radius" => {
-                raw.npc_radius = val.parse().map_err(|_| "invalid --npc-radius".to_owned())?;
-            }
+            "--game-port" => raw.ports.game = val.parse().map_err(|_| "invalid --game-port")?,
+            "--web-port" => raw.ports.web = val.parse().map_err(|_| "invalid --web-port")?,
+            "--mgmt-port" => raw.ports.mgmt = val.parse().map_err(|_| "invalid --mgmt-port")?,
+            "--npc-radius" => raw.npc_radius = val.parse().map_err(|_| "invalid --npc-radius")?,
             _ => return Err(format!("unrecognized argument `{flag}`")),
         }
         Ok(())
