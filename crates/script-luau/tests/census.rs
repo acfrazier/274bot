@@ -26,6 +26,10 @@ const CONTROLS: [&str; 7] = [
 ];
 /// The controls that a function can have with no prelude function before it.
 const UNGUARDED_CONTROLS: [&str; 2] = ["constant", "allocator"];
+/// The rows of the functions that a library function returns for script code
+/// to call by hand. A native one is bounded by the guard of the function that
+/// made it, not by one before it.
+const ITERATOR_ROW: &str = "<iterator of ";
 /// The table of the test seams, which a product run does not have
 /// (`tests/runtime.rs`, `product_run_has_no_test_request_bindings`).
 const TEST_SEAM: &str = "api.__test";
@@ -111,6 +115,7 @@ fn every_census_row_names_a_control_that_its_kind_can_have() {
             );
         }
         match kind.as_str() {
+            "native" if path.starts_with(ITERATOR_ROW) => {}
             "native" => assert!(
                 controls
                     .iter()

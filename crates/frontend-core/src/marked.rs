@@ -554,6 +554,8 @@ fn assign_and_restart_names<Io>(
     }
 }
 
+/// Each state read of a restarted slot waits for that slot's dispatch in
+/// flight, so every restarted run gets its Stop request first (ADR 0023 item 29).
 fn enqueue_assigned_restarts<Io>(
     names: &[String],
     core: &mut OperatorSession<Io>,
@@ -562,7 +564,7 @@ fn enqueue_assigned_restarts<Io>(
     catalog_root: Option<&Path>,
     assignment: vault::ScriptAssignment,
 ) {
-    let mut stopping = Vec::new();
+    let mut saved = Vec::new();
     for name in names {
         if !core.members().contains(name) {
             scripts.tally_skip(name, "not loaded");
@@ -577,6 +579,11 @@ fn enqueue_assigned_restarts<Io>(
             scripts.tally_fail(name, "could not save");
             continue;
         }
+        saved.push(name.clone());
+    }
+    core.post_script_stops(&saved);
+    let mut stopping = Vec::new();
+    for name in &saved {
         scripts.clear_pending_browse(name);
         let running = state(core, name);
         if matches!(

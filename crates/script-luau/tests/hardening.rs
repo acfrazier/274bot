@@ -56,11 +56,13 @@ fn assert_refusal_is_terminal(name: &str, fixture: &str, body: &str) {
 
 /// The stack of a library result cannot grow, so the VM's C interface reports
 /// a stack overflow. The allocator refused that growth: the script may not
-/// catch the report and go on (`VM/src/lapi.cpp:158-193`).
+/// catch the report and go on (`VM/src/lapi.cpp:158-193`). The text fixtures
+/// ask for 600,000 slots, under the count limit of the C stack (1,000,000),
+/// and hold 9 MiB of live heap, so the allocator is the one that refuses.
 #[test]
 fn refused_stack_growth_of_a_library_result_is_terminal_when_caught() {
     let unpack = "local values = table.create(540000, 0)";
-    let text = "local text = string.rep('x', 1100000)";
+    let text = "local pad = buffer.create(9 * 1024 * 1024)\nlocal text = string.rep('x', 600000)";
     for (name, fixture, body) in [
         (
             "table.unpack",
@@ -107,6 +109,41 @@ fn refused_stack_growth_of_a_library_result_is_terminal_when_uncaught() {
         "uncaught table.unpack",
         "local values = table.create(540000, 0)",
         "local count = select('#', table.unpack(values))",
+    );
+}
+
+/// The iterators that `ipairs` and `utf8.codes` return can be called by hand,
+/// and the native ones read their second argument with a conversion that
+/// accepts a string. The returned iterators refuse that string, and a `for`
+/// loop over either function is unchanged (ADR 0023 item 26).
+#[test]
+fn returned_iterators_refuse_a_string_for_the_numeric_argument() {
+    let mut run = armed_run(
+        "",
+        "local next_item = ipairs({'x'})\n        \
+         local ok_i, message_i = pcall(next_item, {'x'}, '0')\n        \
+         api.log('ipairs ' .. tostring(ok_i) .. ' ' .. tostring(string.find(message_i, 'string is not allowed for a numeric argument', 1, true) ~= nil))\n        \
+         local next_code = utf8.codes('abc')\n        \
+         local ok_c, message_c = pcall(next_code, 'abc', '1')\n        \
+         api.log('codes ' .. tostring(ok_c) .. ' ' .. tostring(string.find(message_c, 'string is not allowed for a numeric argument', 1, true) ~= nil))\n        \
+         local seen = {}\n        \
+         for index, value in ipairs({'a', 'b'}) do table.insert(seen, index .. value) end\n        \
+         for position, code in utf8.codes('ab') do table.insert(seen, position .. ':' .. code) end\n        \
+         local index, value = next_item({'x'}, 0)\n        \
+         local position, code = next_code('abc', 0)\n        \
+         api.log(table.concat(seen, ',') .. ' ' .. index .. value .. ' ' .. position .. ':' .. code)",
+    );
+    let outcome = tick(&mut *run, &snapshot(2));
+    let logs = run.drain_logs();
+    assert_eq!(outcome, LentOutcome::Accepted, "{logs:?}");
+    assert_eq!(
+        logs,
+        [
+            "ipairs false true",
+            "codes false true",
+            "1a,2b,1:97,2:98 1x 1:97",
+            "after"
+        ]
     );
 }
 

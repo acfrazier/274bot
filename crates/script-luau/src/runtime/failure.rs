@@ -69,10 +69,11 @@ pub(super) fn lost_refusal_failure() -> ScriptFailure {
 }
 
 /// Whether `text` is how the pinned VM reports a request that its allocator
-/// refused. The count limit of the C stack is 1,000,000 slots (16 MiB), so
-/// the allocator limit refuses a stack request before that count does. A
-/// call-depth overflow of script code is not one: it has a source position
-/// and no parenthesis.
+/// refused. The count limit of the C stack is 1,000,000 slots (15.26 MiB at
+/// 16 bytes a slot), which is under the 17 MiB allocator limit: a stack
+/// request refuses on the allocator only when live heap and the growth
+/// together pass that limit. A call-depth overflow of script code is not one:
+/// it has a source position and no parenthesis.
 pub(super) fn refusal_text(text: &[u8]) -> bool {
     let Some(line) = message_line(text) else {
         return false;

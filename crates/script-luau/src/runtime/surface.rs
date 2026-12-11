@@ -4,7 +4,7 @@ use std::sync::Arc;
 #[cfg(feature = "test-hooks")]
 use std::time::Duration;
 
-use mlua::{Error, Function, Lua, LuaString, MultiValue, Scope, Thread, Value};
+use mlua::{Error, Function, Lua, LuaString, Scope, Thread, Value};
 
 use crate::canvas::{self, CanvasArgs};
 #[cfg(feature = "scenario-luau")]
@@ -71,7 +71,7 @@ impl LuauSurfaceRun {
         }
         vm.tick_needs_reset = false;
         self.state.wait_armed.store(false, Ordering::Relaxed);
-        match execute_entry::<MultiValue>(
+        match execute_entry::<()>(
             &EntryCall {
                 lua: &vm.lua,
                 state: self.state.as_ref(),
@@ -113,7 +113,7 @@ impl LuauSurfaceRun {
         args: A,
     ) -> Option<TickOutcome> {
         self.state.wait_armed.store(false, Ordering::Relaxed);
-        match execute_entry::<MultiValue>(
+        match execute_entry::<()>(
             &EntryCall {
                 lua: &vm.lua,
                 state: self.state.as_ref(),

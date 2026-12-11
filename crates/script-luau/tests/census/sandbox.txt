@@ -22,9 +22,22 @@
 #              function value or metamethod that it would call.
 #
 # A `native` row can only be `constant` or `allocator`: nothing stands before
-# it. A prelude guard also refuses a string for each numeric parameter
+# it. The exception is an `<iterator of ...>` row: the function that a library
+# function returns for script code to call by hand. It is native when the
+# library function holds a native closure, and its control is the one of the
+# library function that made it. A prelude guard also refuses a string for each numeric parameter
 # (ADR 0023 item 26); that guard is not a control of this table.
 
+# The globals table has one metatable, which reads the frozen globals. No
+# other table, library or primitive type has a metatable, and the index of the
+# metatable of strings is the `string` library (the test fails otherwise).
+# The iterators are those of `ipairs({})`, `utf8.codes("")` and
+# `string.gmatch("", "")`.
+<iterator of ipairs>	luau	constant	refuses a string for its numeric argument
+<iterator of string.gmatch>	native	cap+interrupt	the closure ignores its arguments; N_s, N_p, W_p at its creation; the matcher runs the check at each match attempt
+<iterator of utf8.codes>	luau	constant	refuses a string for its numeric argument; one code point for each call
+<metatable>	table	value
+<metatable>.__index	table	value
 <string metatable>.__index	table	value
 api	table	value
 assert	native	constant
@@ -73,7 +86,7 @@ buffer.writeu32	luau	constant
 buffer.writeu8	luau	constant
 error	luau	constant	level guard, then the VM raises
 getmetatable	native	constant
-ipairs	native	constant
+ipairs	luau	constant	the iterator refuses a string for its numeric argument; a `for` loop takes the VM's own step
 math	table	value
 math.abs	luau	constant
 math.acos	luau	constant
@@ -168,7 +181,7 @@ utf8	table	value
 utf8.char	luau	count	N_v
 utf8.charpattern	string	value
 utf8.codepoint	luau	allocator	one stack slot for each code point
-utf8.codes	luau	allocator	the bytes of one string
+utf8.codes	luau	allocator	the bytes of one string; the iterator refuses a string for its numeric argument
 utf8.len	luau	allocator	the bytes of one string
 utf8.offset	luau	allocator	the bytes of one string
 xpcall	luau	wrapper	the guard of ADR 0023 item 12 after the protected call

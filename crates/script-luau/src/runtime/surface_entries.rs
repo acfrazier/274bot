@@ -449,7 +449,7 @@ impl LuauSurfaceRun {
             .as_ref()
             .map_or_else(|| "stopped".to_owned(), |receipt| receipt.reason.clone());
         self.state.set_deadline(super::constants::HOOK_BUDGET);
-        match super::execute::execute_entry::<mlua::MultiValue>(
+        match super::execute::execute_entry::<()>(
             &super::execute::EntryCall {
                 lua: &vm.lua,
                 state: self.state.as_ref(),

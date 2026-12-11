@@ -592,7 +592,37 @@ return function(host)
     guard_positions(utf8_library, "codepoint", {2, 3})
     guard_all_numbers(utf8_library, "char", N_V)
     guard_positions(utf8_library, "len", {2, 3})
-    guard_positions(utf8_library, "codes", {2, 3})
+
+    -- `utf8.codes` and `ipairs` return a native iterator that reads its second
+    -- argument with `lua_tointeger` / `luaL_checkinteger`, which converts a
+    -- string. The iterator they return is the function that script code can
+    -- call by hand, so each is replaced by one guarded iterator of the same
+    -- result shape. A `for ... in` over `ipairs` takes the VM's own path and
+    -- passes no string.
+    local native_ipairs = _G.ipairs
+    local native_codes = utf8_library.codes
+    local native_inext = native_ipairs({})
+    local native_codes_next = native_codes("")
+    local function inext_guarded(state, index)
+        if native_type(index) == "string" then
+            native_error("ipairs: string is not allowed for a numeric argument", 2)
+        end
+        return native_inext(state, index)
+    end
+    local function codes_next_guarded(state, index)
+        if native_type(index) == "string" then
+            native_error("utf8.codes: string is not allowed for a numeric argument", 2)
+        end
+        return native_codes_next(state, index)
+    end
+    _G.ipairs = function(value)
+        local _, state, index = native_ipairs(value)
+        return inext_guarded, state, index
+    end
+    utf8_library.codes = function(subject)
+        local _, state, index = native_codes(subject)
+        return codes_next_guarded, state, index
+    end
 
     guard_positions(buffer_library, "create", {1})
     guard_positions(buffer_library, "readi8", {2})
