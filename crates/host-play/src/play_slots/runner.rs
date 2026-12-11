@@ -602,9 +602,9 @@ impl<'a> SlotFrameRunner<'a> {
                 world: args.slot_world.clone(),
                 has_game_data: args.slot_neural.game_data.is_some(),
             };
-            script.begin();
+            let started = script.begin();
             let stepped = self.step_neural_hub(c, flags, tick_edge);
-            if script.settle() {
+            if script.settle() || started {
                 args.slot_wake.wake();
             }
             stepped

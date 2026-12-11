@@ -25,32 +25,35 @@ pub(crate) struct ScriptNeural<'a> {
 impl ScriptNeural<'_> {
     /// Start the session of a new request, and stop one whose seat is gone.
     /// Runs before the hub steps this frame, so a new session steps at once.
-    pub(crate) fn begin(&self) {
+    /// Returns whether it settled the seat with a failure (a start that
+    /// failed, or a session that is gone): the script then waits to resume,
+    /// so the caller wakes its slot.
+    pub(crate) fn begin(&self) -> bool {
         let Some(cell) = script_slot(self.scripts, self.account) else {
             self.hub.stop_script_slot(self.account);
-            return;
+            return false;
         };
         let Ok(mut slot) = cell.lock() else {
-            return;
+            return false;
         };
         match slot.neural_seat() {
             NeuralSeatState::Idle => {
                 drop(slot);
                 self.hub.stop_script_slot(self.account);
+                false
             }
             NeuralSeatState::Running(token) => {
-                if self.hub.script_token(self.account) != Some(token) {
-                    slot.neural_seat_finish(
+                self.hub.script_token(self.account) != Some(token)
+                    && slot.neural_seat_finish(
                         token,
                         NeuralOutcome::Failed,
                         0,
                         Some("the neural combat session is gone".to_owned()),
-                    );
-                }
+                    )
             }
             NeuralSeatState::Pending(_) => {
                 let Some((token, config)) = slot.neural_seat_take_start() else {
-                    return;
+                    return false;
                 };
                 let started = if self.has_game_data {
                     self.hub
@@ -59,8 +62,11 @@ impl ScriptNeural<'_> {
                 } else {
                     Err("neural combat requires selected game data on this Play profile".to_owned())
                 };
-                if let Err(error) = started {
-                    slot.neural_seat_finish(token, NeuralOutcome::Failed, 0, Some(error));
+                match started {
+                    Ok(()) => false,
+                    Err(error) => {
+                        slot.neural_seat_finish(token, NeuralOutcome::Failed, 0, Some(error))
+                    }
                 }
             }
         }

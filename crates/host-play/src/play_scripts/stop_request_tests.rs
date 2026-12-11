@@ -13,7 +13,7 @@ use script::surface::{LentOutcome, SurfaceStart};
 use script::{CompiledTick, RunState, ScriptCtx, SlotScript, StartOutcome, StartPoll};
 use script_luau::{LuauStartCard, LuauSurfaceRun};
 
-use super::{post_script_stop, post_script_stop_if, stop_script_slot};
+use super::{post_script_stop, post_script_stop_if, stop_script_slot, StopWorld};
 use crate::script_runtime::{script_slot_or_insert, NavBot, ScriptSlot, ScriptWall};
 
 /// A tick that only a Stop request or its deadline can end.
@@ -188,7 +188,17 @@ fn stop_requests_reach_every_run_while_its_slot_thread_holds_the_slot() {
         for name in &names {
             assert!(
                 matches!(
-                    stop_script_slot(&wall, &teams, &navs, &statuses, name, |_| true),
+                    stop_script_slot(
+                        StopWorld {
+                            scripts: &wall,
+                            teams: &teams,
+                            navs: &navs,
+                            statuses: &statuses,
+                        },
+                        name,
+                        |_| true,
+                        || {}
+                    ),
                     Ok(true)
                 ),
                 "{name}: the Stop takes the slot after the tick ended"

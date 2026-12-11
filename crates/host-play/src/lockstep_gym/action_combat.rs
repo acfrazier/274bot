@@ -126,35 +126,57 @@ fn dispatch_attack_npc(
     record_attack_admission(used, effective_rhand, false, ctx)
 }
 
-fn emit_npc_attack_packets(
+/// Send the attack on `target`. An attached slot goes only through the
+/// engine's own "Attack" operation: a target without it gets nothing, and a
+/// refused interaction is not retried as a blind `OPNPC2`. Only an unattached
+/// (offline test) slot sends `OPNPC2` unchecked.
+pub(super) fn emit_npc_attack_packets(
     snapshot: &GameSnapshot,
     client: &mut Client,
     target: &api::snapshot::NpcView,
     budget: u8,
 ) -> u8 {
-    if budget >= 2 && snapshot.attached() {
+    if snapshot.attached() {
         let Some(op_idx) = action_slot_of(&target.actions, "Attack") else {
             return 0;
         };
-        client.out.finish_packet();
-        let before = client.out.committed_packet_count();
-        let mut inter = Interactions::new(snapshot, client);
-        let sent = matches!(
-            inter.interact(OpTarget::Npc(target), ActionSpec::Operation(op_idx)),
-            SendResult::Sent { .. }
-        );
-        client.out.finish_packet();
-        if sent {
+        if budget >= 2 {
+            client.out.finish_packet();
+            let before = client.out.committed_packet_count();
+            let mut inter = Interactions::new(snapshot, client);
+            let sent = matches!(
+                inter.interact(OpTarget::Npc(target), ActionSpec::Operation(op_idx)),
+                SendResult::Sent { .. }
+            );
+            client.out.finish_packet();
+            if !sent {
+                return 0;
+            }
             return before
                 .zip(client.out.committed_packet_count())
                 .map_or(2, |(b, a)| ((a.saturating_sub(b)) as u8).clamp(1, 2));
         }
+        return u8::from(
+            npc_operation_packet(op_idx, target.index as i32)
+                .and_then(|pkt| Driver::send_packet(client, &pkt))
+                .is_ok(),
+        );
     }
     u8::from(
         ProtSend::opnpc2(target.index as i32)
             .and_then(|pkt| Driver::send_packet(client, &pkt))
             .is_ok(),
     )
+}
+
+fn npc_operation_packet(op_idx: i32, index: i32) -> Result<ProtSend, api::prot::PacketError> {
+    match op_idx {
+        1 => ProtSend::opnpc1(index),
+        2 => ProtSend::opnpc2(index),
+        3 => ProtSend::opnpc3(index),
+        4 => ProtSend::opnpc4(index),
+        _ => ProtSend::opnpc5(index),
+    }
 }
 
 fn action_slot_of(actions: &[Option<String>], want: &str) -> Option<i32> {

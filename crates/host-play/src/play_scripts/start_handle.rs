@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::slot_lifecycle::{invalidate_bank_pick, stop_script_slot, StopMiss};
+use super::slot_lifecycle::{invalidate_bank_pick, stop_script_slot, StopMiss, StopWorld};
 use api::host_log;
 use api::hostlog::{Category, Level};
 
@@ -20,6 +20,8 @@ pub struct ScriptStartHandle {
     hold: Arc<Mutex<std::sync::Weak<String>>>,
     navs: Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     statuses: Arc<Mutex<Vec<crate::SlotStatus>>>,
+    #[cfg(feature = "neural-combat")]
+    neural: Arc<crate::neural_combat::NeuralCombatHub>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
     world: Option<Arc<nav_planner::world::NavWorld>>,
     named_banks: Arc<api::named_banks::NamedBankFacts>,
@@ -108,6 +110,8 @@ impl ScriptStartHandle {
             hold: Arc::clone(&play.scripting.script_start_hold),
             navs: Arc::clone(&play.nav.navs),
             statuses: Arc::clone(&play.statuses),
+            #[cfg(feature = "neural-combat")]
+            neural: Arc::clone(&play.scripting.neural_combat),
             game_data: play.assets.game_data.clone(),
             world: play.nav.world.clone(),
             named_banks: Arc::clone(&play.assets.named_banks),
@@ -585,21 +589,29 @@ impl ScriptStartHandle {
         guard.failed_lifecycle_since(generation).map(str::to_string)
     }
 
+    /// End `name`'s script-owned neural combat session, if it has one.
+    fn stop_script_neural(&self, name: &str) {
+        #[cfg(feature = "neural-combat")]
+        self.neural.stop_script_slot(name);
+        #[cfg(not(feature = "neural-combat"))]
+        let _ = name;
+    }
+
     /// Stop from a slot-thread pump, revoking both script and navigation work.
     pub fn stop(&self, name: &str) -> Result<(), String> {
-        stop_script_slot(
-            &self.scripts,
-            &self.teams,
-            &self.navs,
-            &self.statuses,
-            name,
-            |_| true,
-        )
-        .map(drop)
-        .map_err(|miss| match miss {
-            StopMiss::NoSlot => format!("no slot: {name}"),
-            StopMiss::Retiring => format!("script slot retiring: {name}"),
-        })
+        self.stop_script_neural(name);
+        let world = StopWorld {
+            scripts: &self.scripts,
+            teams: &self.teams,
+            navs: &self.navs,
+            statuses: &self.statuses,
+        };
+        stop_script_slot(world, name, |_| true, || self.stop_script_neural(name))
+            .map(drop)
+            .map_err(|miss| match miss {
+                StopMiss::NoSlot => format!("no slot: {name}"),
+                StopMiss::Retiring => format!("script slot retiring: {name}"),
+            })
     }
     #[cfg(any(
         test,
@@ -632,6 +644,7 @@ impl ScriptStartHandle {
         if issue_stop {
             slot.stop_expected_execution(&expected, authorization)
                 .map_err(|error| format!("{name}: expected Stop refused: {error:?}"))?;
+            self.stop_script_neural(name);
             script_runtime::reset_script_nav(&self.navs, name, None);
         }
         let observation = scenario::evidence::TableSlotObservation {

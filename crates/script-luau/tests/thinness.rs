@@ -291,11 +291,6 @@ fn parse_rows(file: &syn::File) -> Vec<Row> {
             let syn::Expr::Struct(row) = element else {
                 panic!("a BINDINGS row must be a struct literal");
             };
-            if !cfg!(feature = "neural-combat")
-                && row.attrs.iter().any(|attr| attr.path().is_ident("cfg"))
-            {
-                continue;
-            }
             let field = |name: &str| {
                 row.fields
                     .iter()
@@ -306,6 +301,12 @@ fn parse_rows(file: &syn::File) -> Vec<Row> {
                     .unwrap_or_else(|| panic!("BINDINGS row without `{name}`"))
             };
             let path = expr_lit_str(&field("path")).expect("row path is a string literal");
+            if !cfg!(feature = "neural-combat")
+                && path == "combat.neural"
+                && row.attrs.iter().any(|attr| attr.path().is_ident("cfg"))
+            {
+                continue;
+            }
             let kind = match field("kind") {
                 syn::Expr::Path(path) => path_idents(&path.path)
                     .last()

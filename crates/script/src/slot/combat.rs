@@ -485,6 +485,7 @@ impl SlotScript {
                     token,
                     cause: cancel.cause(),
                 });
+                self.settle_api_seat_terminals();
                 return;
             }
         };
@@ -627,6 +628,7 @@ impl SlotScript {
         seat.combat = CombatSeat::Idle;
         seat.combat_page = None;
         seat.combat_terminal = Some(neural_end(token, outcome, ticks, error.map(Into::into)));
+        self.settle_api_seat_terminals();
         true
     }
 }

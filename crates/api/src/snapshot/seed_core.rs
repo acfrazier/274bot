@@ -24,6 +24,12 @@ impl GameSnapshot {
         self.scene_state = scene_state;
     }
 
+    /// Offline fixture seed: the slot is attached to a server connection.
+    /// Production rebuilds read this from the client's socket.
+    pub fn seed_attached(&mut self, attached: bool) {
+        self.attached = attached;
+    }
+
     /// Offline fixture seed for the session-relative snapshot tick.
     /// This does not set the raw `PLAYER_INFO` generation used by ordered input.
     pub fn seed_tick(&mut self, tick: u32) {

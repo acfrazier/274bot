@@ -40,7 +40,7 @@ manifest {
 
 -- Four accounts run this one file. Each needs a members world, Attack 60 (for the
 -- dragon mace), Ranged 50, Prayer 37, 64 hitpoints and no skull. The kit and its
--- food match what the policy trained with (`RL-GYM-KQ-V1`). Lost City must be done
+-- food match what the policy trained with. Lost City must be done
 -- for the dragon mace.
 --
 -- The script walks and banks. It leaves the whole fight to `api.combat.neural`:
@@ -266,14 +266,22 @@ local function prepare(api)
     if not openBank(api) then return false end
     api.bank.depositAll()
     for _, name in ipairs(KIT.worn) do
-        if not take(api, name, 1) then api.stop("The bank has no " .. name) end
+        if api.equipment.count(name) == 0 and not take(api, name, 1) then
+            api.stop("The bank has no " .. name)
+        end
     end
-    if not takeAll(api, KIT.ammo) then api.stop("The bank has no " .. KIT.ammo) end
+    if (api.bank.count(KIT.ammo) or 0) > 0 then takeAll(api, KIT.ammo) end
+    if api.equipment.count(KIT.ammo) + api.inventory.count(KIT.ammo) == 0 then
+        api.stop("The bank has no " .. KIT.ammo)
+    end
     api.bank.close()
     for _, name in ipairs(KIT.worn) do
         if not wear(api, name) then api.stop("This account cannot wear " .. name) end
     end
-    wear(api, KIT.ammo)
+    if api.inventory.count(KIT.ammo) > 0 then
+        api.equipment.wear(KIT.ammo)
+        waitUntil(api, 6, function() return api.inventory.count(KIT.ammo) == 0 end)
+    end
     if not openBank(api) then return false end
     local food = api.settings.str("food")
     for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end

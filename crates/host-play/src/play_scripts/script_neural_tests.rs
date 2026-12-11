@@ -52,7 +52,7 @@ struct Rig {
     hub: NeuralCombatHub,
     registry: FriendlyRegistry,
     teams: TeamHub,
-    data: Arc<SelectedGameData>,
+    data: Option<Arc<SelectedGameData>>,
     client: Client,
     fight: GameSnapshot,
     policy_dir: Option<PathBuf>,
@@ -61,7 +61,19 @@ struct Rig {
 
 impl Rig {
     fn new(source_for: impl FnOnce(&str) -> String) -> Option<Self> {
-        let data = r289_game_data()?;
+        Some(Self::with_data(Some(r289_game_data()?), source_for))
+    }
+
+    /// A rig with no selected game data: it can start a request and settle a
+    /// start failure, but its hub never steps a session.
+    fn without_game_data(source_for: impl FnOnce(&str) -> String) -> Self {
+        Self::with_data(None, source_for)
+    }
+
+    fn with_data(
+        data: Option<Arc<SelectedGameData>>,
+        source_for: impl FnOnce(&str) -> String,
+    ) -> Self {
         let label = format!(
             "script-neural-{}",
             NEXT_POLICY.fetch_add(1, Ordering::Relaxed)
@@ -72,7 +84,7 @@ impl Rig {
         let cell = running_slot(&wall, ACCOUNT, &source_for(&policy_path));
         let ego = WorldTile::new(3133, 3560, 0);
         let queen = make_npc(10, 1158, WorldTile::new(3135, 3560, 0), 120, 255);
-        let rig = Self {
+        Self {
             wall,
             cell,
             hub: NeuralCombatHub::default(),
@@ -83,8 +95,7 @@ impl Rig {
             fight: seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![queen]),
             policy_dir: policy.parent().map(PathBuf::from),
             tick: 0,
-        };
-        Some(rig)
+        }
     }
 
     fn slot(&self) -> std::sync::MutexGuard<'_, SlotScript> {
@@ -128,7 +139,7 @@ impl Rig {
             account: ACCOUNT,
             client: &mut self.client,
             snapshot: &self.fight,
-            game_data: Some(&self.data),
+            game_data: self.data.as_ref(),
             registry: &self.registry,
             preferences: None,
             teams: &self.teams,
@@ -140,9 +151,9 @@ impl Rig {
         self.client.out.committed_packet_count()
     }
 
-    /// Script log lines after letting the resumed script run.
+    /// Script log lines after the resumed script's very next tick: a settled
+    /// request needs no extra tick to reach it.
     fn logs_after_resume(&mut self) -> Vec<String> {
-        self.tick_script();
         self.tick_script();
         self.slot().drain_logs()
     }
@@ -289,12 +300,13 @@ fn pausing_the_script_stops_its_session_and_the_script_resumes_stopped() {
 
 #[test]
 fn an_unreadable_policy_or_missing_game_data_fails_the_request_with_its_reason() {
-    let Some(mut rig) = Rig::new(|_| neural_script("/nonexistent/policy.rlg", "maxTicks = 5"))
-    else {
-        return;
-    };
+    let mut rig =
+        Rig::without_game_data(|_| neural_script("/nonexistent/policy.rlg", "maxTicks = 5"));
     rig.until_pending();
-    rig.bridge(true).begin();
+    assert!(
+        rig.bridge(true).begin(),
+        "a start failure settles the seat, so the host wakes the slot"
+    );
     assert!(!rig.hub.is_running(ACCOUNT));
     let logs = rig.logs_after_resume();
     assert!(
@@ -303,11 +315,9 @@ fn an_unreadable_policy_or_missing_game_data_fails_the_request_with_its_reason()
         "{logs:?}"
     );
 
-    let Some(mut rig) = Rig::new(|policy| neural_script(policy, "maxTicks = 5")) else {
-        return;
-    };
+    let mut rig = Rig::without_game_data(|policy| neural_script(policy, "maxTicks = 5"));
     rig.until_pending();
-    rig.bridge(false).begin();
+    assert!(rig.bridge(false).begin());
     let logs = rig.logs_after_resume();
     assert!(
         logs.iter()

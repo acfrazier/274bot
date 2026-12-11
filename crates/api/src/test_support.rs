@@ -6,7 +6,7 @@ mod local_asset_path_377;
 #[path = "test_support/local_asset_path_tests.rs"]
 mod local_asset_path_tests;
 
-pub use local_asset_path::local_asset_path;
+pub use local_asset_path::{local_asset_path, no_local_game_data};
 pub use local_asset_path_377::local_asset_path_377;
 
 /// Check the local inputs needed by tests that use embedded game data.
