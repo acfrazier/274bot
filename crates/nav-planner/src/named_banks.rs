@@ -189,7 +189,7 @@ fn npc_stand_candidates(footprints: &[Footprint], collision: &WorldCollision) ->
     let direct: Vec<WorldTile> = footprints
         .iter()
         .flat_map(|footprint| footprint.around())
-        .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::InLine))
+        .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::Adjacent))
         .collect();
     if !direct.is_empty() {
         return direct;
@@ -237,8 +237,7 @@ fn stand_for_collision(
     candidates.dedup();
     candidates.into_iter().min_by_key(|&tile| {
         let area = reachable_floor_area(collision, tile);
-        let in_line = definition.npc.is_some()
-            || unobstructed_access(collision, tile, footprints, AccessReach::InLine);
+        let in_line = unobstructed_access(collision, tile, footprints, AccessReach::InLine);
         let dx = i64::from(tile.x) - i64::from(definition.tile.x);
         let dz = i64::from(tile.z) - i64::from(definition.tile.z);
         (Reverse(area), !in_line, dx * dx + dz * dz, tile.x, tile.z)

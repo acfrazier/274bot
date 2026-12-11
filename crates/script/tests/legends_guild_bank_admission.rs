@@ -14,12 +14,14 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api::game_data::for_revision;
+use api::game_data::{for_revision, SelectedGameData};
 use api::identity::Deadline;
 use api::interact::Driver;
 use api::named_banks::{bank_catalog, BankPreferences, NamedBank, NamedBankFacts};
+use api::prereq_steps::PrereqCatalog;
 use api::selected::{FactKey, FamilyPreparation, InclusiveRange, QuestGate, StageWindow, Truth};
 use api::snapshot::{GameSnapshot, QuestListStatus, QuestStatusView, WorldTile};
+use api::test_support::{embedded_game_data_available, local_asset_path};
 use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
 use client::io::ClientRevision;
 use script::native::{
@@ -125,13 +127,41 @@ impl Script for SelectProbe {
     }
 }
 
+fn prepare_289() -> Option<(Arc<SelectedGameData>, Arc<PrereqCatalog>)> {
+    if local_asset_path(
+        "",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../api/data/game-data/289.json"
+        ),
+        "revision 289 game data for Legends Guild bank admission tests",
+    )
+    .is_none()
+        || !embedded_game_data_available()
+    {
+        return None;
+    }
+    let selected = for_revision(ClientRevision::R289).expect("289 game data");
+    let clock = SystemClock;
+    let cancel = SharedCancellation::new();
+    let budget = SliceBudget::new(
+        NonZeroU32::MIN,
+        Deadline::at(Instant::now() + Duration::from_secs(10)),
+    );
+    let mut step = StepContext::<PreparationPhase>::new(&clock, budget, &cancel);
+    let catalog =
+        FamilyPreparation::within(&mut step, |worker| selected.prepare_prereq_steps(worker))
+            .expect("289 prereq catalog");
+    Some((selected, catalog))
+}
+
 fn run_select_tick(
+    selected: Arc<SelectedGameData>,
     facts: Arc<NamedBankFacts>,
     status: QuestListStatus,
     explicit: Option<&str>,
     allow_air_fallback: bool,
 ) -> (Option<SelectedBank>, Vec<HostAction>) {
-    let selected = for_revision(ClientRevision::R289).expect("289 game data");
     let mut slot = SlotScript::new();
     slot.bind_incarnation(1);
     let settled = Arc::new(std::sync::Mutex::new(None));
@@ -174,8 +204,12 @@ fn run_select_tick(
 
 #[test]
 fn bank_selector_admits_in_progress_legends_quest_only_for_routed_selection() {
+    let Some((selected, _)) = prepare_289() else {
+        return;
+    };
     let facts = catalog_facts();
-    let selector = BankSelector::new(Arc::clone(&facts), BankPreferences::default());
+    let selector = BankSelector::new(Arc::clone(&facts), BankPreferences::default())
+        .with_game_data(Some(selected.as_ref()));
     let yellow_all = [
         quest_row("Legends Quest", status_colour(QuestListStatus::InProgress)),
         quest_row(
@@ -226,9 +260,13 @@ fn bank_selector_admits_in_progress_legends_quest_only_for_routed_selection() {
 
 #[test]
 fn native_select_dispatches_legends_guild_when_in_progress_and_refuses_not_started() {
+    let Some((selected, _)) = prepare_289() else {
+        return;
+    };
     let facts = catalog_facts();
 
     let (settled_red, actions_red) = run_select_tick(
+        Arc::clone(&selected),
         Arc::clone(&facts),
         QuestListStatus::NotStarted,
         Some("Legends Guild"),
@@ -242,6 +280,7 @@ fn native_select_dispatches_legends_guild_when_in_progress_and_refuses_not_start
     assert!(actions_red.is_empty());
 
     let (settled_air, actions_air) = run_select_tick(
+        Arc::clone(&selected),
         Arc::clone(&facts),
         QuestListStatus::InProgress,
         Some("Legends Guild"),
@@ -255,6 +294,7 @@ fn native_select_dispatches_legends_guild_when_in_progress_and_refuses_not_start
     assert!(actions_air.is_empty());
 
     let (settled_yellow, actions_yellow) = run_select_tick(
+        selected,
         Arc::clone(&facts),
         QuestListStatus::InProgress,
         Some("Legends Guild"),
@@ -273,17 +313,9 @@ fn native_select_dispatches_legends_guild_when_in_progress_and_refuses_not_start
 
 #[test]
 fn legends_guild_journal_rules_prove_stage_50_and_training_stages_and_reject_earlier() {
-    let selected = for_revision(ClientRevision::R289).expect("289 game data");
-    let clock = SystemClock;
-    let cancel = SharedCancellation::new();
-    let budget = SliceBudget::new(
-        NonZeroU32::MIN,
-        Deadline::at(Instant::now() + Duration::from_secs(10)),
-    );
-    let mut step = StepContext::<PreparationPhase>::new(&clock, budget, &cancel);
-    let catalog =
-        FamilyPreparation::within(&mut step, |worker| selected.prepare_prereq_steps(worker))
-            .expect("289 prereq catalog");
+    let Some((_, catalog)) = prepare_289() else {
+        return;
+    };
     let door_window = StageWindow {
         quest: FactKey::new("legends"),
         signal: FactKey::new("legendsquest"),

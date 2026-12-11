@@ -44,7 +44,7 @@ const INSIDE_HALL: WorldTile = WorldTile {
     level: 0,
 };
 const GUILD_BANK: WorldTile = WorldTile {
-    x: 2732,
+    x: 2734,
     z: 3378,
     level: 2,
 };
@@ -214,7 +214,7 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
     add_north_wall(&mut flags, origin, width, 3349);
     add_north_wall(&mut flags, origin, width, 3373);
     let booth_idx =
-        2 * plane_len + ((3379 - origin.z) as usize) * width + (2732 - origin.x) as usize;
+        2 * plane_len + ((3379 - origin.z) as usize) * width + (2734 - origin.x) as usize;
     flags[booth_idx] = SQ_BLOCKED;
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -271,13 +271,13 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
         .edges
         .push(door_edge(2897, door_at, door_at, DoorDir::S, None));
     let hall_stair = WorldTile {
-        x: 2730,
-        z: 3377,
+        x: 2734,
+        z: 3376,
         level: 0,
     };
     let bank_stair = WorldTile {
-        x: 2730,
-        z: 3377,
+        x: 2734,
+        z: 3376,
         level: 2,
     };
     builder.edges.push(stair_edge(1738, hall_stair, bank_stair));
@@ -286,7 +286,7 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
     let stands = vec![BankStand {
         name: "Bank booth".into(),
         tile: WorldTile {
-            x: 2732,
+            x: 2734,
             z: 3379,
             level: 2,
         },
@@ -426,6 +426,9 @@ fn legends_guild_bank_routes_at_stage_50_and_diagnoses_journal_gate() {
         })
     );
 
+    if !local_289_game_data_available() {
+        return;
+    }
     let data = for_revision(ClientRevision::R289).expect("289 game data");
     let clock = SystemClock;
     let cancel = SharedCancellation::new();
@@ -476,4 +479,27 @@ fn real_289_legends_guild_door_routes_at_stage_50() {
         .expect("NAV_LEGENDS_GUILD_PACK must name a freshly baked real 289 pack");
     let world = NavWorld::load_pack(Path::new(&path)).expect("decode real 289 pack");
     assert_legends_guild_routes(&world.collision, &world.graph);
+}
+
+fn local_289_game_data_available() -> bool {
+    let disabled = std::env::var_os("BOT_NO_LOCAL_GAME_DATA").is_some_and(|v| {
+        matches!(
+            v.to_string_lossy().trim().to_ascii_lowercase().as_ref(),
+            "1" | "true" | "yes"
+        )
+    });
+    if disabled || !api_read::game_data::local_game_data_available() {
+        return false;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../api/data/game-data/289.json");
+    if path.exists() {
+        return true;
+    }
+    if std::env::var_os("GITHUB_ACTIONS").as_deref() == Some(std::ffi::OsStr::new("true")) {
+        return false;
+    }
+    panic!(
+        "missing revision 289 game data at {}; generate local assets with `python tools/local-data/build.py`",
+        path.display()
+    );
 }

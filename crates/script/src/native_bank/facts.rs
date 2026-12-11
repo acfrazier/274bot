@@ -62,6 +62,7 @@ pub fn bank_value(bank: &NamedBank) -> Value {
 pub struct BankSelector {
     facts: Arc<NamedBankFacts>,
     preferences: BankPreferences,
+    in_progress_quest: Option<Arc<str>>,
 }
 
 /// The base level of skill `id` in the live stat rows, once posted.
@@ -80,12 +81,16 @@ fn quest_complete(quests: &[QuestStatusView], name: &str) -> bool {
 }
 
 /// Whether a live quest row admits a bank into route-verified selection.
-/// `legends_door.rs2:6` opens the Legends' Guild main doors at stage 50
-/// (`^legends_returned_to_radimus`) while `quest.constant:42` completes the
-/// quest at 75, so yellow `InProgress` rows stay admissible for the host
-/// router and journal gate (`Window(legends, legendsquest, 50..=75)`) to prove.
-fn quest_route_admissible(quests: &[QuestStatusView], name: &str) -> bool {
-    let allow_in_progress = name.eq_ignore_ascii_case("Legends Quest");
+/// When `in_progress_quest` is resolved from `PrereqCatalog`'s
+/// `legends:guild-access` entry (`legends_door.rs2:6`), yellow `InProgress`
+/// rows stay admissible for the host router and journal gate to prove.
+fn quest_route_admissible(
+    quests: &[QuestStatusView],
+    name: &str,
+    in_progress_quest: Option<&str>,
+) -> bool {
+    let allow_in_progress =
+        in_progress_quest.is_some_and(|allowed| name.eq_ignore_ascii_case(allowed));
     quests.iter().any(|quest| {
         if !quest.name.eq_ignore_ascii_case(name) {
             return false;
@@ -98,6 +103,16 @@ fn quest_route_admissible(quests: &[QuestStatusView], name: &str) -> bool {
     })
 }
 
+fn legends_in_progress_quest(
+    selected: Option<&api::game_data::SelectedGameData>,
+) -> Option<Arc<str>> {
+    let selected = selected?;
+    let catalog = selected.try_prereq_steps()?;
+    let identity = selected.quest_identity()?;
+    let (display, _) = api::prereq_steps::legends_guild_access_gate(&catalog, identity)?;
+    Some(Arc::from(display))
+}
+
 /// A roster index as the `u16` the selector speaks; `u16::MAX` is reserved.
 fn roster_index(index: usize) -> Option<u16> {
     u16::try_from(index).ok().filter(|index| *index != u16::MAX)
@@ -105,7 +120,19 @@ fn roster_index(index: usize) -> Option<u16> {
 
 impl BankSelector {
     pub fn new(facts: Arc<NamedBankFacts>, preferences: BankPreferences) -> Self {
-        Self { facts, preferences }
+        let default_selected =
+            api::game_data::for_revision(api::selected::ClientRevision::R289).ok();
+        Self {
+            facts,
+            preferences,
+            in_progress_quest: legends_in_progress_quest(default_selected.as_deref()),
+        }
+    }
+
+    /// Bind the active revision's prerequisite catalog for route-verified quest admission.
+    pub fn with_game_data(mut self, selected: Option<&api::game_data::SelectedGameData>) -> Self {
+        self.in_progress_quest = legends_in_progress_quest(selected);
+        self
     }
 
     pub(crate) fn eligible(
@@ -127,9 +154,10 @@ impl BankSelector {
         stats: &[StatView],
         quests: &[QuestStatusView],
     ) -> bool {
+        let allowed = self.in_progress_quest.as_deref();
         bank.eligible(
             |id| stat_base(stats, id),
-            |name| quest_route_admissible(quests, name),
+            |name| quest_route_admissible(quests, name, allowed),
             self.preferences,
         )
     }

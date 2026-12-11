@@ -40,6 +40,26 @@ const COUNTER_CATALOG: &[BankDefinition] = &[BankDefinition {
     choose: None,
 }];
 
+const REAL_ETCETERIA_CATALOG: &[BankDefinition] = &[BankDefinition {
+    name: "Etceteria",
+    tile: WorldTile {
+        x: 2621,
+        z: 3895,
+        level: 0,
+    },
+    approach: None,
+    skill: None,
+    quest: None,
+    setting: None,
+    object: None,
+    open_first: None,
+    npc: Some(BankOperation {
+        name: "Banker",
+        op: "Bank",
+    }),
+    choose: None,
+}];
+
 fn tile(x: i32, z: i32) -> WorldTile {
     WorldTile { x, z, level: 0 }
 }
@@ -91,11 +111,14 @@ fn etceteria_fixture(extra: &[(i32, i32, u32)]) -> WorldCollision {
     let mut cells = vec![
         (104, 104, SQ_BLOCKED),
         (104, 105, SQ_BLOCKED),
+        (104, 106, SQ_BLOCKED),
         (105, 106, SQ_BLOCKED),
         (105, 107, SQ_BLOCKED | WALL_SOUTH),
         (105, 104, SQ_BLOCKED),
         (105, 103, SQ_BLOCKED),
+        (106, 104, WALL_WEST),
         (106, 105, WALL_WEST),
+        (106, 106, WALL_WEST),
     ];
     cells.extend_from_slice(extra);
     build_collision(tile(100, 100), 12, 12, &cells)
@@ -187,7 +210,7 @@ fn counter_wall_between_counter_and_lobby_blocks_two_tile_npc_access() {
 
 #[test]
 fn resolve_in_world_picks_two_tile_in_line_stand_for_counter_enclosed_npc_bank() {
-    let collision = etceteria_fixture(&[]);
+    let collision = etceteria_fixture(&[(106, 104, SQ_BLOCKED), (106, 106, SQ_BLOCKED)]);
     let placements = [BankPlacement {
         name: "Counter NPC bank".into(),
         kind: BankPlacementKind::Npc,
@@ -226,6 +249,32 @@ fn real_289_pack_etceteria_banker_plans_two_tile_counter_fetch() {
     };
     let access: Vec<_> = bank_access_tiles(&world.collision, stand).collect();
     assert_eq!(access, vec![expected_access]);
+
+    let real_etceteria_placements = [BankPlacement {
+        name: "Etceteria".into(),
+        kind: BankPlacementKind::Npc,
+        id: 1360,
+        x: etceteria_tile.x,
+        z: etceteria_tile.z,
+        level: etceteria_tile.level,
+        width: 1,
+        length: 1,
+    }];
+    let resolved = resolve_in_world(
+        REAL_ETCETERIA_CATALOG,
+        &real_etceteria_placements,
+        &world.collision,
+    );
+    assert!(resolved.banks()[0].routable);
+    assert_eq!(
+        resolved.banks()[0].tile,
+        WorldTile {
+            x: 2620,
+            z: 3896,
+            level: 0,
+        },
+        "Adjacent named-bank resolution stays inside the Etceteria lobby and rejects outdoor east-wall diagonals"
+    );
 
     for packed in world.banks() {
         let count = bank_access_tiles(&world.collision, packed).count();

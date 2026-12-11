@@ -458,6 +458,31 @@ impl PrereqCatalog {
         let crossing = step.crossings.get(usize::from(entry))?;
         Some((step, crossing))
     }
+
+    /// Look up a journal entry by its canonical `id`.
+    pub fn journal_by_id(&self, id: &str) -> Option<&PrereqJournal> {
+        self.entries
+            .journals
+            .iter()
+            .find(|journal| journal.id.as_ref() == id)
+    }
+}
+
+/// Canonical authored journal entry id for Legends' Guild main-door stage access.
+pub const LEGENDS_GUILD_ACCESS_JOURNAL_ID: &str = "legends:guild-access";
+
+/// Look up the Quest List display name and stage window of
+/// [`LEGENDS_GUILD_ACCESS_JOURNAL_ID`] from `catalog` and `identity`.
+pub fn legends_guild_access_gate<'a>(
+    catalog: &'a PrereqCatalog,
+    identity: &'a crate::game_data::QuestIdentityFacts,
+) -> Option<(&'a str, &'a StageWindow)> {
+    let journal = catalog.journal_by_id(LEGENDS_GUILD_ACCESS_JOURNAL_ID)?;
+    let row = identity
+        .rows
+        .iter()
+        .find(|row| row.id == journal.establishes.quest.0.as_ref())?;
+    Some((row.display.as_str(), &journal.establishes))
 }
 
 fn valid_range(range: &InclusiveRange) -> bool {

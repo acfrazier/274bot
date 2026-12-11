@@ -239,7 +239,9 @@ impl Select {
         let snapshot = cx.snapshot();
         let stats = snapshot.stats().map_or(&[][..], |rows| rows.value);
         let quests = snapshot.quest_statuses().map_or(&[][..], |rows| rows.value);
-        let selector = BankSelector::new(Arc::clone(&args.facts), args.preferences);
+        let selected = api::game_data::for_revision(cx.revision).ok();
+        let selector = BankSelector::new(Arc::clone(&args.facts), args.preferences)
+            .with_game_data(selected.as_deref());
         let (mut eligible, explicit_bank) = select_candidates(&selector, &args, stats, quests);
         if let Some(avoid) = avoid.filter(|_| explicit_bank.is_none()) {
             without_avoided(&mut eligible, avoid);

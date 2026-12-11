@@ -209,10 +209,10 @@ pub fn planning_rows<'a, M: MissingRequirementsView + ?Sized>(
 /// When an NPC banker has no adjacent in-line stand because a counter encloses
 /// it (`misc_banker.rs2:25-30`, `p_aprange(2)`), fall back to the unobstructed
 /// two-tile in-line counter stands (still at most four per stand).
-pub fn bank_access_tiles<'a>(
-    collision: &'a WorldCollision,
+pub fn bank_access_tiles(
+    collision: &WorldCollision,
     stand: &BankStand,
-) -> impl Iterator<Item = WorldTile> + 'a {
+) -> impl Iterator<Item = WorldTile> {
     let mut slots = [None; 4];
     let mut any_direct = false;
     for (slot, tile) in slots.iter_mut().zip(service_access_tiles(
@@ -227,7 +227,6 @@ pub fn bank_access_tiles<'a>(
     if !any_direct && matches!(stand.access, crate::pack::BankAccess::Npc { .. }) {
         slots = counter_npc_access_tiles(collision, stand.tile);
     }
-    let _ = collision;
     slots.into_iter().flatten()
 }
 

@@ -236,22 +236,38 @@ pub(crate) fn bank_candidates(
 }
 
 /// Whether `state` proves a catalog bank's quest prerequisite: completed row,
-/// or proven stage-50+ Legends' Guild entry (`legends_door.rs2:6`).
+/// or proven stage-50+ Legends' Guild entry from `PrereqCatalog`'s
+/// `legends:guild-access` gate (`legends_door.rs2:6`).
 fn quest_admitted(quest: &str, state: &WorldState) -> bool {
+    let selected = api::game_data::for_revision(api::selected::ClientRevision::R289).ok();
+    let catalog = selected
+        .as_deref()
+        .and_then(api::game_data::SelectedGameData::try_prereq_steps);
+    let identity = selected
+        .as_deref()
+        .and_then(api::game_data::SelectedGameData::quest_identity);
+    quest_admitted_with_catalog(quest, state, catalog.as_deref(), identity)
+}
+
+fn quest_admitted_with_catalog(
+    quest: &str,
+    state: &WorldState,
+    catalog: Option<&api::prereq_steps::PrereqCatalog>,
+    identity: Option<&api::game_data::QuestIdentityFacts>,
+) -> bool {
     if state.quests.contains(quest) {
         return true;
     }
-    if !quest.eq_ignore_ascii_case("Legends Quest") {
+    let Some((display, window)) = catalog
+        .zip(identity)
+        .and_then(|(c, i)| api::prereq_steps::legends_guild_access_gate(c, i))
+    else {
+        return false;
+    };
+    if !quest.eq_ignore_ascii_case(display) {
         return false;
     }
-    let gate = api::selected::QuestGate::Window(api::selected::StageWindow {
-        quest: api::selected::FactKey::new("legends"),
-        signal: api::selected::FactKey::new("legendsquest"),
-        values: api::selected::InclusiveRange {
-            min: Some(50),
-            max: Some(75),
-        },
-    });
+    let gate = api::selected::QuestGate::Window(window.clone());
     state
         .quest_evidence
         .as_ref()

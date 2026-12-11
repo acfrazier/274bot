@@ -887,7 +887,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/host-play/src/script_bank.rs", "crates/script-js/src/shim/execution.js", "crates/script/src/native/seat.rs", "crates/script/src/surface/test_support.rs"]
+globs = ["crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**", "crates/script-js/src/shim/execution.js", "crates/script/src/native/seat.rs", "crates/script/src/surface/test_support.rs"]
 cells = [
   "tui.live-clue-duel-3554|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_clue_duel_3554|--locked -p tui --lib",
 ]
@@ -1241,7 +1241,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/nav-planner/src/bank_fetch.rs", "crates/nav-planner/src/bank_fetch/**", "crates/script/src/native_bank.rs", "crates/script/src/bank/**", "crates/api/src/named_banks.rs", "crates/api/data/game-data/bank-catalog.json", "crates/api/build_support/catalog_codegen.rs"]
+globs = ["crates/nav-planner/src/bank_fetch.rs", "crates/nav-planner/src/bank_fetch/**", "crates/script/src/native_bank.rs", "crates/script/src/native_bank/**", "crates/script/src/bank/**", "crates/api/src/named_banks.rs", "crates/api/data/game-data/bank-catalog.json", "crates/api/build_support/catalog_codegen.rs"]
 cells = [
   "host.bank-fetch-session|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored live_fetch_closed_session_port_sarim_to_karamja --nocapture --test-threads=1",
 ]
@@ -1460,7 +1460,7 @@ cells = [
 # a closed bank, the return and fresh products and XP without a new Start.
 # See README.md "Bank trip relog".
 [[cover]]
-globs = ["crates/script/src/native_bank.rs", "crates/script/src/gatherer/runner.rs"]
+globs = ["crates/script/src/native_bank.rs", "crates/script/src/native_bank/**", "crates/script/src/gatherer/runner.rs"]
 cells = [
   "host.gatherer-bank-relog-access|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} GATHERER_RELOG_STEP=Access GATHERER_RELOG_FAULT=protocol-error BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_bank_trip_relog --nocapture --test-threads=1",
   "host.gatherer-bank-relog-open|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} GATHERER_RELOG_STEP=Open GATHERER_RELOG_FAULT=protocol-error BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_bank_trip_relog --nocapture --test-threads=1",
@@ -1562,7 +1562,7 @@ cells = [
 globs = [
   "crates/scenario/src/scenarios/combat.rs",
   "crates/scenario/src/scenarios/combat/rock_crab.rs",
-  "crates/host-play/src/script_bank.rs",
+  "crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**",
   "crates/host-play/src/script_bank_admission_tests.rs",
 ]
 cells = [
@@ -1796,7 +1796,7 @@ cells = [
 # Ownership consequences are distinct from an explicit native Close:
 # own teller/chest sessions close, while a player-open session remains open.
 [[cover]]
-globs = ["crates/script/src/native_bank.rs", "crates/script/src/quester/provision.rs", "crates/script/src/bank/npc.rs"]
+globs = ["crates/script/src/native_bank.rs", "crates/script/src/native_bank/**", "crates/script/src/quester/provision.rs", "crates/script/src/bank/npc.rs"]
 cells = [
   "host.quester-bank-teller-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44694 WORLD_HTTP_PORT=1180 WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test quester_bank_ownership_live -- --ignored --exact quester_bank_shilo_teller_owns_and_closes --nocapture --test-threads=1",
   "host.quester-bank-player-open-engine-q|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44694 WORLD_HTTP_PORT=1180 WORLD_ENGINE_DIR=${ENGINE_Q_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} env -u QUESTER_TICK_MS -u QUESTER_SPEED_RESTORE nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test quester_bank_ownership_live -- --ignored --exact quester_bank_preserves_player_open_gundai_bank --nocapture --test-threads=1",
@@ -1859,7 +1859,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/script/src/native_bank.rs", "crates/script/src/bank/**", "crates/script/src/bank.rs", "crates/script-js/src/scene/bank_select.rs", "crates/script-js/src/compat/bank_withdraw.rs", "crates/script/src/slot/bank.rs", "crates/script-js/src/shim/*bank*.js", "crates/script-js/src/shim/inventory.js", "crates/script-js/src/shim/periodic_bank.js", "crates/api/data/game-data/bank-catalog.json", "crates/api/build_support/catalog_codegen.rs", "crates/script-js/src/compat/bank_rows.rs", "crates/script/src/hunt/bank.rs", "crates/script/src/hunt/bank/plan.rs", "crates/script-js/src/compat/periodic_bank.rs"]
+globs = ["crates/script/src/native_bank.rs", "crates/script/src/native_bank/**", "crates/script/src/bank/**", "crates/script/src/bank.rs", "crates/script-js/src/scene/bank_select.rs", "crates/script-js/src/compat/bank_withdraw.rs", "crates/script/src/slot/bank.rs", "crates/script-js/src/shim/*bank*.js", "crates/script-js/src/shim/inventory.js", "crates/script-js/src/shim/periodic_bank.js", "crates/api/data/game-data/bank-catalog.json", "crates/api/build_support/catalog_codegen.rs", "crates/script-js/src/compat/bank_rows.rs", "crates/script/src/hunt/bank.rs", "crates/script/src/hunt/bank/plan.rs", "crates/script-js/src/compat/periodic_bank.rs"]
 cells = [
   "compat.bank-core-loop|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact bank_core_live::live_bank_core_compat_gathering_bank_loop_at_draynor --nocapture --test-threads=1",
 ]
@@ -1939,7 +1939,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/host-play/src/script_bank.rs"]
+globs = ["crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**"]
 cells = [
   "host.gatherer-bank-cost-fallback|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --test gatherer_live -- --ignored --exact gatherer_bank_cost_air_fallback --nocapture --test-threads=1",
 ]
@@ -2362,7 +2362,7 @@ cells = [
 
 # Existing real bank-return sessions traverse queue_bank and the replacement walk scope.
 [[cover]]
-globs = ["crates/host-play/src/script_bank.rs"]
+globs = ["crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**"]
 cells = [
   "host.bank-fetch-session|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored live_fetch_closed_session_port_sarim_to_karamja --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored live_fetch_closed_session_port_sarim_to_karamja",
   "compat.bank-core-loop|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip GATHERER_GAME_PORT=44594 GATHERER_HTTP_PORT=1080 GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} GATHERER_ENGINE_DIR=${ENGINE_A_DIR:?} GATHERER_CATALOG_ROOT=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact bank_core_live::live_bank_core_compat_gathering_bank_loop_at_draynor --nocapture --test-threads=1|--locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact bank_core_live::live_bank_core_compat_gathering_bank_loop_at_draynor",
@@ -2499,7 +2499,7 @@ globs = [
   "crates/host-play/Cargo.toml",
   "crates/host-play/src/play_scripts.rs",
   "crates/host-play/src/play_slots.rs",
-  "crates/host-play/src/script_bank.rs",
+  "crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**",
   "crates/host-play/src/script_interact.rs",
   "crates/host-play/src/script_observe.rs",
   "crates/host-play/src/script_nav.rs",
@@ -2639,7 +2639,7 @@ cells = [
 # The native acquisition core binds selected shop facts, routes to an exact
 # keeper, and reconciles each real ShopButton against posted content replies.
 [[cover]]
-globs = ["crates/api/src/service_pick.rs", "crates/api/src/shop_facts.rs", "crates/host-play/src/lib.rs", "crates/host-play/src/play_state.rs", "crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank_tests.rs", "crates/nav-planner/src/collision.rs", "crates/nav-planner/src/service_pick.rs", "crates/nav-planner/src/world.rs", "crates/script-js/compat-js/index.d.ts", "crates/script/src/acquire/buy.rs", "crates/script/src/acquire/mod.rs", "crates/script/src/acquire/plan.rs", "crates/script/src/acquire/run.rs", "crates/script/src/acquire/shop_run.rs", "crates/script/src/source_pick.rs", "crates/script/src/acquire/vendor.rs", "crates/script/src/shop_open.rs"]
+globs = ["crates/api/src/service_pick.rs", "crates/api/src/shop_facts.rs", "crates/host-play/src/lib.rs", "crates/host-play/src/play_state.rs", "crates/host-play/src/script_bank.rs", "crates/host-play/src/script_bank/**", "crates/host-play/src/script_bank_tests.rs", "crates/nav-planner/src/collision.rs", "crates/nav-planner/src/service_pick.rs", "crates/nav-planner/src/world.rs", "crates/script-js/compat-js/index.d.ts", "crates/script/src/acquire/buy.rs", "crates/script/src/acquire/mod.rs", "crates/script/src/acquire/plan.rs", "crates/script/src/acquire/run.rs", "crates/script/src/acquire/shop_run.rs", "crates/script/src/source_pick.rs", "crates/script/src/acquire/vendor.rs", "crates/script/src/shop_open.rs"]
 cells = [
   "host.acquire-shop-explicit|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 GATHERER_ENGINE_DIR=${ENGINE_L_DIR:?} BOT_ENGINE_DIR=${ENGINE_L_DIR:?} GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact acquire_shop_live::acquire_shop_explicit_live --nocapture --test-threads=1",
   "host.acquire-shop-nearest|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 GATHERER_ENGINE_DIR=${ENGINE_L_DIR:?} BOT_ENGINE_DIR=${ENGINE_L_DIR:?} GATHERER_NAV_PACK=${NAV_PACK_289:?} GATHERER_NAV_FLAGS=${NAV_FLAGS_289:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact acquire_shop_live::acquire_shop_nearest_live --nocapture --test-threads=1",
