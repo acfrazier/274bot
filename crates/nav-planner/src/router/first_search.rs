@@ -42,8 +42,8 @@ struct PartitionMerge {
 
 /// One zone-exemption grant level of a completion partition pass.
 struct FirstExemptionPass {
-    /// `None` is the shared safe pass; `Some` the caller's own exemptions.
-    exemptions: Option<ZoneExempt>,
+    exemptions: ZoneExempt,
+    is_initial: bool,
 }
 
 /// One goal of a first search with its role, feeding the partition map.
@@ -181,7 +181,7 @@ impl<'a> FirstPartitionRun<'a> {
         granted: &FirstExemptionPass,
         merge: &mut FirstPartitionMerge,
     ) {
-        if key.is_empty() && granted.exemptions.is_none() {
+        if key.is_empty() && granted.is_initial {
             return;
         }
         let endpoint = partition
@@ -189,12 +189,11 @@ impl<'a> FirstPartitionRun<'a> {
             .first()
             .or_else(|| partition.fallbacks.first())
             .expect("a completion partition is nonempty");
-        let exemptions = granted.exemptions.unwrap_or(ZoneExempt::NONE);
         let completion = zone_filter(
             self.env.graph,
             self.env.state,
             &[self.from, *endpoint],
-            &exemptions,
+            &granted.exemptions,
         );
         let result = self.run_partition(partition, completion.as_ref());
         self.merge_pass(merge, result, self.opts.prefer_target_order);
@@ -218,7 +217,8 @@ pub(crate) fn first_search(
     if targets.is_empty() && !fallback.is_empty() {
         return fallback_only_first_search(env, query, opts, relax, budget, reachable_budget);
     }
-    let Some(filter) = zone_filter(graph, state, &[from], &ZoneExempt::NONE) else {
+    let base_exempt = relax.initial_zone_exemptions(opts.zones);
+    let Some(filter) = zone_filter(graph, state, &[from], &base_exempt) else {
         return first_search_core(FirstSearchCore {
             env,
             query,
@@ -244,7 +244,7 @@ pub(crate) fn first_search(
         std::collections::BTreeMap::<Vec<u16>, (Vec<WorldTile>, Vec<WorldTile>)>::new();
     for partition in partition_goals(targets, fallback) {
         let key = goal_zone_key(&filter, &graph.wilderness, partition.goal);
-        if !key.is_empty() || opts.zones != ZoneExempt::NONE {
+        if !key.is_empty() || opts.zones != base_exempt {
             let slot = partitions.entry(key).or_default();
             if partition.preferred {
                 slot.0.push(partition.goal);
@@ -337,7 +337,8 @@ fn run_first_partitions(run: FirstPartitionRun<'_>) -> FirstRouteSearch {
     if !run.opts.prefer_target_order && FirstPartitionRun::settled_enough(&merge.merged) {
         return merge_into_search(merge);
     }
-    for granted in exemption_passes(run.opts.zones) {
+    let base_exempt = run.relax.initial_zone_exemptions(run.opts.zones);
+    for granted in exemption_passes(base_exempt, run.opts.zones) {
         for (key, (preferred, fallbacks)) in run.partitions {
             run.run_and_merge_partition(
                 key,
@@ -363,15 +364,21 @@ fn run_first_partitions(run: FirstPartitionRun<'_>) -> FirstRouteSearch {
     merge_into_search(merge)
 }
 
-/// The exemption grant levels a completion pass tries: the shared safe pass
+/// The exemption grant levels a completion pass tries: the initial pass
 /// first, then the caller's own exemptions when they differ.
-fn exemption_passes(zones: ZoneExempt) -> impl Iterator<Item = FirstExemptionPass> {
-    let grants = [ZoneExempt::NONE, zones]
+fn exemption_passes(
+    base: ZoneExempt,
+    zones: ZoneExempt,
+) -> impl Iterator<Item = FirstExemptionPass> {
+    let grants = [base, zones]
         .into_iter()
-        .take(1 + usize::from(zones != ZoneExempt::NONE));
-    grants.map(|exemptions| FirstExemptionPass {
-        exemptions: (exemptions != ZoneExempt::NONE).then_some(exemptions),
-    })
+        .take(1 + usize::from(zones != base));
+    grants
+        .enumerate()
+        .map(|(index, exemptions)| FirstExemptionPass {
+            exemptions,
+            is_initial: index == 0,
+        })
 }
 
 /// Shape the finished partition merge into the public search result.

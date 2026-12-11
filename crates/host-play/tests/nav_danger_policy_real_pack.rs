@@ -242,3 +242,44 @@ fn unpaid_boat_fare_still_reports_insufficient_items() {
         other => panic!("a fare-blocked crossing reports its items, not {other:?}"),
     }
 }
+
+#[test]
+#[ignore = "requires the real 289 navpack: NAV_BOTTEST_PACK or target/local-data/nav/289/274bot.navpack"]
+fn always_brimhaven_cart_to_port_sarim_reports_only_boat_fare() {
+    let world = world();
+    let state = soak_state();
+    let opts = nav_planner::router::FindOptions {
+        allow_wilderness: true,
+        zones: nav_planner::zones::ZoneExempt::all(),
+        ..nav_planner::router::FindOptions::default()
+    };
+    let port_sarim = world_tile(tile(3029, 3217));
+    for start in [tile(2776, 3214), tile(2779, 3211)] {
+        assert_eq!(
+            nav_planner::router::find_missing_item_reqs(
+                &world.collision,
+                &world.graph,
+                world_tile(start),
+                port_sarim,
+                opts,
+                &state,
+            ),
+            Some(vec![MissingReq::Carry { id: 995, count: 30 }]),
+            "Brimhaven cart origin {start:?} under Always must report only the 30-coin boat fare"
+        );
+    }
+    let luthas = world_tile(tile(2939, 3154));
+    let route_to_luthas = nav_planner::router::find_with(
+        &world.collision,
+        &world.graph,
+        world_tile(tile(2776, 3214)),
+        luthas,
+        opts,
+        &state,
+    )
+    .expect("Brimhaven cart walks strictly on foot to Luthas with 0 coins");
+    assert!(
+        nav_planner::router::missing_item_reqs(&route_to_luthas, &state).is_empty(),
+        "the foot route from Brimhaven cart to Luthas needs no items"
+    );
+}

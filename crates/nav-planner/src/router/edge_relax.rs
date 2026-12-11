@@ -35,6 +35,25 @@ pub(crate) enum Relax {
     /// requirement, including `worn_all_req`, stays strict.
     CarryWornUnknownQuest,
 }
+
+impl Relax {
+    /// Initial zone exemptions for the shared first pass.
+    ///
+    /// Strict and strict-item passes try `ZoneExempt::NONE` first so danger
+    /// grants stay fallback permissions. Missing-item diagnoses (`CarryWorn`,
+    /// `CarryWornUnknownQuest`) run after strict routing under `granted` failed,
+    /// so they evaluate under `granted` rather than taking unheld-item detours
+    /// around already-permitted danger zones.
+    pub(crate) const fn initial_zone_exemptions(self, granted: ZoneExempt) -> ZoneExempt {
+        match self {
+            Self::CarryWorn | Self::CarryWornUnknownQuest => granted,
+            Self::Strict
+            | Self::UnknownQuest
+            | Self::ActionableQuest(_)
+            | Self::EntranceExclusions => ZoneExempt::NONE,
+        }
+    }
+}
 /// Whether an enabled edge can return inventory under these gates.
 pub(crate) fn inventory_can_grow(
     graph: &TransportGraph,

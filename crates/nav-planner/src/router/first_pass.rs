@@ -594,10 +594,15 @@ pub(crate) async fn first_cursor_search_with_output(
         (targets, fallback)
     };
 
-    let mut safe_owned = new_owned_zone_filter(graph, state, &[from], ZoneExempt::NONE).await?;
+    let mut safe_owned = new_owned_zone_filter(
+        graph,
+        state,
+        &[from],
+        relax.initial_zone_exemptions(options.zones),
+    )
+    .await?;
     complete_safe_filter(graph, safe_owned.as_mut()).await?;
     let safe_view = owned_zone_filter_view(graph, safe_owned.as_ref())?;
-    let core_origin = first_target_is_origin(targets, from).await;
     let core = CorePolicy {
         options,
         relax,
@@ -606,7 +611,7 @@ pub(crate) async fn first_cursor_search_with_output(
     let Some(filter) = safe_view.as_ref() else {
         return core_first_pass(env, query, core, None, materialization, fallback_only).await;
     };
-    if targets.is_empty() || core_origin {
+    if targets.is_empty() || first_target_is_origin(targets, from).await {
         return core_first_pass(
             env,
             query,
@@ -618,8 +623,17 @@ pub(crate) async fn first_cursor_search_with_output(
         .await;
     }
 
-    let (partitions, zone_keys) =
-        partitions::first_zone_table(graph, filter, targets, fallback, core.options.zones).await?;
+    let (partitions, zone_keys) = partitions::first_zone_table(
+        graph,
+        filter,
+        targets,
+        fallback,
+        (
+            core.relax.initial_zone_exemptions(core.options.zones),
+            core.options.zones,
+        ),
+    )
+    .await?;
     if partitions.is_empty() {
         return core_first_pass(
             env,
@@ -646,31 +660,20 @@ pub(crate) async fn first_cursor_search_with_output(
         return Ok(merged);
     }
 
-    for granted in [ZoneExempt::NONE, core.options.zones]
-        .into_iter()
-        .take(1 + usize::from(core.options.zones != ZoneExempt::NONE))
-    {
-        if !partitions::granted_sweep(
-            partitions::SweepInputs {
-                merged: &mut merged,
-                env,
-                core,
-                materialization,
-                graph,
-                state,
-                from,
-                filter,
-                targets,
-                fallback,
-                partitions: &partitions,
-                zone_keys: &zone_keys,
-            },
-            granted,
-        )
-        .await?
-        {
-            break;
-        }
-    }
+    partitions::run_granted_sweeps(partitions::SweepInputs {
+        merged: &mut merged,
+        env,
+        core,
+        materialization,
+        graph,
+        state,
+        from,
+        filter,
+        targets,
+        fallback,
+        partitions: &partitions,
+        zone_keys: &zone_keys,
+    })
+    .await?;
     Ok(into_first_pass(merged, fallback_only))
 }
