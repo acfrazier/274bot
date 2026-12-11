@@ -465,36 +465,16 @@
             "radius": 3,
             "settle_ms": 10000
           },
-          "comment": "Cross-stage override: Harold's bedroom door is a scripted knock door without door categories, so the nav cannot route out of the room. Leaves whenever the current stage has no business inside (stages 20, 40 and 50 talk to Harold).",
-          "skip_if": {
-            "Any": [
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "in_area",
-                    "version": 1,
-                    "args": {
-                      "area": "harold_room"
-                    }
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "stage_in",
-                  "version": 1,
-                  "args": {
-                    "quest": "death",
-                    "any": [
-                      "death:20",
-                      "death:40",
-                      "death:50"
-                    ]
-                  }
-                }
-              }
-            ]
-          },
+          "comment": "Cross-stage override: Harold's bedroom door is a scripted knock door without door categories, so the nav cannot route out of the room. Leaves whenever the current stage has no business inside (stages 20, 40 and 50 talk to Harold; stage 55 talks to him only to reclaim a lost IOU).",
+          "skip_if": { "Any": [
+            { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "harold_room" } } } },
+            { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "death", "any": ["death:20", "death:40", "death:50"] } } },
+            { "All": [
+              { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "death", "any": ["death:55"] } } },
+              { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_iou" } } } },
+              { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_combination" } } } }
+            ] }
+          ] },
           "settle": {
             "Not": {
               "Fact": {
@@ -2609,16 +2589,12 @@
                 "radius": 3,
                 "settle_ms": 15000
               },
-              "comment": "Knock from the corridor: 'You knock on the door.' then Harold's 'Come in!' and the door script teleports the player to 2906,3542 inside (quest_death.rs2:9-25). Refused with 'I'd better not go into someone's bedroom' below stage 20. The Toad and Chicken stairs at 2914,3539 are generic nav stairs.",
-              "skip_if": {
-                "Fact": {
-                  "kind": "in_area",
-                  "version": 1,
-                  "args": {
-                    "area": "harold_room"
-                  }
-                }
-              },
+              "comment": "Knock from the corridor: 'You knock on the door.' then Harold's 'Come in!' and the door script teleports the player to 2906,3542 inside (quest_death.rs2:9-25). Refused with 'I'd better not go into someone's bedroom' below stage 20. The Toad and Chicken stairs at 2914,3539 are generic nav stairs. Only a missing IOU needs Harold; the IOU is read anywhere (quest_death.rs2:27-35).",
+              "skip_if": { "Any": [
+                { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "harold_room" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_iou" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_combination" } } }
+              ] },
               "settle": {
                 "Fact": {
                   "kind": "in_area",

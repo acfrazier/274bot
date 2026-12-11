@@ -1754,9 +1754,13 @@
               "args": {"recipe": "acquire:jail-approach"},
               "skip_if": {"All": [
                 {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
-                {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+                {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
               ]},
-              "settle": {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+              "settle": {"All": [
+                {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
+                {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
+              ]},
+              "comment": "Four jailguards spawn around the jail (maps/m48_50.jm2:6688,6690,6691,6694) with huntrange=5 and respawnrate=60 (area_draynor/configs/draynor.npc:180-181), so a scene-wide npc_absent never holds; only guards inside huntrange 5 matter."
             },
             {
               "id": "30-joe-beer",
@@ -1848,9 +1852,12 @@
               "args": {"recipe": "acquire:jail-approach"},
               "skip_if": {"All": [
                 {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
-                {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+                {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
               ]},
-              "settle": {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+              "settle": {"All": [
+                {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
+                {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
+              ]}
             },
             {
               "id": "40-tie-keli",
@@ -1954,10 +1961,16 @@
                 {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "cell"}}},
                 {"All": [
                   {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
-                  {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+                  {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
                 ]}
               ]},
-              "settle": {"Fact": {"kind": "npc_absent", "version": 1, "args": {"npc": "jailguard"}}}
+              "settle": {"Any": [
+                {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "cell"}}},
+                {"All": [
+                  {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3123, 3245, 0], "radius": 6}}},
+                  {"Not": {"Fact": {"kind": "npc_near", "version": 1, "args": {"npc": "jailguard", "radius": 5}}}}
+                ]}
+              ]}
             },
             {
               "id": "50-retie-keli",

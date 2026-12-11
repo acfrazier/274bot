@@ -1023,8 +1023,11 @@
                   }
                 }
               },
-              "comment": "C:maps/m38_49.jm2:4387; C:scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:152-160; telescope action omitted because the queued choice overlaps an unsupported main interface."
-            }
+              "comment": "C:maps/m38_49.jm2:4387; C:scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:152-160."
+            },
+            {"id":"use-telescope","kind":"interact","version":1,"advances":false,"args":{"target":{"loc":"telescope","tile":[2440,3157,0],"source":"C:maps/m38_49.jm2:4387 (telescope 2210, length 3, rotation 2)"},"op":"Use","anchor":{"tile":[2440,3157,0],"source":"C:maps/m38_49.jm2:4387"},"radius":1,"dialogue":"continue"},"comment":"C:scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:152-160,187-199: at stage 6 with observatory_professor2 within 7 (C:maps/m38_49.jm2:6470, 2439,3160) he says one chatnpc page, then the telescope main interface opens and constellation_dialogue is queued (normal queue).","skip_if":{"Any":[]},"settle":{"Fact":{"kind":"modal_open","version":1,"args":{}}}},
+            {"id":"close-telescope","kind":"walk","version":1,"advances":false,"args":{"tile":[2442,3161,0],"source":"C:maps/m38_49.jm2:4099-6467 (local 10,25 has no loc; dome interior)","radius":0},"comment":"A normal queue runs only while no main or chat modal is open (engine Player.ts:816-831,891-908). A move click closes the modal (MoveClickHandler.ts:27-30 clearPendingAction, Player.ts:970-973), so the queued constellation_dialogue opens its p_choice2. The tile stays within 7 of the professor (quest_itgronigen.rs2:206).","skip_if":{"Not":{"Fact":{"kind":"modal_open","version":1,"args":{}}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2442,3161,0],"radius":0}}}},
+            {"id":"answer-constellation","kind":"talk","version":1,"advances":true,"args":{"continue_only":true,"prefer":["I can see a constellation."],"strict":true},"comment":"C:scripts/quests/quest_itgronigen/scripts/quest_itgronigen.rs2:205-266: the queued p_choice2 leads to constellation_reward, which sets %itgronigen complete and queues the quest-complete scroll.","skip_if":{"Any":[]},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"itgronigen","is":"complete"}}}}
           ]
         },
         {
