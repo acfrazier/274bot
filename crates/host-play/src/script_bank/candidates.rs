@@ -166,6 +166,7 @@ pub(crate) struct BankSearch<'a> {
     pub(crate) facts: &'a NamedBankFacts,
     pub(crate) state: &'a WorldState,
     pub(crate) preferences: api::named_banks::BankPreferences,
+    pub(crate) selected: Option<&'a api::game_data::SelectedGameData>,
 }
 
 /// The bank candidates for one pick: the search, the origin tile, the fishing
@@ -181,6 +182,7 @@ pub(crate) fn bank_candidates(
         facts,
         state,
         preferences,
+        selected,
     } = search;
     let mut target_count = 0usize;
     let mut order = Vec::new();
@@ -210,7 +212,7 @@ pub(crate) fn bank_candidates(
         for index in 0..facts.banks().len() {
             if !facts.banks()[index].eligible(
                 |id| if id == 10 { fishing_base } else { None },
-                |quest| quest_admitted(quest, state),
+                |quest| quest_admitted(quest, state, selected),
                 preferences,
             ) {
                 continue;
@@ -238,14 +240,13 @@ pub(crate) fn bank_candidates(
 /// Whether `state` proves a catalog bank's quest prerequisite: completed row,
 /// or proven stage-50+ Legends' Guild entry from `PrereqCatalog`'s
 /// `legends:guild-access` gate (`legends_door.rs2:6`).
-fn quest_admitted(quest: &str, state: &WorldState) -> bool {
-    let selected = api::game_data::for_revision(api::selected::ClientRevision::R289).ok();
-    let catalog = selected
-        .as_deref()
-        .and_then(api::game_data::SelectedGameData::try_prereq_steps);
-    let identity = selected
-        .as_deref()
-        .and_then(api::game_data::SelectedGameData::quest_identity);
+fn quest_admitted(
+    quest: &str,
+    state: &WorldState,
+    selected: Option<&api::game_data::SelectedGameData>,
+) -> bool {
+    let catalog = selected.and_then(api::game_data::SelectedGameData::try_prereq_steps);
+    let identity = selected.and_then(api::game_data::SelectedGameData::quest_identity);
     quest_admitted_with_catalog(quest, state, catalog.as_deref(), identity)
 }
 

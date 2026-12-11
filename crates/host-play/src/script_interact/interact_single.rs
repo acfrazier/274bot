@@ -123,7 +123,7 @@ pub(super) fn dispatch_single_interact_req(
             );
             false
         }
-        InteractReq::WalkNearestBank => dispatch_walk_nearest_bank(context),
+        InteractReq::WalkNearestBank => dispatch_walk_nearest_bank(context, revision),
         InteractReq::WalkTo { x, z, level } => {
             dispatch_walk_to(ix, context, WorldTile { x, z, level })
         }

@@ -120,12 +120,10 @@ fn roster_index(index: usize) -> Option<u16> {
 
 impl BankSelector {
     pub fn new(facts: Arc<NamedBankFacts>, preferences: BankPreferences) -> Self {
-        let default_selected =
-            api::game_data::for_revision(api::selected::ClientRevision::R289).ok();
         Self {
             facts,
             preferences,
-            in_progress_quest: legends_in_progress_quest(default_selected.as_deref()),
+            in_progress_quest: None,
         }
     }
 

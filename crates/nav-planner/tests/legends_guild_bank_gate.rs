@@ -44,7 +44,7 @@ const INSIDE_HALL: WorldTile = WorldTile {
     level: 0,
 };
 const GUILD_BANK: WorldTile = WorldTile {
-    x: 2734,
+    x: 2732,
     z: 3378,
     level: 2,
 };
@@ -214,7 +214,7 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
     add_north_wall(&mut flags, origin, width, 3349);
     add_north_wall(&mut flags, origin, width, 3373);
     let booth_idx =
-        2 * plane_len + ((3379 - origin.z) as usize) * width + (2734 - origin.x) as usize;
+        2 * plane_len + ((3379 - origin.z) as usize) * width + (2732 - origin.x) as usize;
     flags[booth_idx] = SQ_BLOCKED;
     let (walk, blocked) = pack_walk(&flags);
     let collision = WorldCollision {
@@ -271,12 +271,12 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
         .edges
         .push(door_edge(2897, door_at, door_at, DoorDir::S, None));
     let hall_stair = WorldTile {
-        x: 2734,
+        x: 2732,
         z: 3376,
         level: 0,
     };
     let bank_stair = WorldTile {
-        x: 2734,
+        x: 2732,
         z: 3376,
         level: 2,
     };
@@ -286,7 +286,7 @@ fn synthetic_legends_world() -> (WorldCollision, TransportGraph, Vec<BankStand>)
     let stands = vec![BankStand {
         name: "Bank booth".into(),
         tile: WorldTile {
-            x: 2734,
+            x: 2732,
             z: 3379,
             level: 2,
         },

@@ -507,6 +507,7 @@ fn dispatch_native_bank_pick(
             snapshot: snapshot
                 .read()
                 .expect("snapshot access requires a published snapshot"),
+            selected: None,
         },
         super::super::bank::NativeBankPickInput {
             request,
@@ -553,6 +554,7 @@ fn dispatch_native_service_pick(
             snapshot: snapshot
                 .read()
                 .expect("snapshot access requires a published snapshot"),
+            selected: None,
         },
         super::super::bank::NativeServicePickInput {
             request,

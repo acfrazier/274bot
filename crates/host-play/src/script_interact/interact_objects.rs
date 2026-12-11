@@ -73,10 +73,14 @@ pub(super) fn dispatch_open_booth(
     accepted
 }
 
-pub(super) fn dispatch_walk_nearest_bank(context: &InteractContext<'_>) -> bool {
+pub(super) fn dispatch_walk_nearest_bank(
+    context: &InteractContext<'_>,
+    revision: api::selected::ClientRevision,
+) -> bool {
     let (Some((x, z, level)), Some(scope)) = (context.here, context.compatibility_scope) else {
         return false;
     };
+    let selected = api::game_data::for_revision(revision).ok();
     super::super::bank::queue_bank_walk_scoped(
         super::super::bank::BankSlot {
             navs: context.navs,
@@ -85,6 +89,7 @@ pub(super) fn dispatch_walk_nearest_bank(context: &InteractContext<'_>) -> bool 
             world: context.world,
             state: context.state,
             snapshot: context.snapshot,
+            selected: selected.as_deref(),
         },
         WorldTile { x, z, level },
         context

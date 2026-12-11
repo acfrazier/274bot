@@ -224,6 +224,7 @@ struct Admitted<'a> {
     from: WorldTile,
     preferences: BankPreferences,
     fishing_base: Option<i32>,
+    selected: Option<&'a api::game_data::SelectedGameData>,
 }
 
 /// Where a built request points: its generation, first candidate, candidate
@@ -351,6 +352,7 @@ fn admit_pick<'a>(bot: &mut crate::NavBot, call: &mut PickCall<'a>) -> Result<Ad
         from: request_from(call.service.as_ref(), call.native.as_ref(), call.queue.from),
         preferences,
         fishing_base: call.queue.fishing_base,
+        selected: call.slot.selected,
     })
 }
 
@@ -407,6 +409,7 @@ fn candidates_for(
                 facts,
                 state: &ready.state,
                 preferences: ready.preferences,
+                selected: ready.selected,
             },
             ready.from,
             ready.fishing_base,
