@@ -95,7 +95,7 @@
     "bank":"nearest",
     "coin_float":0,
     "loadouts":{
-      "melee":{"worn":{"hat":"rune_full_helm","torso":"rune_chainbody","legs":"rune_platelegs","lefthand":"rune_kiteshield","righthand":"rune_scimitar"},"carry":[{"item":"lobster","qty":6}]}
+      "melee":{"worn":{"hat":"rune_full_helm","torso":"rune_chainbody","legs":"rune_platelegs","lefthand":"rune_kiteshield","righthand":"rune_scimitar"},"carry":[{"item":"lobster","qty":4}]}
     },
     "areas":{
       "bridge_west":{"boxes":[[2630,9810,2647,9840,0]],"source":"scripts/quests/quest_ikov/configs/quest_ikov.constant:13-14; maps/m41_153.jm2:8472"},
@@ -131,7 +131,7 @@
        "steps":[
          {"id":"deposit-before-boots","kind":"bank","version":1,
           "comment":"Free pack space after hobgoblin root farming before collecting the candle and Boots of Lightness.",
-          "args":{"op":"deposit_all","at":"nearest","keep":["limpwurt_root","ikov_pendantoflucien","lit_candle","yew_shortbow","ikov_bootsoflightness","ikov_lever"]},
+          "args":{"op":"deposit_all","at":"nearest","keep":["ikov_pendantoflucien","lit_candle","yew_shortbow","ikov_bootsoflightness","ikov_lever"]},
           "skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"lit_candle"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ikov_bootsoflightness"}}},{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"dark_stairs_lit_room"}}}]},"settle":{"All":[]}},
          {"id":"withdraw-candle-and-bow","kind":"bank","version":1,
           "comment":"scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:3-11; scripts/quests/quest_ikov/configs/quest_ikov.obj:1-35. The yew shortbow is withdrawn after the strip (withdraw-yew-shortbow); carrying it through the web room filled all 28 slots (20 roots, 5 lobsters, pendant, candle, bow) and the Boots of Lightness had no slot (Wave 7 R2: inventory capacity needs 1 additional safe slots).",
@@ -162,7 +162,7 @@
           "args":{"target":{"loc":"ikov_darkstairs","tile":[2638,9763,0],"source":"maps/m41_152.jm2:4556"},"op":"Climb-up","anchor":{"tile":[2639,9763,0],"source":"maps/m41_152.jm2:4556"}},
           "skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"dark_stairs_lit_room"}}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2654,9809,0],"radius":2}}}},
          {"id":"bank-bridge-roots","kind":"bank","version":1,
-          "comment":"Frees the pack before the rune set comes off: 20 limpwurt roots, five lobsters, the pendant, boots and candle fill 28 slots and five unequips need five. deposit_all always keeps the protected set (lobsters, candle, bow, rune gear) and moves the roots, which withdraw-bridge-kit takes back. scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:52-78",
+          "comment":"Frees the pack before the rune set comes off: the pendant, lobsters, boots and candle leave plenty of slots for five unequips; the 20 roots were banked by deposit-before-boots. deposit_all always keeps the protected set (lobsters, candle, bow, rune gear) and moves the roots, which withdraw-bridge-kit takes back. scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:52-78",
           "args":{"op":"deposit_all","at":"nearest","keep":["ikov_pendantoflucien","ikov_bootsoflightness"]},
           "skip_if":{"Any":[{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ikov_lever"}}},{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"ikov_mendedlever"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"bridge_west"}}}]},{"All":[{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_full_helm"}}}},{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_chainbody"}}}},{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_platelegs"}}}},{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_kiteshield"}}}},{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_scimitar"}}}}]}]},"settle":{"All":[]}},
          {"id":"unequip-rune_full_helm-for-bridge","kind":"unequip","version":1,
@@ -193,14 +193,14 @@
           "comment":"Explicit deposits ignore the protected keep list, so the unequipped rune set leaves the pack before the weight check at the bridge. equip-lucien-kit withdraws the melee loadout again at stage 70.",
           "args":{"op":"deposit","at":"nearest","items":[{"obj":"rune_full_helm","qty":1},{"obj":"rune_chainbody","qty":1},{"obj":"rune_platelegs","qty":1},{"obj":"rune_kiteshield","qty":1},{"obj":"rune_scimitar","qty":1}]},
           "skip_if":{"Any":[{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ikov_lever"}}},{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"ikov_mendedlever"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"bridge_west"}}}]},{"All":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_full_helm"}}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_chainbody"}}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_platelegs"}}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_kiteshield"}}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_scimitar"}}}}]}]},"settle":{"All":[]}},
-         {"id":"withdraw-bridge-kit","kind":"bank","version":1,
-          "comment":"Roots for Winelda (winelda.rs2:4-9 takes 20) and the bow for the fire warrior cross the bridge in the pack; the weight stays negative: boots -4536 g, roots 140 g, five lobsters 1750 g, bow 1361 g, pendant and lever 67 g.",
-          "args":{"op":"withdraw","at":"nearest","items":[{"obj":"limpwurt_root","qty":20},{"obj":"yew_shortbow","qty":1}]},
-          "skip_if":{"Any":[{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ikov_lever"}}},{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"ikov_mendedlever"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"bridge_west"}}}]},{"All":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"limpwurt_root","qty":20}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"yew_shortbow"}}}]}]},"settle":{"All":[]}},
          {"id":"wear-light-boots","kind":"interact","version":1,"advances":false,
           "comment":"scripts/player/scripts/equip.rs2:452-458; scripts/quests/quest_ikov/configs/quest_ikov.obj:200-240",
           "args":{"target":{"held":"ikov_bootsoflightness"},"op":"Wear"},
           "skip_if":{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}},"settle":{"Fact":{"kind":"worn","version":1,"args":{"obj":"ikov_bootsoflightnessworn"}}}},
+         {"id":"withdraw-bridge-kit","kind":"bank","version":1,
+          "comment":"Roots for Winelda (winelda.rs2:4-9 takes 20) and the bow for the fire warrior cross the bridge in the pack; the weight stays negative: boots -4536 g, roots 140 g, four lobsters 1400 g, bow 1361 g, pendant and lever 67 g.",
+          "args":{"op":"withdraw","at":"nearest","items":[{"obj":"limpwurt_root","qty":20},{"obj":"yew_shortbow","qty":1}]},
+          "skip_if":{"Any":[{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"ikov_lever"}}},{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"ikov_mendedlever"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"bridge_west"}}}]},{"All":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"limpwurt_root","qty":20}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"yew_shortbow"}}}]}]},"settle":{"All":[]}},
          {"id":"bridge-west","kind":"walk","version":1,
           "comment":"scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:52-78",
           "args":{"tile":[2647,9828,0],"radius":0,"source":"scripts/quests/quest_ikov/configs/quest_ikov.constant:13-14; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:52-69"},
