@@ -133,11 +133,12 @@ pub fn walkable(view: &ReachViewInput<'_>, tile: TileInput) -> bool {
     if !view.available || view.width <= 0 || view.height <= 0 || tile.level != view.level {
         return false;
     }
-    let (x, z) = (tile.x - view.base_x, tile.z - view.base_z);
-    if x < 0 || z < 0 || x >= view.width || z >= view.height {
+    let dx = i64::from(tile.x) - i64::from(view.base_x);
+    let dz = i64::from(tile.z) - i64::from(view.base_z);
+    if dx < 0 || dz < 0 || dx >= i64::from(view.width) || dz >= i64::from(view.height) {
         return false;
     }
-    let Ok(index) = usize::try_from(i64::from(x) * i64::from(view.height) + i64::from(z)) else {
+    let Ok(index) = usize::try_from(dx * i64::from(view.height) + dz) else {
         return false;
     };
     view.walkable

@@ -9,13 +9,13 @@ use api::hostlog::{Category, Level};
 use script::interact::{InteractReq, QueuedInteract};
 #[cfg(any(test, feature = "js", feature = "luau"))]
 use script::team::TeamSnapshot;
-use script::team::{MemberState, TeamHub, TeamOp};
+use script::team::{canonical_account_name, MemberState, TeamHub, TeamOp};
 use script::RunState;
 use std::sync::atomic::Ordering;
 
-/// The hub's key for a slot: the lowercase account name.
+/// The hub's key for a slot: the canonical account name.
 fn account(name: &str) -> String {
-    name.trim().to_lowercase()
+    canonical_account_name(name)
 }
 
 /// What a slot's run means to its team. Waiting inside a native `walk`,

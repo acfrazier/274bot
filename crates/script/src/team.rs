@@ -126,7 +126,7 @@ impl TeamOp {
     /// A known `account` must be in the roster.
     pub fn join(raw: &[String], account: Option<&str>) -> Result<JoinPlan, TeamError> {
         let roster = normalize_roster(raw)?;
-        let role = match account.map(|name| name.trim().to_lowercase()) {
+        let role = match account.map(canonical_account_name) {
             Some(account) => {
                 let index = roster
                     .iter()
@@ -232,11 +232,20 @@ pub struct TeamHub {
     state: Mutex<HubState>,
 }
 
-/// Trim, lowercase, drop blanks and duplicates, and sort: the canonical key.
+/// The one spelling of an account name the hub and its callers agree on.
+/// Lowercases, and folds `_` into a space because RS2 base-37 names do not tell
+/// them apart (`kq_1` is displayed as `Kq 1`); runs of separators collapse and
+/// the ends are trimmed.
+pub fn canonical_account_name(raw: &str) -> String {
+    let spaced = raw.to_lowercase().replace('_', " ");
+    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Canonicalize each name, drop blanks and duplicates, and sort: the roster key.
 pub fn normalize_roster(raw: &[String]) -> Result<Vec<String>, TeamError> {
     let mut names: Vec<String> = raw
         .iter()
-        .map(|name| name.trim().to_lowercase())
+        .map(|name| canonical_account_name(name))
         .filter(|name| !name.is_empty())
         .collect();
     names.sort_unstable();

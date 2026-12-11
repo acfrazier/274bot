@@ -58,6 +58,38 @@ fn roster_is_trimmed_lowercased_deduplicated_and_sorted_into_one_key() {
 }
 
 #[test]
+fn underscore_and_space_spellings_are_one_account() {
+    assert_eq!(canonical_account_name("  Kq_1 "), "kq 1");
+    assert_eq!(canonical_account_name("kq__1"), "kq 1");
+    assert_eq!(
+        canonical_account_name("KQ 1"),
+        canonical_account_name("kq_1")
+    );
+    let plan = TeamOp::join(&names(&["kq_1", "Bob"]), Some("Kq 1")).expect("joins");
+    assert_eq!((plan.role, plan.size), (Some(2), 2));
+    assert_eq!(
+        plan.op,
+        TeamOp::Join {
+            roster: names(&["bob", "kq 1"])
+        }
+    );
+    let hub = TeamHub::default();
+    let me = canonical_account_name("Kq 1");
+    let other = canonical_account_name("kq_1");
+    join(&hub, &me, &["kq_1", "bob"], MemberState::Active);
+    join(&hub, "bob", &["Kq 1", "bob"], MemberState::Active);
+    let view = hub
+        .snapshot(&other)
+        .expect("same member under either spelling");
+    assert_eq!((view.role, view.members.len()), (2, 2));
+    assert_eq!(
+        normalize_roster(&["x_".repeat(16)]),
+        Ok(vec![["x"; 16].join(" ")]),
+        "the length cap counts canonical characters"
+    );
+}
+
+#[test]
 fn roster_refuses_empty_oversized_long_named_and_outsider_joins() {
     assert_eq!(
         normalize_roster(&names(&["  ", ""])),

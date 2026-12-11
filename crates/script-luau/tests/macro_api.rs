@@ -225,7 +225,7 @@ fn entity_reads_rank_nearest_first_bound_at_64_and_use_the_server_tile() {
             local queen = api.npcs({ name = "kalphite queen" })
             api.log("queen", #queen, queen[1].index, queen[1].id, queen[1].tile.x, queen[1].tile.z,
                 queen[1].tile.level, queen[1].hp, queen[1].maxHp, tostring(queen[1].inCombat))
-            local near = api.npcs({ id = 81, radius = 5 })
+            local near = api.npcs({ name = "Cow", id = 81, radius = 5 })
             api.log("near", #near, near[1].tile.x, near[2].tile.x, near[3].tile.x)
             api.log("none", #api.npcs({ radius = 0 }), #api.npcs({ name = "Dragon" }))
             api.log("locs", names(api.locs()), names(api.locs({ id = 3827 })), #api.locs({ radius = 1 }))
@@ -289,7 +289,8 @@ fn walkable_reads_the_posted_scene_and_defaults_to_the_players_level() {
         return { tick = function(api)
             api.log(tostring(api.walkable(3201, 3202)), tostring(api.walkable(3203, 3203, 0)),
                 tostring(api.walkable(3200, 3200)), tostring(api.walkable(3201, 3202, 1)),
-                tostring(api.walkable(3300, 3300)), tostring(api.walkable(3199, 3202)))
+                tostring(api.walkable(3300, 3300)), tostring(api.walkable(3199, 3202)),
+                tostring(api.walkable(-2147483648, 3202)), tostring(api.walkable(3201, -2147483648)))
         end }
         "#,
     );
@@ -299,8 +300,8 @@ fn walkable_reads_the_posted_scene_and_defaults_to_the_players_level() {
     assert_eq!(tick(&mut *run, &input), LentOutcome::Accepted);
     assert_eq!(
         run.drain_logs(),
-        ["true\ttrue\tfalse\tfalse\tfalse\tfalse"],
-        "only the two marked tiles of the posted level are walkable"
+        ["true\ttrue\tfalse\tfalse\tfalse\tfalse\tfalse\tfalse"],
+        "only the two marked tiles of the posted level are walkable; extreme tiles do not overflow"
     );
 }
 
@@ -462,6 +463,29 @@ fn team_writes_queue_validated_rows_and_join_reports_the_role() {
 }
 
 #[test]
+fn team_names_fold_underscores_and_spaces_to_one_account() {
+    let mut run = spawn(
+        r#"
+        return { tick = function(api)
+            local seat = api.team.join({ "kq_1", "Bob" })
+            api.log("join", seat.role, seat.size)
+        end }
+        "#,
+    );
+    let mut input = snapshot(1);
+    input.my_name = Some("Kq 1");
+    assert_eq!(tick(&mut *run, &input), LentOutcome::Accepted);
+    assert_eq!(run.drain_logs(), ["join\t2\t2"]);
+    assert_eq!(
+        interactions(&*run),
+        [InteractReq::Team(TeamOp::Join {
+            roster: vec!["bob".into(), "kq 1".into()]
+        })],
+        "the roster key spells the account the way the host does"
+    );
+}
+
+#[test]
 fn team_state_and_get_project_the_lent_snapshot() {
     let team = team_snapshot();
     let mut run = spawn(
@@ -478,7 +502,7 @@ fn team_state_and_get_project_the_lent_snapshot() {
             local pos = api.team.get("pos", 1)
             api.log("get", api.team.get("phase"), tostring(api.team.get("phase", 1)),
                 pos.x, tostring(pos.ok), pos.tag, tostring(api.team.get("finish", "team")),
-                tostring(api.team.get("finish")), tostring(api.team.get("phase", 9)))
+                tostring(api.team.get("finish")), tostring(api.team.get("phase", 4)))
         end }
         "#,
     );
@@ -529,6 +553,7 @@ fn team_calls_refuse_bad_rosters_signals_and_roles() {
             api.log(pcall(api.team.get, "k", "2"))
             api.log(pcall(api.team.get, "k", 0))
             api.log(pcall(api.team.get, "k", 256))
+            api.log(pcall(api.team.get, "k", 9))
         end }}
         "#
     );
@@ -536,7 +561,7 @@ fn team_calls_refuse_bad_rosters_signals_and_roles() {
     let mut input = snapshot(1);
     input.my_name = Some("Bob");
     assert_eq!(tick(&mut *run, &input), LentOutcome::Accepted);
-    let logs = refusals(&mut *run, 18);
+    let logs = refusals(&mut *run, 19);
     assert_all_contain(
         &logs,
         &[
@@ -556,6 +581,7 @@ fn team_calls_refuse_bad_rosters_signals_and_roles() {
             "latch must be a boolean or nil",
             "invalid-settings: unknown options key `colour`",
             "role must be a role number or \"team\"",
+            "role must be a role number from 1 to 8",
             "role must be a role number from 1 to 8",
             "role must be a role number from 1 to 8",
         ],
@@ -759,6 +785,14 @@ fn walk_forwards_the_danger_option_and_defaults_it_off() {
     assert_all_contain(
         &refusals(&mut *run, 1),
         &["allowDangerZones must be a boolean or nil"],
+    );
+    let mut run = spawn(
+        "return { tick = function(api) api.log(pcall(api.walk.to, 1, 2, 0, { allow_danger_zones = true })) end }",
+    );
+    assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
+    assert_all_contain(
+        &refusals(&mut *run, 1),
+        &["invalid-settings: unknown options key `allow_danger_zones`"],
     );
 }
 

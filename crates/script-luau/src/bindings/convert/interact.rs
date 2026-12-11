@@ -7,7 +7,7 @@ use script::native_shop::ShopSeatArgs;
 
 use super::settings::{
     reject_non_sequence_keys, reject_unknown_keys, AVOID_RECT_KEYS, INSPECT_OPTION_KEYS, LIST_16,
-    LIST_17, STEPS_4, STEPS_6, STEPS_7, TILE_KEYS,
+    LIST_17, STEPS_4, STEPS_5, STEPS_6, STEPS_7, TILE_KEYS,
 };
 use super::values::{
     integer, nonnegative, nonnegative_u64, optional_u64, refuse, required_bool, Args, Refusal,
@@ -23,6 +23,13 @@ struct WalkOptions {
     allow_danger_zones: bool,
 }
 
+const WALK_OPTION_KEYS: &[&str] = &[
+    "allow_teleports",
+    "allow_wilderness",
+    "allow_bank_fetch",
+    "allowDangerZones",
+];
+
 fn option_flag(table: &Table, name: &'static str) -> Result<bool, Refusal> {
     match table.raw_get::<Value>(name)? {
         Value::Nil => Ok(false),
@@ -31,28 +38,35 @@ fn option_flag(table: &Table, name: &'static str) -> Result<bool, Refusal> {
     }
 }
 
-fn walk_options(value: &Value) -> Result<WalkOptions, Refusal> {
+fn walk_options(lua: &Lua, value: &Value) -> Result<WalkOptions, Refusal> {
     match value {
         Value::Nil => Ok(WalkOptions::default()),
-        Value::Table(table) => Ok(WalkOptions {
-            allow_teleports: option_flag(table, "allow_teleports")?,
-            allow_wilderness: option_flag(table, "allow_wilderness")?,
-            allow_bank_fetch: option_flag(table, "allow_bank_fetch")?,
-            allow_danger_zones: option_flag(table, "allowDangerZones")?,
-        }),
+        Value::Table(table) => {
+            reject_unknown_keys(lua, table, WALK_OPTION_KEYS, STEPS_5, "options")?;
+            Ok(WalkOptions {
+                allow_teleports: option_flag(table, "allow_teleports")?,
+                allow_wilderness: option_flag(table, "allow_wilderness")?,
+                allow_bank_fetch: option_flag(table, "allow_bank_fetch")?,
+                allow_danger_zones: option_flag(table, "allowDangerZones")?,
+            })
+        }
         _ => Err(refuse("options", "a table or nil")),
     }
 }
 
 /// The core walk row of `walk.to` and `walk.near`. The seat client stamps
 /// its request id. Prerequisite grants inherit, as for a JS v2 walk op.
-pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq, Refusal> {
+pub(crate) fn walk_request(
+    lua: &Lua,
+    args: &Args,
+    shape: WalkShape,
+) -> Result<InteractReq, Refusal> {
     let x = integer(args.first(), "x")?;
     let z = integer(args.second(), "z")?;
     let level = integer(args.third(), "level")?;
     match shape {
         WalkShape::Exact => {
-            let options = walk_options(args.fourth())?;
+            let options = walk_options(lua, args.fourth())?;
             Ok(InteractReq::Walk {
                 x,
                 z,
@@ -71,7 +85,7 @@ pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq,
         }
         WalkShape::Near => {
             let radius = nonnegative(args.fourth(), "radius")?;
-            let options = walk_options(args.fifth())?;
+            let options = walk_options(lua, args.fifth())?;
             Ok(InteractReq::WalkNear {
                 x,
                 z,

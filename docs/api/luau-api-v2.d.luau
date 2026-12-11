@@ -21,7 +21,9 @@
 
 export type Tile = { x: number, z: number, level: number }
 
--- A tile that `api.route.inspect` reads. A missing `level` is 0.
+-- A tile that `api.route.inspect` and `api.inventory.useOnLoc` read. A missing
+-- `level` is 0 for `api.route.inspect` and the player's current level for
+-- `api.inventory.useOnLoc`.
 export type TileInput = { x: number, z: number, level: number? }
 
 -- manifest -----------------------------------------------------------------
@@ -183,6 +185,7 @@ export type SignalOptions = { scope: ("member" | "team")?, latch: boolean? }
 
 -- shop ---------------------------------------------------------------------
 
+-- `quantity` is a delta: it buys that many more units on top of what is held.
 export type ShopBuyRequest = { keeper: string, item: string, quantity: number }
 
 -- `refusal` names why fewer units landed than asked: "coins", "stock" or

@@ -202,7 +202,7 @@ fn signal_owner(which: &Value, own: u8) -> Result<Option<u8>, Refusal> {
             }
         }
         other => match u8::try_from(integer(other, "role")?) {
-            Ok(role) if role >= 1 => Ok(Some(role)),
+            Ok(role) if (1..=8).contains(&role) => Ok(Some(role)),
             _ => Err(refuse("role", "a role number from 1 to 8")),
         },
     }

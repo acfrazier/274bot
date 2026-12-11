@@ -7,7 +7,7 @@ use script::native::snapshot_source::{
 };
 
 use super::interact::{optional_nonnegative, optional_text, required_borrowed_text};
-use super::settings::{reject_unknown_keys, STEPS_3};
+use super::settings::{reject_unknown_keys, STEPS_4};
 use super::values::{boolean_out, integer, refuse, Args, Out, Refusal, Reply};
 
 const ENTITY_FILTER_KEYS: &[&str] = &["name", "id", "radius"];
@@ -27,7 +27,7 @@ pub(crate) fn entity_query(lua: &Lua, value: &Value) -> Result<EntityQuery, Refu
             radius: None,
         }),
         Value::Table(table) => {
-            reject_unknown_keys(lua, table, ENTITY_FILTER_KEYS, STEPS_3, "filter")?;
+            reject_unknown_keys(lua, table, ENTITY_FILTER_KEYS, STEPS_4, "filter")?;
             Ok(EntityQuery {
                 name: optional_text(&table.raw_get::<Value>("name")?, "name")?,
                 id: optional_nonnegative(&table.raw_get::<Value>("id")?, "id")?,
