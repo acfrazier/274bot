@@ -1,5 +1,6 @@
 //! Live real-time 600ms rev-289 dual-client slot driver, Tutorial Island mainland readiness,
-//! batched `<= 4` `USER_EVENT`s/tick cheat provisioner, and opening MSB ambush sync.
+//! batched `<= 4` `USER_EVENT`s/tick cheat provisioner, asymmetric `escape` staging, and
+//! symmetric Level-81 Pure Hybrid `deathmatch` staging.
 
 use std::sync::Arc;
 use std::thread;
@@ -12,8 +13,9 @@ use client::client::Client;
 use host::{Pump, SlotInput};
 use host_play::lockstep_gym::{
     bind_lockstep_observer, compute_action_mask, decode_and_dispatch_action, encode_obs2196,
-    flush_outbound_wire, poll_network, queue_no_timeout, sanitize_pker_mask, ActionDispatchCtx,
-    GymAction, LockstepWireObserver, Obs2196, ObsEncodeInput, SlotCooldowns, ACTION_MASK_LEN,
+    flush_outbound_wire, poll_network, queue_no_timeout, sanitize_pker_mask,
+    sanitize_pvp_duel_mask, scrub_client_for_reset, ActionDispatchCtx, GymAction,
+    LockstepWireObserver, Obs2196, ObsEncodeInput, SlotCooldowns, ACTION_MASK_LEN,
 };
 use host_play::login_readiness::{
     observed_welcome_interfaces, try_close_client_welcome, welcome_is_open,
@@ -22,9 +24,12 @@ use host_play::SharedClientTemplate;
 use nav_planner::world::NavWorld;
 use script::combat::CombatTables;
 
+use super::loaded_policy::DuelScenario;
+
 const TICK_WAIT_TIMEOUT: Duration = Duration::from_secs(12);
 const LOGIN_RETRY_TIMEOUT: Duration = Duration::from_secs(20);
 const TRAILING_PACKET_SETTLE_POLLS: usize = 3;
+const RIGHT_HAND_SLOT: i32 = 3;
 
 const ITEM_COIF: i32 = 1169;
 const ITEM_AMULET_OF_STRENGTH: i32 = 1725;
@@ -36,6 +41,30 @@ const ITEM_RUNE_ARROW: i32 = 892;
 const ITEM_RUNE_MED_HELM: i32 = 1147;
 const ITEM_RUNE_CHAINBODY: i32 = 1113;
 const ITEM_RUNE_PLATELEGS: i32 = 1079;
+
+const PURE_HYBRID_WORN_IDS: [i32; 7] = [
+    ITEM_COIF,
+    ITEM_AMULET_OF_STRENGTH,
+    ITEM_MAGIC_SHORTBOW,
+    ITEM_LEATHER_BODY,
+    ITEM_GREEN_DHIDE_CHAPS,
+    ITEM_GREEN_DHIDE_VAMBS,
+    ITEM_RUNE_ARROW,
+];
+
+/// Face-to-face Edgeville Wilderness spawn tile for Alice in `--scenario deathmatch`.
+pub const DEATHMATCH_ALICE_SPAWN: WorldTile = WorldTile {
+    x: 3128,
+    z: 3558,
+    level: 0,
+};
+
+/// Face-to-face Edgeville Wilderness spawn tile for Bob in `--scenario deathmatch`.
+pub const DEATHMATCH_BOB_SPAWN: WorldTile = WorldTile {
+    x: 3130,
+    z: 3558,
+    level: 0,
+};
 
 /// One persistent real `274bot` `Client` slot connected to a real-time rev-289 server.
 pub struct LiveDuelSlot {
@@ -268,6 +297,15 @@ impl LiveDuelSlot {
         }
         Ok(())
     }
+
+    fn ensure_run_orb_on(&mut self) -> Result<(), String> {
+        if varp_of(&self.snapshot, 173) != 1 {
+            let _ = interact::set_run(&mut self.client, true);
+            self.flush_out()?;
+            self.await_raw_tick()?;
+        }
+        Ok(())
+    }
 }
 
 /// Wait for both active duel slots to advance one synchronized 600ms server tick.
@@ -313,10 +351,11 @@ fn poll_slot_ready(slot: &mut LiveDuelSlot, tables: &CombatTables) -> bool {
     false
 }
 
-/// Encode `(Obs2196, mask[47])` for Alice and PKer-sanitized `(Obs2196, mask[47])` for Bob.
-pub fn observe_pair(
+/// Encode `(Obs2196, mask[47])` for Alice and Bob with scenario-appropriate legality masking.
+pub fn observe_pair_for_scenario(
     alice: &LiveDuelSlot,
     bob: &LiveDuelSlot,
+    scenario: DuelScenario,
     tables: &CombatTables,
     world: Option<&NavWorld>,
 ) -> (
@@ -334,7 +373,7 @@ pub fn observe_pair(
         cooldowns: &alice.cooldowns,
         wilderness_level: w_a,
     });
-    let mask_a = compute_action_mask(&alice.snapshot, tables, &alice.cooldowns, w_a);
+    let mut mask_a = compute_action_mask(&alice.snapshot, tables, &alice.cooldowns, w_a);
     let obs_b = encode_obs2196(ObsEncodeInput {
         snapshot: &bob.snapshot,
         client: &bob.client,
@@ -342,8 +381,15 @@ pub fn observe_pair(
         cooldowns: &bob.cooldowns,
         wilderness_level: w_b,
     });
-    let raw_mask_b = compute_action_mask(&bob.snapshot, tables, &bob.cooldowns, w_b);
-    (obs_a, mask_a, obs_b, sanitize_pker_mask(&raw_mask_b))
+    let mut mask_b = compute_action_mask(&bob.snapshot, tables, &bob.cooldowns, w_b);
+    match scenario {
+        DuelScenario::Escape => mask_b = sanitize_pker_mask(&mask_b),
+        DuelScenario::Deathmatch => {
+            sanitize_pvp_duel_mask(&obs_a, &mut mask_a);
+            sanitize_pvp_duel_mask(&obs_b, &mut mask_b);
+        }
+    }
+    (obs_a, mask_a, obs_b, mask_b)
 }
 
 /// Per-tick immutable collaborators passed into [`dispatch_pair_actions`].
@@ -416,6 +462,8 @@ pub fn provision_and_stage_duel(
     kit_alice(alice, alice_spawn)?;
     let bob_spawn = WorldTile::new(alice_spawn.x, alice_spawn.z - 1, alice_spawn.level);
     kit_bob(bob, bob_spawn)?;
+    scrub_client_for_reset(&mut alice.client);
+    scrub_client_for_reset(&mut bob.client);
     align_pair_to_live_tick_edge(alice, bob, tables)?;
 
     alice.cooldowns = SlotCooldowns::default();
@@ -441,6 +489,75 @@ pub fn provision_and_stage_duel(
     alice.cooldowns.logout_ready_at = 16;
     bob.cooldowns.episode_tick = 0;
     Ok(())
+}
+
+/// Provision BOTH Alice and Bob as symmetric Level-81 Pure Hybrids at Edgeville bank, then
+/// teleport them simultaneously face-to-face to `(3128, 3558)` vs `(3130, 3558)`.
+pub fn provision_and_stage_deathmatch(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    tables: &CombatTables,
+) -> Result<(), String> {
+    alice.ensure_logged_in()?;
+    bob.ensure_logged_in()?;
+    await_post_death_settle(alice, bob, tables)?;
+
+    alice.clear_active_prayers(tables)?;
+    bob.clear_active_prayers(tables)?;
+
+    kit_pure_hybrid_at_safe_bank(alice, 3093)?;
+    kit_pure_hybrid_at_safe_bank(bob, 3094)?;
+
+    scrub_client_for_reset(&mut alice.client);
+    scrub_client_for_reset(&mut bob.client);
+    teleport_pair_simultaneously(
+        alice,
+        DEATHMATCH_ALICE_SPAWN,
+        bob,
+        DEATHMATCH_BOB_SPAWN,
+        tables,
+    )?;
+    alice.cooldowns = fresh_slot_cooldowns(&alice.snapshot);
+    bob.cooldowns = fresh_slot_cooldowns(&bob.snapshot);
+    Ok(())
+}
+
+fn fresh_slot_cooldowns(snapshot: &GameSnapshot) -> SlotCooldowns {
+    let last_anim_serial = snapshot
+        .local_player()
+        .and_then(|lp| lp.animation_update)
+        .map(|a| a.serial);
+    SlotCooldowns {
+        last_anim_serial,
+        ..SlotCooldowns::default()
+    }
+}
+
+fn teleport_pair_simultaneously(
+    alice: &mut LiveDuelSlot,
+    a_tile: WorldTile,
+    bob: &mut LiveDuelSlot,
+    b_tile: WorldTile,
+    tables: &CombatTables,
+) -> Result<(), String> {
+    let a_tele = interact::tele_args(a_tile.level, a_tile.x, a_tile.z);
+    let b_tele = interact::tele_args(b_tile.level, b_tile.x, b_tile.z);
+    if !interact::cheat(&mut alice.client, &a_tele).is_sent() {
+        return Err(format!(
+            "teleport cheat `{a_tele}` refused on `{}`",
+            alice.username
+        ));
+    }
+    if !interact::cheat(&mut bob.client, &b_tele).is_sent() {
+        return Err(format!(
+            "teleport cheat `{b_tele}` refused on `{}`",
+            bob.username
+        ));
+    }
+    alice.flush_out()?;
+    bob.flush_out()?;
+    wait_both_next_tick(alice, bob, tables)?;
+    align_pair_to_live_tick_edge(alice, bob, tables)
 }
 
 fn await_post_death_settle(
@@ -474,6 +591,48 @@ fn align_pair_to_live_tick_edge(
     alice.flush_out()?;
     bob.flush_out()?;
     wait_both_next_tick(alice, bob, tables)
+}
+
+fn kit_pure_hybrid_at_safe_bank(slot: &mut LiveDuelSlot, safe_x: i32) -> Result<(), String> {
+    let safe_tele = interact::tele_args(0, safe_x, 3493);
+    slot.run_cheat_batches(&[
+        &safe_tele,
+        "~clearinv inv",
+        "~clearinv worn",
+        "setvar zanaris 6",
+        "setstat attack 75",
+        "setstat defence 1",
+        "setstat strength 92",
+        "setstat hitpoints 88",
+        "setstat ranged 99",
+        "setstat prayer 52",
+        "setstat magic 70",
+        "setvar com_mode 1",
+        "setvar autocast_spell 0",
+        "setvar attackstyle_magic 0",
+        "setvar poison 0",
+        "setvar frozen 0",
+        "give coif 1",
+        "give amulet_of_strength 1",
+        "give magic_shortbow 1",
+        "give leather_armour 1",
+        "give dragonhide_chaps 1",
+        "give dragon_vambraces 1",
+        "give rune_arrow 200",
+    ])?;
+    slot.wear_inventory_ids(&PURE_HYBRID_WORN_IDS)?;
+    slot.run_cheat_batches(&[
+        "give dragon_dagger 1",
+        "give rune_scimitar 1",
+        "give shark 4",
+        "give tbwt_cooked_karambwan 2",
+        "give 4doseprayerrestore 1",
+        "~energy",
+        "setvar sa_energy 1000",
+        "setvar sa_attack 0",
+        "~skull 500",
+    ])?;
+    slot.ensure_run_orb_on()
 }
 
 fn kit_alice(alice: &mut LiveDuelSlot, spawn: WorldTile) -> Result<(), String> {
@@ -539,15 +698,7 @@ fn kit_bob(bob: &mut LiveDuelSlot, spawn: WorldTile) -> Result<(), String> {
         "give dragon_vambraces 1",
         "give rune_arrow 200",
     ])?;
-    bob.wear_inventory_ids(&[
-        ITEM_COIF,
-        ITEM_AMULET_OF_STRENGTH,
-        ITEM_MAGIC_SHORTBOW,
-        ITEM_LEATHER_BODY,
-        ITEM_GREEN_DHIDE_CHAPS,
-        ITEM_GREEN_DHIDE_VAMBS,
-        ITEM_RUNE_ARROW,
-    ])?;
+    bob.wear_inventory_ids(&PURE_HYBRID_WORN_IDS)?;
     bob.run_cheat_batches(&[
         "give dragon_longsword 1",
         "give shark 2",
@@ -590,6 +741,15 @@ fn login_with_retry(client: &mut Client, username: &str, password: &str) -> Resu
     }
 }
 
+/// Worn right-hand weapon object ID (`slot == 3`), if any.
+pub fn worn_right_hand(snapshot: &GameSnapshot) -> Option<i32> {
+    snapshot
+        .equipment()
+        .iter()
+        .find(|it| it.slot == RIGHT_HAND_SLOT && it.def.id >= 0)
+        .map(|it| it.def.id)
+}
+
 /// Effective skill level on `snapshot` (`0` Attack .. `6` Magic).
 pub fn stat_eff(snapshot: &GameSnapshot, index: i32) -> i32 {
     snapshot
@@ -608,7 +768,8 @@ pub fn stat_base_lvl(snapshot: &GameSnapshot, index: i32) -> i32 {
         .map_or(1, |s| s.base)
 }
 
-fn varp_of(snapshot: &GameSnapshot, index: i32) -> i32 {
+/// Read varp value `index` from `snapshot` (`0` if absent).
+pub fn varp_of(snapshot: &GameSnapshot, index: i32) -> i32 {
     snapshot
         .varps()
         .iter()

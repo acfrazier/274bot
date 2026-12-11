@@ -1,6 +1,10 @@
 //! Pure-Rust `Neural Alice vs. Neural Bob` Live Wilderness PvP Duel Runner
-//! against a local rev-289 server (standard 600ms real-time ticks, `0` Python, `0` `unsafe`).
+//! against a local rev-289 server (standard 600ms real-time ticks, `RLP1`/`RLG1`, `0` Python, `0` `unsafe`).
 
+#[path = "neural_wildy_duel_support/cli.rs"]
+mod cli;
+#[path = "neural_wildy_duel_support/loaded_policy.rs"]
+mod loaded_policy;
 #[path = "neural_wildy_duel_support/parity.rs"]
 mod parity;
 #[path = "neural_wildy_duel_support/readout.rs"]
@@ -10,64 +14,31 @@ mod slot_kit;
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::Instant;
 
-use api::interact;
 use api::selected::ClientRevision;
 use api::snapshot::WorldTile;
-use host_play::lockstep_gym::{MlpPolicy, MlpRng, MlpScratch};
-use host_play::{ProfileOptions, SharedClientTemplate};
+use host_play::lockstep_gym::MlpRng;
 use script::combat::CombatTables;
 
-use readout::{extract_tick_view, format_duel_tick_line, is_overhead_matched};
+use cli::{
+    build_server_template, parse_cli_args, print_spectator_banner, spawn_for_round, DuelCliConfig,
+    InferenceMode,
+};
+use loaded_policy::{DuelScenario, LoadedPolicy, PolicySlotState};
+use readout::{
+    extract_tick_view, format_deathmatch_tick_line, format_duel_tick_line, is_overhead_matched,
+    PrevPairState, TickViewSource,
+};
 use slot_kit::{
-    dispatch_pair_actions, observe_pair, provision_and_stage_duel, stat_base_lvl, stat_eff,
-    wait_both_next_tick, LiveDuelSlot, TickDispatchEnv,
+    dispatch_pair_actions, observe_pair_for_scenario, provision_and_stage_deathmatch,
+    provision_and_stage_duel, stat_base_lvl, stat_eff, varp_of, wait_both_next_tick,
+    worn_right_hand, LiveDuelSlot, TickDispatchEnv, DEATHMATCH_ALICE_SPAWN, DEATHMATCH_BOB_SPAWN,
 };
 
 const ESCAPE_DITCH_Z: i32 = 3520;
 const MIN_GENUINE_DITCH_Z: i32 = 3490;
-const SPECTATOR_TILE: WorldTile = WorldTile {
-    x: 3128,
-    z: 3555,
-    level: 0,
-};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum InferenceMode {
-    Greedy,
-    Stochastic,
-}
-
-#[derive(Clone, Copy)]
-enum CorridorChoice {
-    Fixed(char),
-    Rotate,
-}
-
-struct DuelCliConfig {
-    alice_rlp: Option<PathBuf>,
-    bob_rlp: Option<PathBuf>,
-    verify_parity: Option<PathBuf>,
-    bench_iters: usize,
-    host: String,
-    port: u16,
-    web_port: u16,
-    engine_dir: Option<PathBuf>,
-    nav_pack: Option<PathBuf>,
-    alice_name: String,
-    bob_name: String,
-    password: String,
-    rounds: usize,
-    loop_forever: bool,
-    mode: InferenceMode,
-    corridor: CorridorChoice,
-    max_ticks: u32,
-    seed: u64,
-    spectator_hint: bool,
-}
 
 struct TempWorkGuard(PathBuf);
 
@@ -83,10 +54,17 @@ struct DuelSummary {
     outcome: &'static str,
     ticks: u32,
     final_alice_hp: i32,
+    alice_max_hp: i32,
+    final_bob_hp: i32,
+    bob_max_hp: i32,
+    alice_dmg_dealt: i32,
     bob_dmg_dealt: i32,
+    alice_swaps: u32,
+    alice_off_pray_swaps: u32,
     bob_swaps: u32,
     bob_off_pray_swaps: u32,
     alice_match_pct: f64,
+    bob_match_pct: f64,
     mean_infer_us: f64,
 }
 
@@ -99,21 +77,23 @@ fn main() {
 
 fn run_cli() -> Result<(), String> {
     let cfg = parse_cli_args()?;
-    if cfg.spectator_hint {
-        print_spectator_banner(&cfg);
-    }
     let alice_path = cfg
-        .alice_rlp
+        .alice_policy
         .as_deref()
-        .ok_or_else(|| "--alice-rlp <PATH> is required".to_owned())?;
+        .ok_or_else(|| "--alice-policy <PATH> (or --alice-rlp) is required".to_owned())?;
     let bob_path = cfg
-        .bob_rlp
+        .bob_policy
         .as_deref()
-        .ok_or_else(|| "--bob-rlp <PATH> is required".to_owned())?;
+        .ok_or_else(|| "--bob-policy <PATH> (or --bob-rlp) is required".to_owned())?;
 
     let alice_policy =
-        MlpPolicy::from_file(alice_path).map_err(|e| format!("load alice RLP: {e}"))?;
-    let bob_policy = MlpPolicy::from_file(bob_path).map_err(|e| format!("load bob RLP: {e}"))?;
+        LoadedPolicy::from_file(alice_path).map_err(|e| format!("load alice policy: {e}"))?;
+    let bob_policy =
+        LoadedPolicy::from_file(bob_path).map_err(|e| format!("load bob policy: {e}"))?;
+
+    if cfg.spectator_hint {
+        print_spectator_banner(&cfg, &alice_policy, &bob_policy);
+    }
 
     if let Some(golden_path) = cfg.verify_parity.as_deref() {
         let report = parity::verify_golden_parity_and_bench(
@@ -130,28 +110,10 @@ fn run_cli() -> Result<(), String> {
     run_live_duel_session(&cfg, &alice_policy, &bob_policy)
 }
 
-fn print_spectator_banner(cfg: &DuelCliConfig) {
-    let tele = interact::tele_args(SPECTATOR_TILE.level, SPECTATOR_TILE.x, SPECTATOR_TILE.z);
-    println!("================================================================================");
-    println!(
-        " 3D LIVE SPECTATOR HINT (`panel-play` on {}:{})",
-        cfg.host, cfg.port
-    );
-    println!(
-        " Stand at Edgeville Wilderness ({}, {}, {}) -> send `::{}` in Debug/Chat!",
-        SPECTATOR_TILE.x, SPECTATOR_TILE.z, SPECTATOR_TILE.level, tele
-    );
-    println!(
-        " Watch `{}` (Lvl 81 Prey) vs `{}` (Lvl 81 Hybrid PKer) live in 3D!",
-        cfg.alice_name, cfg.bob_name
-    );
-    println!("================================================================================");
-}
-
 fn run_live_duel_session(
     cfg: &DuelCliConfig,
-    alice_policy: &MlpPolicy,
-    bob_policy: &MlpPolicy,
+    alice_policy: &LoadedPolicy,
+    bob_policy: &LoadedPolicy,
 ) -> Result<(), String> {
     let work_dir = env::temp_dir().join(format!("rl-duel-work-{}", std::process::id()));
     let _work_guard = TempWorkGuard(work_dir.clone());
@@ -165,131 +127,229 @@ fn run_live_duel_session(
     let world = template.world();
 
     println!(
-        "[connect] Connecting `{}` & `{}` to rev-289 server ({}:{} / HTTP {})...",
-        cfg.alice_name, cfg.bob_name, cfg.host, cfg.port, cfg.web_port
+        "[connect] Connecting `{}` ({}/{}, {} params) & `{}` ({}/{}, {} params) to rev-289 server ({}:{} / HTTP {}) [scenario={}]...",
+        cfg.alice_name,
+        alice_policy.arch_label(),
+        alice_policy.format_tag(),
+        alice_policy.param_count(),
+        cfg.bob_name,
+        bob_policy.arch_label(),
+        bob_policy.format_tag(),
+        bob_policy.param_count(),
+        cfg.host,
+        cfg.port,
+        cfg.web_port,
+        cfg.scenario.tag()
     );
     let mut alice =
         LiveDuelSlot::connect_and_ready(&template, &cfg.alice_name, &cfg.password, 31_001)?;
     let mut bob = LiveDuelSlot::connect_and_ready(&template, &cfg.bob_name, &cfg.password, 31_002)?;
 
+    let mut rt = DuelRuntime {
+        alice: &mut alice,
+        bob: &mut bob,
+        alice_policy,
+        bob_policy,
+        slot_a: alice_policy.new_slot_state(),
+        slot_b: bob_policy.new_slot_state(),
+        rng_a: MlpRng::from_seed(cfg.seed ^ 0xA11C_E001),
+        rng_b: MlpRng::from_seed(cfg.seed ^ 0xB0B0_0002),
+        tables: &tables,
+        world: world.as_deref(),
+    };
+    let summaries = run_round_loop(cfg, &mut rt)?;
+    print_session_summary(cfg.scenario, &summaries);
+    clean_disconnect(&mut alice, &mut bob);
+    Ok(())
+}
+
+fn run_round_loop(
+    cfg: &DuelCliConfig,
+    rt: &mut DuelRuntime<'_>,
+) -> Result<Vec<DuelSummary>, String> {
     let mut summaries = Vec::new();
     let mut round = 1usize;
-    let mut rng_a = MlpRng::from_seed(cfg.seed ^ 0xA11C_E001);
-    let mut rng_b = MlpRng::from_seed(cfg.seed ^ 0xB0B0_0002);
-
     while cfg.loop_forever || round <= cfg.rounds {
-        let (cor_label, spawn_tile) = spawn_for_round(cfg.corridor, round);
-        let summary = execute_one_live_duel(
-            round,
-            cor_label,
-            spawn_tile,
-            cfg,
-            &mut DuelRuntime {
-                alice: &mut alice,
-                bob: &mut bob,
-                alice_policy,
-                bob_policy,
-                rng_a: &mut rng_a,
-                rng_b: &mut rng_b,
-                tables: &tables,
-                world: world.as_deref(),
-            },
-        )?;
+        let summary = execute_one_live_duel(round, cfg, rt)?;
         summaries.push(summary);
         round += 1;
     }
-
-    print_session_summary(&summaries);
-    clean_disconnect(&mut alice, &mut bob);
-    Ok(())
+    Ok(summaries)
 }
 
 struct DuelRuntime<'a> {
     alice: &'a mut LiveDuelSlot,
     bob: &'a mut LiveDuelSlot,
-    alice_policy: &'a MlpPolicy,
-    bob_policy: &'a MlpPolicy,
-    rng_a: &'a mut MlpRng,
-    rng_b: &'a mut MlpRng,
+    alice_policy: &'a LoadedPolicy,
+    bob_policy: &'a LoadedPolicy,
+    slot_a: PolicySlotState,
+    slot_b: PolicySlotState,
+    rng_a: MlpRng,
+    rng_b: MlpRng,
     tables: &'a CombatTables,
     world: Option<&'a nav_planner::world::NavWorld>,
 }
 
 fn execute_one_live_duel(
     round: usize,
-    corridor: char,
-    spawn_tile: WorldTile,
     cfg: &DuelCliConfig,
     rt: &mut DuelRuntime<'_>,
 ) -> Result<DuelSummary, String> {
-    provision_and_stage_duel(rt.alice, rt.bob, spawn_tile, rt.tables, rt.world)?;
-    let mut scratch_a = MlpScratch::new(rt.alice_policy.hidden_dim());
-    let mut scratch_b = MlpScratch::new(rt.bob_policy.hidden_dim());
-    let mode_tag = if cfg.mode == InferenceMode::Stochastic {
-        "stochastic"
-    } else {
-        "greedy"
-    };
-    println!(
-        "\n=== Round {} | Corridor {} | Spawn ({}, {}) -> Ditch z<{} | Mode={} ===",
-        round, corridor, spawn_tile.x, spawn_tile.z, ESCAPE_DITCH_Z, mode_tag
-    );
+    rt.slot_a.reset_state();
+    rt.slot_b.reset_state();
+    let cor_label = stage_round_and_print_banner(round, cfg, rt)?;
 
-    let mut stats = RoundTelemetry::new(stat_eff(&rt.alice.snapshot, 3));
-    for tick in 1..=cfg.max_ticks {
-        if let Some(outcome) =
-            step_one_duel_tick(tick, cfg, rt, &mut scratch_a, &mut scratch_b, &mut stats)?
-        {
-            return Ok(stats.into_summary(round, corridor, outcome, tick));
+    let mut stats = RoundTelemetry::new(
+        stat_eff(&rt.alice.snapshot, 3),
+        stat_base_lvl(&rt.alice.snapshot, 3),
+        stat_eff(&rt.bob.snapshot, 3),
+        stat_base_lvl(&rt.bob.snapshot, 3),
+    );
+    let max_ticks = cfg.max_ticks();
+    for tick in 1..=max_ticks {
+        if let Some(outcome) = step_one_duel_tick(tick, cfg, rt, &mut stats)? {
+            return Ok(stats.into_summary(round, cor_label, outcome, tick));
         }
     }
-    println!(
-        "Result  | Round {} -> TRUNCATED at max_ticks={} (Alice HP={}/68, BobDmg={}, BobSwaps={} [OffPray={}], MatchPray={:.1}%, MeanInfer={:.1} µs/tick)",
-        round,
-        cfg.max_ticks,
-        stats.prev_alice_hp,
-        stats.bob_dmg_dealt,
-        stats.bob_swaps,
-        stats.bob_off_pray_swaps,
-        stats.match_pct(),
-        stats.mean_infer_us()
-    );
-    Ok(stats.into_summary(round, corridor, "truncated", cfg.max_ticks))
+    let trunc_label = print_truncation_result(round, cfg, &stats);
+    Ok(stats.into_summary(round, cor_label, trunc_label, max_ticks))
+}
+
+fn stage_round_and_print_banner(
+    round: usize,
+    cfg: &DuelCliConfig,
+    rt: &mut DuelRuntime<'_>,
+) -> Result<char, String> {
+    match cfg.scenario {
+        DuelScenario::Escape => {
+            let (cor, spawn) = spawn_for_round(cfg.corridor, round);
+            provision_and_stage_duel(rt.alice, rt.bob, spawn, rt.tables, rt.world)?;
+            println!(
+                "\n=== Round {} | Escape Corridor {} | Spawn ({}, {}) -> Ditch z<{} | Mode={} ===",
+                round,
+                cor,
+                spawn.x,
+                spawn.z,
+                ESCAPE_DITCH_Z,
+                cfg.mode.tag()
+            );
+            Ok(cor)
+        }
+        DuelScenario::Deathmatch => {
+            provision_and_stage_deathmatch(rt.alice, rt.bob, rt.tables)?;
+            println!(
+                "\n=== Round {} | Pure Hybrid Deathmatch | Alice ({}, {}) vs Bob ({}, {}) | {} vs {} | Mode={} ===",
+                round,
+                DEATHMATCH_ALICE_SPAWN.x,
+                DEATHMATCH_ALICE_SPAWN.z,
+                DEATHMATCH_BOB_SPAWN.x,
+                DEATHMATCH_BOB_SPAWN.z,
+                rt.alice_policy.format_tag(),
+                rt.bob_policy.format_tag(),
+                cfg.mode.tag()
+            );
+            Ok('D')
+        }
+    }
+}
+
+fn print_truncation_result(
+    round: usize,
+    cfg: &DuelCliConfig,
+    stats: &RoundTelemetry,
+) -> &'static str {
+    let max_ticks = cfg.max_ticks();
+    match cfg.scenario {
+        DuelScenario::Escape => {
+            println!(
+                "Result  | Round {} -> TRUNCATED at max_ticks={} (Alice HP={}/{}, BobDmg={}, BobSwaps={} [OffPray={}], MatchPray={:.1}%, MeanInfer={:.1} µs/tick)",
+                round,
+                max_ticks,
+                stats.prev_alice_hp,
+                stats.alice_max_hp,
+                stats.bob_dmg_dealt,
+                stats.bob_swaps,
+                stats.bob_off_pray_swaps,
+                stats.alice_match_pct(),
+                stats.mean_infer_us()
+            );
+            "truncated"
+        }
+        DuelScenario::Deathmatch => {
+            println!(
+                "Result  | Round {} -> DRAW (TIMEOUT at {} ticks) | Alice HP={}/{} (Dmg={}, Swaps={} [OffP={}], MatchP={:.1}%) vs Bob HP={}/{} (Dmg={}, Swaps={} [OffP={}], MatchP={:.1}%) | DualInfer={:.1} µs/tick",
+                round,
+                max_ticks,
+                stats.prev_alice_hp,
+                stats.alice_max_hp,
+                stats.alice_dmg_dealt,
+                stats.alice_swaps,
+                stats.alice_off_pray_swaps,
+                stats.alice_match_pct(),
+                stats.prev_bob_hp,
+                stats.bob_max_hp,
+                stats.bob_dmg_dealt,
+                stats.bob_swaps,
+                stats.bob_off_pray_swaps,
+                stats.bob_match_pct(),
+                stats.mean_infer_us()
+            );
+            "draw_timeout"
+        }
+    }
 }
 
 struct RoundTelemetry {
     prev_alice_hp: i32,
+    alice_max_hp: i32,
+    prev_bob_hp: i32,
+    bob_max_hp: i32,
+    prev_alice_weapon: &'static str,
     prev_bob_weapon: &'static str,
+    alice_dmg_dealt: i32,
     bob_dmg_dealt: i32,
+    alice_swaps: u32,
+    alice_off_pray_swaps: u32,
     bob_swaps: u32,
     bob_off_pray_swaps: u32,
-    matched_ticks: u32,
+    alice_matched_ticks: u32,
+    bob_matched_ticks: u32,
     observed_ticks: u32,
     infer_us_sum: f64,
     alice_died_latch: bool,
+    bob_died_latch: bool,
 }
 
 impl RoundTelemetry {
-    const fn new(start_hp: i32) -> Self {
+    const fn new(a_hp: i32, a_max: i32, b_hp: i32, b_max: i32) -> Self {
         Self {
-            prev_alice_hp: start_hp,
+            prev_alice_hp: a_hp,
+            alice_max_hp: a_max,
+            prev_bob_hp: b_hp,
+            bob_max_hp: b_max,
+            prev_alice_weapon: "MSB",
             prev_bob_weapon: "MSB",
+            alice_dmg_dealt: 0,
             bob_dmg_dealt: 0,
+            alice_swaps: 0,
+            alice_off_pray_swaps: 0,
             bob_swaps: 0,
             bob_off_pray_swaps: 0,
-            matched_ticks: 0,
+            alice_matched_ticks: 0,
+            bob_matched_ticks: 0,
             observed_ticks: 0,
             infer_us_sum: 0.0,
             alice_died_latch: false,
+            bob_died_latch: false,
         }
     }
 
-    fn match_pct(&self) -> f64 {
-        if self.observed_ticks == 0 {
-            0.0
-        } else {
-            100.0 * f64::from(self.matched_ticks) / f64::from(self.observed_ticks)
-        }
+    fn alice_match_pct(&self) -> f64 {
+        pct_of(self.alice_matched_ticks, self.observed_ticks)
+    }
+
+    fn bob_match_pct(&self) -> f64 {
+        pct_of(self.bob_matched_ticks, self.observed_ticks)
     }
 
     fn mean_infer_us(&self) -> f64 {
@@ -307,22 +367,44 @@ impl RoundTelemetry {
         outcome: &'static str,
         ticks: u32,
     ) -> DuelSummary {
+        let a_match = self.alice_match_pct();
+        let b_match = self.bob_match_pct();
+        let mean_us = self.mean_infer_us();
         DuelSummary {
             round,
             corridor,
             outcome,
             ticks,
-            final_alice_hp: if outcome == "bob_ko" {
+            final_alice_hp: if matches!(outcome, "bob_ko" | "double_ko") {
                 0
             } else {
                 self.prev_alice_hp
             },
+            alice_max_hp: self.alice_max_hp,
+            final_bob_hp: if matches!(outcome, "alice_ko" | "double_ko") {
+                0
+            } else {
+                self.prev_bob_hp
+            },
+            bob_max_hp: self.bob_max_hp,
+            alice_dmg_dealt: self.alice_dmg_dealt,
             bob_dmg_dealt: self.bob_dmg_dealt,
+            alice_swaps: self.alice_swaps,
+            alice_off_pray_swaps: self.alice_off_pray_swaps,
             bob_swaps: self.bob_swaps,
             bob_off_pray_swaps: self.bob_off_pray_swaps,
-            alice_match_pct: self.match_pct(),
-            mean_infer_us: self.mean_infer_us(),
+            alice_match_pct: a_match,
+            bob_match_pct: b_match,
+            mean_infer_us: mean_us,
         }
+    }
+}
+
+fn pct_of(num: u32, den: u32) -> f64 {
+    if den == 0 {
+        0.0
+    } else {
+        100.0 * f64::from(num) / f64::from(den)
     }
 }
 
@@ -330,43 +412,22 @@ fn step_one_duel_tick(
     tick: u32,
     cfg: &DuelCliConfig,
     rt: &mut DuelRuntime<'_>,
-    scratch_a: &mut MlpScratch,
-    scratch_b: &mut MlpScratch,
     stats: &mut RoundTelemetry,
 ) -> Result<Option<&'static str>, String> {
-    let (obs_a, mask_a, obs_b, mask_b) = observe_pair(rt.alice, rt.bob, rt.tables, rt.world);
+    let (obs_a, mask_a, obs_b, mask_b) =
+        observe_pair_for_scenario(rt.alice, rt.bob, cfg.scenario, rt.tables, rt.world);
     let stoch = cfg.mode == InferenceMode::Stochastic;
 
     let t0 = Instant::now();
-    let eval_a = rt.alice_policy.eval(&obs_a, &mask_a, scratch_a);
-    let act_a = eval_a.select_action(stoch, rt.rng_a);
-    let eval_b = rt.bob_policy.eval(&obs_b, &mask_b, scratch_b);
-    let act_b = eval_b.select_action(stoch, rt.rng_b);
+    let eval_a = rt.alice_policy.eval(&obs_a, &mask_a, &mut rt.slot_a)?;
+    let act_a = eval_a.select_action(stoch, &mut rt.rng_a);
+    let eval_b = rt.bob_policy.eval(&obs_b, &mask_b, &mut rt.slot_b)?;
+    let act_b = eval_b.select_action(stoch, &mut rt.rng_b);
     stats.infer_us_sum += Instant::now().saturating_duration_since(t0).as_secs_f64() * 1.0e6;
 
-    let view_a = extract_tick_view(
-        &obs_a,
-        rt.alice
-            .snapshot
-            .tile()
-            .map(|(x, z, l)| WorldTile::new(x, z, l)),
-        stat_eff(&rt.alice.snapshot, 3),
-        stat_base_lvl(&rt.alice.snapshot, 3),
-        eval_a.value,
-        act_a,
-    );
-    let view_b = extract_tick_view(
-        &obs_b,
-        rt.bob
-            .snapshot
-            .tile()
-            .map(|(x, z, l)| WorldTile::new(x, z, l)),
-        stat_eff(&rt.bob.snapshot, 3),
-        stat_base_lvl(&rt.bob.snapshot, 3),
-        eval_b.value,
-        act_b,
-    );
-    record_tick_telemetry(&view_a, &view_b, stats);
+    let view_a = build_slot_view(rt.alice, &obs_a, eval_a.value, act_a);
+    let view_b = build_slot_view(rt.bob, &obs_b, eval_b.value, act_b);
+    record_tick_telemetry(cfg.scenario, &view_a, &view_b, stats);
 
     dispatch_pair_actions(
         rt.alice,
@@ -379,22 +440,92 @@ fn step_one_duel_tick(
         },
     )?;
     wait_both_next_tick(rt.alice, rt.bob, rt.tables)?;
-    Ok(check_post_tick_terminal(tick, rt.alice, stats))
+    Ok(check_post_tick_terminal(
+        tick,
+        cfg.scenario,
+        rt.alice,
+        rt.bob,
+        stats,
+    ))
+}
+
+fn build_slot_view(
+    slot: &LiveDuelSlot,
+    obs: &host_play::lockstep_gym::Obs2196,
+    value: f32,
+    action: host_play::lockstep_gym::GymAction,
+) -> readout::AgentTickView {
+    let tile = slot
+        .snapshot
+        .tile()
+        .map(|(x, z, l)| WorldTile::new(x, z, l));
+    extract_tick_view(
+        TickViewSource {
+            obs,
+            tile,
+            worn_right_hand: worn_right_hand(&slot.snapshot),
+            hp_eff: stat_eff(&slot.snapshot, 3),
+            max_hp: stat_base_lvl(&slot.snapshot, 3),
+        },
+        value,
+        action,
+    )
 }
 
 fn record_tick_telemetry(
+    scenario: DuelScenario,
     view_a: &readout::AgentTickView,
     view_b: &readout::AgentTickView,
     stats: &mut RoundTelemetry,
 ) {
-    let line = format_duel_tick_line(
-        stats.observed_ticks + 1,
-        view_a,
-        view_b,
-        stats.prev_alice_hp,
-        stats.prev_bob_weapon,
-    );
+    let next_tick = stats.observed_ticks + 1;
+    let line = match scenario {
+        DuelScenario::Escape => format_duel_tick_line(
+            next_tick,
+            view_a,
+            view_b,
+            stats.prev_alice_hp,
+            stats.prev_bob_weapon,
+        ),
+        DuelScenario::Deathmatch => format_deathmatch_tick_line(
+            next_tick,
+            view_a,
+            view_b,
+            PrevPairState {
+                alice_hp: stats.prev_alice_hp,
+                bob_hp: stats.prev_bob_hp,
+                alice_weapon: stats.prev_alice_weapon,
+                bob_weapon: stats.prev_bob_weapon,
+            },
+        ),
+    };
     println!("{line}");
+
+    update_swap_and_match_counters(view_a, view_b, stats);
+    if view_a.hp < stats.prev_alice_hp {
+        stats.bob_dmg_dealt += stats.prev_alice_hp - view_a.hp;
+    }
+    if view_b.hp < stats.prev_bob_hp {
+        stats.alice_dmg_dealt += stats.prev_bob_hp - view_b.hp;
+    }
+    stats.prev_alice_hp = view_a.hp;
+    stats.prev_bob_hp = view_b.hp;
+    stats.prev_alice_weapon = view_a.weapon_tag;
+    stats.prev_bob_weapon = view_b.weapon_tag;
+    stats.observed_ticks = next_tick;
+}
+
+fn update_swap_and_match_counters(
+    view_a: &readout::AgentTickView,
+    view_b: &readout::AgentTickView,
+    stats: &mut RoundTelemetry,
+) {
+    if view_a.weapon_tag != stats.prev_alice_weapon {
+        stats.alice_swaps += 1;
+        if !is_overhead_matched(view_a.weapon_tag, view_b.overhead) {
+            stats.alice_off_pray_swaps += 1;
+        }
+    }
     if view_b.weapon_tag != stats.prev_bob_weapon {
         stats.bob_swaps += 1;
         if !is_overhead_matched(view_b.weapon_tag, view_a.overhead) {
@@ -402,17 +533,27 @@ fn record_tick_telemetry(
         }
     }
     if is_overhead_matched(view_b.weapon_tag, view_a.overhead) {
-        stats.matched_ticks += 1;
+        stats.alice_matched_ticks += 1;
     }
-    if view_a.hp < stats.prev_alice_hp {
-        stats.bob_dmg_dealt += stats.prev_alice_hp - view_a.hp;
+    if is_overhead_matched(view_a.weapon_tag, view_b.overhead) {
+        stats.bob_matched_ticks += 1;
     }
-    stats.prev_alice_hp = view_a.hp;
-    stats.prev_bob_weapon = view_b.weapon_tag;
-    stats.observed_ticks += 1;
 }
 
 fn check_post_tick_terminal(
+    tick: u32,
+    scenario: DuelScenario,
+    alice: &LiveDuelSlot,
+    bob: &LiveDuelSlot,
+    stats: &mut RoundTelemetry,
+) -> Option<&'static str> {
+    match scenario {
+        DuelScenario::Escape => check_escape_terminal(tick, alice, stats),
+        DuelScenario::Deathmatch => check_deathmatch_terminal(tick, alice, bob, stats),
+    }
+}
+
+fn check_escape_terminal(
     tick: u32,
     alice: &LiveDuelSlot,
     stats: &mut RoundTelemetry,
@@ -423,13 +564,7 @@ fn check_post_tick_terminal(
     } else {
         stat_eff(&alice.snapshot, 3)
     };
-    let death_varp = alice
-        .snapshot
-        .varps()
-        .iter()
-        .find(|v| v.index == 219)
-        .map_or(0, |v| v.value);
-    if !logged_out && (hp_now <= 0 || death_varp == 1) {
+    if !logged_out && (hp_now <= 0 || varp_of(&alice.snapshot, 219) == 1) {
         stats.alice_died_latch = true;
     }
     if stats.alice_died_latch {
@@ -438,44 +573,43 @@ fn check_post_tick_terminal(
         }
         stats.prev_alice_hp = 0;
         println!(
-            "Result  | BOB KO'D ALICE on Tick {:02}! (HP=0/68 | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
+            "Result  | BOB KO'D ALICE on Tick {:02}! (HP=0/{} | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
             tick,
+            stats.alice_max_hp,
             stats.bob_dmg_dealt,
             stats.bob_swaps,
             stats.bob_off_pray_swaps,
-            stats.match_pct(),
+            stats.alice_match_pct(),
             stats.mean_infer_us()
         );
         return Some("bob_ko");
     }
     if logged_out {
         println!(
-            "Result  | ALICE ESCAPED VIA CLEAN LOGOUT on Tick {:02}! (HP={}/68 | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
+            "Result  | ALICE ESCAPED VIA CLEAN LOGOUT on Tick {:02}! (HP={}/{} | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
             tick,
             stats.prev_alice_hp,
+            stats.alice_max_hp,
             stats.bob_dmg_dealt,
             stats.bob_swaps,
             stats.bob_off_pray_swaps,
-            stats.match_pct(),
+            stats.alice_match_pct(),
             stats.mean_infer_us()
         );
         return Some("escaped_logout");
     }
-    let crossed_ditch = alice
-        .snapshot
-        .tile()
-        .is_some_and(|(_, z, _)| (MIN_GENUINE_DITCH_Z..ESCAPE_DITCH_Z).contains(&z));
-    if crossed_ditch {
+    if crossed_wilderness_ditch(alice) {
         stats.prev_alice_hp = hp_now;
         println!(
-            "Result  | ALICE ESCAPED ACROSS WILDERNESS DITCH (z<{}) on Tick {:02}! (HP={}/68 | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
+            "Result  | ALICE ESCAPED ACROSS WILDERNESS DITCH (z<{}) on Tick {:02}! (HP={}/{} | BobDmg={} | BobSwaps={} [OffPray={}] | AliceMatchPray={:.1}% | MeanInfer={:.1} µs/tick)",
             ESCAPE_DITCH_Z,
             tick,
             hp_now,
+            stats.alice_max_hp,
             stats.bob_dmg_dealt,
             stats.bob_swaps,
             stats.bob_off_pray_swaps,
-            stats.match_pct(),
+            stats.alice_match_pct(),
             stats.mean_infer_us()
         );
         return Some("escaped_ditch");
@@ -483,25 +617,124 @@ fn check_post_tick_terminal(
     None
 }
 
-fn print_session_summary(summaries: &[DuelSummary]) {
+fn check_deathmatch_terminal(
+    tick: u32,
+    alice: &LiveDuelSlot,
+    bob: &LiveDuelSlot,
+    stats: &mut RoundTelemetry,
+) -> Option<&'static str> {
+    let a_hp = latch_slot_death(alice, stats.prev_alice_hp, &mut stats.alice_died_latch);
+    let b_hp = latch_slot_death(bob, stats.prev_bob_hp, &mut stats.bob_died_latch);
+    if a_hp < stats.prev_alice_hp {
+        stats.bob_dmg_dealt += stats.prev_alice_hp - a_hp.max(0);
+    }
+    if b_hp < stats.prev_bob_hp {
+        stats.alice_dmg_dealt += stats.prev_bob_hp - b_hp.max(0);
+    }
+    stats.prev_alice_hp = if stats.alice_died_latch { 0 } else { a_hp };
+    stats.prev_bob_hp = if stats.bob_died_latch { 0 } else { b_hp };
+
+    let outcome = match (stats.alice_died_latch, stats.bob_died_latch) {
+        (true, true) => Some(("double_ko", "DOUBLE KO")),
+        (false, true) => Some(("alice_ko", "ALICE KO'D BOB")),
+        (true, false) => Some(("bob_ko", "BOB KO'D ALICE")),
+        (false, false) => check_deathmatch_forfeit(alice, bob),
+    }?;
     println!(
-        "\n=== PURE-RUST NEURAL WILDY DUEL SESSION SUMMARY ({} rounds) ===",
-        summaries.len()
+        "Result  | {} on Tick {:02}! | Alice HP={}/{} (Dmg={}, Swaps={} [OffP={}], MatchP={:.1}%) vs Bob HP={}/{} (Dmg={}, Swaps={} [OffP={}], MatchP={:.1}%) | DualInfer={:.1} µs/tick",
+        outcome.1,
+        tick,
+        stats.prev_alice_hp,
+        stats.alice_max_hp,
+        stats.alice_dmg_dealt,
+        stats.alice_swaps,
+        stats.alice_off_pray_swaps,
+        stats.alice_match_pct(),
+        stats.prev_bob_hp,
+        stats.bob_max_hp,
+        stats.bob_dmg_dealt,
+        stats.bob_swaps,
+        stats.bob_off_pray_swaps,
+        stats.bob_match_pct(),
+        stats.mean_infer_us()
+    );
+    Some(outcome.0)
+}
+
+fn latch_slot_death(slot: &LiveDuelSlot, prev_hp: i32, latch: &mut bool) -> i32 {
+    let logged_out = !slot.client.ingame || slot.client.stream.is_none();
+    let hp_now = if logged_out {
+        prev_hp
+    } else {
+        stat_eff(&slot.snapshot, 3)
+    };
+    if !logged_out && (hp_now <= 0 || varp_of(&slot.snapshot, 219) == 1) {
+        *latch = true;
+    }
+    hp_now
+}
+
+fn check_deathmatch_forfeit(
+    alice: &LiveDuelSlot,
+    bob: &LiveDuelSlot,
+) -> Option<(&'static str, &'static str)> {
+    if crossed_wilderness_ditch(alice) {
+        Some(("alice_forfeit", "BOB WON (ALICE FORFEITED ACROSS DITCH)"))
+    } else if crossed_wilderness_ditch(bob) {
+        Some(("bob_forfeit", "ALICE WON (BOB FORFEITED ACROSS DITCH)"))
+    } else {
+        None
+    }
+}
+
+fn crossed_wilderness_ditch(slot: &LiveDuelSlot) -> bool {
+    slot.snapshot
+        .tile()
+        .is_some_and(|(_, z, _)| (MIN_GENUINE_DITCH_Z..ESCAPE_DITCH_Z).contains(&z))
+}
+
+fn print_session_summary(scenario: DuelScenario, summaries: &[DuelSummary]) {
+    println!(
+        "\n=== PURE-RUST NEURAL WILDY DUEL SESSION SUMMARY ({} rounds, scenario={}) ===",
+        summaries.len(),
+        scenario.tag()
     );
     for s in summaries {
-        println!(
-            "  Round {:02} (Cor {}) | {:<14} | Ticks={:2} | EndHP={:2}/68 | BobDmg={:3} | Swaps={:2} (OffP={:2}) | MatchPray={:5.1}% | DualInfer={:.1} µs/tick",
-            s.round,
-            s.corridor,
-            s.outcome,
-            s.ticks,
-            s.final_alice_hp,
-            s.bob_dmg_dealt,
-            s.bob_swaps,
-            s.bob_off_pray_swaps,
-            s.alice_match_pct,
-            s.mean_infer_us
-        );
+        match scenario {
+            DuelScenario::Escape => println!(
+                "  Round {:02} (Cor {}) | {:<14} | Ticks={:3} | EndHP={:2}/{} | BobDmg={:3} | Swaps={:2} (OffP={:2}) | MatchPray={:5.1}% | DualInfer={:.1} µs/tick",
+                s.round,
+                s.corridor,
+                s.outcome,
+                s.ticks,
+                s.final_alice_hp,
+                s.alice_max_hp,
+                s.bob_dmg_dealt,
+                s.bob_swaps,
+                s.bob_off_pray_swaps,
+                s.alice_match_pct,
+                s.mean_infer_us
+            ),
+            DuelScenario::Deathmatch => println!(
+                "  Round {:02} | {:<13} | Ticks={:3} | HP A={:2}/{} B={:2}/{} | Dmg A={:3} B={:3} | Swaps A={:2}(Off={:2}) B={:2}(Off={:2}) | MatchP A={:5.1}% B={:5.1}% | DualInfer={:.1} µs/tick",
+                s.round,
+                s.outcome,
+                s.ticks,
+                s.final_alice_hp,
+                s.alice_max_hp,
+                s.final_bob_hp,
+                s.bob_max_hp,
+                s.alice_dmg_dealt,
+                s.bob_dmg_dealt,
+                s.alice_swaps,
+                s.alice_off_pray_swaps,
+                s.bob_swaps,
+                s.bob_off_pray_swaps,
+                s.alice_match_pct,
+                s.bob_match_pct,
+                s.mean_infer_us
+            ),
+        }
     }
 }
 
@@ -512,158 +745,4 @@ fn clean_disconnect(alice: &mut LiveDuelSlot, bob: &mut LiveDuelSlot) {
     if bob.client.ingame || bob.client.stream.is_some() {
         bob.client.logout();
     }
-}
-
-fn spawn_for_round(choice: CorridorChoice, round: usize) -> (char, WorldTile) {
-    let cor = match choice {
-        CorridorChoice::Fixed(c) => c,
-        CorridorChoice::Rotate => ['A', 'B', 'C'][(round - 1) % 3],
-    };
-    let tile = match cor {
-        'B' => WorldTile::new(3076, 3562, 0),
-        'C' => WorldTile::new(3218, 3562, 0),
-        _ => WorldTile::new(3128, 3562, 0),
-    };
-    (cor, tile)
-}
-
-fn build_server_template(
-    cfg: &DuelCliConfig,
-    work_dir: &Path,
-) -> Result<Arc<SharedClientTemplate>, String> {
-    let unpack = work_dir.join("unpack-289");
-    let content = work_dir.join("empty-content");
-    fs::create_dir_all(&unpack).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&content).map_err(|e| e.to_string())?;
-    let opts = ProfileOptions {
-        profile: Some("local-289".to_owned()),
-        revision: Some("289".to_owned()),
-        host: Some(cfg.host.clone()),
-        port: Some(cfg.port),
-        asset_host: Some(cfg.host.clone()),
-        http_port: Some(cfg.web_port),
-        engine_dir: cfg.engine_dir.clone(),
-        unpack_dir: Some(unpack),
-        nav_pack: cfg.nav_pack.clone(),
-        content_dir: Some(content),
-        ..ProfileOptions::default()
-    };
-    opts.resolve_preset(Some(289))?
-        .prepare_template()
-        .map_err(|e| format!("prepare_template: {e}"))
-}
-
-fn parse_cli_args() -> Result<DuelCliConfig, String> {
-    let mut cfg = DuelCliConfig {
-        alice_rlp: None,
-        bob_rlp: None,
-        verify_parity: None,
-        bench_iters: 2000,
-        host: "127.0.0.1".to_owned(),
-        port: 43594,
-        web_port: 80,
-        engine_dir: first_env_path(&["ENGINE_DIR"]),
-        nav_pack: first_env_path(&["NAV_PACK", "BOT_NAV_PACK"]),
-        alice_name: "alice".to_owned(),
-        bob_name: "bob".to_owned(),
-        password: "rlduelpass1".to_owned(),
-        rounds: 3,
-        loop_forever: false,
-        mode: InferenceMode::Greedy,
-        corridor: CorridorChoice::Fixed('A'),
-        max_ticks: 90,
-        seed: 2026_1211,
-        spectator_hint: false,
-    };
-    let mut args = env::args().skip(1);
-    while let Some(flag) = args.next() {
-        match flag.as_str() {
-            "--loop" => cfg.loop_forever = true,
-            "--spectator-hint" => cfg.spectator_hint = true,
-            _ => {
-                let val = args
-                    .next()
-                    .ok_or_else(|| format!("missing value after `{flag}`"))?;
-                apply_cli_kv(&mut cfg, &flag, &val)?;
-            }
-        }
-    }
-    Ok(cfg)
-}
-
-fn apply_cli_kv(cfg: &mut DuelCliConfig, flag: &str, val: &str) -> Result<(), String> {
-    if apply_endpoint_or_asset_flag(cfg, flag, val)? {
-        return Ok(());
-    }
-    apply_duel_tuning_flag(cfg, flag, val)
-}
-
-fn apply_endpoint_or_asset_flag(
-    cfg: &mut DuelCliConfig,
-    flag: &str,
-    val: &str,
-) -> Result<bool, String> {
-    match flag {
-        "--alice-rlp" => cfg.alice_rlp = Some(PathBuf::from(val)),
-        "--bob-rlp" => cfg.bob_rlp = Some(PathBuf::from(val)),
-        "--verify-parity" => cfg.verify_parity = Some(PathBuf::from(val)),
-        "--host" => val.clone_into(&mut cfg.host),
-        "--port" => cfg.port = parse_num(flag, val)?,
-        "--web-port" => cfg.web_port = parse_num(flag, val)?,
-        "--engine-dir" => cfg.engine_dir = Some(PathBuf::from(val)),
-        "--nav-pack" => cfg.nav_pack = Some(PathBuf::from(val)),
-        _ => return Ok(false),
-    }
-    Ok(true)
-}
-
-fn apply_duel_tuning_flag(cfg: &mut DuelCliConfig, flag: &str, val: &str) -> Result<(), String> {
-    match flag {
-        "--bench-iters" => cfg.bench_iters = parse_num(flag, val)?,
-        "--alice-name" => val.clone_into(&mut cfg.alice_name),
-        "--bob-name" => val.clone_into(&mut cfg.bob_name),
-        "--rounds" => cfg.rounds = parse_num(flag, val)?,
-        "--max-ticks" => cfg.max_ticks = parse_num(flag, val)?,
-        "--seed" => cfg.seed = parse_num(flag, val)?,
-        "--mode" => cfg.mode = parse_mode(val)?,
-        "--corridor" => cfg.corridor = parse_corridor(val)?,
-        _ => return Err(format!("unrecognized CLI flag `{flag}`")),
-    }
-    Ok(())
-}
-
-fn parse_mode(val: &str) -> Result<InferenceMode, String> {
-    match val {
-        "greedy" => Ok(InferenceMode::Greedy),
-        "stochastic" => Ok(InferenceMode::Stochastic),
-        _ => Err(format!(
-            "invalid --mode `{val}` (expected `greedy` or `stochastic`)"
-        )),
-    }
-}
-
-fn parse_corridor(val: &str) -> Result<CorridorChoice, String> {
-    match val {
-        "A" | "a" => Ok(CorridorChoice::Fixed('A')),
-        "B" | "b" => Ok(CorridorChoice::Fixed('B')),
-        "C" | "c" => Ok(CorridorChoice::Fixed('C')),
-        "rotate" => Ok(CorridorChoice::Rotate),
-        _ => Err(format!(
-            "invalid --corridor `{val}` (expected A, B, C, or rotate)"
-        )),
-    }
-}
-
-fn parse_num<T: std::str::FromStr>(flag: &str, val: &str) -> Result<T, String> {
-    val.parse::<T>()
-        .map_err(|_| format!("invalid numeric value `{val}` for `{flag}`"))
-}
-
-fn first_env_path(keys: &[&str]) -> Option<PathBuf> {
-    for &key in keys {
-        if let Some(os_val) = env::var_os(key).filter(|v| !v.is_empty()) {
-            return Some(PathBuf::from(os_val));
-        }
-    }
-    None
 }

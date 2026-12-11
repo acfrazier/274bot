@@ -1,9 +1,49 @@
-//! Human-readable tick-by-tick `Neural Alice vs. Neural Bob` duel telemetry formatter.
+//! Human-readable tick-by-tick `Neural Alice vs. Neural Bob` duel telemetry formatter
+//! supporting both asymmetric `escape` and symmetric `deathmatch` Pure Hybrid scenarios.
 
 use api::snapshot::WorldTile;
 use host_play::lockstep_gym::{GymAction, Obs2196};
 
-const DIR_LABELS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+/// Role of a duel participant for context-accurate action descriptions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorRole {
+    /// Asymmetric `escape` prey slot (Alice).
+    EscapeAlicePrey,
+    /// Asymmetric `escape` PKer slot (Bob).
+    EscapeBobPker,
+    /// Symmetric `deathmatch` Pure Hybrid slot A (Alice).
+    DeathmatchAlice,
+    /// Symmetric `deathmatch` Pure Hybrid slot B (Bob).
+    DeathmatchBob,
+}
+
+/// Inputs used to materialize one [`AgentTickView`].
+#[derive(Clone, Copy)]
+pub struct TickViewSource<'a> {
+    /// Encoded `2,196`-byte observation.
+    pub obs: &'a Obs2196,
+    /// Current world tile (`None` if logged out).
+    pub tile: Option<WorldTile>,
+    /// Worn right-hand item ID (`slot == 3`), if any.
+    pub worn_right_hand: Option<i32>,
+    /// Effective Hitpoints.
+    pub hp_eff: i32,
+    /// Base Hitpoints (`68` for escape prey, `88` for Pure Hybrid).
+    pub max_hp: i32,
+}
+
+/// Previous-tick state for symmetric `deathmatch` swap and damage callouts.
+#[derive(Clone, Copy)]
+pub struct PrevPairState {
+    /// Previous Alice effective HP.
+    pub alice_hp: i32,
+    /// Previous Bob effective HP.
+    pub bob_hp: i32,
+    /// Previous Alice equipped weapon tag.
+    pub alice_weapon: &'static str,
+    /// Previous Bob equipped weapon tag.
+    pub bob_weapon: &'static str,
+}
 
 /// Snapshot of one agent's per-tick observable duel telemetry.
 #[derive(Debug, Clone, Copy)]
@@ -12,7 +52,7 @@ pub struct AgentTickView {
     pub tile: WorldTile,
     /// Effective Hitpoints.
     pub hp: i32,
-    /// Base Hitpoints (`68` for Alice, `88` for Bob).
+    /// Base Hitpoints.
     pub max_hp: i32,
     /// Effective Prayer points.
     pub prayer: i32,
@@ -22,7 +62,7 @@ pub struct AgentTickView {
     pub sa_armed: bool,
     /// Active overhead protection label (`OFF`, `PMel`, `PMis`, `PMag`).
     pub overhead: &'static str,
-    /// Active weapon style (`MSB`, `DLong`, `Mage`, `Unarm`).
+    /// Active weapon tag (`MSB`, `DDS`, `Scim`, `DLong`, `Mage`, `Unarm`).
     pub weapon_tag: &'static str,
     /// Whether Ultimate Strength (`+15%`) is active.
     pub ult_str: bool,
@@ -32,38 +72,15 @@ pub struct AgentTickView {
     pub action: GymAction,
 }
 
-/// Extract an [`AgentTickView`] directly from [`Obs2196`], world tile, and `MlpPolicy` outputs.
-pub fn extract_tick_view(
-    obs: &Obs2196,
-    tile: Option<WorldTile>,
-    hp_eff: i32,
-    max_hp: i32,
-    value: f32,
-    action: GymAction,
-) -> AgentTickView {
-    let f = obs.f32_slice();
-    let overhead = if f[20] > 0.5 {
-        "PMel"
-    } else if f[21] > 0.5 {
-        "PMis"
-    } else if f[22] > 0.5 {
-        "PMag"
-    } else {
-        "OFF"
-    };
-    let weapon_tag = if f[34] > 0.5 {
-        "Mage"
-    } else if f[33] > 0.5 {
-        "MSB"
-    } else if f[32] > 0.5 {
-        "DLong"
-    } else {
-        "Unarm"
-    };
+/// Extract an [`AgentTickView`] from [`TickViewSource`] and policy outputs.
+pub fn extract_tick_view(src: TickViewSource<'_>, value: f32, action: GymAction) -> AgentTickView {
+    let f = src.obs.f32_slice();
+    let overhead = decode_overhead_tag(f);
+    let weapon_tag = resolve_weapon_tag(src.worn_right_hand, f);
     AgentTickView {
-        tile: tile.unwrap_or_else(|| WorldTile::new(0, 0, 0)),
-        hp: hp_eff.max(0),
-        max_hp: max_hp.max(1),
+        tile: src.tile.unwrap_or_else(|| WorldTile::new(0, 0, 0)),
+        hp: src.hp_eff.max(0),
+        max_hp: src.max_hp.max(1),
         prayer: (f[2] * 99.0).round() as i32,
         sa_pct: (f[12] * 100.0).round() as i32,
         sa_armed: f[13] > 0.5,
@@ -75,7 +92,40 @@ pub fn extract_tick_view(
     }
 }
 
-/// Format one gorgeous real-time 600ms tick duel line matching the dual-commentator readout spec.
+fn decode_overhead_tag(f: &[f32]) -> &'static str {
+    if f[20] > 0.5 {
+        "PMel"
+    } else if f[21] > 0.5 {
+        "PMis"
+    } else if f[22] > 0.5 {
+        "PMag"
+    } else {
+        "OFF"
+    }
+}
+
+fn resolve_weapon_tag(worn_right_hand: Option<i32>, f: &[f32]) -> &'static str {
+    match worn_right_hand {
+        Some(861) => return "MSB",
+        Some(1215) => return "DDS",
+        Some(1333) => return "Scim",
+        Some(1305) => return "DLong",
+        _ => {}
+    }
+    if f[34] > 0.5 {
+        "Mage"
+    } else if f[33] > 0.5 {
+        "MSB"
+    } else if (f[37] - 0.25).abs() < 0.01 {
+        "DDS"
+    } else if f[32] > 0.5 {
+        "Scim"
+    } else {
+        "Unarm"
+    }
+}
+
+/// Format one asymmetric `escape` real-time 600ms tick duel line.
 pub fn format_duel_tick_line(
     tick: u32,
     alice: &AgentTickView,
@@ -84,29 +134,18 @@ pub fn format_duel_tick_line(
     prev_bob_weapon: &'static str,
 ) -> String {
     let dist = chebyshev_dist(alice.tile, bob.tile);
-    let a_act = describe_action(alice.action, true);
-    let b_act = describe_action(bob.action, false);
+    let a_act = describe_action(alice.action, ActorRole::EscapeAlicePrey);
+    let b_act = describe_action(bob.action, ActorRole::EscapeBobPker);
     let sa_star = if bob.sa_armed { "*" } else { " " };
-    let b_weap = if bob.ult_str {
-        format!("{}+Ult", bob.weapon_tag)
-    } else {
-        bob.weapon_tag.to_owned()
-    };
+    let b_weap = weapon_with_ult(bob);
     let mut callouts = String::new();
-    if bob.weapon_tag != prev_bob_weapon {
-        let off_pray = !is_overhead_matched(bob.weapon_tag, alice.overhead);
-        if off_pray {
-            callouts.push_str(&format!(
-                " <<BOB SWAPS {}->{} [OFF-PRAYER!]>>",
-                prev_bob_weapon, bob.weapon_tag
-            ));
-        } else {
-            callouts.push_str(&format!(
-                " <<BOB SWAPS {}->{}>>",
-                prev_bob_weapon, bob.weapon_tag
-            ));
-        }
-    }
+    append_swap_callout(
+        &mut callouts,
+        "BOB",
+        prev_bob_weapon,
+        bob.weapon_tag,
+        alice.overhead,
+    );
     let dmg = prev_alice_hp - alice.hp;
     if dmg > 0 {
         callouts.push_str(&format!(" [-{dmg} HP!]"));
@@ -134,11 +173,95 @@ pub fn format_duel_tick_line(
     )
 }
 
-/// True when Alice's overhead protection prayer matches Bob's equipped weapon style.
-pub fn is_overhead_matched(bob_weapon: &str, alice_overhead: &str) -> bool {
+/// Format one symmetric `deathmatch` real-time 600ms Pure Hybrid tick line.
+pub fn format_deathmatch_tick_line(
+    tick: u32,
+    alice: &AgentTickView,
+    bob: &AgentTickView,
+    prev: PrevPairState,
+) -> String {
+    let dist = chebyshev_dist(alice.tile, bob.tile);
+    let a_side = format_hybrid_side("Alice", alice, ActorRole::DeathmatchAlice);
+    let b_side = format_hybrid_side("Bob", bob, ActorRole::DeathmatchBob);
+    let mut callouts = String::new();
+    append_swap_callout(
+        &mut callouts,
+        "ALICE",
+        prev.alice_weapon,
+        alice.weapon_tag,
+        bob.overhead,
+    );
+    append_swap_callout(
+        &mut callouts,
+        "BOB",
+        prev.bob_weapon,
+        bob.weapon_tag,
+        alice.overhead,
+    );
+    append_hp_drop_callout(&mut callouts, "Alice", prev.alice_hp, alice.hp);
+    append_hp_drop_callout(&mut callouts, "Bob", prev.bob_hp, bob.hp);
+    format!("Tick {tick:02} d={dist:2} | {a_side} | {b_side}{callouts}")
+}
+
+fn format_hybrid_side(label: &str, view: &AgentTickView, role: ActorRole) -> String {
+    let act = describe_action(view.action, role);
+    let sa_star = if view.sa_armed { "*" } else { " " };
+    let weap = weapon_with_ult(view);
+    format!(
+        "{label} ({:4},{:4}) HP={:02}/{:02} P={:02} {:<4} {:<8} SA={:3}%{} V={:+.2} [{:<26}]",
+        view.tile.x,
+        view.tile.z,
+        view.hp,
+        view.max_hp,
+        view.prayer,
+        view.overhead,
+        weap,
+        view.sa_pct,
+        sa_star,
+        view.value,
+        act
+    )
+}
+
+fn weapon_with_ult(view: &AgentTickView) -> String {
+    if view.ult_str {
+        format!("{}+Ult", view.weapon_tag)
+    } else {
+        view.weapon_tag.to_owned()
+    }
+}
+
+fn append_swap_callout(
+    out: &mut String,
+    who: &str,
+    prev_weap: &str,
+    cur_weap: &str,
+    opp_overhead: &str,
+) {
+    if cur_weap == prev_weap {
+        return;
+    }
+    if !is_overhead_matched(cur_weap, opp_overhead) {
+        out.push_str(&format!(
+            " <<{who} SWAPS {prev_weap}->{cur_weap} [OFF-PRAYER!]>>"
+        ));
+    } else {
+        out.push_str(&format!(" <<{who} SWAPS {prev_weap}->{cur_weap}>>"));
+    }
+}
+
+fn append_hp_drop_callout(out: &mut String, who: &str, prev_hp: i32, cur_hp: i32) {
+    let dmg = prev_hp - cur_hp;
+    if dmg > 0 {
+        out.push_str(&format!(" [{who} -{dmg} HP!]"));
+    }
+}
+
+/// True when `defender_overhead` protects against `attacker_weapon`'s combat style.
+pub fn is_overhead_matched(attacker_weapon: &str, defender_overhead: &str) -> bool {
     matches!(
-        (bob_weapon, alice_overhead),
-        ("DLong", "PMel") | ("MSB", "PMis") | ("Mage", "PMag")
+        (attacker_weapon, defender_overhead),
+        ("DDS" | "Scim" | "DLong", "PMel") | ("MSB", "PMis") | ("Mage", "PMag")
     )
 }
 
@@ -153,7 +276,7 @@ pub const fn chebyshev_dist(a: WorldTile, b: WorldTile) -> i32 {
     }
 }
 
-fn describe_action(act: GymAction, is_alice: bool) -> String {
+fn describe_action(act: GymAction, role: ActorRole) -> String {
     let mut parts: Vec<&'static str> = Vec::with_capacity(4);
     if let Some(p) = describe_pray(act.pray_op) {
         parts.push(p);
@@ -161,7 +284,7 @@ fn describe_action(act: GymAction, is_alice: bool) -> String {
     if let Some(c) = describe_consume(act.consume_op) {
         parts.push(c);
     }
-    if let Some(k) = describe_combat(act.combat_op, is_alice) {
+    if let Some(k) = describe_combat(act.combat_op, role) {
         parts.push(k);
     }
     if !matches!(act.consume_op, 3 | 4) && !matches!(act.combat_op, 1..=10 | 14..=16) {
@@ -183,7 +306,6 @@ fn describe_move(move_op: u8) -> Option<&'static str> {
     const RUN: [&str; 8] = [
         "Run N", "Run NE", "Run E", "Run SE", "Run S", "Run SW", "Run W", "Run NW",
     ];
-    let _ = DIR_LABELS;
     match move_op {
         1..=8 => Some(WALK[usize::from(move_op - 1)]),
         9..=16 => Some(RUN[usize::from(move_op - 9)]),
@@ -214,20 +336,34 @@ fn describe_pray(pray_op: u8) -> Option<&'static str> {
     }
 }
 
-fn describe_combat(combat_op: u8, is_alice: bool) -> Option<&'static str> {
+fn describe_combat(combat_op: u8, role: ActorRole) -> Option<&'static str> {
+    const TAIL_OPS: [&str; 5] = [
+        "SWAP->MSB",
+        "SPEC-SWAP+ARM",
+        "Cast Tele",
+        "Rub Glory",
+        "Clean Logout!",
+    ];
     match combat_op {
-        1..=4 => Some(if is_alice {
-            "Punch Bob"
-        } else {
-            "Attack Alice"
-        }),
+        1..=4 => Some(attack_player_label(role)),
         5..=10 => Some("Box NPC"),
-        11 => Some("SWAP->DLong"),
-        12 => Some("SWAP->MSB"),
-        13 => Some("SPEC-SWAP+ARM"),
-        14 => Some("Cast Tele"),
-        15 => Some("Rub Glory"),
-        16 => Some("Clean Logout!"),
+        11 => Some(melee_swap_label(role)),
+        12..=16 => Some(TAIL_OPS[usize::from(combat_op - 12)]),
         _ => None,
+    }
+}
+
+const fn attack_player_label(role: ActorRole) -> &'static str {
+    match role {
+        ActorRole::EscapeAlicePrey => "Punch Bob",
+        ActorRole::DeathmatchAlice => "Attack Bob",
+        ActorRole::EscapeBobPker | ActorRole::DeathmatchBob => "Attack Alice",
+    }
+}
+
+const fn melee_swap_label(role: ActorRole) -> &'static str {
+    match role {
+        ActorRole::EscapeAlicePrey | ActorRole::EscapeBobPker => "SWAP->DLong",
+        ActorRole::DeathmatchAlice | ActorRole::DeathmatchBob => "SWAP->Scim",
     }
 }

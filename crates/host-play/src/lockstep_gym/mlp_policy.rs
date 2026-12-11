@@ -67,9 +67,11 @@ pub enum MlpPolicyError {
         /// Required header byte length (`12`).
         min: usize,
     },
-    /// Leading 4 bytes did not match [`RLP_MAGIC`].
-    #[error("invalid RLP magic {got:?} (expected b\"RLP1\")")]
+    /// Leading 4 bytes did not match expected checkpoint magic.
+    #[error("invalid policy magic {got:?} (expected {expected:?})")]
     BadMagic {
+        /// Expected 4-byte header magic (`RLP1` or `RLG1`).
+        expected: [u8; 4],
         /// Observed 4-byte header magic.
         got: [u8; 4],
     },
@@ -104,6 +106,9 @@ pub enum MlpPolicyError {
         index: usize,
     },
 }
+
+/// Format-neutral alias for binary policy checkpoint decode errors (`RLP1` / `RLG1`).
+pub type PolicyError = MlpPolicyError;
 
 /// Reusable pre-allocated forward-pass workspace (`0` heap allocations per tick).
 #[derive(Debug, Clone)]
@@ -240,15 +245,15 @@ pub const fn expected_param_count(hidden_dim: usize) -> usize {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct LinearLayer {
-    in_dim: usize,
-    out_dim: usize,
-    weight: Vec<f32>,
-    bias: Vec<f32>,
+pub(super) struct LinearLayer {
+    pub(super) in_dim: usize,
+    pub(super) out_dim: usize,
+    pub(super) weight: Vec<f32>,
+    pub(super) bias: Vec<f32>,
 }
 
 impl LinearLayer {
-    fn forward(&self, input: &[f32], out: &mut [f32]) {
+    pub(super) fn forward(&self, input: &[f32], out: &mut [f32]) {
         debug_assert_eq!(input.len(), self.in_dim);
         debug_assert_eq!(out.len(), self.out_dim);
         for (row_idx, (dst, &b)) in out.iter_mut().zip(&self.bias).enumerate() {
@@ -260,14 +265,14 @@ impl LinearLayer {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct LayerNorm1d {
-    dim: usize,
-    weight: Vec<f32>,
-    bias: Vec<f32>,
+pub(super) struct LayerNorm1d {
+    pub(super) dim: usize,
+    pub(super) weight: Vec<f32>,
+    pub(super) bias: Vec<f32>,
 }
 
 impl LayerNorm1d {
-    fn forward_in_place_tanh(&self, buf: &mut [f32]) {
+    pub(super) fn forward_in_place_tanh(&self, buf: &mut [f32]) {
         debug_assert_eq!(buf.len(), self.dim);
         let inv_n = 1.0 / (self.dim as f32);
         let mean = buf.iter().copied().sum::<f32>() * inv_n;
@@ -324,7 +329,7 @@ pub struct MlpPolicy {
 impl MlpPolicy {
     /// Decode an `RLP1` policy from an in-memory byte slice.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, MlpPolicyError> {
-        let hidden_dim = parse_rlp_header(bytes)?;
+        let hidden_dim = parse_policy_header(bytes, RLP_MAGIC)?;
         let param_total = expected_param_count(hidden_dim);
         let expected_bytes = RLP_HEADER_LEN + param_total * 4;
         if bytes.len() != expected_bytes {
@@ -389,7 +394,7 @@ impl MlpPolicy {
         scratch: &mut MlpScratch,
     ) -> PolicyEval {
         scratch.ensure_dim(self.hidden_dim);
-        self.encode_features(obs, &mut scratch.feat);
+        encode_obs_features(obs, &self.item_emb, &mut scratch.feat);
 
         let mut raw_logits = [0.0f32; ACTION_MASK_LEN];
         self.actor.forward(
@@ -417,32 +422,39 @@ impl MlpPolicy {
         }
     }
 
-    fn encode_features(&self, obs: &Obs2196, feat: &mut [f32; MLP_INPUT_DIM]) {
-        let f32s = obs.f32_slice();
-        let i32s = obs.i32_slice();
-        feat[0..OBS_F32_LEN].copy_from_slice(f32s);
-
-        let emb_base = OBS_F32_LEN;
-        for (slot, &tok) in i32s.iter().enumerate().take(MLP_BACKPACK_SLOTS) {
-            let cls = tok.clamp(0, (MLP_ITEM_CLASSES as i32) - 1) as usize;
-            let dst = emb_base + slot * MLP_ITEM_EMB_DIM;
-            feat[dst..dst + MLP_ITEM_EMB_DIM].copy_from_slice(&self.item_emb[cls]);
-        }
-
-        let grid_base = emb_base + MLP_BACKPACK_SLOTS * MLP_ITEM_EMB_DIM;
-        for k in 0..MLP_WALK_GRID_LEN {
-            let walkable = (i32s[56 + k] & MLP_COLLISION_BLOCK_MASK) == 0;
-            feat[grid_base + k] = if walkable { 1.0 } else { 0.0 };
-        }
-    }
-
     #[cfg(test)]
     pub(crate) fn actor_output_bias_mut_for_test(&mut self) -> &mut [f32] {
         &mut self.actor.l2.bias
     }
 }
 
-fn parse_rlp_header(bytes: &[u8]) -> Result<usize, MlpPolicyError> {
+pub(super) fn encode_obs_features(
+    obs: &Obs2196,
+    item_emb: &[[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
+    feat: &mut [f32; MLP_INPUT_DIM],
+) {
+    let f32s = obs.f32_slice();
+    let i32s = obs.i32_slice();
+    feat[0..OBS_F32_LEN].copy_from_slice(f32s);
+
+    let emb_base = OBS_F32_LEN;
+    for (slot, &tok) in i32s.iter().enumerate().take(MLP_BACKPACK_SLOTS) {
+        let cls = tok.clamp(0, (MLP_ITEM_CLASSES as i32) - 1) as usize;
+        let dst = emb_base + slot * MLP_ITEM_EMB_DIM;
+        feat[dst..dst + MLP_ITEM_EMB_DIM].copy_from_slice(&item_emb[cls]);
+    }
+
+    let grid_base = emb_base + MLP_BACKPACK_SLOTS * MLP_ITEM_EMB_DIM;
+    for k in 0..MLP_WALK_GRID_LEN {
+        let walkable = (i32s[56 + k] & MLP_COLLISION_BLOCK_MASK) == 0;
+        feat[grid_base + k] = if walkable { 1.0 } else { 0.0 };
+    }
+}
+
+pub(super) fn parse_policy_header(
+    bytes: &[u8],
+    expected_magic: [u8; 4],
+) -> Result<usize, MlpPolicyError> {
     if bytes.len() < RLP_HEADER_LEN {
         return Err(MlpPolicyError::TooShort {
             got: bytes.len(),
@@ -450,8 +462,11 @@ fn parse_rlp_header(bytes: &[u8]) -> Result<usize, MlpPolicyError> {
         });
     }
     let magic = [bytes[0], bytes[1], bytes[2], bytes[3]];
-    if magic != RLP_MAGIC {
-        return Err(MlpPolicyError::BadMagic { got: magic });
+    if magic != expected_magic {
+        return Err(MlpPolicyError::BadMagic {
+            expected: expected_magic,
+            got: magic,
+        });
     }
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     if version != RLP_VERSION {
@@ -464,13 +479,13 @@ fn parse_rlp_header(bytes: &[u8]) -> Result<usize, MlpPolicyError> {
     Ok(hidden_raw as usize)
 }
 
-struct FloatCursor<'a> {
+pub(super) struct FloatCursor<'a> {
     bytes: &'a [u8],
     float_idx: usize,
 }
 
 impl<'a> FloatCursor<'a> {
-    const fn new(bytes: &'a [u8]) -> Self {
+    pub(super) const fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
             float_idx: 0,
@@ -493,7 +508,7 @@ impl<'a> FloatCursor<'a> {
         Ok(val)
     }
 
-    fn read_vec(&mut self, len: usize) -> Result<Vec<f32>, MlpPolicyError> {
+    pub(super) fn read_vec(&mut self, len: usize) -> Result<Vec<f32>, MlpPolicyError> {
         let mut out = Vec::with_capacity(len);
         for _ in 0..len {
             out.push(self.next_f32()?);
@@ -501,7 +516,7 @@ impl<'a> FloatCursor<'a> {
         Ok(out)
     }
 
-    fn read_item_embeddings(
+    pub(super) fn read_item_embeddings(
         &mut self,
     ) -> Result<[[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES], MlpPolicyError> {
         let mut table = [[0.0f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES];
@@ -513,7 +528,7 @@ impl<'a> FloatCursor<'a> {
         Ok(table)
     }
 
-    fn read_linear(
+    pub(super) fn read_linear(
         &mut self,
         in_dim: usize,
         out_dim: usize,
@@ -528,7 +543,7 @@ impl<'a> FloatCursor<'a> {
         })
     }
 
-    fn read_layernorm(&mut self, dim: usize) -> Result<LayerNorm1d, MlpPolicyError> {
+    pub(super) fn read_layernorm(&mut self, dim: usize) -> Result<LayerNorm1d, MlpPolicyError> {
         let weight = self.read_vec(dim)?;
         let bias = self.read_vec(dim)?;
         Ok(LayerNorm1d { dim, weight, bias })
@@ -554,23 +569,28 @@ impl<'a> FloatCursor<'a> {
     }
 }
 
-fn write_f32_slice(out: &mut Vec<u8>, vals: &[f32]) {
+pub(super) fn write_f32_slice(out: &mut Vec<u8>, vals: &[f32]) {
     for &v in vals {
         out.extend_from_slice(&v.to_le_bytes());
     }
 }
 
+pub(super) fn write_linear(out: &mut Vec<u8>, layer: &LinearLayer) {
+    write_f32_slice(out, &layer.weight);
+    write_f32_slice(out, &layer.bias);
+}
+
+pub(super) fn write_layernorm(out: &mut Vec<u8>, ln: &LayerNorm1d) {
+    write_f32_slice(out, &ln.weight);
+    write_f32_slice(out, &ln.bias);
+}
+
 fn write_trunk(out: &mut Vec<u8>, trunk: &MlpTrunk) {
-    write_f32_slice(out, &trunk.l0.weight);
-    write_f32_slice(out, &trunk.l0.bias);
-    write_f32_slice(out, &trunk.ln0.weight);
-    write_f32_slice(out, &trunk.ln0.bias);
-    write_f32_slice(out, &trunk.l1.weight);
-    write_f32_slice(out, &trunk.l1.bias);
-    write_f32_slice(out, &trunk.ln1.weight);
-    write_f32_slice(out, &trunk.ln1.bias);
-    write_f32_slice(out, &trunk.l2.weight);
-    write_f32_slice(out, &trunk.l2.bias);
+    write_linear(out, &trunk.l0);
+    write_layernorm(out, &trunk.ln0);
+    write_linear(out, &trunk.l1);
+    write_layernorm(out, &trunk.ln1);
+    write_linear(out, &trunk.l2);
 }
 
 fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
@@ -593,7 +613,7 @@ fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
     (s0 + s1) + (s2 + s3) + tail
 }
 
-fn apply_action_mask(
+pub(super) fn apply_action_mask(
     raw_logits: &[f32; ACTION_MASK_LEN],
     mask: &[bool; ACTION_MASK_LEN],
 ) -> ([f32; ACTION_MASK_LEN], [bool; ACTION_MASK_LEN], GymAction) {

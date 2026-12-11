@@ -10,6 +10,7 @@ mod action;
 mod action_items;
 mod action_mask;
 mod driver;
+mod gru_policy;
 mod login;
 mod mlp_policy;
 mod obs;
@@ -27,9 +28,13 @@ pub use action_items::ItemSemanticClass;
 pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
 };
+pub use gru_policy::{
+    expected_gru_param_count, sanitize_pvp_duel_mask, GruPolicy, GruScratch, GruState,
+    GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM, RLG_HEADER_LEN, RLG_MAGIC, RLG_VERSION,
+};
 pub use mlp_policy::{
     expected_param_count, sanitize_pker_mask, MlpPolicy, MlpPolicyError, MlpRng, MlpScratch,
-    PolicyEval, ACTION_HEAD_RANGES, MLP_BACKPACK_SLOTS, MLP_COLLISION_BLOCK_MASK,
+    PolicyError, PolicyEval, ACTION_HEAD_RANGES, MLP_BACKPACK_SLOTS, MLP_COLLISION_BLOCK_MASK,
     MLP_DEFAULT_HIDDEN_DIM, MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
     MLP_LAYERNORM_EPS, MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP_HEADER_LEN, RLP_MAGIC,
     RLP_VERSION,
