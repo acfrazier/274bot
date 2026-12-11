@@ -1406,6 +1406,13 @@ fn q8_real_slot_sample(
                         let running = guard
                             .with_surface_run_for_test(|run| run.drain_seat_batches())
                             .is_some();
+                        let stop_refused = running
+                            && matches!(outcome, LentOutcome::Refused)
+                            && guard.last_error().is_none()
+                            && flag.load(Ordering::Acquire);
+                        if stop_refused {
+                            return (0, false);
+                        }
                         if !running || !matches!(outcome, LentOutcome::Accepted) {
                             eprintln!(
                                 "Q8_REF_TICK_TRIP class={class} role={role} tick={tick} outcome={outcome:?} running={running} reason={:?} state={:?}",
@@ -1429,6 +1436,9 @@ fn q8_real_slot_sample(
             let mut wait = Duration::ZERO;
             let mut work = Duration::ZERO;
             if !pause {
+                for flag in &flags {
+                    flag.store(true, Ordering::Release);
+                }
                 for post in &posts {
                     post.post();
                 }
