@@ -6,6 +6,11 @@ mod cell;
 
 pub(in crate::app) use cell::cell_body;
 
+/// Rail tile body: the fixed `TILE_W`×`TILE_H` case of [`cell_body`].
+fn rail_body(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, name: &str, draw: bool) -> bool {
+    cell_body(ui, gpu, state, name, scale_size(ui, [TILE_W, TILE_H]), draw).clicked
+}
+
 /// The smallest height of the rail's tiles region at scale 1. While the
 /// open toolbar leaves less, the rail window scrolls as a whole; folding the
 /// toolbar gives the tiles the rest.
@@ -598,11 +603,6 @@ fn world_switch_tooltip(ui: &Ui, tip: &str) {
             ui.text_disabled("click to switch world");
         });
     }
-}
-
-/// Rail tile body: the fixed `TILE_W`×`TILE_H` case of [`cell_body`].
-fn rail_body(ui: &Ui, gpu: &mut Gpu, state: &mut PanelState, name: &str, draw: bool) -> bool {
-    cell_body(ui, gpu, state, name, scale_size(ui, [TILE_W, TILE_H]), draw)
 }
 
 /// Rail **Profiles…**: opens or focuses the profile picker (same window as

@@ -60,8 +60,8 @@ pub use frontend_core::scripts::paths::resolve_category_order;
 pub use frontend_core::surface::map_image_to_applet;
 
 use crate::input_capture::{
-    discard_unconsumed_native_capture, KeyboardOwner, MouseButtons, MouseFrame, MouseTarget,
-    PaintMouseGate,
+    discard_unconsumed_native_capture, game_image_hovered, KeyboardOwner, MouseButtons, MouseFrame,
+    MouseTarget, PaintMouseGate,
 };
 pub use crate::input_capture::{stream_capture, CaptureButtons, ImageHover};
 pub use crate::session::{

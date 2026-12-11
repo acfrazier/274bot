@@ -175,7 +175,7 @@ fn game_draw_body(
     confirm_actor_capture(view, &state.shot_state, name);
     let min = ui.item_rect_min();
     capture_view.image_min = min;
-    capture_view.image_hovered = ui.is_item_hovered();
+    capture_view.image_hovered = game_image_hovered(ui);
     #[cfg(feature = "render-diagnostics")]
     note_game_image_diag(ui, state, name, min, size);
     game_draw_overlays(
@@ -613,21 +613,25 @@ fn grid_cell_preview(
         cx + ((cw - size[0]) * 0.5).max(0.0),
         after[1] + ((remain_h - size[1]) * 0.5).max(0.0),
     ]);
-    let body_clicked = cell_body(ui, gpu, state, name, size, draw);
-    let cell_image_min = ui.item_rect_min();
+    let body = cell_body(ui, gpu, state, name, size, draw);
+    let cell_image_min = body
+        .image
+        .map_or_else(|| ui.item_rect_min(), |(min, _)| min);
     if is_focused {
-        capture_view.image_min = cell_image_min;
-        capture_view.image_size = size;
-        capture_view.image_hovered = ui.is_item_hovered();
+        if let Some((min, hovered)) = body.image {
+            capture_view.image_min = min;
+            capture_view.image_size = size;
+            capture_view.image_hovered = hovered;
+        }
     }
     state
         .queue_cards
         .frame(ui, name, row.queue(), cell_image_min);
-    if is_focused {
+    if is_focused && body.image.is_some() {
         capture_view.pointer_in_paint =
             overlay_script_paint(ui, gpu, state, focused_paint.take(), cell_image_min, size);
     }
-    body_clicked
+    body.clicked
 }
 
 /// A grid cell's click inputs: whether its preview panel is open, and whether

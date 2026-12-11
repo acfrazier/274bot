@@ -3,10 +3,16 @@
 
 use super::super::*;
 
+/// Result of drawing one rail/grid cell body: whether the cell was left-clicked
+/// to select it, and (when a Game Image was drawn) its top-left corner and hover.
+pub(in crate::app) struct CellBody {
+    pub(in crate::app) clicked: bool,
+    pub(in crate::app) image: Option<([f32; 2], bool)>,
+}
+
 /// Tile body: the member's `FrameBuf` blitted into a `size` box via a
 /// cached [`GameView`] per name (uploaded when the mailbox hands a new
-/// frame to `take`), or the renderer-off placeholder. Returns whether the
-/// box was clicked (the grid cell / rail tile select path).
+/// frame to `take`), or the renderer-off placeholder.
 pub(in crate::app) fn cell_body(
     ui: &Ui,
     gpu: &mut Gpu,
@@ -14,7 +20,7 @@ pub(in crate::app) fn cell_body(
     name: &str,
     size: [f32; 2],
     draw: bool,
-) -> bool {
+) -> CellBody {
     let refused = draw
         .then(|| state.session.core.slot_io(name))
         .flatten()
@@ -24,7 +30,10 @@ pub(in crate::app) fn cell_body(
             Some(refusal) => format!("renderer refused: {refusal}"),
             None => "renderer off".to_string(),
         };
-        return cell_refused_placeholder(ui, gpu, state, name, size, label);
+        return CellBody {
+            clicked: cell_refused_placeholder(ui, gpu, state, name, size, label),
+            image: None,
+        };
     }
     cell_ensure_view(state, gpu, name);
     if !cell_game_pane_owns(state, name) && !cell_actor_frame_held(state, name) {
@@ -32,11 +41,13 @@ pub(in crate::app) fn cell_body(
     }
     let tv = state.views.get(name).expect("inserted above");
     ui.image(tv.view.texture_id(), size);
+    let image_min = ui.item_rect_min();
+    let image_hovered = game_image_hovered(ui);
     if state.session.wall.grid && state.session.focused_name().as_deref() == Some(name) {
         let stamp = tv.view.presented_stamp();
         cell_grid_confirm(state, name, stamp);
     }
-    let clicked = ui.is_item_clicked_with_button(MouseButton::Left);
+    let clicked = image_hovered && ui.is_mouse_clicked(MouseButton::Left);
     let render_fault = state
         .session
         .core
@@ -45,7 +56,10 @@ pub(in crate::app) fn cell_body(
     if let Some(fault) = render_fault {
         ui.text_disabled(format!("render fault: {fault}"));
     }
-    clicked
+    CellBody {
+        clicked,
+        image: Some((image_min, image_hovered)),
+    }
 }
 
 /// The renderer-off / refused placeholder: dispose any stale view and show
