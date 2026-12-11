@@ -337,21 +337,32 @@ fn announce_ready(runtime: &mut Runtime, host: &IsolateHost) -> bool {
     events_consumed
 }
 
-/// Test seam: wire `load` into a runtime the caller opened, as the isolate thread wires its own
-/// (the carrier, the host surface, the card's modules, the startup evals). The wiring configures
-/// this thread's bot state, which every runtime wired on the thread then shares.
-#[cfg(feature = "test-hooks")]
-pub(in crate::runtime) fn wire_for_test(
+/// Why [`wire_card`] failed.
+pub(in crate::runtime) struct CardWireFailure {
+    /// What the wiring reported, as an isolate thread reports it to setup.
+    pub(in crate::runtime) message: String,
+    /// The failure is the engine's heap limit, which latches every runtime on the engine.
+    pub(in crate::runtime) heap_exhausted: bool,
+}
+
+/// Wire `load` into a runtime the caller opened, as the isolate thread wires its own (the
+/// carrier, the host surface, the card's modules, the startup evals). The wiring configures this
+/// thread's bot state, which every runtime wired on the thread then shares.
+pub(in crate::runtime) fn wire_card(
     runtime: &mut Runtime,
     load: IsolateLoad,
-) -> Result<(), String> {
+) -> Result<(), CardWireFailure> {
     crate::compat::hunt_host::install();
     let demand = WireDemand {
         frame_interest: std::sync::Arc::default(),
         loc_projection_interest: super::spawn::projection_interest(&load),
     };
-    wire_isolate(runtime, load, demand)
-        .map_err(|(WireFailure::Carrier(error) | WireFailure::Wire(error))| error)?;
+    wire_isolate(runtime, load, demand).map_err(
+        |(WireFailure::Carrier(message) | WireFailure::Wire(message))| CardWireFailure {
+            message,
+            heap_exhausted: runtime.heap_latch().exhausted(),
+        },
+    )?;
     run_startup_evals(runtime);
     Ok(())
 }

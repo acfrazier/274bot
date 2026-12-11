@@ -1,15 +1,14 @@
 //! One process validation coordinator. Its bounded queue and single seat
-//! prevent a refresh from starting an isolate per card or per window.
+//! prevent a refresh from starting an isolate per card or per window; the
+//! seat checks every card on one warm V8 isolate (`validation_shard.rs`).
 
-use super::stop_join::Retirement;
-use super::{IsolateLoad, LoadIsolate, LoadIsolateError, Ready, JOIN_TIMEOUT, VALIDATION_TIMEOUT};
+use super::validation_shard::{Seat, WARM_IDLE};
+use super::{IsolateLoad, LoadIsolateError};
 use crate::library::store::PreparedCard;
-use script::surface::StopCompletion;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant};
 
 const QUEUE_CAP: usize = 16;
 const SOURCE_CAP: usize = 4 * 1024 * 1024;
@@ -213,13 +212,24 @@ struct BatchFacts {
 }
 
 fn run(rx: Receiver<Job>) {
-    let mut retiring: Option<Receiver<StopCompletion>> = None;
-    for job in rx {
+    let mut seat = Seat::default();
+    loop {
+        let job = if seat.is_warm() {
+            match rx.recv_timeout(WARM_IDLE) {
+                Ok(job) => job,
+                Err(RecvTimeoutError::Timeout) => {
+                    seat.rest();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match rx.recv() {
+                Ok(job) => job,
+                Err(_) => break,
+            }
+        };
         if job.cancelled.load(Ordering::Acquire) {
-            continue;
-        }
-        if retiring_pending(&mut retiring) {
-            refuse(job, "validation isolate is still retiring");
             continue;
         }
         let Job {
@@ -238,12 +248,9 @@ fn run(rx: Receiver<Job>) {
             if cancelled.load(Ordering::Acquire) {
                 break;
             }
-            let outcome = if retiring_pending(&mut retiring) {
-                Err("validation isolate is still retiring".into())
-            } else {
-                validate_one(&card, &facts, &mut retiring)
-            }
-            .map_err(|error| format!("prepare {}: {error}", card.card.name));
+            let outcome = seat
+                .check(load_of(&card, &facts))
+                .map_err(|error| format!("prepare {}: {error}", card.card.name));
             results.push((
                 card,
                 match outcome {
@@ -256,62 +263,16 @@ fn run(rx: Receiver<Job>) {
     }
 }
 
-fn retiring_pending(retiring: &mut Option<Receiver<StopCompletion>>) -> bool {
-    match retiring.as_ref().map(|done| done.try_recv()) {
-        Some(Ok(_)) => {
-            *retiring = None;
-            false
-        }
-        Some(Err(TryRecvError::Empty | TryRecvError::Disconnected)) => true,
-        None => false,
-    }
-}
-
-fn refuse(job: Job, reason: &str) {
-    let rows = job
-        .cards
-        .into_iter()
-        .map(|card| {
-            let error = format!("prepare {}: {reason}", card.card.name);
-            (card, CardValidation::Failed(error))
-        })
-        .collect();
-    let _ = job.reply.send(rows);
-}
-
-fn validate_one(
-    card: &PreparedCard,
-    facts: &BatchFacts,
-    retiring: &mut Option<Receiver<StopCompletion>>,
-) -> Result<(), String> {
-    let isolate = LoadIsolate::spawn_inner(
-        IsolateLoad {
-            js: card.card.js.clone(),
-            card_name: std::sync::Arc::from(card.card.name.as_str()),
-            checked: card.card.checked,
-            siblings: card.siblings.clone(),
-            game_data: Some(Arc::clone(&facts.game_data)),
-            named_banks: Arc::clone(&facts.named_banks),
-            wilderness_rules: script::surface::no_wilderness(),
-            execution: None,
-            local_state: None,
-        },
-        #[cfg(feature = "memory-profile")]
-        None,
-    )
-    .map_err(|error| error.to_string())?;
-    let result = match isolate.resolve_setup(Some(Instant::now() + VALIDATION_TIMEOUT)) {
-        Ready::Ready => Ok(()),
-        Ready::Failed(error) => Err(error),
-        Ready::Pending => Err("validation setup did not settle".into()),
-    };
-    let (done_tx, done_rx) = mpsc::channel();
-    isolate.retire(Retirement::Validation, done_tx);
-    match done_rx.recv_timeout(JOIN_TIMEOUT + Duration::from_millis(250)) {
-        Ok(_) => result,
-        Err(_) => {
-            *retiring = Some(done_rx);
-            result
-        }
+fn load_of(card: &PreparedCard, facts: &BatchFacts) -> IsolateLoad {
+    IsolateLoad {
+        js: card.card.js.clone(),
+        card_name: Arc::from(card.card.name.as_str()),
+        checked: card.card.checked,
+        siblings: card.siblings.clone(),
+        game_data: Some(Arc::clone(&facts.game_data)),
+        named_banks: Arc::clone(&facts.named_banks),
+        wilderness_rules: script::surface::no_wilderness(),
+        execution: None,
+        local_state: None,
     }
 }

@@ -27,12 +27,6 @@ struct Retirement<I> {
     done: Sender<StopCompletion>,
     deadline: Instant,
     awaiting_setup: bool,
-    validation: bool,
-}
-
-struct Quarantined {
-    handle: JoinHandle<()>,
-    validation_done: Option<(Sender<StopCompletion>, Vec<String>)>,
 }
 
 struct Registry<I = LoadIsolate> {
@@ -42,11 +36,10 @@ struct Registry<I = LoadIsolate> {
     deadlines: Vec<Deadline>,
     active: usize,
     retiring: Vec<Retirement<I>>,
-    quarantined: Vec<Quarantined>,
+    quarantined: Vec<JoinHandle<()>>,
     /// Rows temporarily owned by the worker outside this lock still count
     /// as retiring in concurrent capacity/status snapshots.
-    processing_gameplay: usize,
-    processing_validation: usize,
+    processing: usize,
     /// Raw Drop may revoke a live isolate without a waiting slot. It remains
     /// supervised and charged rather than becoming an untracked detached thread.
     uncredited: Vec<JoinHandle<()>>,
@@ -60,8 +53,7 @@ impl<I> Default for Registry<I> {
             active: 0,
             retiring: Vec::new(),
             quarantined: Vec::new(),
-            processing_gameplay: 0,
-            processing_validation: 0,
+            processing: 0,
             uncredited: Vec::new(),
         }
     }
@@ -133,7 +125,7 @@ impl Retiree for LoadIsolate {
 struct Pass<I> {
     retiring: Vec<Retirement<I>>,
     keep: Vec<Retirement<I>>,
-    credited: Vec<Quarantined>,
+    credited: Vec<JoinHandle<()>>,
     receipts: Vec<(Sender<StopCompletion>, Vec<String>)>,
     quarantine_room: usize,
 }
@@ -184,18 +176,8 @@ impl<I: Retiree> Pass<I> {
                 lines.push("JS isolate quarantined after join deadline".into());
                 if let Some(handle) = row.isolate.thread().take() {
                     self.quarantine_room -= 1;
-                    if row.validation {
-                        self.credited.push(Quarantined {
-                            handle,
-                            validation_done: Some((row.done, lines)),
-                        });
-                    } else {
-                        self.credited.push(Quarantined {
-                            handle,
-                            validation_done: None,
-                        });
-                        self.receipts.push((row.done, lines));
-                    }
+                    self.credited.push(handle);
+                    self.receipts.push((row.done, lines));
                 }
             }
             Settlement::Keep => self.keep.push(row),
@@ -222,15 +204,13 @@ impl<I: Retiree> Pass<I> {
     }
 }
 
-/// Physical process census. Retiring gameplay/validation rows retain their J/V
-/// charge; quarantined rows hold an A credit until their OS thread joins.
+/// Physical process census. Retiring rows retain their J charge; quarantined
+/// rows hold an A credit until their OS thread joins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IsolateCapacityStatus {
     pub active: usize,
     pub retiring_gameplay: usize,
-    pub retiring_validation: usize,
     pub quarantined: usize,
-    pub quarantined_validation: usize,
     pub uncredited: usize,
 }
 
@@ -238,16 +218,8 @@ impl<I> Registry<I> {
     fn status(&self) -> IsolateCapacityStatus {
         IsolateCapacityStatus {
             active: self.active,
-            retiring_gameplay: self.retiring.iter().filter(|row| !row.validation).count()
-                + self.processing_gameplay,
-            retiring_validation: self.retiring.iter().filter(|row| row.validation).count()
-                + self.processing_validation,
+            retiring_gameplay: self.retiring.len() + self.processing,
             quarantined: self.quarantined.len(),
-            quarantined_validation: self
-                .quarantined
-                .iter()
-                .filter(|row| row.validation_done.is_some())
-                .count(),
             uncredited: self.uncredited.len(),
         }
     }
@@ -270,21 +242,12 @@ impl<I> Registry<I> {
         }
     }
 
-    /// Join the finished quarantined and uncredited threads. A validation
-    /// receipt is sent only after its thread joined.
+    /// Join the finished quarantined and uncredited threads.
     fn reap(&mut self) {
         let mut i = 0;
         while i < self.quarantined.len() {
-            if self.quarantined[i].handle.is_finished() {
-                let row = self.quarantined.swap_remove(i);
-                let _ = row.handle.join();
-                if let Some((done, lines)) = row.validation_done {
-                    let _ = done.send(StopCompletion {
-                        logs: lines,
-                        hook_failure: None,
-                        extension_end: None,
-                    });
-                }
+            if self.quarantined[i].is_finished() {
+                let _ = self.quarantined.swap_remove(i).join();
             } else {
                 i += 1;
             }
@@ -318,16 +281,14 @@ impl<I> Registry<I> {
     /// concurrent reap can only increase the room.
     fn begin_pass(&mut self, rows: &mut Vec<Retirement<I>>) -> usize {
         std::mem::swap(rows, &mut self.retiring);
-        self.processing_gameplay = rows.iter().filter(|row| !row.validation).count();
-        self.processing_validation = rows.len() - self.processing_gameplay;
+        self.processing = rows.len();
         self.quarantine_cap.saturating_sub(self.quarantined.len())
     }
 
     /// Publish the worker's decisions: the rows that stay, and the rows that
     /// moved to quarantine, appear in the census as the processing rows leave it.
-    fn finish_pass(&mut self, keep: &mut Vec<Retirement<I>>, credited: &mut Vec<Quarantined>) {
-        self.processing_gameplay = 0;
-        self.processing_validation = 0;
+    fn finish_pass(&mut self, keep: &mut Vec<Retirement<I>>, credited: &mut Vec<JoinHandle<()>>) {
+        self.processing = 0;
         self.retiring.append(keep);
         self.quarantined.append(credited);
     }
@@ -408,7 +369,7 @@ impl Drop for Permit {
 }
 
 impl Supervisor {
-    /// A full quarantine refuses all new JS, including validation. Uncredited
+    /// A full quarantine refuses all new JS. Uncredited
     /// retirees still count against the finite process isolate reservation.
     pub(super) fn admit(self: &Arc<Self>) -> Result<Permit, LoadIsolateError> {
         if !self.alive.load(Ordering::Acquire) {
@@ -426,7 +387,6 @@ impl Supervisor {
             return Err(LoadIsolateError::QuarantineFull {
                 quarantined: status.quarantined,
                 retiring_gameplay: status.retiring_gameplay,
-                retiring_validation: status.retiring_validation,
             });
         }
         if registry.active >= ISOLATE_CAP {
@@ -434,7 +394,6 @@ impl Supervisor {
             return Err(LoadIsolateError::IsolateCapacity {
                 active: status.active,
                 retiring_gameplay: status.retiring_gameplay,
-                retiring_validation: status.retiring_validation,
             });
         }
         registry.active += 1;
@@ -506,12 +465,7 @@ impl Supervisor {
         }
     }
 
-    pub(super) fn retire(
-        &self,
-        isolate: LoadIsolate,
-        done: Sender<StopCompletion>,
-        validation: bool,
-    ) {
+    pub(super) fn retire(&self, isolate: LoadIsolate, done: Sender<StopCompletion>) {
         let setup = isolate
             .setup
             .lock()
@@ -528,7 +482,6 @@ impl Supervisor {
             done,
             deadline,
             awaiting_setup,
-            validation,
         });
         self.changed.notify_one();
     }

@@ -18,6 +18,7 @@ mod testing;
 mod thread;
 #[path = "isolate/validation.rs"]
 mod validation;
+mod validation_shard;
 pub use supervisor::{capacity_status as isolate_capacity_status, IsolateCapacityStatus};
 pub use validation::{
     validation_batch_prefix_len, validation_card_fits, CardValidation, ValidationBatch,
@@ -31,9 +32,8 @@ use session_work::*;
 #[cfg(feature = "test-hooks")]
 pub use spawn::TestCard;
 pub(crate) use spawn::{GameplayFactory, IsolateLoad};
-#[cfg(feature = "test-hooks")]
-pub(super) use thread::wire_for_test;
 use thread::{isolate_main, IsolateHost};
+pub(super) use thread::{wire_card, CardWireFailure};
 
 use super::bindings::{wire_runtime, WireInputs};
 use super::snapshot::{
@@ -67,17 +67,17 @@ pub enum LoadIsolateError {
     Supervisor(String),
     #[error("JS deadline supervisor is at capacity")]
     SupervisorCapacity,
-    #[error("JS quarantine full (A={quarantined}, retiring J={retiring_gameplay}, retiring V={retiring_validation}); wait for actual isolate join")]
+    #[error("JS quarantine full (A={quarantined}, retiring J={retiring_gameplay}); wait for actual isolate join")]
     QuarantineFull {
         quarantined: usize,
         retiring_gameplay: usize,
-        retiring_validation: usize,
     },
-    #[error("JS isolate admission at process cap (active={active}, retiring J={retiring_gameplay}, retiring V={retiring_validation})")]
+    #[error(
+        "JS isolate admission at process cap (active={active}, retiring J={retiring_gameplay})"
+    )]
     IsolateCapacity {
         active: usize,
         retiring_gameplay: usize,
-        retiring_validation: usize,
     },
     /// The operating system refused to create the isolate thread.
     #[error("isolate thread: {0}")]
