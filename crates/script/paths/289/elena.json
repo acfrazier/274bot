@@ -828,10 +828,10 @@
           },
           {
             "id": "take-snape-grass", "kind": "interact", "version": 1, "advances": false,
-            "comment": "The level-0 snape_grass (pack/obj.pack:232, obj 231) ground spawns are on the Hobgoblin peninsula: maps/m45_51.jm2:6230-6231 (2906,3297 and 2907,3295); maps/m41_54.jm2:6086 is an NPC row. Its hobgoblins are cowardly with huntrange 1 (_unpack/225/all.npc).",
+            "comment": "Level-0 snape_grass (pack/obj.pack:232, obj 231) spawns only on the Hobgoblin peninsula: maps/m45_51.jm2:6230-6232 (2906,3297; 2907,3295; 2917,3274). This takes the southern-neck one. It lies on a blocked shore tile (m45_51.jm2:2380, overlay 6, flag 1), and the engine serves Take from an orthogonal neighbour (engine/src/engine/entity/Player.ts:1146-1157, reachedEntity). Every standable tile within 3 of it lies inside the hobgoblin_unarmed zones it is reached through, so the walk enters only its destination's own zones and needs no cross under Never; the two northern spawns lie inside hobgoblin_armed@2909,3294 (L42) and past four neck zones their tiles are not in. Its hobgoblins are cowardly with huntrange 1 (_unpack/225/all.npc).",
             "args": {
               "target": { "ground": "snape_grass" }, "op": "Take",
-              "anchor": { "tile": [2907, 3296, 0], "source": "289 maps/m45_51.jm2:6230-6231 (obj 231 snape_grass at 2906,3297 and 2907,3295)" },
+              "anchor": { "tile": [2917, 3274, 0], "source": "289 maps/m45_51.jm2:6232 (obj 231 snape_grass at 2917,3274)" },
               "radius": 3, "wait_if_missing": true
             },
             "skip_if": { "Any": [
