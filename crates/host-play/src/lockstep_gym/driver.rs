@@ -18,7 +18,7 @@ use crate::SharedClientTemplate;
 
 use super::action::{
     compute_action_mask, decode_and_dispatch_action, ActionDispatchCtx, ActionDispatchReport,
-    GymAction, SlotCooldowns, ACTION_MASK_LEN,
+    GymAction, SlotCooldowns, ACTION_MASK_LEN, COMBAT_OP_CLEAN_LOGOUT,
 };
 use super::action_items::{stat_base, stat_effective, varp_value};
 use super::obs::{encode_obs2196, Obs2196, ObsEncodeInput};
@@ -47,7 +47,7 @@ pub struct SlotObservation {
     pub server_slot: i32,
     /// Flat `2,196`-byte observation vector (`[f32; 268]` + `[i32; 281]`).
     pub obs: Obs2196,
-    /// `47`-boolean legality mask across `MultiDiscrete([18, 5, 7, 17])`.
+    /// `51`-boolean legality mask across `MultiDiscrete([18, 5, 7, 5, 16])`.
     pub action_mask: [bool; ACTION_MASK_LEN],
     /// Current effective Hitpoints (preserved at escape HP on clean logout).
     pub hp_eff: i32,
@@ -309,6 +309,7 @@ impl LockstepGymEnv {
                 action.move_op,
                 action.consume_op,
                 action.pray_op,
+                action.equip_op,
                 action.combat_op,
             )?;
         }
@@ -513,7 +514,7 @@ fn dispatch_one_active_slot(
     let target = SlotStepTarget::Active {
         target_pi,
         target_ni,
-        logout_requested: action.combat_op == 16 && report.terminal_op_sent,
+        logout_requested: action.combat_op == COMBAT_OP_CLEAN_LOGOUT && report.terminal_op_sent,
     };
     Ok((flushed, report, target))
 }

@@ -1,7 +1,8 @@
-//! `47`-boolean legality mask (`[move(18), consume(5), pray(7), combat(17)]`) over [`GameSnapshot`],
-//! [`CombatTables`], and [`SlotCooldowns`].
+//! `51`-boolean legality mask (`[move(18), consume(5), pray(7), equip(5), combat(16)]`) over
+//! [`GameSnapshot`], [`CombatTables`], and [`SlotCooldowns`].
 
 use api::snapshot::{GameSnapshot, PlayerView};
+use api::spell_requirements::RIGHT_HAND_SLOT;
 use script::combat::tables::PrayerRole;
 use script::combat::{attack_label, CombatTables};
 
@@ -10,10 +11,13 @@ use super::action_items::{
     available_escape_teleport, best_melee_switch, best_ranged_switch, best_spec_switch,
     best_standard_food, first_charged_glory, first_combo_food, first_cure_or_boost_potion,
     first_prayer_potion, npc_is_attackable, sorted_nearby_npcs, sorted_nearby_players, stat_base,
-    stat_effective, varp_value,
+    stat_effective, varp_value, worn_obj_at_slot,
+};
+use super::action_spells::{
+    any_pvp_combat_spell_ready, any_pvp_freeze_spell_ready, best_magic_switch,
 };
 
-/// Compute the 47-boolean legality mask `[move(18), consume(5), pray(7), combat(17)]`.
+/// Compute the 51-boolean legality mask `[move(18), consume(5), pray(7), equip(5), combat(16)]`.
 pub fn compute_action_mask(
     snapshot: &GameSnapshot,
     tables: &CombatTables,
@@ -25,6 +29,7 @@ pub fn compute_action_mask(
     mask[18] = true;
     mask[23] = true;
     mask[30] = true;
+    mask[35] = true;
     if !snapshot.ingame() || snapshot.scene_state() != 2 {
         return mask;
     }
@@ -34,8 +39,9 @@ pub fn compute_action_mask(
     }
     fill_consume_mask(&mut mask[18..23], snapshot, tables, cooldowns, locked);
     fill_pray_mask(&mut mask[23..30], snapshot, tables);
+    fill_equip_mask(&mut mask[30..35], snapshot, tables, locked);
     fill_combat_mask(
-        &mut mask[30..47],
+        &mut mask[35..51],
         snapshot,
         tables,
         cooldowns,
@@ -85,6 +91,21 @@ fn fill_pray_mask(slice: &mut [bool], snapshot: &GameSnapshot, tables: &CombatTa
     slice[4] = active_protect_varp(snapshot).is_some();
 }
 
+fn fill_equip_mask(
+    slice: &mut [bool],
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    locked: bool,
+) {
+    if locked {
+        return;
+    }
+    slice[1] = best_melee_switch(snapshot, tables).is_some();
+    slice[2] = best_ranged_switch(snapshot, tables).is_some();
+    slice[3] = best_magic_switch(snapshot, tables).is_some();
+    slice[4] = spec_switch_ready(snapshot, tables);
+}
+
 fn fill_combat_mask(
     slice: &mut [bool],
     snapshot: &GameSnapshot,
@@ -104,19 +125,27 @@ fn fill_combat_mask(
     for (idx, n) in npcs.iter().enumerate() {
         slice[5 + idx] = npc_is_attackable(n, tables);
     }
-    slice[11] = best_melee_switch(snapshot, tables).is_some();
-    slice[12] = best_ranged_switch(snapshot, tables).is_some();
-    slice[13] = spec_switch_ready(snapshot, tables);
-    slice[14] = wilderness_level <= 20 && available_escape_teleport(snapshot, tables).is_some();
-    slice[15] = wilderness_level <= 30 && first_charged_glory(snapshot, tables).is_some();
-    slice[16] = cooldowns.logout_lock_rem() == 0;
+    let rank0_ok = players
+        .first()
+        .is_some_and(|p| player_attackable(snapshot, p, wilderness_level));
+    slice[11] = rank0_ok && any_pvp_combat_spell_ready(snapshot, tables);
+    slice[12] = rank0_ok && any_pvp_freeze_spell_ready(snapshot, tables);
+    slice[13] = wilderness_level <= 20 && available_escape_teleport(snapshot, tables).is_some();
+    slice[14] = wilderness_level <= 30 && first_charged_glory(snapshot, tables).is_some();
+    slice[15] = cooldowns.logout_lock_rem() == 0;
 }
 
 fn spec_switch_ready(snapshot: &GameSnapshot, tables: &CombatTables) -> bool {
-    let Some((_, sp)) = best_spec_switch(snapshot, tables) else {
-        return false;
-    };
-    varp_value(snapshot, 300) >= i32::from(sp.energy)
+    let sa_energy = varp_value(snapshot, 300);
+    if let Some((_, sp)) = best_spec_switch(snapshot, tables) {
+        if sa_energy >= i32::from(sp.energy) {
+            return true;
+        }
+    }
+    varp_value(snapshot, 301) == 0
+        && worn_obj_at_slot(snapshot, RIGHT_HAND_SLOT)
+            .and_then(|id| tables.selected().special_weapon(id))
+            .is_some_and(|sp| sa_energy >= i32::from(sp.energy))
 }
 
 pub(crate) fn player_attackable(

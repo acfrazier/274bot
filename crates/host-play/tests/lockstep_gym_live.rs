@@ -394,27 +394,27 @@ fn arena_spec() -> Value {
 fn deterministic_policy_action(slot_idx: usize, tick: usize) -> GymAction {
     if tick == 0 {
         let pray = if slot_idx == 0 { 1 } else { 5 };
-        return GymAction::new(0, 0, pray, 5).expect("tick 0 action");
+        return GymAction::new(0, 0, pray, 0, 5).expect("tick 0 action");
     }
     if tick == 18 {
-        return GymAction::new(0, 1, 6, 5).expect("eat + offensive prayer + re-attack");
+        return GymAction::new(0, 1, 6, 0, 5).expect("eat + offensive prayer + re-attack");
     }
     if tick == 32 {
-        return GymAction::new(0, 0, 0, 13).expect("equip spec dagger + arm spec");
+        return GymAction::new(0, 0, 0, 4, 5).expect("1-tick spec dagger + arm + attack");
     }
     if tick == 44 {
-        return GymAction::new(0, 2, 0, 11).expect("combo eat + switch melee primary");
+        return GymAction::new(0, 2, 0, 1, 0).expect("combo eat + switch melee primary");
     }
     if tick == 65 {
-        return GymAction::new(0, 3, 0, 0).expect("drink prayer restore dose");
+        return GymAction::new(0, 3, 0, 0, 0).expect("drink prayer restore dose");
     }
     if tick % 25 == 10 {
         let dir = 1 + (((tick / 25) + slot_idx) % 8) as u8;
-        return GymAction::new(dir, 0, 0, 0).expect("1-tile tactical step");
+        return GymAction::new(dir, 0, 0, 0, 0).expect("1-tile tactical step");
     }
     if tick % 25 == 14 {
         let npc_rank = 5 + (((tick / 25) + slot_idx) % 2) as u8;
-        return GymAction::new(0, 0, 0, npc_rank).expect("re-engage nearby hobgoblin");
+        return GymAction::new(0, 0, 0, 0, npc_rank).expect("re-engage nearby hobgoblin");
     }
     GymAction::NOOP
 }
@@ -428,7 +428,7 @@ fn chaotic_policy_action(slot_idx: usize, tick: usize) -> GymAction {
     } else {
         0
     };
-    GymAction::new(move_op, consume_op, pray_op, combat_op).expect("chaos action")
+    GymAction::new(move_op, consume_op, pray_op, 0, combat_op).expect("chaos action")
 }
 
 fn hash_joint_tick_obs(obs0: &[u8], obs1: &[u8]) -> String {
@@ -527,10 +527,10 @@ fn verify_clean_logout_and_relogin_reset(
 ) -> LogoutRecoveryReceipt {
     let pre = env.reset(2026, Some(spec)).expect("pre-logout reset");
     assert!(
-        pre.observations[0].action_mask[46],
+        pre.observations[0].action_mask[50],
         "clean logout action must be unmasked out of combat"
     );
-    let logout_action = GymAction::new(0, 0, 0, 16).expect("clean logout GymAction");
+    let logout_action = GymAction::new(0, 0, 0, 0, 15).expect("clean logout GymAction");
     let logout_batch = env
         .step(&[logout_action, GymAction::NOOP])
         .expect("clean logout step must return Ok(batch), not Err(missing outBytes)");
@@ -550,7 +550,7 @@ fn verify_clean_logout_and_relogin_reset(
     assert_eq!(relog.observations[0].hp_eff, 42);
     assert_eq!(relog.observations[1].hp_eff, 44);
 
-    let resume_action = GymAction::new(1, 0, 1, 0).expect("post-relogin move+pray action");
+    let resume_action = GymAction::new(1, 0, 1, 0, 0).expect("post-relogin move+pray action");
     let post_step = env
         .step(&[resume_action, GymAction::NOOP])
         .expect("step after relogin reset must succeed");

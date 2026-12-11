@@ -125,12 +125,14 @@ fn enforces_illegal_action_mask_noop_fallback_and_stochastic_support() {
             move_op: 12,
             consume_op: 2,
             pray_op: 0,
+            equip_op: 0,
             combat_op: 0,
         }
     );
     assert_eq!(eval.logits[17], MLP_ILLEGAL_LOGIT);
     assert!(eval.logits[23] > -1.0e8);
     assert!(eval.logits[30] > -1.0e8);
+    assert!(eval.logits[35] > -1.0e8);
 
     let mut rng = MlpRng::from_seed(0x000C_0FFE_E289);
     let mut saw_move_5 = false;
@@ -140,6 +142,7 @@ fn enforces_illegal_action_mask_noop_fallback_and_stochastic_support() {
         assert!(matches!(sampled.move_op, 5 | 12));
         assert!(matches!(sampled.consume_op, 1 | 2));
         assert_eq!(sampled.pray_op, 0);
+        assert_eq!(sampled.equip_op, 0);
         assert_eq!(sampled.combat_op, 0);
         saw_move_5 |= sampled.move_op == 5;
         saw_move_12 |= sampled.move_op == 12;
@@ -238,9 +241,32 @@ fn sanitize_pker_mask_clears_pvm_npc_and_logout_bits_only() {
     let raw = [true; ACTION_MASK_LEN];
     let sanitized = sanitize_pker_mask(&raw);
     for (idx, &allowed) in sanitized.iter().enumerate() {
-        let should_mask = (35..41).contains(&idx) || idx == 46;
+        let should_mask = (40..46).contains(&idx) || idx == 50;
         assert_eq!(allowed, !should_mask, "mismatch at bit {idx}");
     }
+}
+
+#[test]
+fn legacy_rlp1_47_logit_checkpoint_loads_and_projects_to_5_head_action() {
+    let count = expected_v1_param_count(8);
+    let mut raw = Vec::with_capacity(RLP_HEADER_LEN + count * 4);
+    raw.extend_from_slice(&RLP1_MAGIC);
+    raw.extend_from_slice(&RLP_VERSION.to_le_bytes());
+    raw.extend_from_slice(&8u32.to_le_bytes());
+    for idx in 0..count {
+        raw.extend_from_slice(&deterministic_weight(idx).to_le_bytes());
+    }
+    let policy = MlpPolicy::from_bytes(&raw).expect("decode legacy RLP1");
+    assert_eq!(policy.action_dim(), 47);
+    assert_eq!(policy.format_tag(), "RLP1");
+    assert_eq!(policy.to_bytes(), raw);
+    let obs = make_probe_obs();
+    let mut scratch = policy.new_scratch();
+    let eval = policy.eval(&obs, &[true; ACTION_MASK_LEN], &mut scratch);
+    assert_eq!(eval.action_dim, 47);
+    let mut rng = MlpRng::from_seed(77);
+    let sampled = eval.sample_action(&mut rng);
+    assert!(sampled.equip_op < 5 && sampled.combat_op < 16);
 }
 
 #[test]

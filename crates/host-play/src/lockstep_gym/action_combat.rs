@@ -1,0 +1,281 @@
+//! Combat, `OPPLAYERT` PvP magic, Wilderness escape, and movement packet emission for
+//! Action Space `v3` (`crates/host-play/src/lockstep_gym/action.rs`).
+
+use api::interact::{self, ActionSpec, Driver, Interactions, OpTarget, SendResult};
+use api::prot::Send as ProtSend;
+use api::snapshot::{GameSnapshot, WorldTile};
+use client::client::Client;
+use nav_planner::world::NavWorld;
+use script::combat::attack_label;
+use script::combat::schedule::{InputEffect, OpKind};
+use script::combat::tables::StyleMask;
+
+use super::action::{
+    player_attackable, send_if_button, weapon_rate_for, ActionDispatchCtx, COMBAT_OP_CAST_COMBAT,
+    COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
+};
+use super::action_items::{
+    available_escape_teleport, first_charged_glory, npc_is_attackable, sorted_nearby_npcs,
+    sorted_nearby_players,
+};
+use super::action_spells::{best_pvp_combat_spell, best_pvp_freeze_spell};
+
+const STEP_DIRS: [(i32, i32); 8] = [
+    (0, 1),
+    (1, 1),
+    (1, 0),
+    (1, -1),
+    (0, -1),
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+];
+
+pub(super) fn dispatch_combat_or_escape(
+    combat_op: u8,
+    ctx: &mut ActionDispatchCtx<'_>,
+    budget: u8,
+    effective_rhand: Option<i32>,
+) -> u8 {
+    if combat_op == COMBAT_OP_CLEAN_LOGOUT && budget >= 1 && ctx.cooldowns.logout_lock_rem() == 0 {
+        return u8::from(send_if_button(ctx.client, 2458));
+    }
+    if budget == 0 || ctx.cooldowns.input_lock_rem() > 0 {
+        return 0;
+    }
+    match combat_op {
+        1..=4 => dispatch_attack_player(usize::from(combat_op - 1), ctx, budget, effective_rhand),
+        5..=10 => dispatch_attack_npc(usize::from(combat_op - 5), ctx, budget, effective_rhand),
+        COMBAT_OP_CAST_COMBAT => dispatch_pvp_spell(ctx, effective_rhand, false),
+        COMBAT_OP_CAST_FREEZE => dispatch_pvp_spell(ctx, effective_rhand, true),
+        COMBAT_OP_ESCAPE_TELE if ctx.wilderness_level <= 20 => {
+            available_escape_teleport(ctx.snapshot, ctx.tables)
+                .filter(|sp| send_if_button(ctx.client, sp.component_id))
+                .map_or(0, |_| 1)
+        }
+        COMBAT_OP_RUB_GLORY if ctx.wilderness_level <= 30 => dispatch_rub_glory(ctx),
+        _ => 0,
+    }
+}
+
+fn dispatch_attack_player(
+    rank: usize,
+    ctx: &mut ActionDispatchCtx<'_>,
+    budget: u8,
+    effective_rhand: Option<i32>,
+) -> u8 {
+    let players = sorted_nearby_players(ctx.snapshot);
+    let Some(target) = players.get(rank).copied() else {
+        return 0;
+    };
+    if !player_attackable(ctx.snapshot, target, ctx.wilderness_level) {
+        return 0;
+    }
+    let Some(label) = attack_label(&target.actor.actions) else {
+        return 0;
+    };
+    let used = emit_player_attack_packets(ctx.snapshot, ctx.client, target, label, budget);
+    record_attack_admission(used, effective_rhand, false, ctx)
+}
+
+fn emit_player_attack_packets(
+    snapshot: &GameSnapshot,
+    client: &mut Client,
+    target: &api::snapshot::PlayerView,
+    label: &str,
+    budget: u8,
+) -> u8 {
+    if budget >= 2 && snapshot.attached() {
+        client.out.finish_packet();
+        let before = client.out.committed_packet_count();
+        let mut inter = Interactions::new(snapshot, client);
+        let sent = matches!(
+            inter.interact(
+                OpTarget::Player(target),
+                ActionSpec::Label(label.to_owned())
+            ),
+            SendResult::Sent { .. }
+        );
+        client.out.finish_packet();
+        if sent {
+            return before
+                .zip(client.out.committed_packet_count())
+                .map_or(2, |(b, a)| ((a.saturating_sub(b)) as u8).clamp(1, 2));
+        }
+    }
+    u8::from(
+        ProtSend::opplayer2(target.index as i32)
+            .and_then(|pkt| Driver::send_packet(client, &pkt))
+            .is_ok(),
+    )
+}
+
+fn dispatch_attack_npc(
+    rank: usize,
+    ctx: &mut ActionDispatchCtx<'_>,
+    budget: u8,
+    effective_rhand: Option<i32>,
+) -> u8 {
+    let npcs = sorted_nearby_npcs(ctx.snapshot, ctx.tables);
+    let Some(target) = npcs.get(rank).copied() else {
+        return 0;
+    };
+    if !npc_is_attackable(target, ctx.tables) {
+        return 0;
+    }
+    let used = emit_npc_attack_packets(ctx.snapshot, ctx.client, target, budget);
+    record_attack_admission(used, effective_rhand, false, ctx)
+}
+
+fn emit_npc_attack_packets(
+    snapshot: &GameSnapshot,
+    client: &mut Client,
+    target: &api::snapshot::NpcView,
+    budget: u8,
+) -> u8 {
+    if budget >= 2 && snapshot.attached() {
+        client.out.finish_packet();
+        let before = client.out.committed_packet_count();
+        let mut inter = Interactions::new(snapshot, client);
+        let sent = matches!(
+            inter.interact(
+                OpTarget::Npc(target),
+                ActionSpec::Label("Attack".to_owned())
+            ),
+            SendResult::Sent { .. }
+        );
+        client.out.finish_packet();
+        if sent {
+            return before
+                .zip(client.out.committed_packet_count())
+                .map_or(2, |(b, a)| ((a.saturating_sub(b)) as u8).clamp(1, 2));
+        }
+    }
+    u8::from(
+        ProtSend::opnpc2(target.index as i32)
+            .and_then(|pkt| Driver::send_packet(client, &pkt))
+            .is_ok(),
+    )
+}
+
+fn dispatch_pvp_spell(
+    ctx: &mut ActionDispatchCtx<'_>,
+    effective_rhand: Option<i32>,
+    freeze: bool,
+) -> u8 {
+    let players = sorted_nearby_players(ctx.snapshot);
+    let Some(&target) = players.first() else {
+        return 0;
+    };
+    if !player_attackable(ctx.snapshot, target, ctx.wilderness_level) {
+        return 0;
+    }
+    let spell_com = if freeze {
+        best_pvp_freeze_spell(ctx.snapshot, ctx.tables, effective_rhand)
+    } else {
+        best_pvp_combat_spell(ctx.snapshot, ctx.tables, effective_rhand)
+    };
+    let Some(com_id) = spell_com else {
+        return 0;
+    };
+    let sent = u8::from(
+        ProtSend::opplayert(target.index as i32, com_id)
+            .and_then(|pkt| Driver::send_packet(ctx.client, &pkt))
+            .is_ok(),
+    );
+    record_attack_admission(sent, effective_rhand, true, ctx)
+}
+
+fn record_attack_admission(
+    sent: u8,
+    effective_rhand: Option<i32>,
+    is_magic_cast: bool,
+    ctx: &mut ActionDispatchCtx<'_>,
+) -> u8 {
+    if sent == 0 {
+        return 0;
+    }
+    let rate = if is_magic_cast {
+        5
+    } else {
+        weapon_rate_for(effective_rhand, ctx.tables)
+    };
+    let is_ranged = !is_magic_cast
+        && effective_rhand
+            .and_then(|id| ctx.tables.weapon_style(id))
+            .is_some_and(|ws| ws.style & StyleMask::RANGED.bits() != 0);
+    let effect = if is_ranged {
+        InputEffect::RangedAttack
+    } else {
+        InputEffect::Standard
+    };
+    ctx.cooldowns.schedule.admitted(
+        OpKind::Attack,
+        ctx.cooldowns.episode_tick,
+        rate,
+        true,
+        effect,
+    );
+    sent
+}
+
+fn dispatch_rub_glory(ctx: &mut ActionDispatchCtx<'_>) -> u8 {
+    let Some(item) = first_charged_glory(ctx.snapshot, ctx.tables) else {
+        return 0;
+    };
+    let mut inter = Interactions::new(ctx.snapshot, ctx.client);
+    let sent = matches!(
+        inter.interact(OpTarget::Item(item), ActionSpec::Label("Rub".to_owned())),
+        SendResult::Sent { .. }
+    ) || ProtSend::opheld4(item.def.id, item.slot, item.component_id)
+        .and_then(|pkt| Driver::send_packet(ctx.client, &pkt))
+        .is_ok();
+    u8::from(sent)
+}
+
+pub(super) fn dispatch_movement(move_op: u8, ctx: &mut ActionDispatchCtx<'_>) -> bool {
+    let Some((x, z, level)) = ctx.snapshot.tile() else {
+        return false;
+    };
+    let (tx, tz, ctrl_run) = match move_op {
+        1..=8 => {
+            let (dx, dz) = STEP_DIRS[usize::from(move_op - 1)];
+            (x + dx, z + dz, false)
+        }
+        9..=16 => {
+            let (dx, dz) = STEP_DIRS[usize::from(move_op - 9)];
+            (x + 2 * dx, z + 2 * dz, true)
+        }
+        17 => {
+            let dest =
+                retreat_step_target(WorldTile::new(x, z, level), ctx.retreat_anchor, ctx.world);
+            (dest.x, dest.z, true)
+        }
+        _ => return false,
+    };
+    let prev_ctrl = ctx.client.shell.key_held[5];
+    ctx.client.shell.key_held[5] = i32::from(ctrl_run);
+    let sent = interact::walk_nearest(ctx.client, tx, tz);
+    ctx.client.shell.key_held[5] = prev_ctrl;
+    sent
+}
+
+fn retreat_step_target(
+    here: WorldTile,
+    anchor: Option<WorldTile>,
+    world: Option<&NavWorld>,
+) -> WorldTile {
+    let goal = anchor.unwrap_or_else(|| WorldTile::new(here.x, 3519, here.level));
+    let dx = (goal.x - here.x).clamp(-2, 2);
+    let dz = (goal.z - here.z).clamp(-2, 2);
+    let cand = WorldTile::new(here.x + dx, here.z + dz, here.level);
+    if let Some(nav_world) = world {
+        if nav_world.collision.walkable(cand) {
+            return cand;
+        }
+        return nav_world
+            .collision
+            .nearest_walkable(cand, dx.signum(), dz.signum());
+    }
+    cand
+}

@@ -3,12 +3,14 @@
 //!
 //! Coordinates a co-located Unix-socket lockstep control loop (`LOCKSTEP_SOCK`) with exact
 //! outbound ISAAC wire-byte observation, `NO_TIMEOUT` tick terminators, inbound TCP byte-barrier
-//! synchronization, `MultiDiscrete([18, 5, 7, 17])` action decoding, flat `2,196`-byte
-//! [`Obs2196`] observation encoding, and zero-sum / dense escape reward helpers.
+//! synchronization, `MultiDiscrete([18, 5, 7, 5, 16])` action decoding (`v3`, `51` mask bits), flat
+//! `2,196`-byte [`Obs2196`] observation encoding, and zero-sum / dense escape reward helpers.
 
 mod action;
+mod action_combat;
 mod action_items;
 mod action_mask;
+mod action_spells;
 mod driver;
 mod gru_policy;
 mod login;
@@ -17,27 +19,31 @@ mod obs;
 mod obs_actors;
 mod obs_supplies;
 mod observer;
+mod policy_eval;
 mod reward;
 mod rpc;
 
 pub use action::{
     compute_action_mask, decode_and_dispatch_action, ActionDispatchCtx, ActionDispatchReport,
-    GymAction, SlotCooldowns, ACTION_HEAD_SIZES, ACTION_MASK_LEN, MAX_USER_EVENTS_PER_TICK,
+    GymAction, SlotCooldowns, ACTION_HEAD_SIZES, ACTION_MASK_LEN, COMBAT_OP_CAST_COMBAT,
+    COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
+    MAX_USER_EVENTS_PER_TICK,
 };
 pub use action_items::ItemSemanticClass;
 pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
 };
 pub use gru_policy::{
-    expected_gru_param_count, sanitize_pvp_duel_mask, GruPolicy, GruScratch, GruState,
-    GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM, RLG_HEADER_LEN, RLG_MAGIC, RLG_VERSION,
+    expected_gru_param_count, expected_v1_gru_param_count, sanitize_pvp_duel_mask, GruPolicy,
+    GruScratch, GruState, GRU_DEFAULT_HIDDEN_DIM, GRU_MAX_HIDDEN_DIM, RLG1_MAGIC, RLG_HEADER_LEN,
+    RLG_MAGIC, RLG_VERSION,
 };
 pub use mlp_policy::{
-    expected_param_count, sanitize_pker_mask, MlpPolicy, MlpPolicyError, MlpRng, MlpScratch,
-    PolicyError, PolicyEval, ACTION_HEAD_RANGES, MLP_BACKPACK_SLOTS, MLP_COLLISION_BLOCK_MASK,
-    MLP_DEFAULT_HIDDEN_DIM, MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
-    MLP_LAYERNORM_EPS, MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP_HEADER_LEN, RLP_MAGIC,
-    RLP_VERSION,
+    expected_param_count, expected_v1_param_count, sanitize_pker_mask, MlpPolicy, MlpPolicyError,
+    MlpRng, MlpScratch, PolicyError, PolicyEval, ACTION_HEAD_RANGES, LEGACY_V1_ACTION_MASK_LEN,
+    LEGACY_V1_HEAD_RANGES, MLP_BACKPACK_SLOTS, MLP_COLLISION_BLOCK_MASK, MLP_DEFAULT_HIDDEN_DIM,
+    MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM, MLP_LAYERNORM_EPS,
+    MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP1_MAGIC, RLP_HEADER_LEN, RLP_MAGIC, RLP_VERSION,
 };
 pub use obs::{encode_obs2196, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN};
 pub use observer::{
@@ -83,10 +89,10 @@ pub enum LockstepGymError {
         /// 1-based server player slot index.
         server_slot: i32,
     },
-    /// Out-of-range discrete action index in `MultiDiscrete([18, 5, 7, 17])`.
+    /// Out-of-range discrete action index in `MultiDiscrete([18, 5, 7, 5, 16])`.
     #[error("invalid GymAction head `{head}` value {value} (arity {arity})")]
     InvalidActionHead {
-        /// Head name (`move`, `consume`, `pray`, or `combat`).
+        /// Head name (`move`, `consume`, `pray`, `equip`, or `combat`).
         head: &'static str,
         /// Provided index.
         value: usize,

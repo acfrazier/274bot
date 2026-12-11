@@ -277,7 +277,10 @@ pub const fn chebyshev_dist(a: WorldTile, b: WorldTile) -> i32 {
 }
 
 fn describe_action(act: GymAction, role: ActorRole) -> String {
-    let mut parts: Vec<&'static str> = Vec::with_capacity(4);
+    let mut parts: Vec<&'static str> = Vec::with_capacity(5);
+    if let Some(e) = describe_equip(act.equip_op, role) {
+        parts.push(e);
+    }
     if let Some(p) = describe_pray(act.pray_op) {
         parts.push(p);
     }
@@ -287,7 +290,7 @@ fn describe_action(act: GymAction, role: ActorRole) -> String {
     if let Some(k) = describe_combat(act.combat_op, role) {
         parts.push(k);
     }
-    if !matches!(act.consume_op, 3 | 4) && !matches!(act.combat_op, 1..=10 | 14..=16) {
+    if !matches!(act.consume_op, 3 | 4) && act.combat_op == 0 {
         if let Some(m) = describe_move(act.move_op) {
             parts.push(m);
         }
@@ -336,10 +339,20 @@ fn describe_pray(pray_op: u8) -> Option<&'static str> {
     }
 }
 
+fn describe_equip(equip_op: u8, role: ActorRole) -> Option<&'static str> {
+    match equip_op {
+        1 => Some(melee_swap_label(role)),
+        2 => Some("SWAP->MSB"),
+        3 => Some("SWAP->Staff"),
+        4 => Some("SPEC-SWAP+ARM"),
+        _ => None,
+    }
+}
+
 fn describe_combat(combat_op: u8, role: ActorRole) -> Option<&'static str> {
     const TAIL_OPS: [&str; 5] = [
-        "SWAP->MSB",
-        "SPEC-SWAP+ARM",
+        "Cast Wave/God",
+        "Cast Entangle",
         "Cast Tele",
         "Rub Glory",
         "Clean Logout!",
@@ -347,8 +360,7 @@ fn describe_combat(combat_op: u8, role: ActorRole) -> Option<&'static str> {
     match combat_op {
         1..=4 => Some(attack_player_label(role)),
         5..=10 => Some("Box NPC"),
-        11 => Some(melee_swap_label(role)),
-        12..=16 => Some(TAIL_OPS[usize::from(combat_op - 12)]),
+        11..=15 => Some(TAIL_OPS[usize::from(combat_op - 11)]),
         _ => None,
     }
 }

@@ -1,6 +1,7 @@
-//! Pure-Rust zero-allocation `GruPolicy` inference over [`Obs2196`] and `RLG1` binary weights.
+//! Pure-Rust zero-allocation `GruPolicy` inference over [`Obs2196`] and `RLG2` (`51`-logit v3) or
+//! backward-compatible `RLG1` (`47`-logit legacy v2) binary weights.
 //!
-//! Evaluates the 695,408-parameter recurrent `MaskedMultiDiscreteGruActorCritic` (`item_emb(16×4)` +
+//! Evaluates the recurrent `MaskedMultiDiscreteGruActorCritic` (`item_emb(16×4)` +
 //! `enc_fc(H×605) + LayerNorm + tanh` + PyTorch `r, z, n` `GRU(H, H)` + separate `LayerNorm` +
 //! `tanh` actor and critic heads) with zero external ML dependencies, zero `unsafe`, zero per-tick
 //! heap allocations, and `< 1e-5` 20-tick sequential PyTorch parity.
@@ -10,49 +11,59 @@ use std::path::Path;
 
 use super::action::ACTION_MASK_LEN;
 use super::mlp_policy::{
-    apply_action_mask, encode_obs_features, parse_policy_header, write_f32_slice, write_layernorm,
-    write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval, MLP_INPUT_DIM,
-    MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM, MLP_MAX_HIDDEN_DIM, RLP_HEADER_LEN, RLP_VERSION,
+    encode_obs_features, finalize_policy_eval, parse_policy_header, write_f32_slice,
+    write_layernorm, write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval,
+    LEGACY_V1_ACTION_MASK_LEN, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
+    MLP_MAX_HIDDEN_DIM, RLP_HEADER_LEN, RLP_VERSION,
 };
 use super::obs::Obs2196;
 
-/// 4-byte file header magic for `RLG1` recurrent GRU policy checkpoints.
-pub const RLG_MAGIC: [u8; 4] = *b"RLG1";
+/// 4-byte file header magic for 5-head `RLG2` (`51`-logit) recurrent GRU policy checkpoints.
+pub const RLG_MAGIC: [u8; 4] = *b"RLG2";
 
-/// Binary format version (`1`) for `RLG1` checkpoints.
+/// 4-byte file header magic for legacy 4-head `RLG1` (`47`-logit) recurrent GRU policy checkpoints.
+pub const RLG1_MAGIC: [u8; 4] = *b"RLG1";
+
+/// Binary format version (`1`) for `RLG2` / `RLG1` checkpoints.
 pub const RLG_VERSION: u32 = RLP_VERSION;
 
-/// Fixed `RLG1` binary header byte width (`magic[4] + version_u32 + hidden_dim_u32`).
+/// Fixed `RLG` binary header byte width (`magic[4] + version_u32 + hidden_dim_u32`).
 pub const RLG_HEADER_LEN: usize = RLP_HEADER_LEN;
 
-/// Default hidden state width (`256`) used by `WildyPvP-v2` / `WildyPvP-v2.1` checkpoints.
+/// Default hidden state width (`256`) used by `WildyPvP` checkpoints.
 pub const GRU_DEFAULT_HIDDEN_DIM: usize = 256;
 
 /// Maximum `hidden_dim` accepted by [`GruPolicy::from_bytes`].
 pub const GRU_MAX_HIDDEN_DIM: u32 = MLP_MAX_HIDDEN_DIM;
 
-/// Exact `RLG1` `f32` parameter count for `hidden_dim` (`695,408` when `hidden_dim == 256`).
+/// Exact `RLG2` (`51`-logit) `f32` parameter count for `hidden_dim` (`696,436` when `hidden_dim == 256`).
 pub const fn expected_gru_param_count(hidden_dim: usize) -> usize {
+    expected_gru_param_count_for_out(hidden_dim, ACTION_MASK_LEN)
+}
+
+/// Exact legacy `RLG1` (`47`-logit) `f32` parameter count for `hidden_dim` (`695,408` when `hidden_dim == 256`).
+pub const fn expected_v1_gru_param_count(hidden_dim: usize) -> usize {
+    expected_gru_param_count_for_out(hidden_dim, LEGACY_V1_ACTION_MASK_LEN)
+}
+
+const fn expected_gru_param_count_for_out(hidden_dim: usize, out_dim: usize) -> usize {
     let emb = MLP_ITEM_CLASSES * MLP_ITEM_EMB_DIM;
     let enc = hidden_dim * MLP_INPUT_DIM + hidden_dim + 2 * hidden_dim;
     let gru = 2 * (3 * hidden_dim * hidden_dim) + 2 * (3 * hidden_dim);
-    let actor = hidden_dim * hidden_dim
-        + hidden_dim
-        + 2 * hidden_dim
-        + ACTION_MASK_LEN * hidden_dim
-        + ACTION_MASK_LEN;
+    let actor =
+        hidden_dim * hidden_dim + hidden_dim + 2 * hidden_dim + out_dim * hidden_dim + out_dim;
     let critic = hidden_dim * hidden_dim + hidden_dim + 2 * hidden_dim + hidden_dim + 1;
     emb + enc + gru + actor + critic
 }
 
-/// Apply the symmetric 1v1 PvP duel legality mask filter in place:
-/// clears PvM NPC targets (`35..41`), escape teleports/glory/logout (`44..47`), and already-active
+/// Apply the symmetric 1v1 PvP duel legality mask filter in place across the 51-bit v3 mask:
+/// clears PvM NPC targets (`40..46`), escape teleports/glory/logout (`48..51`), and already-active
 /// overhead protection prayers (`obs_f32[20..23] > 0.5 -> mask[24..27] = false`).
 pub fn sanitize_pvp_duel_mask(obs: &Obs2196, mask: &mut [bool; ACTION_MASK_LEN]) {
-    for bit in &mut mask[35..41] {
+    for bit in &mut mask[40..46] {
         *bit = false;
     }
-    for bit in &mut mask[44..47] {
+    for bit in &mut mask[48..51] {
         *bit = false;
     }
     let f = obs.f32_slice();
@@ -244,10 +255,11 @@ impl GruHead {
     }
 }
 
-/// Pure-Rust recurrent `MaskedMultiDiscreteGruActorCritic` policy loaded from an `RLG1` checkpoint.
+/// Pure-Rust recurrent `MaskedMultiDiscreteGruActorCritic` policy loaded from `RLG2` or `RLG1`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GruPolicy {
     hidden_dim: usize,
+    action_dim: usize,
     item_emb: [[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
     enc_fc: LinearLayer,
     enc_ln: LayerNorm1d,
@@ -257,10 +269,10 @@ pub struct GruPolicy {
 }
 
 impl GruPolicy {
-    /// Decode an `RLG1` recurrent GRU policy from an in-memory byte slice.
+    /// Decode an `RLG2` (`51`-logit) or `RLG1` (`47`-logit) recurrent GRU policy from bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PolicyError> {
-        let hidden_dim = parse_policy_header(bytes, RLG_MAGIC)?;
-        let param_total = expected_gru_param_count(hidden_dim);
+        let (hidden_dim, action_dim) = parse_policy_header(bytes, RLG_MAGIC, RLG1_MAGIC)?;
+        let param_total = expected_gru_param_count_for_out(hidden_dim, action_dim);
         let expected_bytes = RLG_HEADER_LEN + param_total * 4;
         if bytes.len() != expected_bytes {
             return Err(PolicyError::ByteLengthMismatch {
@@ -274,10 +286,11 @@ impl GruPolicy {
         let enc_fc = cursor.read_linear(MLP_INPUT_DIM, hidden_dim)?;
         let enc_ln = cursor.read_layernorm(hidden_dim)?;
         let gru = GruCell::read(&mut cursor, hidden_dim)?;
-        let actor = GruHead::read(&mut cursor, hidden_dim, ACTION_MASK_LEN)?;
+        let actor = GruHead::read(&mut cursor, hidden_dim, action_dim)?;
         let critic = GruHead::read(&mut cursor, hidden_dim, 1)?;
         Ok(Self {
             hidden_dim,
+            action_dim,
             item_emb,
             enc_fc,
             enc_ln,
@@ -287,16 +300,21 @@ impl GruPolicy {
         })
     }
 
-    /// Load and decode an `RLG1` recurrent GRU policy file from disk.
+    /// Load and decode an `RLG2` or `RLG1` recurrent GRU policy file from disk.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, PolicyError> {
         let raw = fs::read(path)?;
         Self::from_bytes(&raw)
     }
 
-    /// Serialize this recurrent policy back into canonical `RLG1` little-endian binary bytes.
+    /// Serialize this recurrent policy back into canonical `RLG2` (or `RLG1` if 47-logit) bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let magic = if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+            RLG1_MAGIC
+        } else {
+            RLG_MAGIC
+        };
         let mut out = Vec::with_capacity(RLG_HEADER_LEN + self.param_count() * 4);
-        out.extend_from_slice(&RLG_MAGIC);
+        out.extend_from_slice(&magic);
         out.extend_from_slice(&RLG_VERSION.to_le_bytes());
         out.extend_from_slice(&(self.hidden_dim as u32).to_le_bytes());
         for row in &self.item_emb {
@@ -310,14 +328,28 @@ impl GruPolicy {
         out
     }
 
-    /// Hidden state and trunk width (`256` for `WildyPvP-v2.1`).
+    /// Hidden state and trunk width (`256` for standard checkpoints).
     pub const fn hidden_dim(&self) -> usize {
         self.hidden_dim
     }
 
+    /// Actor logit output dimensionality (`51` for `RLG2`, `47` for `RLG1`).
+    pub const fn action_dim(&self) -> usize {
+        self.action_dim
+    }
+
+    /// Binary checkpoint format magic tag (`"RLG2"` or `"RLG1"`).
+    pub const fn format_tag(&self) -> &'static str {
+        if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+            "RLG1"
+        } else {
+            "RLG2"
+        }
+    }
+
     /// Total `f32` parameter count across `item_emb`, encoder, GRU cell, actor, and critic.
     pub const fn param_count(&self) -> usize {
-        expected_gru_param_count(self.hidden_dim)
+        expected_gru_param_count_for_out(self.hidden_dim, self.action_dim)
     }
 
     /// Allocate a zero-initialized [`GruState`] sized for [`Self::hidden_dim`].
@@ -353,21 +385,17 @@ impl GruPolicy {
         );
 
         let mut raw_logits = [0.0f32; ACTION_MASK_LEN];
-        self.actor
-            .forward(&state.h, &mut scratch.head_h, &mut raw_logits);
+        self.actor.forward(
+            &state.h,
+            &mut scratch.head_h,
+            &mut raw_logits[..self.action_dim],
+        );
 
         let mut critic_out = [0.0f32; 1];
         self.critic
             .forward(&state.h, &mut scratch.head_h, &mut critic_out);
 
-        let (logits, effective_mask, greedy_action) = apply_action_mask(&raw_logits, mask);
-        PolicyEval {
-            raw_logits,
-            logits,
-            effective_mask,
-            value: critic_out[0],
-            greedy_action,
-        }
+        finalize_policy_eval(raw_logits, mask, self.action_dim, critic_out[0])
     }
 }
 

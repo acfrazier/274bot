@@ -1,22 +1,31 @@
-//! Pure-Rust zero-allocation `MlpPolicy` inference over [`Obs2196`] and `RLP1` binary weights.
+//! Pure-Rust zero-allocation `MlpPolicy` inference over [`Obs2196`] and `RLP2` (`51`-logit v3) or
+//! backward-compatible `RLP1` (`47`-logit legacy v2) binary weights.
 //!
-//! Evaluates the 456,304-parameter `MaskedMultiDiscreteActorCritic` (`item_emb(16×4)` + `605`-dim
-//! feature encoder + separate 2-layer `LayerNorm` + `tanh` actor and critic trunks) with zero
-//! external ML dependencies, zero `unsafe`, and `< 1e-5` PyTorch parity.
+//! Evaluates `MaskedMultiDiscreteActorCritic` (`item_emb(16×4)` + `605`-dim feature encoder +
+//! separate 2-layer `LayerNorm` + `tanh` actor and critic trunks) with zero external ML
+//! dependencies, zero `unsafe`, zero per-tick heap allocations, and `< 1e-5` PyTorch parity.
 
 use std::fs;
 use std::path::Path;
 
-use super::action::{GymAction, ACTION_MASK_LEN};
+use super::action::ACTION_MASK_LEN;
 use super::obs::{Obs2196, OBS_F32_LEN};
+pub(super) use super::policy_eval::finalize_policy_eval;
+pub use super::policy_eval::{sanitize_pker_mask, MlpRng, PolicyEval};
 
-/// 4-byte file header magic for `RLP1` policy checkpoints.
-pub const RLP_MAGIC: [u8; 4] = *b"RLP1";
+/// 4-byte file header magic for 5-head `RLP2` (`51`-logit) policy checkpoints.
+pub const RLP_MAGIC: [u8; 4] = *b"RLP2";
+
+/// 4-byte file header magic for legacy 4-head `RLP1` (`47`-logit) policy checkpoints.
+pub const RLP1_MAGIC: [u8; 4] = *b"RLP1";
+
+/// Flattened action-logit count of legacy 4-head `RLP1`/`RLG1` checkpoints (`18 + 5 + 7 + 17 = 47`).
+pub const LEGACY_V1_ACTION_MASK_LEN: usize = 47;
 
 /// Binary format version (`1`).
 pub const RLP_VERSION: u32 = 1;
 
-/// Fixed `RLP1` binary header byte width (`magic[4] + version_u32 + hidden_dim_u32`).
+/// Fixed `RLP` binary header byte width (`magic[4] + version_u32 + hidden_dim_u32`).
 pub const RLP_HEADER_LEN: usize = 12;
 
 /// Number of discrete backpack semantic classes embedded by `item_emb`.
@@ -35,7 +44,7 @@ pub const MLP_WALK_GRID_LEN: usize = 225;
 pub const MLP_INPUT_DIM: usize =
     OBS_F32_LEN + MLP_BACKPACK_SLOTS * MLP_ITEM_EMB_DIM + MLP_WALK_GRID_LEN;
 
-/// Default hidden layer width (`256`) used by `WildyPvP-v1` checkpoints.
+/// Default hidden layer width (`256`) used by `WildyPvP` checkpoints.
 pub const MLP_DEFAULT_HIDDEN_DIM: usize = 256;
 
 /// Maximum `hidden_dim` accepted by [`MlpPolicy::from_bytes`].
@@ -50,13 +59,17 @@ pub const MLP_ILLEGAL_LOGIT: f32 = -1.0e9;
 /// `nn.LayerNorm` epsilon (`1e-5`) matching PyTorch default.
 pub const MLP_LAYERNORM_EPS: f32 = 1.0e-5;
 
-/// Half-open `[lo, hi)` slice ranges for `MultiDiscrete([18, 5, 7, 17])`.
-pub const ACTION_HEAD_RANGES: [(usize, usize); 4] = [(0, 18), (18, 23), (23, 30), (30, 47)];
+/// Half-open `[lo, hi)` slice ranges for v3 `MultiDiscrete([18, 5, 7, 5, 16])` (`51` bits).
+pub const ACTION_HEAD_RANGES: [(usize, usize); 5] =
+    [(0, 18), (18, 23), (23, 30), (30, 35), (35, 51)];
 
-/// Errors produced when loading or decoding an `RLP1` binary policy checkpoint.
+/// Half-open `[lo, hi)` slice ranges for legacy `MultiDiscrete([18, 5, 7, 17])` (`47` bits).
+pub const LEGACY_V1_HEAD_RANGES: [(usize, usize); 4] = [(0, 18), (18, 23), (23, 30), (30, 47)];
+
+/// Errors produced when loading or decoding a binary policy checkpoint.
 #[derive(Debug, thiserror::Error)]
 pub enum MlpPolicyError {
-    /// Filesystem I/O failure reading a `.rlp` file.
+    /// Filesystem I/O failure reading a `.rlp` or `.rlg` file.
     #[error("failed to read RLP policy file: {0}")]
     Io(#[from] std::io::Error),
     /// Provided slice was shorter than [`RLP_HEADER_LEN`].
@@ -70,7 +83,7 @@ pub enum MlpPolicyError {
     /// Leading 4 bytes did not match expected checkpoint magic.
     #[error("invalid policy magic {got:?} (expected {expected:?})")]
     BadMagic {
-        /// Expected 4-byte header magic (`RLP1` or `RLG1`).
+        /// Expected 4-byte header magic (`RLP2` or `RLG2`).
         expected: [u8; 4],
         /// Observed 4-byte header magic.
         got: [u8; 4],
@@ -87,7 +100,7 @@ pub enum MlpPolicyError {
         /// Observed `hidden_dim` header field.
         got: u32,
     },
-    /// Total byte length did not match `12 + expected_param_count(hidden_dim) * 4`.
+    /// Total byte length did not match `12 + param_count * 4`.
     #[error(
         "RLP byte length mismatch for hidden_dim={hidden_dim}: expected {expected} bytes, got {got}"
     )]
@@ -107,7 +120,7 @@ pub enum MlpPolicyError {
     },
 }
 
-/// Format-neutral alias for binary policy checkpoint decode errors (`RLP1` / `RLG1`).
+/// Format-neutral alias for binary policy checkpoint decode errors (`RLP1`/`RLP2`/`RLG1`/`RLG2`).
 pub type PolicyError = MlpPolicyError;
 
 /// Reusable pre-allocated forward-pass workspace (`0` heap allocations per tick).
@@ -144,94 +157,17 @@ impl MlpScratch {
     }
 }
 
-/// Deterministic zero-dependency SplitMix64 PRNG for categorical policy sampling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MlpRng {
-    state: u64,
-}
-
-impl MlpRng {
-    /// Seed a deterministic PRNG instance.
-    pub const fn from_seed(seed: u64) -> Self {
-        Self {
-            state: seed ^ 0x9E37_79B9_7F4A_7C15,
-        }
-    }
-
-    /// Advance state and return a `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform `f32` in `[0.0, 1.0)` with 24-bit mantissa precision.
-    pub fn next_f32(&mut self) -> f32 {
-        const SCALE: f32 = 1.0 / ((1u32 << 24) as f32);
-        ((self.next_u64() >> 40) as u32) as f32 * SCALE
-    }
-}
-
-/// Result of one [`MlpPolicy::eval`] forward pass.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PolicyEval {
-    /// Unmasked actor head output (`47` logits).
-    pub raw_logits: [f32; ACTION_MASK_LEN],
-    /// Masked actor logits (`-1e9` on illegal actions, with per-head index-0 NOOP fallback).
-    pub logits: [f32; ACTION_MASK_LEN],
-    /// Effective legality mask after applying per-head index-0 NOOP fallback.
-    pub effective_mask: [bool; ACTION_MASK_LEN],
-    /// Critic scalar state-value estimate $V(s)$.
-    pub value: f32,
-    /// Greedy `argmax` joint action across `MultiDiscrete([18, 5, 7, 17])`.
-    pub greedy_action: GymAction,
-}
-
-impl PolicyEval {
-    /// Sample a legal joint action from the masked per-head categorical distributions (`0` heap allocs).
-    pub fn sample_action(&self, rng: &mut MlpRng) -> GymAction {
-        let mut chosen = [0u8; 4];
-        for (head_idx, &(lo, hi)) in ACTION_HEAD_RANGES.iter().enumerate() {
-            chosen[head_idx] = sample_masked_head(
-                &self.logits[lo..hi],
-                &self.effective_mask[lo..hi],
-                rng.next_f32(),
-            );
-        }
-        GymAction {
-            move_op: chosen[0],
-            consume_op: chosen[1],
-            pray_op: chosen[2],
-            combat_op: chosen[3],
-        }
-    }
-
-    /// Return `greedy_action` when `stochastic == false`, else draw via [`Self::sample_action`].
-    pub fn select_action(&self, stochastic: bool, rng: &mut MlpRng) -> GymAction {
-        if stochastic {
-            self.sample_action(rng)
-        } else {
-            self.greedy_action
-        }
-    }
-}
-
-/// Apply PKer Bob's 1v1 PvP legality mask filter (`mask[35..41] = false`, `mask[46] = false`).
-pub const fn sanitize_pker_mask(raw: &[bool; ACTION_MASK_LEN]) -> [bool; ACTION_MASK_LEN] {
-    let mut out = *raw;
-    let mut idx = 35;
-    while idx < 41 {
-        out[idx] = false;
-        idx += 1;
-    }
-    out[46] = false;
-    out
-}
-
-/// Exact parameter count for a given `hidden_dim` (`456,304` when `hidden_dim == 256`).
+/// Exact `RLP2` (`51`-logit) parameter count for `hidden_dim` (`457,332` when `hidden_dim == 256`).
 pub const fn expected_param_count(hidden_dim: usize) -> usize {
+    expected_param_count_for_out(hidden_dim, ACTION_MASK_LEN)
+}
+
+/// Exact legacy `RLP1` (`47`-logit) parameter count for `hidden_dim` (`456,304` when `hidden_dim == 256`).
+pub const fn expected_v1_param_count(hidden_dim: usize) -> usize {
+    expected_param_count_for_out(hidden_dim, LEGACY_V1_ACTION_MASK_LEN)
+}
+
+pub(super) const fn expected_param_count_for_out(hidden_dim: usize, out_dim: usize) -> usize {
     let emb = MLP_ITEM_CLASSES * MLP_ITEM_EMB_DIM;
     let shared_trunk = hidden_dim * MLP_INPUT_DIM
         + hidden_dim
@@ -239,7 +175,7 @@ pub const fn expected_param_count(hidden_dim: usize) -> usize {
         + hidden_dim * hidden_dim
         + hidden_dim
         + 2 * hidden_dim;
-    let actor_out = ACTION_MASK_LEN * hidden_dim + ACTION_MASK_LEN;
+    let actor_out = out_dim * hidden_dim + out_dim;
     let critic_out = hidden_dim + 1;
     emb + (shared_trunk + actor_out) + (shared_trunk + critic_out)
 }
@@ -317,20 +253,21 @@ impl MlpTrunk {
     }
 }
 
-/// Pure-Rust `MaskedMultiDiscreteActorCritic` policy loaded from an `RLP1` binary file.
+/// Pure-Rust `MaskedMultiDiscreteActorCritic` policy loaded from an `RLP2` or `RLP1` binary file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MlpPolicy {
     hidden_dim: usize,
+    action_dim: usize,
     item_emb: [[f32; MLP_ITEM_EMB_DIM]; MLP_ITEM_CLASSES],
     actor: MlpTrunk,
     critic: MlpTrunk,
 }
 
 impl MlpPolicy {
-    /// Decode an `RLP1` policy from an in-memory byte slice.
+    /// Decode an `RLP2` (`51`-logit) or `RLP1` (`47`-logit) policy from an in-memory byte slice.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, MlpPolicyError> {
-        let hidden_dim = parse_policy_header(bytes, RLP_MAGIC)?;
-        let param_total = expected_param_count(hidden_dim);
+        let (hidden_dim, action_dim) = parse_policy_header(bytes, RLP_MAGIC, RLP1_MAGIC)?;
+        let param_total = expected_param_count_for_out(hidden_dim, action_dim);
         let expected_bytes = RLP_HEADER_LEN + param_total * 4;
         if bytes.len() != expected_bytes {
             return Err(MlpPolicyError::ByteLengthMismatch {
@@ -341,26 +278,32 @@ impl MlpPolicy {
         }
         let mut cursor = FloatCursor::new(&bytes[RLP_HEADER_LEN..]);
         let item_emb = cursor.read_item_embeddings()?;
-        let actor = cursor.read_trunk(hidden_dim, ACTION_MASK_LEN)?;
+        let actor = cursor.read_trunk(hidden_dim, action_dim)?;
         let critic = cursor.read_trunk(hidden_dim, 1)?;
         Ok(Self {
             hidden_dim,
+            action_dim,
             item_emb,
             actor,
             critic,
         })
     }
 
-    /// Load and decode an `RLP1` policy file from disk.
+    /// Load and decode an `RLP2` or `RLP1` policy file from disk.
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, MlpPolicyError> {
         let raw = fs::read(path)?;
         Self::from_bytes(&raw)
     }
 
-    /// Serialize this policy back into canonical `RLP1` little-endian binary bytes.
+    /// Serialize this policy back into canonical `RLP2` (or `RLP1` if 47-logit) little-endian bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
+        let magic = if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+            RLP1_MAGIC
+        } else {
+            RLP_MAGIC
+        };
         let mut out = Vec::with_capacity(RLP_HEADER_LEN + self.param_count() * 4);
-        out.extend_from_slice(&RLP_MAGIC);
+        out.extend_from_slice(&magic);
         out.extend_from_slice(&RLP_VERSION.to_le_bytes());
         out.extend_from_slice(&(self.hidden_dim as u32).to_le_bytes());
         for row in &self.item_emb {
@@ -371,14 +314,28 @@ impl MlpPolicy {
         out
     }
 
-    /// Hidden layer dimension (`256` for `WildyPvP-v1`).
+    /// Hidden layer dimension (`256` for standard checkpoints).
     pub const fn hidden_dim(&self) -> usize {
         self.hidden_dim
     }
 
+    /// Actor logit output dimensionality (`51` for `RLP2`, `47` for `RLP1`).
+    pub const fn action_dim(&self) -> usize {
+        self.action_dim
+    }
+
+    /// Binary checkpoint format magic tag (`"RLP2"` or `"RLP1"`).
+    pub const fn format_tag(&self) -> &'static str {
+        if self.action_dim == LEGACY_V1_ACTION_MASK_LEN {
+            "RLP1"
+        } else {
+            "RLP2"
+        }
+    }
+
     /// Total `f32` parameter count across `item_emb`, `actor`, and `critic`.
     pub const fn param_count(&self) -> usize {
-        expected_param_count(self.hidden_dim)
+        expected_param_count_for_out(self.hidden_dim, self.action_dim)
     }
 
     /// Allocate a matching [`MlpScratch`] sized for [`Self::hidden_dim`].
@@ -401,7 +358,7 @@ impl MlpPolicy {
             &scratch.feat,
             &mut scratch.h0,
             &mut scratch.h1,
-            &mut raw_logits,
+            &mut raw_logits[..self.action_dim],
         );
 
         let mut critic_out = [0.0f32; 1];
@@ -412,14 +369,7 @@ impl MlpPolicy {
             &mut critic_out,
         );
 
-        let (logits, effective_mask, greedy_action) = apply_action_mask(&raw_logits, mask);
-        PolicyEval {
-            raw_logits,
-            logits,
-            effective_mask,
-            value: critic_out[0],
-            greedy_action,
-        }
+        finalize_policy_eval(raw_logits, mask, self.action_dim, critic_out[0])
     }
 
     #[cfg(test)]
@@ -453,8 +403,9 @@ pub(super) fn encode_obs_features(
 
 pub(super) fn parse_policy_header(
     bytes: &[u8],
-    expected_magic: [u8; 4],
-) -> Result<usize, MlpPolicyError> {
+    v2_magic: [u8; 4],
+    v1_magic: [u8; 4],
+) -> Result<(usize, usize), MlpPolicyError> {
     if bytes.len() < RLP_HEADER_LEN {
         return Err(MlpPolicyError::TooShort {
             got: bytes.len(),
@@ -462,12 +413,16 @@ pub(super) fn parse_policy_header(
         });
     }
     let magic = [bytes[0], bytes[1], bytes[2], bytes[3]];
-    if magic != expected_magic {
+    let action_dim = if magic == v2_magic {
+        ACTION_MASK_LEN
+    } else if magic == v1_magic {
+        LEGACY_V1_ACTION_MASK_LEN
+    } else {
         return Err(MlpPolicyError::BadMagic {
-            expected: expected_magic,
+            expected: v2_magic,
             got: magic,
         });
-    }
+    };
     let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
     if version != RLP_VERSION {
         return Err(MlpPolicyError::UnsupportedVersion { got: version });
@@ -476,7 +431,7 @@ pub(super) fn parse_policy_header(
     if hidden_raw == 0 || hidden_raw > MLP_MAX_HIDDEN_DIM {
         return Err(MlpPolicyError::InvalidHiddenDim { got: hidden_raw });
     }
-    Ok(hidden_raw as usize)
+    Ok((hidden_raw as usize, action_dim))
 }
 
 pub(super) struct FloatCursor<'a> {
@@ -611,81 +566,6 @@ fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
         tail += x * y;
     }
     (s0 + s1) + (s2 + s3) + tail
-}
-
-pub(super) fn apply_action_mask(
-    raw_logits: &[f32; ACTION_MASK_LEN],
-    mask: &[bool; ACTION_MASK_LEN],
-) -> ([f32; ACTION_MASK_LEN], [bool; ACTION_MASK_LEN], GymAction) {
-    let mut masked = *raw_logits;
-    let mut effective = *mask;
-    let mut argmax = [0u8; 4];
-
-    for (head_idx, &(lo, hi)) in ACTION_HEAD_RANGES.iter().enumerate() {
-        if !effective[lo..hi].iter().any(|&ok| ok) {
-            effective[lo] = true;
-        }
-        let mut best_rel = 0usize;
-        let mut best_val = f32::NEG_INFINITY;
-        for rel in 0..(hi - lo) {
-            let idx = lo + rel;
-            let logit = if effective[idx] {
-                raw_logits[idx]
-            } else {
-                MLP_ILLEGAL_LOGIT
-            };
-            masked[idx] = logit;
-            if logit > best_val {
-                best_val = logit;
-                best_rel = rel;
-            }
-        }
-        argmax[head_idx] = best_rel as u8;
-    }
-
-    let action = GymAction {
-        move_op: argmax[0],
-        consume_op: argmax[1],
-        pray_op: argmax[2],
-        combat_op: argmax[3],
-    };
-    (masked, effective, action)
-}
-
-fn sample_masked_head(logits: &[f32], legal: &[bool], u_unit: f32) -> u8 {
-    let mut max_logit = f32::NEG_INFINITY;
-    let mut last_legal = 0u8;
-    for (idx, (&logit, &ok)) in logits.iter().zip(legal).enumerate() {
-        if ok {
-            last_legal = idx as u8;
-            if logit > max_logit {
-                max_logit = logit;
-            }
-        }
-    }
-    let mut weights = [0.0f32; 18];
-    let mut sum = 0.0f32;
-    for (idx, (&logit, &ok)) in logits.iter().zip(legal).enumerate() {
-        if ok {
-            let w = (logit - max_logit).exp();
-            weights[idx] = w;
-            sum += w;
-        }
-    }
-    if !sum.is_finite() || sum <= 0.0 {
-        return last_legal;
-    }
-    let threshold = u_unit.clamp(0.0, 0.999_999_94) * sum;
-    let mut acc = 0.0f32;
-    for (idx, &ok) in legal.iter().enumerate() {
-        if ok {
-            acc += weights[idx];
-            if threshold < acc {
-                return idx as u8;
-            }
-        }
-    }
-    last_legal
 }
 
 #[cfg(test)]

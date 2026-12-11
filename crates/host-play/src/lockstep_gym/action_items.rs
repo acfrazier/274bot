@@ -1,5 +1,5 @@
 //! Content-derived item, potion, prayer, teleport, and target-sorting helpers shared by the
-//! `Obs2196` observation encoder and the `MultiDiscrete([18, 5, 7, 17])` action decoder.
+//! `Obs2196` observation encoder and the `MultiDiscrete([18, 5, 7, 5, 16])` action decoder.
 
 use api::game_data::{SpecialWeaponFact, TeleportSpell};
 use api::selected::Truth;
@@ -107,17 +107,21 @@ pub(crate) fn is_charged_glory(tables: &CombatTables, obj_id: i32) -> bool {
 }
 
 fn is_spell_rune(tables: &CombatTables, obj_id: i32) -> bool {
-    tables
-        .selected()
+    let selected = tables.selected();
+    selected
         .teleports()
         .iter()
         .flat_map(|t| t.runes.iter())
         .any(|r| r.id == obj_id)
-        || tables
-            .selected()
+        || selected
             .spells()
             .iter()
             .flat_map(|s| s.runes.iter())
+            .any(|r| r.id == obj_id)
+        || selected
+            .utility_spells()
+            .iter()
+            .flat_map(|u| u.runes.iter())
             .any(|r| r.id == obj_id)
 }
 
@@ -387,7 +391,7 @@ fn spell_castable(
         .all(|rune| rune_satisfied(snapshot, selected, rune, right_hand, members))
 }
 
-fn rune_satisfied(
+pub(crate) fn rune_satisfied(
     snapshot: &GameSnapshot,
     selected: &api::game_data::SelectedGameData,
     rune: &api::game_data::SpellRune,

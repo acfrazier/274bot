@@ -8,8 +8,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use host_play::lockstep_gym::{
-    sanitize_pvp_duel_mask, GruPolicy, MlpPolicy, MlpScratch, Obs2196, ACTION_MASK_LEN,
-    OBS_BYTE_LEN,
+    sanitize_pvp_duel_mask, GruPolicy, GymAction, MlpPolicy, MlpScratch, Obs2196, ACTION_MASK_LEN,
+    LEGACY_V1_ACTION_MASK_LEN, OBS_BYTE_LEN,
 };
 use serde::{Deserialize, Serialize};
 
@@ -43,7 +43,7 @@ struct GoldenAgentExpect {
     raw_logits: Vec<f32>,
     logits: Vec<f32>,
     value: f32,
-    argmax_action: [u8; 4],
+    argmax_action: Vec<u8>,
 }
 
 #[derive(Deserialize)]
@@ -58,7 +58,7 @@ struct GoldenGruStep {
     logits: Vec<f32>,
     effective_mask: Vec<bool>,
     value: f32,
-    argmax: [u8; 4],
+    argmax: Vec<u8>,
     h_out: Vec<f32>,
 }
 
@@ -127,19 +127,23 @@ pub fn verify_golden_parity_and_bench(
         ));
     }
     let iters = bench_iters.max(200);
-    if !env.steps.is_empty() || env.format.as_deref() == Some("RLG1") {
+    if !env.steps.is_empty() || matches!(env.format.as_deref(), Some("RLG1" | "RLG2")) {
         let (LoadedPolicy::Gru(a_gru), LoadedPolicy::Gru(b_gru)) = (alice, bob) else {
-            return Err("golden_gru_parity.json requires RLG1 GruPolicy checkpoints".to_owned());
+            return Err(
+                "golden GRU parity JSON requires RLG2/RLG1 GruPolicy checkpoints".to_owned(),
+            );
         };
         return verify_gru_fixture(a_gru, b_gru, &env.steps, iters);
     }
     if !env.vectors.is_empty() {
         let (LoadedPolicy::Mlp(a_mlp), LoadedPolicy::Mlp(b_mlp)) = (alice, bob) else {
-            return Err("golden_parity.json requires RLP1 MlpPolicy checkpoints".to_owned());
+            return Err(
+                "golden MLP parity JSON requires RLP2/RLP1 MlpPolicy checkpoints".to_owned(),
+            );
         };
         return verify_mlp_fixture(a_mlp, b_mlp, &env.vectors, iters);
     }
-    Err("golden JSON contained neither `vectors` (RLP1) nor `steps` (RLG1)".to_owned())
+    Err("golden JSON contained neither `vectors` (RLP) nor `steps` (RLG)".to_owned())
 }
 
 struct DecodedMlpCase<'a> {
@@ -164,7 +168,7 @@ fn verify_mlp_fixture(
     vectors: &[GoldenMlpVector],
     iters: usize,
 ) -> Result<FullParityReport, String> {
-    let decoded = decode_mlp_vectors(vectors)?;
+    let decoded = decode_mlp_vectors(vectors, alice.action_dim())?;
     let alice_exps: Vec<&GoldenAgentExpect> = decoded.iter().map(|c| c.alice).collect();
     let bob_exps: Vec<&GoldenAgentExpect> = decoded.iter().map(|c| c.bob).collect();
     let mut alice_rep = check_mlp_agent("alice", alice, &decoded, &alice_exps)?;
@@ -176,7 +180,7 @@ fn verify_mlp_fixture(
     apply_bench_stats(&mut bob_rep, (b_mean, b_med, b_p99));
 
     Ok(FullParityReport {
-        format: "RLP1",
+        format: alice.format_tag(),
         tolerance: PARITY_TOLERANCE,
         bench_iters: iters,
         dual_agent_mean_us_per_tick: a_mean + b_mean,
@@ -194,7 +198,7 @@ fn verify_gru_fixture(
     if steps.is_empty() {
         return Err("golden_gru_parity.json contains zero sequential steps".to_owned());
     }
-    let decoded = decode_gru_steps(steps)?;
+    let decoded = decode_gru_steps(steps, alice.action_dim())?;
     let mut alice_rep = check_gru_agent("alice", alice, &decoded)?;
     let mut bob_rep = check_gru_agent("bob", bob, &decoded)?;
 
@@ -204,7 +208,7 @@ fn verify_gru_fixture(
     apply_bench_stats(&mut bob_rep, (b_mean, b_med, b_p99));
 
     Ok(FullParityReport {
-        format: "RLG1",
+        format: alice.format_tag(),
         tolerance: PARITY_TOLERANCE,
         bench_iters: iters,
         dual_agent_mean_us_per_tick: a_mean + b_mean,
@@ -219,11 +223,14 @@ fn apply_bench_stats(rep: &mut AgentParityReport, stats: (f64, f64, f64)) {
     rep.p99_us_per_tick = stats.2;
 }
 
-fn decode_mlp_vectors(vectors: &[GoldenMlpVector]) -> Result<Vec<DecodedMlpCase<'_>>, String> {
+fn decode_mlp_vectors(
+    vectors: &[GoldenMlpVector],
+    action_dim: usize,
+) -> Result<Vec<DecodedMlpCase<'_>>, String> {
     let mut out = Vec::with_capacity(vectors.len());
     for row in vectors {
         let obs = decode_verified_obs(row.index, &row.obs_b64, &row.obs_sha256)?;
-        let mask = to_mask_array(row.index, &row.mask)?;
+        let mask = to_mask_array(row.index, &row.mask, action_dim)?;
         out.push(DecodedMlpCase {
             index: row.index,
             obs,
@@ -235,13 +242,24 @@ fn decode_mlp_vectors(vectors: &[GoldenMlpVector]) -> Result<Vec<DecodedMlpCase<
     Ok(out)
 }
 
-fn decode_gru_steps(steps: &[GoldenGruStep]) -> Result<Vec<DecodedGruStep<'_>>, String> {
+fn decode_gru_steps(
+    steps: &[GoldenGruStep],
+    action_dim: usize,
+) -> Result<Vec<DecodedGruStep<'_>>, String> {
     let mut out = Vec::with_capacity(steps.len());
     for step in steps {
         let obs = decode_verified_obs(step.tick, &step.obs_b64, &step.obs_sha256)?;
-        let raw_mask = to_mask_array(step.tick, &step.raw_mask)?;
-        let mask = to_mask_array(step.tick, &step.mask)?;
-        let effective_mask = to_mask_array(step.tick, &step.effective_mask)?;
+        let raw_mask = to_mask_array(step.tick, &step.raw_mask, action_dim)?;
+        let mask = to_mask_array(step.tick, &step.mask, action_dim)?;
+        let mut effective_mask = [false; ACTION_MASK_LEN];
+        if step.effective_mask.len() != action_dim {
+            return Err(format!(
+                "step {}: expected {action_dim} effective_mask bools, got {}",
+                step.tick,
+                step.effective_mask.len()
+            ));
+        }
+        effective_mask[..action_dim].copy_from_slice(&step.effective_mask);
         out.push(DecodedGruStep {
             obs,
             raw_mask,
@@ -277,18 +295,14 @@ fn check_mlp_agent(
     let mut max_masked = 0.0f32;
     let mut max_val = 0.0f32;
 
+    let dim = policy.action_dim();
     for (case, exp) in cases.iter().zip(expects) {
         let eval = policy.eval(&case.obs, &case.mask, &mut scratch);
-        let raw_d = max_vec_diff(&eval.raw_logits, &exp.raw_logits, "raw_logits")?;
-        let mask_d = max_vec_diff(&eval.logits, &exp.logits, "logits")?;
+        let raw_d = max_vec_diff(&eval.raw_logits[..dim], &exp.raw_logits, "raw_logits")?;
+        let mask_d = max_vec_diff(&eval.logits[..dim], &exp.logits, "logits")?;
         let val_d = (eval.value - exp.value).abs();
         check_step_diffs(label, case.index, [raw_d, mask_d, val_d, 0.0])?;
-        check_argmax_match(
-            label,
-            case.index,
-            eval.greedy_action.to_array(),
-            exp.argmax_action,
-        )?;
+        check_argmax_match(label, case.index, eval.greedy_action, &exp.argmax_action)?;
         max_raw = max_raw.max(raw_d);
         max_masked = max_masked.max(mask_d);
         max_val = max_val.max(val_d);
@@ -296,7 +310,7 @@ fn check_mlp_agent(
 
     Ok(AgentParityReport {
         agent: label,
-        format: "RLP1",
+        format: policy.format_tag(),
         vectors: cases.len(),
         param_count: policy.param_count(),
         max_raw_logit_diff: max_raw,
@@ -322,29 +336,25 @@ fn check_gru_agent(
     let mut max_val = 0.0f32;
     let mut max_h = 0.0f32;
 
+    let dim = policy.action_dim();
     for item in steps {
         verify_gru_mask_parity(label, item)?;
         if item.step.reset_h {
             state.reset();
         }
         let eval = policy.eval(&item.obs, &item.mask, &mut state, &mut scratch);
-        if eval.effective_mask != item.effective_mask {
+        if eval.effective_mask[..dim] != item.effective_mask[..dim] {
             return Err(format!(
                 "{label} tick {}: effective_mask mismatch",
                 item.step.tick
             ));
         }
-        let raw_d = max_vec_diff(&eval.raw_logits, &item.step.raw_logits, "raw_logits")?;
-        let mask_d = max_vec_diff(&eval.logits, &item.step.logits, "logits")?;
+        let raw_d = max_vec_diff(&eval.raw_logits[..dim], &item.step.raw_logits, "raw_logits")?;
+        let mask_d = max_vec_diff(&eval.logits[..dim], &item.step.logits, "logits")?;
         let val_d = (eval.value - item.step.value).abs();
         let h_d = max_vec_diff(state.as_slice(), &item.step.h_out, "h_out")?;
         check_step_diffs(label, item.step.tick, [raw_d, mask_d, val_d, h_d])?;
-        check_argmax_match(
-            label,
-            item.step.tick,
-            eval.greedy_action.to_array(),
-            item.step.argmax,
-        )?;
+        check_argmax_match(label, item.step.tick, eval.greedy_action, &item.step.argmax)?;
         max_raw = max_raw.max(raw_d);
         max_masked = max_masked.max(mask_d);
         max_val = max_val.max(val_d);
@@ -353,7 +363,7 @@ fn check_gru_agent(
 
     Ok(AgentParityReport {
         agent: label,
-        format: "RLG1",
+        format: policy.format_tag(),
         vectors: steps.len(),
         param_count: policy.param_count(),
         max_raw_logit_diff: max_raw,
@@ -396,12 +406,18 @@ fn check_step_diffs(label: &str, idx: usize, diffs: [f32; 4]) -> Result<(), Stri
 fn check_argmax_match(
     label: &str,
     idx: usize,
-    got: [u8; 4],
-    expected: [u8; 4],
+    got: GymAction,
+    expected: &[u8],
 ) -> Result<(), String> {
-    if got != expected {
+    let matched = match *expected {
+        [m, c, p, e, k] => got.to_array() == [m, c, p, e, k],
+        [m, c, p, k] => GymAction::from_legacy_v2(m, c, p, k).is_ok_and(|exp| exp == got),
+        _ => false,
+    };
+    if !matched {
         return Err(format!(
-            "{label} step {idx}: argmax mismatch rust={got:?} vs pytorch={expected:?}"
+            "{label} step {idx}: argmax mismatch rust={:?} vs pytorch={expected:?}",
+            got.to_array()
         ));
     }
     Ok(())
@@ -496,15 +512,29 @@ fn summarize_samples_us(total_start: Instant, samples_us: &mut [f64]) -> (f64, f
     (mean, median, p99)
 }
 
-fn to_mask_array(idx: usize, slice: &[bool]) -> Result<[bool; ACTION_MASK_LEN], String> {
-    if slice.len() != ACTION_MASK_LEN {
+fn to_mask_array(
+    idx: usize,
+    slice: &[bool],
+    action_dim: usize,
+) -> Result<[bool; ACTION_MASK_LEN], String> {
+    if slice.len() != action_dim {
         return Err(format!(
-            "step {idx}: expected {ACTION_MASK_LEN} mask booleans, got {}",
+            "step {idx}: expected {action_dim} mask booleans, got {}",
             slice.len()
         ));
     }
     let mut out = [false; ACTION_MASK_LEN];
-    out.copy_from_slice(slice);
+    if action_dim == LEGACY_V1_ACTION_MASK_LEN {
+        out[0..30].copy_from_slice(&slice[0..30]);
+        out[30] = true;
+        out[31] = slice[41];
+        out[32] = slice[42];
+        out[34] = slice[43];
+        out[35..46].copy_from_slice(&slice[30..41]);
+        out[48..51].copy_from_slice(&slice[44..47]);
+    } else {
+        out.copy_from_slice(slice);
+    }
     Ok(out)
 }
 
