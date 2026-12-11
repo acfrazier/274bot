@@ -342,22 +342,21 @@ mod unix_server {
         let any_term = any_dead || batch.any_terminated();
         let episode_done = if n <= 2 { any_term } else { all_term };
         let hit_cap = batch.episode_tick >= task.max_ticks && !episode_done;
+        let truncated: Vec<bool> = (0..n).map(|i| hit_cap && !terminated[i]).collect();
         let rewards = non_escape_rewards(batch, &task.slot_died, was_dead);
-        let outcome_label = match (
-            all_term && any_dead,
-            any_dead && n <= 2,
-            any_term && n <= 2,
-            hit_cap,
-        ) {
-            (true, _, _, _) | (_, true, _, _) => "died",
-            (_, _, true, _) => "terminated",
-            (_, _, _, true) => "truncated",
-            _ => "ongoing",
+        let outcome_label = if (all_term && any_dead) || (any_dead && n <= 2) {
+            "died"
+        } else if (all_term && !any_dead) || (any_term && n <= 2) {
+            "terminated"
+        } else if hit_cap {
+            "truncated"
+        } else {
+            "ongoing"
         };
         StepTaskEval {
             rewards,
             terminated,
-            truncated: vec![hit_cap; n],
+            truncated,
             outcome_label,
             escaped_via: None,
         }

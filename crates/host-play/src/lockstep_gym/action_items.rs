@@ -273,18 +273,14 @@ fn player_is_poisoned(snapshot: &GameSnapshot) -> bool {
     if varp_value(snapshot, 102) > 0 {
         return true;
     }
-    if let Some(hm) = snapshot.hitmarks() {
-        if hm
-            .marks
-            .iter()
-            .any(|m| m.value > 0 && m.kind == 2 && m.cycle > hm.loop_cycle)
-        {
-            return true;
-        }
-    }
-    snapshot
-        .chat()
-        .is_some_and(|c| c.contains("You have been poisoned"))
+    let Some(hm) = snapshot.hitmarks() else {
+        return false;
+    };
+    // CLIENT: `vendor/fr-client-rust` `client_entity.rs:437` stamps fresh hitmarks at
+    // `loop_cycle + 70` (`30` cycles/tick), avoiding double-dosing on lingering splats.
+    hm.marks
+        .iter()
+        .any(|m| m.value > 0 && m.kind == 2 && m.cycle >= hm.loop_cycle + 70)
 }
 
 fn potion_targets_unboosted_stat(
@@ -542,7 +538,7 @@ pub(crate) fn sorted_nearby_players(snapshot: &GameSnapshot) -> Vec<&PlayerView>
 }
 
 /// Top 6 nearby NPCs sorted deterministically by boss/threat priority:
-/// `(!attackable, -size, !targeting_me, footprint_cheb_dist, npc.index)`.
+/// `(!attackable, !(size >= 4), !targeting_me, footprint_cheb_dist, npc.index)`.
 pub(crate) fn sorted_nearby_npcs<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
@@ -569,12 +565,12 @@ fn npc_threat_key(
     here: WorldTile,
     self_target: Option<ActorTargetView>,
     tables: &CombatTables,
-) -> (bool, i32, bool, i32, usize) {
+) -> (bool, bool, bool, i32, usize) {
     let attackable = npc_is_attackable(npc, tables);
-    let size_rank = -npc.size.clamp(1, 5);
+    let is_boss = npc.size >= 4;
     let targeting_me = self_target.is_some() && npc.target == self_target;
     let dist = npc_footprint_cheb_dist(here, npc.network, npc.size);
-    (!attackable, size_rank, !targeting_me, dist, npc.index)
+    (!attackable, !is_boss, !targeting_me, dist, npc.index)
 }
 
 fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {

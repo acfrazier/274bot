@@ -64,7 +64,7 @@ fn gather_deduped_npcs(
         {
             let fresh = client_npc_has_fresh_hitmark(&slot.client, npc.index, loop_cycle);
             map.entry(npc.index)
-                .and_modify(|entry| entry.fresh_hitmark |= fresh)
+                .and_modify(|entry| merge_observed_npc(entry, npc, fresh))
                 .or_insert(ObservedArenaNpc {
                     npc,
                     fresh_hitmark: fresh,
@@ -72,6 +72,13 @@ fn gather_deduped_npcs(
         }
     }
     map
+}
+
+fn merge_observed_npc<'a>(entry: &mut ObservedArenaNpc<'a>, candidate: &'a NpcView, fresh: bool) {
+    entry.fresh_hitmark |= fresh;
+    if entry.npc.total_health <= 0 && candidate.total_health > 0 {
+        entry.npc = candidate;
+    }
 }
 
 fn client_npc_has_fresh_hitmark(

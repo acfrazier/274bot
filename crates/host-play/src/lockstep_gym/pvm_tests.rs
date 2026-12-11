@@ -14,7 +14,7 @@ use host::SlotInput;
 use script::combat::schedule::OpKind;
 use script::combat::CombatTables;
 
-use super::action_items::first_cure_or_boost_potion;
+use super::action_items::{first_cure_or_boost_potion, sorted_nearby_npcs};
 use super::*;
 
 fn r289_tables() -> Option<Arc<CombatTables>> {
@@ -361,6 +361,35 @@ fn kq_phase1_and_phase2_are_distinguishable_in_obs2196_and_outrank_worker_swarm(
     assert_eq!([f2[172 + 9], f2[172 + 10]], [-1.0, 1.0]);
     assert!((f1[184 + 4] - 0.4).abs() < 1e-6);
     assert_eq!([f1[184 + 9], f1[184 + 10]], [1.0, 0.0]);
+    verify_small_attacker_outranks_medium_bystander(&tables);
+}
+
+fn verify_small_attacker_outranks_medium_bystander(tables: &CombatTables) {
+    let mut snap = GameSnapshot::new();
+    let ego = WorldTile::new(3200, 3200, 0);
+    snap.seed_tile(ego);
+    seed_kq_local_and_stats(&mut snap, ego);
+    snap.seed_npcs(vec![
+        make_npc(NpcSeed {
+            index: 10,
+            type_id: 1156,
+            size: 2,
+            tile: WorldTile::new(3201, 3200, 0),
+            target_player: 1,
+            attackable: true,
+        }),
+        make_npc(NpcSeed {
+            index: 11,
+            type_id: 123,
+            size: 1,
+            tile: WorldTile::new(3203, 3200, 0),
+            target_player: 2,
+            attackable: true,
+        }),
+    ]);
+    let ordered = sorted_nearby_npcs(&snap, tables);
+    assert_eq!(ordered[0].index, 11);
+    assert_eq!(ordered[1].index, 10);
 }
 
 #[test]
@@ -481,7 +510,7 @@ fn verify_boost_and_poison_cure_selection(snap: &mut GameSnapshot, tables: &Comb
             HitmarkView {
                 value: 6,
                 kind: 2,
-                cycle: 360,
+                cycle: 340,
             },
             zero,
             zero,
@@ -489,6 +518,23 @@ fn verify_boost_and_poison_cure_selection(snap: &mut GameSnapshot, tables: &Comb
         ],
         loop_cycle: 300,
     });
-    let pick_cure = first_cure_or_boost_potion(snap, tables).expect("poison cure pot");
+    let no_double_dose =
+        first_cure_or_boost_potion(snap, tables).expect("stale poison splat must not double-dose");
+    assert_eq!(no_double_dose.def.id, 2440);
+
+    snap.seed_hitmarks(HitmarksView {
+        marks: [
+            HitmarkView {
+                value: 6,
+                kind: 2,
+                cycle: 370,
+            },
+            zero,
+            zero,
+            zero,
+        ],
+        loop_cycle: 300,
+    });
+    let pick_cure = first_cure_or_boost_potion(snap, tables).expect("current-tick poison cure pot");
     assert_eq!(pick_cure.def.id, 2448);
 }
