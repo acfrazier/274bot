@@ -828,9 +828,10 @@
           },
           {
             "id": "take-snape-grass", "kind": "interact", "version": 1, "advances": false,
+            "comment": "The level-0 snape_grass (pack/obj.pack:232, obj 231) ground spawns are on the Hobgoblin peninsula: maps/m45_51.jm2:6230-6231 (2906,3297 and 2907,3295); maps/m41_54.jm2:6086 is an NPC row. Its hobgoblins are cowardly with huntrange 1 (_unpack/225/all.npc).",
             "args": {
               "target": { "ground": "snape_grass" }, "op": "Take",
-              "anchor": { "tile": [2648, 3469, 0], "source": "289 maps/m41_54.jm2:6086; pack/obj.pack:snape_grass" },
+              "anchor": { "tile": [2907, 3296, 0], "source": "289 maps/m45_51.jm2:6230-6231 (obj 231 snape_grass at 2906,3297 and 2907,3295)" },
               "radius": 3, "wait_if_missing": true
             },
             "skip_if": { "Any": [

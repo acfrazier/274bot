@@ -163,9 +163,9 @@
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:55"]}}}}
       ]},
       {"stage":"routequest:55","required":[],"terminal":false,"recovery_entry":null,"steps":[
-        {"id":"enter-hideout","kind":"interact","version":1,"advances":false,"comment":"content/scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:1-29; content/maps/m54_53.jm2:5736.",
+        {"id":"enter-hideout","kind":"interact","version":1,"advances":true,"comment":"content/scripts/quests/quest_routequest/scripts/routequest_hollow.rs2:1-29 (teleport to 0_54_153_44_19 and %routequest=60); content/maps/m54_53.jm2:5736. The door sets stage 60, so this step advances: a non-advancing step never re-reads the journal and stage 55 re-ran this step with the door out of scene.",
          "args":{"target":{"loc":"freedomfighterentrancer","tile":[3509,3447,0],"source":"content/maps/m54_53.jm2:5736"},"op":"Open","radius":4},
-         "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3500,9811,0],"radius":0}}}}
+         "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:60"]}}}}
       ]},
       {"stage":"routequest:60","required":[],"terminal":false,"recovery_entry":null,"steps":[
         {"id":"squeeze-into-hideout","kind":"interact","version":1,"advances":false,
