@@ -144,7 +144,8 @@ fn encode_one_npc(
                 index: me,
             })
     });
-    let (style_melee, style_rng_mag, max_hit_norm) = npc_style_and_threat(npc, input.tables);
+    let (style_melee, style_rng_mag, max_hit_norm) =
+        npc_style_and_threat(npc, input.client, input.tables);
     let splat = input
         .client
         .npc
@@ -173,23 +174,53 @@ fn encode_one_npc(
     row[11] = splat_or_max;
 }
 
-fn npc_style_and_threat(npc: &NpcView, tables: &CombatTables) -> (f32, f32, f32) {
-    let Some(npc_id) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
+fn npc_style_and_threat(npc: &NpcView, client: &Client, tables: &CombatTables) -> (f32, f32, f32) {
+    let Some(npc_type) = npc.r#type else {
+        return (1.0, 0.0, 0.0);
+    };
+    let headicon = npc_headicon(npc_type, client, tables);
+    let Ok(npc_id) = i32::try_from(npc_type) else {
         return (1.0, 0.0, 0.0);
     };
     let Some(fact) = tables.npc(npc_id) else {
-        return (1.0, 0.0, 0.0);
+        let (melee, rng_mag) = headicon_style_pair(headicon).unwrap_or((1.0, 0.0));
+        return (melee, rng_mag, 0.0);
     };
-    let (melee, rng_mag) = match fact.attack_kind {
+    let (melee, rng_mag) = headicon_style_pair(headicon).unwrap_or(match fact.attack_kind {
         None => (1.0, 0.0),
         Some(NpcAttackKind::Ranged | NpcAttackKind::Magic) => (0.0, 1.0),
         Some(NpcAttackKind::Mixed) => (1.0, 1.0),
-    };
+    });
     let approx_max = fact
         .forced_max_hit
         .unwrap_or_else(|| (fact.strength.unwrap_or(fact.attack).max(1) + 5) / 6);
     let max_norm = (approx_max.max(0) as f32 / 40.0).clamp(0.0, 1.5);
     (melee, rng_mag, max_norm)
+}
+
+fn npc_headicon(npc_type: usize, client: &Client, tables: &CombatTables) -> Option<i32> {
+    if let Ok(id) = i32::try_from(npc_type) {
+        if let Some(icon) = tables.npc(id).and_then(|f| f.headicon) {
+            return Some(icon);
+        }
+    }
+    client
+        .cache
+        .npcs
+        .get(npc_type)
+        .and_then(|nt| (nt.headicon >= 0).then_some(nt.headicon))
+}
+
+fn headicon_style_pair(headicon: Option<i32>) -> Option<(f32, f32)> {
+    // CONTENT: `headicon.constant:4-6` & `kalphite.npc:202,246` (`3` = Protect from Melee on
+    // `kalphite_flyingqueen` 1160; `4`/`5` = Protect from Missiles/Magic; `8` = Protect from
+    // Missiles + Magic on `kalphite_queen` 1158).
+    match headicon? {
+        3 => Some((-1.0, 1.0)),
+        4 | 5 => Some((1.0, -0.5)),
+        8 => Some((1.0, -1.0)),
+        _ => None,
+    }
 }
 
 /// Encode `obs_f32[244..268]` (`4 × 6` incoming-first projectiles).

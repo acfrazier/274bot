@@ -17,7 +17,7 @@ and write a small binary file).
  lockstep Lost City 289 engine (Node child process, one tick per request)
         ^  LOCKSTEP_SOCK: JSON lines, exact wire-byte barrier
         |
- headless 274bot clients (one per fighter: "alice", "bob")
+ headless 274bot clients (1 to 4 fighters: "alice", "bob", "carol", "dave")
    encode Obs2196, compute the 51-bit mask, send the 5-head action
         ^
         |  Unix socket: reset / step / shutdown (JSON lines, base64 obs)
@@ -36,7 +36,7 @@ and write a small binary file).
   tick each time the Gym asks, so a rollout runs as fast as the CPU allows. The
   game is the real rev-289 engine, not a model of it.
 - **Gym server.** The `lockstep_gym_server` example starts the engine for you,
-  logs in one or two headless clients, and listens on a Unix socket. It accepts
+  logs in one to four headless clients, and listens on a Unix socket. It accepts
   one trainer connection per run.
 - **Trainer.** Your trainer sends actions, reads observations, masks, rewards and
   done flags, and updates the network.
@@ -92,7 +92,7 @@ Then connect to the socket. Each request and each reply is one line of JSON.
 | `--engine-dir` | `LOCKSTEP_ENGINE_DIR` | required | Patched engine checkout. |
 | `--work-dir` | `LOCKSTEP_WORK_DIR` | temp dir | Staged copy and logs. |
 | `--ipc-sock` | `LOCKSTEP_IPC_SOCK` | temp file | Trainer socket path. |
-| `--slots` | `LOCKSTEP_SLOTS` | `2` | `1` or `2` fighters. |
+| `--slots` | `LOCKSTEP_SLOTS` | `2` | `1` to `4` fighters (`alice`, `bob`, `carol`, `dave`). |
 | `--game-port`, `--web-port`, `--mgmt-port` | `LOCKSTEP_*_PORT` | `47994`, `1890`, `10890` | Must be distinct and free. |
 | `--npc-radius` | `LOCKSTEP_NPC_RADIUS` | `64` | Keep NPCs only inside this radius. |
 | none | `BOT_NAV_PACK` | none | Navigation pack for the retreat step. |
@@ -121,7 +121,9 @@ Both `reset` and `step` reply with these fields:
 - `mask`: one list of 51 booleans per slot.
 - `rewards`, `terminated`, `truncated`: one value per slot (`step` only).
 - `info`: ticks, outcome (`ongoing`, `died`, `escaped`, `terminated`,
-  `truncated`), and per-slot facts such as `hp_eff` and `tile`.
+  `truncated`), deduplicated `arena_npcs` (`{index, type_id, x, z, level, hp,
+  max_hp, in_combat, size}`), and per-slot facts (`hp_eff`, `pray_eff`, `tile`,
+  `died`, `weapon_id`, `overhead`, cooldowns and dispatch counts).
 
 An error comes back as `{"ok":false,"error":"..."}` and the connection stays open.
 
@@ -152,7 +154,7 @@ as `+0.0`.
 | Worn and supplies | `f32[32..52]` | 20 | Weapon is melee, ranged or magic; weapon speed; range; special cost; attack style; shield. Food count, healing, Karambwan, prayer, boost and antipoison doses; escape teleport ready; glory ready; free slots; melee, ranged and special switch available. |
 | Backpack | `f32[52..108]` | 28x2 | Per slot: magnitude (heal or doses) and usable now. |
 | Nearby players | `f32[108..172]` | 4x16 | Nearest four. Per row: present, dx, dz, distance, HP ratio, in combat, targeting me, attackable, level difference, skull, overhead icons for three protection prayers, `weapon_style_scalar`, body armour tier, fresh splat. |
-| Nearby NPCs | `f32[172..244]` | 6x12 | Threat-sorted. Per row: present, dx, dz, distance, size, HP ratio, in combat, targeting me, attackable, melee, ranged or magic, splat or max hit. |
+| Nearby NPCs | `f32[172..244]` | 6x12 | Boss/threat-sorted (`size >= 4` bosses first, then attackers targeting me, then footprint distance). Per row: present, dx, dz, distance, size, HP ratio, in combat, targeting me, attackable, melee/protection axis, ranged-or-magic/protection axis, splat or max hit. |
 | Projectiles | `f32[244..268]` | 4x6 | Incoming first. Per row: present, source dx, dz, ticks to land `/150`, ranged, magic. |
 | Item tokens | `i32[0..28]` | 28 | Item class per backpack slot (0 to 15, 0 is empty). |
 | Item ids | `i32[28..56]` | 28 | Object id plus one per backpack slot. |
@@ -164,7 +166,12 @@ tracked by the host, because the engine does not send them to the client.
 `weapon_style_scalar` is `1/3` for melee or unarmed, `2/3` for ranged and `1`
 for magic. A remote player's overhead icons come from the headicon bits the
 server already sends, so a policy can react to the prayer its opponent is
-wearing.
+wearing. For NPCs with an overhead protection `headicon`, columns `9..11` encode
+style vulnerability and protection (`(1, -1)` for missiles+magic protection such
+as Ground Kalphite Queen `1158`, `(-1, 1)` for melee protection such as Flying
+Kalphite Queen `1160`, and `(1, -0.5)` for single ranged or magic protection);
+all other NPCs encode their offensive style (`(1, 0)` melee, `(0, 1)` ranged or
+magic, `(1, 1)` mixed).
 
 ### What the policy network sees
 
@@ -187,7 +194,7 @@ Mask bits are laid out head after head, and index 0 of every head is "do nothing
 | `move` | `0..18` | `0` hold; `1..=8` walk one tile (N, NE, E, SE, S, SW, W, NW); `9..=16` run two tiles in the same eight directions; `17` retreat toward the Wilderness ditch. |
 | `consume` | `18..23` | `0` none; `1` eat food; `2` eat food plus combo food; `3` prayer potion; `4` cure or boost potion. |
 | `pray` | `23..30` | `0` none; `1..=3` protect from melee, missiles, magic; `4` turn protection off; `5` Protect Item; `6` best offensive prayer. |
-| `equip` | `30..35` | `0` keep; `1` melee weapon; `2` ranged weapon; `3` magic staff; `4` special weapon, then arm the special bar. |
+| `equip` | `30..35` | `0` keep; `1` melee weapon; `2` ranged weapon; `3` magic staff; `4` special weapon (prefers an affordable melee special weapon over a ranged bow, or re-arms an already-worn melee special weapon in place), then arm the special bar. |
 | `combat` | `35..51` | `0` none; `1..=4` attack player by rank; `5..=10` attack NPC by rank; `11` best PvP combat spell; `12` best freeze spell; `13` escape teleport; `14` rub glory; `15` clean logout. |
 
 - Rank is the row in the observation, so `combat = 1` attacks the nearest player.
@@ -361,9 +368,9 @@ to answer attacks it would never invent itself.
 - **Potions delay input.** Drinking a potion calls `p_delay(1)`. A walk sent in the
   same tick is wiped. The mask clears move, equip and combat while the input lock
   runs, so never override it.
-- **Dragon weapons need a quest variable.** Set `zanaris` (varp 147) to `6`, the
-  Lost City quest state, before you equip a Dragon weapon mid-fight. The duel kits
-  do this.
+- **Dragon weapons need quest variables.** Set `zanaris` (varp 147) to `6` for
+  Dragon dagger/longsword and `heroquest` (varp 188) to `15` for Dragon
+  mace/battleaxe before you equip them mid-fight. The duel kits set `zanaris`.
 - **Reset the freeze.** On tick 0 of every episode, set `frozen` (varp 42) to `-10`.
   That clears the 5-tick immunity window that follows a thaw, so Entangle can land
   from the first tick.
