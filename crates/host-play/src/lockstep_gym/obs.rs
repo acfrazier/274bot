@@ -70,6 +70,29 @@ impl Default for Obs2196 {
 }
 
 impl Obs2196 {
+    /// Decode a `2,196`-byte canonical little-endian buffer (`[f32; 268]` + `[i32; 281]`).
+    pub fn from_le_bytes(raw: &[u8]) -> Option<Self> {
+        if raw.len() != OBS_BYTE_LEN {
+            return None;
+        }
+        let mut f32s = [0.0f32; OBS_F32_LEN];
+        for (idx, slot) in f32s.iter_mut().enumerate() {
+            let off = idx * 4;
+            let bytes = [raw[off], raw[off + 1], raw[off + 2], raw[off + 3]];
+            *slot = canonical_f32(f32::from_le_bytes(bytes));
+        }
+        let mut i32s = [0i32; OBS_I32_LEN];
+        let i32_base = OBS_F32_LEN * 4;
+        for (idx, slot) in i32s.iter_mut().enumerate() {
+            let off = i32_base + idx * 4;
+            let bytes = [raw[off], raw[off + 1], raw[off + 2], raw[off + 3]];
+            *slot = i32::from_le_bytes(bytes);
+        }
+        let mut bytes = [0u8; OBS_BYTE_LEN];
+        pack_le_bytes(&f32s, &i32s, &mut bytes);
+        Some(Self { f32s, i32s, bytes })
+    }
+
     /// Zero-copy `2,196`-byte little-endian slice (`[f32; 268]` followed by `[i32; 281]`).
     pub const fn as_bytes(&self) -> &[u8; OBS_BYTE_LEN] {
         &self.bytes

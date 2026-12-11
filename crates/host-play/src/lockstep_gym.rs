@@ -11,6 +11,7 @@ mod action_items;
 mod action_mask;
 mod driver;
 mod login;
+mod mlp_policy;
 mod obs;
 mod obs_actors;
 mod obs_supplies;
@@ -25,6 +26,13 @@ pub use action::{
 pub use action_items::ItemSemanticClass;
 pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
+};
+pub use mlp_policy::{
+    expected_param_count, sanitize_pker_mask, MlpPolicy, MlpPolicyError, MlpRng, MlpScratch,
+    PolicyEval, ACTION_HEAD_RANGES, MLP_BACKPACK_SLOTS, MLP_COLLISION_BLOCK_MASK,
+    MLP_DEFAULT_HIDDEN_DIM, MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
+    MLP_LAYERNORM_EPS, MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP_HEADER_LEN, RLP_MAGIC,
+    RLP_VERSION,
 };
 pub use obs::{encode_obs2196, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN};
 pub use observer::{
