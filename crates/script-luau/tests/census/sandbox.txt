@@ -1,0 +1,174 @@
+# The native-path census of the Luau sandbox (ADR 0023 item 28): every value
+# that script code can reach by name outside `api`, with the control that
+# bounds its work before the next check of the run. `tests/census.rs` compares
+# these rows with a real run and fails for a name, a kind or a control that
+# this file does not have. The members of `api` are the rows of the binding
+# table; the same test compares them with that table.
+#
+# Columns, separated by tabs: path, kind, control, bound.
+#
+# Kinds. `native`: a function of the VM, reached with no prelude code before
+# it. `luau`: a function of the prelude, which guards and then calls the
+# native function. Any other kind is the type of a value that is not callable.
+#
+# Controls.
+#   value      Not callable.
+#   constant   The work does not grow with the size of an argument.
+#   allocator  One pass over one value. The allocator limit bounds the value.
+#   count      A prelude guard caps the argument count.
+#   cap        A prelude guard caps an argument size or a product of two sizes.
+#   interrupt  The native loop runs the check of the run at each step.
+#   wrapper    A prelude function stands between the native function and each
+#              function value or metamethod that it would call.
+#
+# A `native` row can only be `constant` or `allocator`: nothing stands before
+# it. A prelude guard also refuses a string for each numeric parameter
+# (ADR 0023 item 26); that guard is not a control of this table.
+
+<string metatable>.__index	table	value
+api	table	value
+assert	native	constant
+bit32	table	value
+bit32.arshift	luau	constant
+bit32.band	luau	count	N_v
+bit32.bnot	luau	constant
+bit32.bor	luau	count	N_v
+bit32.btest	luau	count	N_v
+bit32.bxor	luau	count	N_v
+bit32.byteswap	luau	constant
+bit32.countlz	luau	constant
+bit32.countrz	luau	constant
+bit32.extract	luau	constant
+bit32.lrotate	luau	constant
+bit32.lshift	luau	constant
+bit32.replace	luau	constant
+bit32.rrotate	luau	constant
+bit32.rshift	luau	constant
+buffer	table	value
+buffer.copy	luau	allocator	the bytes of one buffer or string
+buffer.create	luau	allocator	the bytes of one buffer or string
+buffer.fill	luau	allocator	the bytes of one buffer or string
+buffer.fromstring	native	allocator	the bytes of one buffer or string
+buffer.len	native	constant
+buffer.readbits	luau	constant
+buffer.readf32	luau	constant
+buffer.readf64	luau	constant
+buffer.readi16	luau	constant
+buffer.readi32	luau	constant
+buffer.readi8	luau	constant
+buffer.readstring	luau	allocator	the bytes of one buffer or string
+buffer.readu16	luau	constant
+buffer.readu32	luau	constant
+buffer.readu8	luau	constant
+buffer.tostring	native	allocator	the bytes of one buffer or string
+buffer.writebits	luau	constant
+buffer.writef32	luau	constant
+buffer.writef64	luau	constant
+buffer.writei16	luau	constant
+buffer.writei32	luau	constant
+buffer.writei8	luau	constant
+buffer.writestring	luau	allocator	the bytes of one buffer or string
+buffer.writeu16	luau	constant
+buffer.writeu32	luau	constant
+buffer.writeu8	luau	constant
+error	luau	constant	level guard, then the VM raises
+getmetatable	native	constant
+ipairs	native	constant
+math	table	value
+math.abs	luau	constant
+math.acos	luau	constant
+math.asin	luau	constant
+math.atan	luau	constant
+math.atan2	luau	constant
+math.ceil	luau	constant
+math.clamp	luau	constant
+math.cos	luau	constant
+math.cosh	luau	constant
+math.deg	luau	constant
+math.e	number	value
+math.exp	luau	constant
+math.floor	luau	constant
+math.fmod	luau	constant
+math.frexp	luau	constant
+math.huge	number	value
+math.isfinite	luau	constant
+math.isinf	luau	constant
+math.isnan	luau	constant
+math.ldexp	luau	constant
+math.lerp	luau	constant
+math.log	luau	constant
+math.log10	luau	constant
+math.map	luau	constant
+math.max	luau	count	N_v
+math.min	luau	count	N_v
+math.modf	luau	constant
+math.nan	number	value
+math.noise	luau	constant
+math.phi	number	value
+math.pi	number	value
+math.pow	luau	constant
+math.rad	luau	constant
+math.random	luau	constant
+math.randomseed	luau	constant
+math.round	luau	constant
+math.sign	luau	constant
+math.sin	luau	constant
+math.sinh	luau	constant
+math.sqrt	luau	constant
+math.sqrt2	number	value
+math.tan	luau	constant
+math.tanh	luau	constant
+math.tau	number	value
+next	native	allocator	the empty slots of one table
+pairs	native	constant
+pcall	luau	wrapper	the guard of ADR 0023 item 12 after the protected call
+print	luau	count+cap	N_v at the wrapper; 256 values and 4096 bytes in the binding
+rawequal	native	constant
+rawget	native	constant
+rawlen	native	constant
+rawset	native	allocator	one table growth
+select	luau	allocator	index guard; the tail of the arguments on the stack
+setmetatable	native	constant
+string	table	value
+string.byte	luau	allocator	one stack slot for each byte
+string.char	luau	count	N_v
+string.find	luau	cap+interrupt	N_s, N_p, W_p; W_n for a plain search; the matcher runs the check at each match attempt
+string.format	luau	cap+count	N_f, N_a, N_v; no string for a numeric conversion
+string.gmatch	luau	cap+interrupt	N_s, N_p, W_p; the matcher runs the check at each match attempt
+string.gsub	luau	cap+interrupt	N_s, N_p, W_p, N_r; the matcher runs the check at each match attempt
+string.len	native	constant
+string.lower	native	allocator	the bytes of one string
+string.match	luau	cap+interrupt	N_s, N_p, W_p; the matcher runs the check at each match attempt
+string.rep	luau	allocator	the bytes of one string
+string.reverse	native	allocator	the bytes of one string
+string.split	luau	cap	N_s, W_n
+string.sub	luau	allocator	the bytes of one string
+string.upper	native	allocator	the bytes of one string
+table	table	value
+table.clear	native	allocator	the slots of one table
+table.clone	native	allocator	the slots of one table
+table.concat	luau	cap	N_c fields; the allocator limit for the bytes
+table.create	luau	allocator	the slots of one table
+table.find	luau	wrapper	a prelude loop for a value that can have __eq; else one pass over one table
+table.freeze	native	constant
+table.getn	native	constant
+table.insert	luau	allocator	the slots of one table
+table.isfrozen	native	constant
+table.maxn	native	allocator	the slots of one table
+table.move	luau	cap	N_m
+table.pack	native	allocator	the slots of one table
+table.remove	luau	allocator	the slots of one table
+table.sort	luau	wrapper	each comparison is a prelude function
+table.unpack	luau	allocator	one stack slot for each value
+tonumber	luau	allocator	base guard; one parse of one string
+tostring	native	constant	one number format, or one __tostring call
+type	native	constant
+typeof	native	constant
+utf8	table	value
+utf8.char	luau	count	N_v
+utf8.charpattern	string	value
+utf8.codepoint	luau	allocator	one stack slot for each code point
+utf8.codes	luau	allocator	the bytes of one string
+utf8.len	luau	allocator	the bytes of one string
+utf8.offset	luau	allocator	the bytes of one string
+xpcall	luau	wrapper	the guard of ADR 0023 item 12 after the protected call

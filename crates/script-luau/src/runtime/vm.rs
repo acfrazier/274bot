@@ -10,7 +10,7 @@ use crate::single_step;
 use script::native::ScriptFailure;
 use script::surface::SurfaceError;
 
-use super::constants::{GLOBAL_ALLOWLIST, HARD_MEMORY_LIMIT_BYTES, LATCH_MEMORY, MEMORY_ERROR};
+use super::constants::{GLOBAL_ALLOWLIST, HARD_MEMORY_LIMIT_BYTES};
 use super::dispatch::{dispatch_row, print_refusal, register_bindings, DispatchArgs};
 use super::format::validate_format_arguments;
 #[cfg(feature = "scenario-luau")]
@@ -160,15 +160,17 @@ fn host_guard(lua: &Lua, state: &Arc<RunState>, host: &Table) -> mlua::Result<()
     Ok(())
 }
 
+/// The guard of a protected call of the script: the error that the call
+/// caught ends here, so this is a place of ADR 0023 item 12.
 fn guard_binding(
     lua: &Lua,
     value: Value,
     state: &RunState,
 ) -> mlua::Result<(bool, Option<String>)> {
-    if let Value::String(message) = value {
-        if message.as_bytes().as_ref() == MEMORY_ERROR {
-            state.trip(LATCH_MEMORY);
-        }
+    match &value {
+        Value::String(message) => state.observe_caught_text(&message.as_bytes()),
+        Value::Error(error) => state.observe_caught_error(lua, error),
+        _ => {}
     }
     match state.check_lua(lua) {
         Ok(()) => Ok((true, Option::<String>::None)),
@@ -290,16 +292,17 @@ where
     F: Fn(&Lua, A, &RunState) -> mlua::Result<R>,
 {
     if let Err(error) = state.check_lua(lua) {
-        state.observe_callback_error(&error);
+        state.observe_error(&error);
         return failed_binding(fallback.clone());
     }
-    match catch_unwind(AssertUnwindSafe(|| match callback(lua, args, state) {
-        Ok(value) => value.into_lua_multi(lua),
-        Err(error) => Err(error),
+    match catch_unwind(AssertUnwindSafe(|| {
+        let values = callback(lua, args, state)?.into_lua_multi(lua)?;
+        state.check_lua(lua)?;
+        Ok(values)
     })) {
         Ok(Ok(values)) => values,
         Ok(Err(error)) => {
-            state.observe_callback_error(&error);
+            state.observe_error(&error);
             failed_binding(fallback.clone())
         }
         Err(_) => {

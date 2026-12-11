@@ -210,5 +210,6 @@ impl SlotScript {
             self.runtime_generation = run_generation;
             self.last_settings_fp = None;
         }
+        self.arm_stop_post();
     }
 }

@@ -306,6 +306,9 @@ pub struct SlotScript {
     runtime_context: Arc<ScriptRuntimeContext>,
     /// Recovery hints retained across surface run restarts.
     recovery_hints: Arc<RecoveryHintsCell>,
+    /// The posted-Stop cell that the host keeps beside this slot's lock
+    /// (ADR 0023 item 29). `None` until the host asks for it.
+    stop_post: Option<Arc<crate::surface::StopPost>>,
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
@@ -431,6 +434,7 @@ impl SlotScript {
             bank_preferences: Default::default(),
             runtime_context: Arc::new(ScriptRuntimeContext::new(0)),
             recovery_hints: Arc::new(RecoveryHintsCell::new()),
+            stop_post: None,
         }
     }
     /// Install this Play's account-bound authority, without taking another slot lock.

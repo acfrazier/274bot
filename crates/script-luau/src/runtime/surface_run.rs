@@ -14,14 +14,15 @@ use script::native::SettingsBag;
 use script::paint::ScriptPaint;
 use script::surface::{
     InputDelivery, JournalWait, LentOutcome, PostedSnapshotFacts, ScriptRuntimeContext,
-    ScriptStopReceipt, SnapshotWakeFlags, StopCompletion, SurfaceError, SurfaceExchange,
-    SurfaceLifecycle, SurfaceObservation, SurfaceReady, SurfaceWake, TickOutcome,
+    ScriptStopReceipt, SnapshotWakeFlags, StopCompletion, StopRequest, SurfaceError,
+    SurfaceExchange, SurfaceLifecycle, SurfaceObservation, SurfaceReady, SurfaceWake, TickOutcome,
 };
 
 use super::constants::{
-    HARD_MEMORY_LIMIT_BYTES, LATCH_EMPTY, LATCH_SELF_STOP, SOFT_MEMORY_LIMIT_BYTES,
+    HARD_MEMORY_LIMIT_BYTES, LATCH_EMPTY, LATCH_STOP_REQUEST, SOFT_MEMORY_LIMIT_BYTES,
 };
 use super::failure::internal_failure;
+use super::state::entry_stop;
 use super::support::lock;
 use super::surface::LuauSurfaceRun;
 
@@ -54,7 +55,7 @@ impl SurfaceLifecycle for LuauSurfaceRun {
             Ok(outcome) => outcome,
             Err(_) => {
                 self.state.internal_failure();
-                if self.state.latch.load(Ordering::Relaxed) == LATCH_SELF_STOP {
+                if entry_stop(self.state.latch.load(Ordering::Relaxed)) {
                     self.vm = None;
                     LentOutcome::Accepted
                 } else {
@@ -120,6 +121,10 @@ impl SurfaceLifecycle for LuauSurfaceRun {
         self.state.paused.store(false, Ordering::Relaxed);
     }
 
+    fn stop_request(&self) -> Option<Arc<dyn StopRequest>> {
+        Some(Arc::clone(&self.state) as Arc<dyn StopRequest>)
+    }
+
     fn stop(self: Box<Self>, done: Sender<StopCompletion>) {
         let mut run = *self;
         let completion = match catch_unwind(AssertUnwindSafe(|| run.stop_inner())) {
@@ -139,8 +144,9 @@ impl SurfaceLifecycle for LuauSurfaceRun {
     }
 
     fn stopped(&self) -> bool {
+        let latch = self.state.latch.load(Ordering::Relaxed);
         self.state.stopping.load(Ordering::Relaxed)
-            || self.state.latch.load(Ordering::Relaxed) != LATCH_EMPTY
+            || (latch != LATCH_EMPTY && latch != LATCH_STOP_REQUEST)
     }
 
     fn script_stop_receipt(&self) -> Option<ScriptStopReceipt> {

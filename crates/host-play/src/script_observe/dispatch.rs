@@ -12,7 +12,7 @@ use crate::tick_engine_test_support::TickEngineTestHook;
 use api::interact::Driver;
 use api::snapshot::GameSnapshot;
 use script::SlotScript;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Returns `false` when the slot lock is poisoned and the observer should
 /// return immediately before dispatching queued cheats.
@@ -20,7 +20,7 @@ pub(super) fn dispatch_observed_slot_actions(
     frame: &ObserveFrame<'_>,
     driver: &mut dyn Driver,
     snapshot: &mut SnapshotArgument<'_>,
-    observed_slot: Option<&Arc<Mutex<SlotScript>>>,
+    observed_slot: Option<&crate::script_runtime::ScriptSlot>,
     pass: &mut ObservePassState,
 ) -> bool {
     let ordinary_gate = frame.up
@@ -143,7 +143,7 @@ fn refuse_held_card_requests(slot: &mut SlotScript, pass: &mut ObservePassState)
 /// Settle a locked slot the pass did not admit: revoke a stale batch, or
 /// restore a paused slot's host interacts.
 fn settle_unadmitted_slot(
-    observed_slot: Option<&Arc<Mutex<SlotScript>>>,
+    observed_slot: Option<&crate::script_runtime::ScriptSlot>,
     same_lifetime: bool,
     slot: &mut SlotScript,
     pass: &mut ObservePassState,

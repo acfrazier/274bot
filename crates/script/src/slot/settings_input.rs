@@ -95,6 +95,7 @@ impl SlotScript {
         self.source_identity = Some(key.into());
         self.runtime_context
             .set_source_identity(self.source_identity.clone());
+        self.arm_stop_post();
     }
 
     pub fn source_identity(&self) -> Option<&str> {

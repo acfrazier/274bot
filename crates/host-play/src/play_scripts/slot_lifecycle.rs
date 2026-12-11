@@ -28,6 +28,24 @@ pub(crate) fn retire_script_run_status(statuses: &Arc<Mutex<Vec<crate::SlotStatu
     }
 }
 
+/// The first half of a Stop (ADR 0023 item 29): ask `name`'s live run to end
+/// the entry in flight at its next check. It takes no slot lock, so a caller
+/// that stops many slots posts to each of them before it waits for the first.
+/// Returns whether a run received the request.
+pub(super) fn post_script_stop(scripts: &ScriptWall, name: &str) -> bool {
+    script_slot(scripts, name).is_some_and(|slot| slot.stop_post().post())
+}
+
+/// The same request for the one run that a conditional Stop accepts.
+pub(super) fn post_script_stop_if(
+    scripts: &ScriptWall,
+    name: &str,
+    identity: &str,
+    generation: u64,
+) -> bool {
+    script_slot(scripts, name).is_some_and(|slot| slot.stop_post().post_if(identity, generation))
+}
+
 /// Why a guarded Stop found no slot to stop.
 #[derive(Clone, Copy)]
 pub(super) enum StopMiss {
@@ -56,3 +74,7 @@ pub(super) fn stop_script_slot(
     retire_script_run_status(statuses, name);
     Ok(true)
 }
+
+#[cfg(all(test, feature = "luau"))]
+#[path = "stop_request_tests.rs"]
+mod tests;

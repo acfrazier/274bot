@@ -16,11 +16,11 @@ use script::surface::{
     LentOutcome, RouteInspectIdentities, StopCompletion, SurfaceWake, TickOutcome,
 };
 
-use super::constants::{LATCH_EMPTY, LATCH_SELF_STOP};
+use super::constants::LATCH_EMPTY;
 use super::dispatch::{dispatch_row, DispatchArgs};
 use super::execute::{bounded_string, EntryOutcome};
 use super::failure::{failure_from_error, internal_failure};
-use super::state::RunState;
+use super::state::{entry_stop, RunState};
 use super::support::ActiveVm;
 use super::surface::LuauSurfaceRun;
 #[cfg(feature = "test-hooks")]
@@ -86,11 +86,10 @@ impl LuauSurfaceRun {
     pub(super) fn stop_inner(&mut self) -> StopCompletion {
         self.state.stopping.store(true, Ordering::Relaxed);
         let mut hook_failure = self.state.hook_failure();
+        let latch = self.state.latch.load(Ordering::Relaxed);
         if self.state.vm_broken_after_self_stop.load(Ordering::Relaxed) {
             hook_failure.get_or_insert_with(internal_failure);
-        } else if self.state.latch.load(Ordering::Relaxed) == LATCH_EMPTY
-            || self.state.latch.load(Ordering::Relaxed) == LATCH_SELF_STOP
-        {
+        } else if latch == LATCH_EMPTY || entry_stop(latch) {
             self.run_stop_hook(&mut hook_failure);
         }
         self.vm = None;
@@ -187,7 +186,7 @@ impl LuauSurfaceRun {
             Ok(Ok(entered)) => Ok(entered),
             Ok(Err(())) => Err(()),
             Err(error) => {
-                self.state.observe_callback_error(&error);
+                self.state.observe_error(&error);
                 self.state.internal_failure();
                 Err(())
             }
@@ -390,7 +389,7 @@ impl LuauSurfaceRun {
     }
 
     pub(super) fn conversion_failed(&self, error: &Error) {
-        self.state.observe_callback_error(error);
+        self.state.observe_error(error);
         self.state.internal_failure();
     }
 
@@ -409,7 +408,7 @@ impl LuauSurfaceRun {
             self.vm = None;
             return LentOutcome::Accepted;
         }
-        if latch == LATCH_SELF_STOP {
+        if entry_stop(latch) {
             self.vm = Some(vm);
             return LentOutcome::Accepted;
         }
@@ -474,7 +473,7 @@ impl LuauSurfaceRun {
                     "onStop yielded outside a waiting binding".to_owned(),
                 ));
             }
-            EntryOutcome::SelfStop | EntryOutcome::InternalAfterSelfStop => {
+            EntryOutcome::Stopped | EntryOutcome::InternalAfterSelfStop => {
                 *hook_failure = Some(internal_failure());
             }
         }

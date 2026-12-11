@@ -292,7 +292,7 @@ fn settle_queued_admission(
 /// dispatch interactions. Returns `false` if the slot lock is poisoned.
 pub(super) fn reject_unhandled_bank_reqs(
     frame: &ObserveFrame<'_>,
-    observed_slot: Option<&Arc<Mutex<SlotScript>>>,
+    observed_slot: Option<&crate::script_runtime::ScriptSlot>,
     interact: &[script::interact::QueuedInteract],
     slot_work_epoch: Option<u64>,
 ) -> bool {

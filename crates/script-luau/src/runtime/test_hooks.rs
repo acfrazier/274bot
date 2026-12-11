@@ -30,7 +30,69 @@ pub(super) fn test_table(lua: &Lua, state: &Arc<RunState>) -> mlua::Result<Table
     test.set("awaitSeat", host_function(lua, state, await_seat)?)?;
     test.set("awaitWalk", host_function(lua, state, await_walk)?)?;
     test.set("awaitProgress", host_function(lua, state, await_progress)?)?;
+    test.set("postStop", host_function(lua, state, post_stop)?)?;
     Ok(test)
+}
+
+/// The posted Stop request of a control thread, written at a known point of
+/// the entry in flight. It is the product's own write through the handle
+/// that the slot gives its host.
+#[cfg(feature = "test-hooks")]
+fn post_stop(_: &Lua, _: MultiValue, state: &RunState) -> mlua::Result<(bool, Option<String>)> {
+    script::surface::StopRequest::post(state);
+    Ok((true, Option::<String>::None))
+}
+
+#[cfg(feature = "test-hooks")]
+impl super::surface::LuauSurfaceRun {
+    /// Every value that script code can reach by name in this run: one
+    /// `path<TAB>kind` row for each global, each member of a global table,
+    /// and each member two levels below `api`, then the metatable of
+    /// strings. A function is `native` (a function of the VM or of the VM
+    /// library) or `luau` (a function of the prelude or of the script). The
+    /// sandbox gives script code an empty global table that reads the frozen
+    /// globals through its metatable, so both tables are read.
+    pub fn sandbox_census_for_test(&self) -> Vec<String> {
+        let mut rows = Vec::new();
+        if let Some(vm) = self.vm.as_ref() {
+            let globals = vm.lua.globals();
+            census_table(&globals, "", 2, &mut rows);
+            if let Some(Ok(Value::Table(frozen))) = globals
+                .metatable()
+                .map(|metatable| metatable.raw_get::<Value>("__index"))
+            {
+                census_table(&frozen, "", 2, &mut rows);
+            }
+            if let Some(metatable) = vm.lua.type_metatable::<mlua::LuaString>() {
+                census_table(&metatable, "<string metatable>.", 0, &mut rows);
+            }
+        }
+        rows.sort();
+        rows
+    }
+}
+
+#[cfg(feature = "test-hooks")]
+fn census_table(table: &Table, prefix: &str, depth: usize, rows: &mut Vec<String>) {
+    for pair in table.pairs::<Value, Value>() {
+        let Ok((key, value)) = pair else {
+            rows.push(format!("{prefix}<unreadable>\terror"));
+            continue;
+        };
+        let name = match &key {
+            Value::String(name) => name.to_string_lossy(),
+            other => format!("<{}>", other.type_name()),
+        };
+        let kind = match &value {
+            Value::Function(function) if function.info().what == "C" => "native",
+            Value::Function(_) => "luau",
+            other => other.type_name(),
+        };
+        rows.push(format!("{prefix}{name}\t{kind}"));
+        if let (Value::Table(member), true) = (&value, depth > 0) {
+            census_table(member, &format!("{prefix}{name}."), depth - 1, rows);
+        }
+    }
 }
 
 #[cfg(feature = "test-hooks")]

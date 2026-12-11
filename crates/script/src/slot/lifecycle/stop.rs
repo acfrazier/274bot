@@ -4,10 +4,37 @@
 use super::*;
 
 impl SlotScript {
+    /// The cell through which a control thread posts a Stop request to this
+    /// slot's live run with no slot lock. The host takes it once, when it
+    /// creates the slot, and keeps it beside the slot's lock.
+    pub fn stop_post(&mut self) -> Arc<crate::surface::StopPost> {
+        let post = Arc::clone(self.stop_post.get_or_insert_default());
+        self.arm_stop_post();
+        post
+    }
+
+    /// Give the cell the request handle of the live run, with the identity
+    /// and the generation that a conditional Stop compares.
+    pub(in crate::slot) fn arm_stop_post(&self) {
+        let (Some(post), Some(run)) = (self.stop_post.as_ref(), self.surface.as_ref()) else {
+            return;
+        };
+        if let Some(request) = run.stop_request() {
+            post.arm(
+                request,
+                self.source_identity.clone(),
+                self.runtime_generation,
+            );
+        }
+    }
+
     pub(in crate::slot) fn begin_surface_stop(&mut self, after: AfterStop) -> bool {
         let Some(isolate) = self.surface.take() else {
             return false;
         };
+        if let Some(post) = &self.stop_post {
+            post.disarm();
+        }
         self.teardown_api(StopReason::Replaced);
         let (tx, rx) = std::sync::mpsc::channel();
         isolate.stop(tx);

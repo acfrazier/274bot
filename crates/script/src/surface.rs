@@ -24,10 +24,12 @@ pub mod client;
 /// Bounded plain-value extension protocol for one script run.
 pub mod extension;
 mod runtime;
+mod stop_post;
 pub use runtime::{
     ActivityStartError, RuntimeActivityOutcome, RuntimeActivityState, RuntimeControlRequest,
     RuntimeRunState, ScriptRuntimeContext, ScriptRuntimeSnapshot,
 };
+pub use stop_post::{StopPost, StopRequest};
 
 /// The runtime a card needs. This value selects its factory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -360,6 +362,12 @@ pub trait SurfaceLifecycle {
     /// Return whether this run has requested the lazy projection loc list.
     fn loc_projection_wanted(&self) -> bool {
         false
+    }
+    /// Return the handle through which a control thread asks this run to
+    /// end the entry in flight before it takes the slot lock for the Stop.
+    /// A surface whose Stop never waits for script code keeps `None`.
+    fn stop_request(&self) -> Option<Arc<dyn StopRequest>> {
+        None
     }
     /// Transfer this run to retirement and send its logs to `done`.
     fn stop(self: Box<Self>, done: Sender<StopCompletion>);

@@ -4,17 +4,16 @@ use mlua::thread::ThreadStatus;
 use mlua::{Lua, Thread};
 use script::native::ScriptFailure;
 
-use super::constants::{
-    LATCH_EMPTY, LATCH_INTERNAL, LATCH_MEMORY, LATCH_SELF_STOP, LATCH_WATCHDOG, PHASE_HOOK,
-};
-use super::state::RunState;
+use super::constants::{LATCH_INTERNAL, LATCH_MEMORY, LATCH_WATCHDOG, PHASE_HOOK};
+use super::state::{entry_stop, RunState};
 use super::support::bounded_display;
 
 pub(super) enum EntryOutcome<T> {
     Returned(T),
     Yielded,
     UserError(String),
-    SelfStop,
+    /// A script stop call or a posted Stop request ended the entry.
+    Stopped,
     Trip(ScriptFailure),
     InternalAfterSelfStop,
 }
@@ -39,7 +38,7 @@ pub(super) fn execute_entry<R: mlua::FromLuaMulti>(
     let before = call.state.check_lua(call.lua);
     let resumed = before.and_then(|()| call.thread.resume::<R>(args));
     if let Err(error) = &resumed {
-        call.state.observe_resume_error(error);
+        call.state.observe_error(error);
     }
     let after = call.state.check_lua(call.lua);
     let status = call.thread.status();
@@ -85,8 +84,8 @@ fn latch_outcome<R>(call: &EntryCall<'_>) -> Option<EntryOutcome<R>> {
     if call.state.vm_broken_after_self_stop.load(Ordering::Relaxed) {
         return Some(EntryOutcome::InternalAfterSelfStop);
     }
-    if latch == LATCH_SELF_STOP && call.phase != PHASE_HOOK {
-        return Some(EntryOutcome::SelfStop);
+    if entry_stop(latch) && call.phase != PHASE_HOOK {
+        return Some(EntryOutcome::Stopped);
     }
     None
 }
@@ -95,9 +94,9 @@ fn after_outcome<R>(call: &EntryCall<'_>, after: &mlua::Result<()>) -> Option<En
     let Err(error) = after else {
         return None;
     };
-    call.state.observe_resume_error(error);
+    call.state.observe_error(error);
     let latch = call.state.latch.load(Ordering::Relaxed);
-    if latch != LATCH_EMPTY && latch != LATCH_SELF_STOP {
+    if fatal_latch(latch) {
         return Some(EntryOutcome::Trip(call.state.failure()));
     }
     if call.phase == PHASE_HOOK {

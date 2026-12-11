@@ -1,6 +1,6 @@
 //! Play-side script lifecycle control: native pause/resume/stop, operator
 //! pause/resume/stop, identity attachment and fenced settings posts.
-use super::slot_lifecycle::{stop_script_slot, StopMiss};
+use super::slot_lifecycle::{post_script_stop, post_script_stop_if, stop_script_slot, StopMiss};
 use crate::script_runtime::{pause_script, reset_script_nav, script_slot};
 use crate::Play;
 
@@ -79,10 +79,20 @@ impl Play {
         self.wake(name);
     }
 
+    /// Ask `name`'s live run to end the entry in flight at its next check,
+    /// with no slot lock (ADR 0023 item 29). The run then refuses each
+    /// dispatch until [`Self::script_stop`] stops it. A caller that stops
+    /// many slots posts to each of them first, so no later slot runs its
+    /// tick to the end while an earlier slot stops.
+    pub fn script_post_stop(&self, name: &str) {
+        post_script_stop(&self.scripting.scripts, name);
+    }
+
     /// Stop `name`'s script: teardown hook, instance dropped, Idle. Retire its
     /// published paint and script-walk destination even while the client is
     /// offline.
     pub fn script_stop(&self, name: &str) {
+        post_script_stop(&self.scripting.scripts, name);
         match stop_script_slot(
             &self.scripting.scripts,
             &self.nav.navs,
@@ -109,6 +119,7 @@ impl Play {
         identity: &str,
         generation: u64,
     ) -> bool {
+        post_script_stop_if(&self.scripting.scripts, name, identity, generation);
         let stopped = stop_script_slot(
             &self.scripting.scripts,
             &self.nav.navs,

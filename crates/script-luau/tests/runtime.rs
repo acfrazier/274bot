@@ -1371,6 +1371,10 @@ fn q8_real_slot_sample(
     let slots: Vec<_> = (0..roles)
         .map(|_| Arc::new(Mutex::new(started_slot(source, false))))
         .collect();
+    let posts: Vec<_> = slots
+        .iter()
+        .map(|slot| slot.lock().expect("Q8 slot mutex").stop_post())
+        .collect();
     let flags: Vec<_> = (0..roles)
         .map(|_| Arc::new(AtomicBool::new(false)))
         .collect();
@@ -1424,6 +1428,11 @@ fn q8_real_slot_sample(
             let all_start = Instant::now();
             let mut wait = Duration::ZERO;
             let mut work = Duration::ZERO;
+            if !pause {
+                for post in &posts {
+                    post.post();
+                }
+            }
             for (slot, flag) in slots.iter().zip(&flags) {
                 flag.store(true, Ordering::Release);
                 let start = Instant::now();
