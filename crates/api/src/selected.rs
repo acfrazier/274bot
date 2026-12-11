@@ -59,6 +59,7 @@ pub(crate) static QUESTS_FAMILY: LazyLock<FactKey> = LazyLock::new(|| FactKey::n
 pub(crate) static GATHERING_FAMILY: LazyLock<FactKey> = LazyLock::new(|| FactKey::new("gathering"));
 pub(crate) static PREREQ_STEPS_FAMILY: LazyLock<FactKey> =
     LazyLock::new(|| FactKey::new("prereq_steps"));
+pub(crate) static RECIPES_FAMILY: LazyLock<FactKey> = LazyLock::new(|| FactKey::new("recipes"));
 pub(crate) static LOCAL_GAME_DATA_FAMILY: LazyLock<FactKey> =
     LazyLock::new(|| FactKey::new("local_game_data"));
 

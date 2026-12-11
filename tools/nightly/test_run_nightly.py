@@ -1637,6 +1637,13 @@ class CellsFileTests(unittest.TestCase):
 
 
 class LocalDataRunnerTests(unittest.TestCase):
+    def test_recipe_catalog_is_required_before_caching_local_data(self):
+        # The acquisition planner embeds this generated file, so a cache without it must not be stored.
+        self.assertIn(
+            Path("crates/api/data/game-data/289/recipes.json"),
+            rn.LOCAL_DATA_REQUIRED_OUTPUTS,
+        )
+
     def test_bank_access_facts_are_required_before_caching_local_data(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

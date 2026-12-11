@@ -15,6 +15,7 @@ import { extractLocNamesFacts } from './extractors/loc-names.ts';
 import { extractNpcPlacementsFacts } from './extractors/npc-placements.ts';
 import { extractObjSpawnsFacts } from './extractors/obj-spawns.ts';
 import { extractShopStock } from './extractors/shop-stock.ts';
+import { extractRecipesFacts, RECIPES_SCHEMA } from './extractors/recipes.ts';
 import { extractKaramjaFacts } from './extractors/karamja.ts';
 import { extractDebugCatalog, engineHandlerRelative } from './extractors/debug.ts';
 import { extractDialogueUiFacts } from './extractors/dialogue-ui.ts';
@@ -2587,6 +2588,11 @@ async function generate(spec: Revision, stage: GenerationStage) {
     const gatheringFile = path.join(path.dirname(spec.output), String(spec.revision), 'gathering.json');
     fs.mkdirSync(path.dirname(gatheringFile), { recursive: true });
     fs.writeFileSync(gatheringFile, familyBytes(gathering, 'gathering'));
+    // Item-production recipes feed the acquisition planner; only the revision whose scripts they were read from carries them.
+    const recipes = spec.revision === 289 ? extractRecipesFacts(spec.content) : undefined;
+    if (recipes) {
+        fs.writeFileSync(path.join(path.dirname(gatheringFile), 'recipes.json'), familyBytes({ schema: RECIPES_SCHEMA, payload: recipes }, 'recipes'));
+    }
 
     const questIdentity = extractQuestIdentityFacts(spec.content, spec.revision);
     const questStarts = extractQuestStartFacts(spec.content, questIdentity.rows, spec.revision);
@@ -2760,6 +2766,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
             'debug',
         ],
         gathering: gathering.summary,
+        recipes: recipes && { recipes: recipes.recipes.length, harvests: recipes.harvests.length, shops: recipes.shops.length },
         bank_npc_refusals: { output: path.relative(root, bankNpcRefusalsFile), rows: bankNpcEvidence.refusals },
         cook_surfaces: cookSurfaces.facts.rows.length,
     };

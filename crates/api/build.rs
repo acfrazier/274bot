@@ -28,6 +28,7 @@ const LOCAL_ASSETS: &[&str] = &[
     "data/game-data/274/gathering.json",
     "data/game-data/289/gathering.json",
     "data/game-data/289/prereq_steps.json",
+    "data/game-data/289/recipes.json",
     BANK_CATALOG_JSON,
     COOK_CATALOG_JSON,
     GATHER_CATALOG_JSON,
