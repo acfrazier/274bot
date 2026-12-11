@@ -30,8 +30,184 @@
         "source": "content/scripts/quests/quest_misc/scripts/misc_journal.rs2:14-18; content/scripts/quests/quest_viking/scripts/viking_sailor.rs2:14-17"
       }
     ],
-    "items": [],
-    "acquire": {"STOP-iron-smelting-20-failures":[{"id":"mine-one-iron-ore","kind":"gather","version":1,"advances":false,"args":{"skill":"mining","resource":"iron","until":{"obj":"iron_ore","qty":1},"anchor":{"tile":[2602,3233,0],"source":"content/maps/m40_50.jm2:5587; content/pack/loc.pack:2093; content/scripts/skill_mining/configs/mine.dbrow:49-60"},"radius":3,"settle_ms":300000},"comment":"Mining 15 yields iron ore: content/scripts/skill_mining/configs/mine.dbrow:49-60.","skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}},{"id":"smelt-one-iron-ore","kind":"use_on","version":1,"advances":false,"args":{"item":"iron_ore","target":{"loc":"furnace1"},"anchor":{"tile":[2601,3310,0],"source":"content/maps/m40_51.jm2:7239; content/scripts/skill_smithing/scripts/smelting/smelting.rs2:1-29,100-115"},"radius":3,"settle_ms":15000},"comment":"One ore is consumed per attempt. Without a forging ring, each attempt fails with probability 1/2. content/scripts/skill_smithing/scripts/smelting/smelting.rs2:190-208.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}}]}}]},
+    "items": [
+      {
+        "obj": "gold_ring",
+        "qty": 1,
+        "kind": "must_have",
+        "acquire": null
+      }
+    ],
+    "acquire": {
+      "STOP-iron-smelting-20-failures": [
+        {
+          "id": "mine-one-iron-ore",
+          "kind": "gather",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "skill": "mining",
+            "resource": "iron",
+            "until": {
+              "obj": "iron_ore",
+              "qty": 1
+            },
+            "anchor": {
+              "tile": [
+                2602,
+                3233,
+                0
+              ],
+              "source": "content/maps/m40_50.jm2:5587; content/pack/loc.pack:2093; content/scripts/skill_mining/configs/mine.dbrow:49-60"
+            },
+            "radius": 3,
+            "settle_ms": 300000
+          },
+          "comment": "Mining 15 yields iron ore: content/scripts/skill_mining/configs/mine.dbrow:49-60.",
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_bar"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_ore"
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "iron_ore"
+              }
+            }
+          }
+        },
+        {
+          "id": "smelt-one-iron-ore",
+          "kind": "use_on",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "item": "iron_ore",
+            "target": {
+              "loc": "furnace1"
+            },
+            "anchor": {
+              "tile": [
+                2601,
+                3310,
+                0
+              ],
+              "source": "content/maps/m40_51.jm2:7239; content/scripts/skill_smithing/scripts/smelting/smelting.rs2:1-29,100-115"
+            },
+            "radius": 3,
+            "settle_ms": 15000
+          },
+          "comment": "One ore is consumed per attempt. Without a forging ring, each attempt fails with probability 1/2. content/scripts/skill_smithing/scripts/smelting/smelting.rs2:190-208.",
+          "skip_if": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "iron_bar"
+              }
+            }
+          },
+          "settle": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_bar"
+                  }
+                }
+              },
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "iron_ore"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "gain-misc-approval": [
+        {
+          "id": "mine-miscellania-coal",
+          "kind": "interact",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "target": {
+              "loc": "coalrock1"
+            },
+            "op": "Mine",
+            "anchor": {
+              "tile": [
+                2527,
+                3894,
+                0
+              ],
+              "source": "content/maps/m39_60.jm2:6246; content/pack/loc.pack:2096"
+            },
+            "radius": 5,
+            "wait_if_missing": true
+          },
+          "comment": "content/scripts/areas/area_miscellania/scripts/miner_magnus.rs2:24-32 intercepts mined coal for +1 approval without filling inventory; content/scripts/skill_mining/scripts/mining.rs2:40-48 opens Miner Magnus's thanks modal at 100% approval.",
+          "skip_if": {
+            "Fact": {
+              "kind": "modal_open",
+              "version": 1,
+              "args": {}
+            }
+          },
+          "settle": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "message",
+                  "version": 1,
+                  "args": {
+                    "any": [
+                      "you manage to mine some coal"
+                    ]
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
     "bank": "nearest",
     "coin_float": 0,
     "loadouts": {},
@@ -97,7 +273,12 @@
       "obj:misc_good_anthem",
       "obj:misc_treaty",
       "obj:misc_giant_nib",
-      "obj:misc_giant_pen"
+      "obj:misc_giant_pen",
+      "obj:gold_ring",
+      "obj:shortbow",
+      "obj:cake",
+      "obj:bronze_pickaxe",
+      "obj:coins"
     ],
     "owns_inventory": true
   },
@@ -113,12 +294,50 @@
         },
         "rules": [
           {
-            "stage": "misc:90",
+            "stage": "misc:90-astrid",
             "all": [
-              "i gave the king the giant pen"
+              "i gave the king the giant pen",
+              "i need to get the princess to agree to marry me"
             ],
             "any": [],
             "not": [],
+            "varp": 90
+          },
+          {
+            "stage": "misc:90-brand",
+            "all": [
+              "i gave the king the giant pen",
+              "i need to get the prince to agree to marry me"
+            ],
+            "any": [],
+            "not": [],
+            "varp": 90
+          },
+          {
+            "stage": "misc:90-approval",
+            "all": [
+              "i gave the king the giant pen",
+              "i need to get the support of the population"
+            ],
+            "any": [],
+            "not": [
+              "i need to get the princess to agree to marry me",
+              "i need to get the prince to agree to marry me"
+            ],
+            "varp": 90
+          },
+          {
+            "stage": "misc:90-ready",
+            "all": [
+              "i gave the king the giant pen"
+            ],
+            "any": [
+              "the princess agreed to marry me",
+              "the prince agreed to marry me"
+            ],
+            "not": [
+              "i need to get the support of the population"
+            ],
             "varp": 90
           },
           {
@@ -199,7 +418,7 @@
           }
         ],
         "flags": [],
-        "monotonic": true
+        "monotonic": false
       },
       "prelude": [],
       "sequences": [
@@ -209,13 +428,296 @@
           "terminal": false,
           "recovery_entry": null,
           "cross": [
-            {"id":"highwayman@2735,3521,0","name":"Highwayman (2735,3521,0)","reason":"The route between Rellekka and Ardougne crosses this zone. content/maps/m42_55.jm2:6594; QUEST-CAMPAIGN/triage/review-batch-5.md:242-256."},
-            {"id":"wolf@2647,3584,0","name":"Wolf (2647,3584,0)","reason":"The route between Rellekka and Ardougne crosses this zone. content/maps/m41_56.jm2:5700; QUEST-CAMPAIGN/triage/review-batch-5.md:242-260."}
+            {
+              "id": "highwayman@2735,3521,0",
+              "name": "Highwayman (2735,3521,0)",
+              "reason": "The route between Rellekka and Ardougne crosses this zone. content/maps/m42_55.jm2:6594; QUEST-CAMPAIGN/triage/review-batch-5.md:242-256."
+            },
+            {
+              "id": "wolf@2647,3584,0",
+              "name": "Wolf (2647,3584,0)",
+              "reason": "The route between Rellekka and Ardougne crosses this zone. content/maps/m41_56.jm2:5700; QUEST-CAMPAIGN/triage/review-batch-5.md:242-260."
+            }
           ],
           "steps": [
-            {"id":"acquire-iron-bar","kind":"acquire","version":1,"advances":false,"args":{"recipe":"STOP-iron-smelting-20-failures","max_restarts":19},"comment":"At most 20 smelts. All 20 fail with probability 1/1048576 without a forging ring: content/scripts/skill_smithing/scripts/smelting/smelting.rs2:190-208.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}}},
-            {"id":"chop-pen-log","kind":"gather","version":1,"advances":false,"args":{"skill":"woodcutting","resource":"normal","until":{"obj":"logs","qty":1},"anchor":{"tile":[2613,3252,0],"source":"content/maps/m40_50.jm2:5891; content/scripts/skill_woodcutting/configs/trees.dbrow:1-7"}},"comment":"content/scripts/skill_woodcutting/scripts/woodcut.rs2:5-9,79-108 cuts a normal log with an axe.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"logs"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"logs"}}}},
-            {"id":"withdraw-flower-money","kind":"bank","version":1,"advances":false,"args":{"op":"withdraw","at":"nearest","items":[{"obj":"coins","qty":15}],"partial_ok":true},"comment":"owns_inventory: the generic provisioner draws no coins for this Path. content/scripts/areas/area_miscellania/scripts/flower_girl.rs2:12-25: the flower girl sells for 15 coins from held coins only; with fewer she offers no purchase and no flower is sold, so the 15 coins are drawn from the bank before the voyage. Skipped once 15 coins or the flower are held, and when the bank is known to hold no coins.","skip_if":{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":15}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"flowers_waterfall_quest_mixed"}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"coins","qty":1}}}}]}]},"settle":{"All":[]}},
+            {
+              "id": "acquire-iron-bar",
+              "kind": "acquire",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "recipe": "STOP-iron-smelting-20-failures",
+                "max_restarts": 19
+              },
+              "comment": "At most 20 smelts. All 20 fail with probability 1/1048576 without a forging ring: content/scripts/skill_smithing/scripts/smelting/smelting.rs2:190-208.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_bar"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_bar"
+                  }
+                }
+              }
+            },
+            {
+              "id": "chop-pen-log",
+              "kind": "gather",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "skill": "woodcutting",
+                "resource": "normal",
+                "until": {
+                  "obj": "logs",
+                  "qty": 1
+                },
+                "anchor": {
+                  "tile": [
+                    2613,
+                    3252,
+                    0
+                  ],
+                  "source": "content/maps/m40_50.jm2:5891; content/scripts/skill_woodcutting/configs/trees.dbrow:1-7"
+                }
+              },
+              "comment": "content/scripts/skill_woodcutting/scripts/woodcut.rs2:5-9,79-108 cuts a normal log with an axe.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "logs"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "logs"
+                  }
+                }
+              }
+            },
+            {
+              "id": "withdraw-courtship-supplies",
+              "kind": "bank",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "partial_ok": true,
+                "items": [
+                  {
+                    "obj": "coins",
+                    "qty": 250
+                  },
+                  {
+                    "obj": "gold_ring",
+                    "qty": 1
+                  },
+                  {
+                    "obj": "shortbow",
+                    "qty": 1
+                  },
+                  {
+                    "obj": "cake",
+                    "qty": 1
+                  },
+                  {
+                    "obj": "bronze_pickaxe",
+                    "qty": 1
+                  }
+                ]
+              },
+              "comment": "Withdraw flower/gift money, engagement ring, courtship bow/cake if banked, and pickaxe for Miscellania coal approval.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "islands"
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "coins",
+                            "qty": 150
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "gold_ring"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "shortbow"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "cake"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "bronze_pickaxe"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "buy-courtship-shortbow",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "hickton",
+                  "anchor": {
+                    "tile": [
+                      2822,
+                      3442,
+                      0
+                    ],
+                    "source": "content/maps/m44_53.jm2:5563; content/pack/npc.pack:576"
+                  }
+                },
+                "obj": "shortbow",
+                "qty": 1,
+                "est_gp": 50
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:372-390 accepts a bow gift in courtship stage 2.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "islands"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "shortbow"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "shortbow"
+                  }
+                }
+              }
+            },
+            {
+              "id": "buy-courtship-cake",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "baker_merchant",
+                  "anchor": {
+                    "tile": [
+                      2654,
+                      3311,
+                      0
+                    ],
+                    "source": "content/maps/m41_51.jm2:10991"
+                  }
+                },
+                "obj": "cake",
+                "qty": 1,
+                "est_gp": 80
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:402-420 accepts a cake gift in courtship stage 2.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "islands"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "cake"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "cake"
+                  }
+                }
+              }
+            },
             {
               "id": "sail-to-miscellania",
               "kind": "talk",
@@ -258,7 +760,47 @@
               },
               "advances": false
             },
-            {"id":"buy-royal-flower","kind":"talk","version":1,"advances":false,"args":{"npc":"misc_flowergirl","anchor":{"tile":[2514,3866,0],"source":"content/maps/m39_60.jm2:8743; content/pack/npc.pack:1379"},"leash":8,"prefer":["Yes, please."],"strict":true},"comment":"content/scripts/areas/area_miscellania/scripts/flower_girl.rs2:1-25 sells one flower item for 15 coins.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"flowers_waterfall_quest_mixed"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"flowers_waterfall_quest_mixed"}}}},
+            {
+              "id": "buy-royal-flower",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_flowergirl",
+                "anchor": {
+                  "tile": [
+                    2514,
+                    3866,
+                    0
+                  ],
+                  "source": "content/maps/m39_60.jm2:8743; content/pack/npc.pack:1379"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Yes, please."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/areas/area_miscellania/scripts/flower_girl.rs2:1-25 sells one flower item for 15 coins.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "flowers_waterfall_quest_mixed"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "flowers_waterfall_quest_mixed"
+                  }
+                }
+              }
+            },
             {
               "id": "request-audience",
               "kind": "talk",
@@ -971,7 +1513,10 @@
                   "args": {
                     "quest": "misc",
                     "any": [
-                      "misc:90"
+                      "misc:90-astrid",
+                      "misc:90-brand",
+                      "misc:90-approval",
+                      "misc:90-ready"
                     ]
                   }
                 }
@@ -981,305 +1526,258 @@
           ]
         },
         {
-          "stage": "misc:90",
+          "stage": "misc:90-astrid",
           "required": [],
           "terminal": false,
           "recovery_entry": null,
+          "order": "ordered",
           "steps": [
             {
-              "id": "court-brand-1",
+              "id": "court-astrid-s1-1",
               "kind": "talk",
               "version": 1,
-              "args": {
-                "npc": "misc_prince_brand",
-                "anchor": {
-                  "tile": [
-                    2502,
-                    3852,
-                    1
-                  ],
-                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
-                },
-                "leash": 8,
-                "prefer": [
-                  "Be still, my heart.",
-                  "They don't understand your poetry as I do.",
-                  "You will be the greatest bard!"
-                ],
-                "strict": true
-              },
-              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
-              "skip_if": {
-                "Any": []
-              },
-              "settle": {
-                "All": []
-              },
-              "advances": false
-            },
-            {
-              "id": "court-brand-2",
-              "kind": "talk",
-              "version": 1,
-              "args": {
-                "npc": "misc_prince_brand",
-                "anchor": {
-                  "tile": [
-                    2502,
-                    3852,
-                    1
-                  ],
-                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
-                },
-                "leash": 8,
-                "prefer": [
-                  "Be still, my heart.",
-                  "They don't understand your poetry as I do.",
-                  "You will be the greatest bard!"
-                ],
-                "strict": true
-              },
-              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
-              "skip_if": {
-                "Any": []
-              },
-              "settle": {
-                "All": []
-              },
-              "advances": false
-            },
-            {
-              "id": "court-brand-3",
-              "kind": "talk",
-              "version": 1,
-              "args": {
-                "npc": "misc_prince_brand",
-                "anchor": {
-                  "tile": [
-                    2502,
-                    3852,
-                    1
-                  ],
-                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
-                },
-                "leash": 8,
-                "prefer": [
-                  "Be still, my heart.",
-                  "They don't understand your poetry as I do.",
-                  "You will be the greatest bard!"
-                ],
-                "strict": true
-              },
-              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
-              "skip_if": {
-                "Any": []
-              },
-              "settle": {
-                "All": []
-              },
-              "advances": false
-            },
-            {
-              "id": "court-brand-4",
-              "kind": "talk",
-              "version": 1,
-              "args": {
-                "npc": "misc_prince_brand",
-                "anchor": {
-                  "tile": [
-                    2502,
-                    3852,
-                    1
-                  ],
-                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
-                },
-                "leash": 8,
-                "prefer": [
-                  "Be still, my heart.",
-                  "They don't understand your poetry as I do.",
-                  "You will be the greatest bard!"
-                ],
-                "strict": true
-              },
-              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
-              "skip_if": {
-                "Any": []
-              },
-              "settle": {
-                "All": []
-              },
-              "advances": false
-            },
-            {
-              "id": "court-astrid-1",
-              "kind": "talk",
-              "version": 1,
+              "advances": false,
               "args": {
                 "npc": "misc_princess_astrid",
                 "anchor": {
                   "tile": [
-                    2502,
+                    2501,
                     3868,
                     1
                   ],
-                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
                 },
                 "leash": 8,
                 "prefer": [
                   "Archery is a noble art!",
                   "Hahahaha!",
-                  "He's been very helpful."
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
                 ],
                 "strict": true
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
               "skip_if": {
                 "Any": []
               },
               "settle": {
                 "All": []
-              },
-              "advances": false
+              }
             },
             {
-              "id": "court-astrid-2",
+              "id": "court-astrid-s1-2",
               "kind": "talk",
               "version": 1,
+              "advances": false,
               "args": {
                 "npc": "misc_princess_astrid",
                 "anchor": {
                   "tile": [
-                    2502,
+                    2501,
                     3868,
                     1
                   ],
-                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
                 },
                 "leash": 8,
                 "prefer": [
                   "Archery is a noble art!",
                   "Hahahaha!",
-                  "He's been very helpful."
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
                 ],
                 "strict": true
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
               "skip_if": {
                 "Any": []
               },
               "settle": {
                 "All": []
-              },
-              "advances": false
+              }
             },
             {
-              "id": "court-astrid-3",
+              "id": "court-astrid-s1-3",
               "kind": "talk",
               "version": 1,
+              "advances": false,
               "args": {
                 "npc": "misc_princess_astrid",
                 "anchor": {
                   "tile": [
-                    2502,
+                    2501,
                     3868,
                     1
                   ],
-                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
                 },
                 "leash": 8,
                 "prefer": [
                   "Archery is a noble art!",
                   "Hahahaha!",
-                  "He's been very helpful."
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
                 ],
                 "strict": true
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
               "skip_if": {
                 "Any": []
               },
               "settle": {
                 "All": []
-              },
-              "advances": false
+              }
             },
             {
-              "id": "court-astrid-4",
+              "id": "court-astrid-s1-4",
               "kind": "talk",
               "version": 1,
+              "advances": false,
               "args": {
                 "npc": "misc_princess_astrid",
                 "anchor": {
                   "tile": [
-                    2502,
+                    2501,
                     3868,
                     1
                   ],
-                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
                 },
                 "leash": 8,
                 "prefer": [
                   "Archery is a noble art!",
                   "Hahahaha!",
-                  "He's been very helpful."
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
                 ],
                 "strict": true
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
               "skip_if": {
                 "Any": []
               },
               "settle": {
                 "All": []
-              },
-              "advances": false
+              }
             },
             {
-              "id": "give-flowers-brand",
-              "kind": "use_on",
+              "id": "stand-astrid-emote-s1",
+              "kind": "walk",
               "version": 1,
               "args": {
-                "item": "flowers_waterfall_quest_mixed",
-                "target": {
-                  "npc": "misc_prince_brand"
-                },
-                "anchor": {
-                  "tile": [
-                    2502,
-                    3852,
-                    1
-                  ],
-                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
-                },
-                "radius": 8,
-                "dialogue": {
-                  "prefer": [
-                    "Yes"
-                  ],
-                  "strict": true
-                }
+                "tile": [
+                  2501,
+                  3868,
+                  1
+                ],
+                "radius": 1,
+                "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-83,85-150; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372; content/scripts/quests/quest_misc/scripts/prince_brand.rs2:365-398",
+              "comment": "content/scripts/quests/quest_misc/scripts/misc_quest.rs2:20-32 requires standing in the royal chamber emote zone.",
               "skip_if": {
-                "Not": {
-                  "Fact": {
-                    "kind": "has_item",
-                    "version": 1,
-                    "args": {
-                      "obj": "flowers_waterfall_quest_mixed"
-                    }
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3868,
+                      1
+                    ],
+                    "radius": 1
                   }
                 }
               },
               "settle": {
-                "All": []
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3868,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              }
+            },
+            {
+              "id": "emote-astrid-s1",
+              "kind": "if_button",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "component": 166,
+                "max_ticks": 5,
+                "source": "controls:com_18 (content/pack/interface.pack:167) 'Dance', handled by [if_button,controls:com_18] (content/scripts/interface_controls/scripts/player_controls.rs2:58,92-106)"
               },
-              "advances": false
+              "comment": "controls:com_18 (content/pack/interface.pack:167) 'Dance', handled by [if_button,controls:com_18] (content/scripts/interface_controls/scripts/player_controls.rs2:58,92-106)",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            },
+            {
+              "id": "close-emote-astrid-s1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "continue_only": true
+              },
+              "comment": "Close the one-page emote appreciation chatnpc box.",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              }
             },
             {
               "id": "give-flowers-astrid",
               "kind": "use_on",
               "version": 1,
+              "advances": false,
               "args": {
                 "item": "flowers_waterfall_quest_mixed",
                 "target": {
@@ -1287,11 +1785,11 @@
                 },
                 "anchor": {
                   "tile": [
-                    2502,
+                    2501,
                     3868,
                     1
                   ],
-                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
                 },
                 "radius": 8,
                 "dialogue": {
@@ -1301,7 +1799,7 @@
                   "strict": true
                 }
               },
-              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-50,53-119; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373; content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:340-368",
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
               "skip_if": {
                 "Not": {
                   "Fact": {
@@ -1314,12 +1812,1385 @@
                 }
               },
               "settle": {
-                "All": []
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "flowers_waterfall_quest_mixed"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "court-astrid-s1-finish-5",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
               },
-              "advances": false
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s2-1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s2-2",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s2-3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "give-shortbow-astrid",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "shortbow",
+                "target": {
+                  "npc": "misc_princess_astrid"
+                },
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "radius": 8,
+                "dialogue": {
+                  "prefer": [
+                    "Yes"
+                  ],
+                  "strict": true
+                }
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "shortbow"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "shortbow"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "court-astrid-s2-finish-4",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s3-1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s3-2",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-astrid-s3-3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_princess_astrid",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Archery is a noble art!",
+                  "Hahahaha!",
+                  "He's been very helpful.",
+                  "I'm quite fond of it myself.",
+                  "That sounds like a good idea.",
+                  "What happened next?",
+                  "And what a great bard he makes!",
+                  "I suppose you don't have much opportunity to.",
+                  "It's a lovely little country."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "stand-astrid-emote-s3",
+              "kind": "walk",
+              "version": 1,
+              "args": {
+                "tile": [
+                  2501,
+                  3868,
+                  1
+                ],
+                "radius": 1,
+                "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/misc_quest.rs2:20-32.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3868,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3868,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              }
+            },
+            {
+              "id": "emote-astrid-s3-blow-kiss",
+              "kind": "if_button",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "component": 11100,
+                "max_ticks": 5,
+                "source": "controls:com_45 (content/pack/interface.pack:11101) 'Blow Kiss', handled by [if_button,controls:com_45] (content/scripts/interface_controls/scripts/player_controls.rs2:90-106)"
+              },
+              "comment": "controls:com_45 (content/pack/interface.pack:11101) 'Blow Kiss', handled by [if_button,controls:com_45] (content/scripts/interface_controls/scripts/player_controls.rs2:90-106)",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            },
+            {
+              "id": "close-emote-astrid-s3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "continue_only": true
+              },
+              "comment": "Close the Blow Kiss emote appreciation chatnpc box.",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              }
+            },
+            {
+              "id": "propose-ring-astrid",
+              "kind": "use_on",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "item": "gold_ring",
+                "target": {
+                  "npc": "misc_princess_astrid"
+                },
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3868,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373"
+                },
+                "radius": 8,
+                "dialogue": {
+                  "prefer": [
+                    "Yes"
+                  ],
+                  "strict": true
+                }
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/princess_astrid.rs2:15-484; content/maps/m39_60.jm2:8768; content/pack/npc.pack:1373; giving a ring after Stage 3 completes royal courtship.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "misc",
+                    "any": [
+                      "misc:90-approval",
+                      "misc:90-ready"
+                    ]
+                  }
+                }
+              }
             }
-          ],
-          "order": "ordered"
+          ]
+        },
+        {
+          "stage": "misc:90-brand",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "ordered",
+          "steps": [
+            {
+              "id": "court-brand-s1-1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s1-2",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s1-3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s1-4",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "stand-brand-emote-s1",
+              "kind": "walk",
+              "version": 1,
+              "args": {
+                "tile": [
+                  2501,
+                  3852,
+                  1
+                ],
+                "radius": 1,
+                "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/misc_quest.rs2:20-32 requires standing in the royal chamber emote zone.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3852,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3852,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              }
+            },
+            {
+              "id": "emote-brand-s1",
+              "kind": "if_button",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "component": 171,
+                "max_ticks": 5,
+                "source": "controls:com_23 (content/pack/interface.pack:172) 'Cheer', handled by [if_button,controls:com_23] (content/scripts/interface_controls/scripts/player_controls.rs2:63,92-106)"
+              },
+              "comment": "controls:com_23 (content/pack/interface.pack:172) 'Cheer', handled by [if_button,controls:com_23] (content/scripts/interface_controls/scripts/player_controls.rs2:63,92-106)",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            },
+            {
+              "id": "close-emote-brand-s1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "continue_only": true
+              },
+              "comment": "Close the one-page emote appreciation chatnpc box.",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              }
+            },
+            {
+              "id": "give-flowers-brand",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "flowers_waterfall_quest_mixed",
+                "target": {
+                  "npc": "misc_prince_brand"
+                },
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "radius": 8,
+                "dialogue": {
+                  "prefer": [
+                    "Yes"
+                  ],
+                  "strict": true
+                }
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "flowers_waterfall_quest_mixed"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "flowers_waterfall_quest_mixed"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "court-brand-s1-finish-5",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s2-1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s2-2",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s2-3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "give-cake-brand",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "cake",
+                "target": {
+                  "npc": "misc_prince_brand"
+                },
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "radius": 8,
+                "dialogue": {
+                  "prefer": [
+                    "Yes"
+                  ],
+                  "strict": true
+                }
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "cake"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "cake"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "court-brand-s2-finish-4",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s3-1",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s3-2",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "court-brand-s3-3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "misc_prince_brand",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Be still, my heart.",
+                  "They don't understand your poetry as I do.",
+                  "You will be the greatest bard!",
+                  "A much nobler pursuit, to be sure.",
+                  "How inspiring!",
+                  "How poetic.",
+                  "That was lovely. I'm touched!",
+                  "I wouldn't presume to have the skill...",
+                  "I'm glad to hear it."
+                ],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "stand-brand-emote-s3",
+              "kind": "walk",
+              "version": 1,
+              "args": {
+                "tile": [
+                  2501,
+                  3852,
+                  1
+                ],
+                "radius": 1,
+                "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/misc_quest.rs2:20-32.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3852,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2501,
+                      3852,
+                      1
+                    ],
+                    "radius": 1
+                  }
+                }
+              }
+            },
+            {
+              "id": "emote-brand-s3-blow-kiss",
+              "kind": "if_button",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "component": 11100,
+                "max_ticks": 5,
+                "source": "controls:com_45 (content/pack/interface.pack:11101) 'Blow Kiss', handled by [if_button,controls:com_45] (content/scripts/interface_controls/scripts/player_controls.rs2:90-106)"
+              },
+              "comment": "controls:com_45 (content/pack/interface.pack:11101) 'Blow Kiss', handled by [if_button,controls:com_45] (content/scripts/interface_controls/scripts/player_controls.rs2:90-106)",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            },
+            {
+              "id": "close-emote-brand-s3",
+              "kind": "talk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "continue_only": true
+              },
+              "comment": "Close the Blow Kiss emote appreciation chatnpc box.",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "modal_open",
+                    "version": 1,
+                    "args": {}
+                  }
+                }
+              }
+            },
+            {
+              "id": "propose-ring-brand",
+              "kind": "use_on",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "item": "gold_ring",
+                "target": {
+                  "npc": "misc_prince_brand"
+                },
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3852,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372"
+                },
+                "radius": 8,
+                "dialogue": {
+                  "prefer": [
+                    "Yes"
+                  ],
+                  "strict": true
+                }
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/prince_brand.rs2:46-509; content/maps/m39_60.jm2:8767; content/pack/npc.pack:1372; giving a ring after Stage 3 completes royal courtship.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "misc",
+                    "any": [
+                      "misc:90-approval",
+                      "misc:90-ready"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stage": "misc:90-approval",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "ordered",
+          "steps": [
+            {
+              "id": "earn-population-support",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "gain-misc-approval",
+                "max_restarts": 105
+              },
+              "comment": "Mine coal beside Miner Magnus until his 100% approval dialogue modal opens (content/scripts/skill_mining/scripts/mining.rs2:40-48).",
+              "skip_if": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "modal_open",
+                  "version": 1,
+                  "args": {}
+                }
+              }
+            },
+            {
+              "id": "confirm-population-support",
+              "kind": "talk",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "continue_only": true
+              },
+              "comment": "Dismiss Miner Magnus's 100% approval thanks dialogue and refresh the quest journal past the 75% support threshold.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "misc",
+                    "any": [
+                      "misc:90-ready"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stage": "misc:90-ready",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "ordered",
+          "steps": [
+            {
+              "id": "complete-regency-ceremony",
+              "kind": "talk",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "npc": "misc_king_vargas",
+                "anchor": {
+                  "tile": [
+                    2501,
+                    3859,
+                    1
+                  ],
+                  "source": "content/scripts/quests/quest_misc/scripts/king_vargas.rs2:147-170; content/maps/m39_60.jm2:8766; content/pack/npc.pack:1374"
+                },
+                "leash": 8,
+                "prefer": [],
+                "strict": true
+              },
+              "comment": "content/scripts/quests/quest_misc/scripts/king_vargas.rs2:147-170 crowns the player Regent once royal engagement and >=75% approval hold.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "quest_colour",
+                  "version": 1,
+                  "args": {
+                    "quest": "misc",
+                    "is": "complete"
+                  }
+                }
+              }
+            }
+          ]
         },
         {
           "stage": "misc:complete",

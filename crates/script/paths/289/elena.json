@@ -122,7 +122,7 @@
         "source": "289 maps/m39_52.jm2:5170,5287 (Rehnisons' stairs 2527,3332 and door 2531,3328); the walled ground floor behind the door, without the open alcove x 2527-2529, z 3329-3330"
       }
     },
-    "tools": ["obj:gasmask", "obj:rope", "obj:spade"],
+    "tools": ["obj:gasmask", "obj:rope", "obj:spade", "obj:coins"],
     "owns_inventory": true
   },
   "roles": [{
@@ -704,6 +704,103 @@
             "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } } }
           },
           {
+            "id": "walk-to-manhole-for-cure", "kind": "walk", "version": 1,
+            "comment": "West Ardougne has no baked exit transport before Plague City is complete; leave via the city manhole and mud pile as in stages 10 and 28 (scripts/quests/quest_elena/scripts/elena.rs2:63).",
+            "args": { "tile": [2529, 3302, 0], "source": "289 maps/m39_51.jm2:5828; scripts/areas/area_ardougne_west/configs/manhole.loc:1-15", "radius": 3 },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } } },
+              { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2529, 3302, 0], "radius": 3 } } }
+            ] },
+            "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2529, 3302, 0], "radius": 3 } } }
+          },
+          {
+            "id": "open-manhole-for-cure", "kind": "interact", "version": 1, "advances": false,
+            "args": {
+              "target": { "loc": "plaguemanholeclosed" }, "op": "Open",
+              "anchor": { "tile": [2529, 3303, 0], "source": "289 maps/m39_51.jm2:5828; scripts/areas/area_ardougne_west/configs/manhole.loc:1-6" },
+              "radius": 5
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } } },
+              { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "plaguemanholeopen" } } }
+            ] },
+            "settle": { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "plaguemanholeopen" } } }
+          },
+          {
+            "id": "climb-down-manhole-for-cure", "kind": "interact", "version": 1, "advances": false,
+            "args": {
+              "target": { "loc": "plaguemanholeopen" }, "op": "Climb-down",
+              "anchor": { "tile": [2529, 3303, 0], "source": "289 maps/m39_51.jm2:5828; scripts/areas/area_ardougne_west/configs/manhole.loc:8-15" },
+              "radius": 5
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } },
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } } }
+            ] },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } }
+          },
+          {
+            "id": "climb-mud-pile-for-cure", "kind": "interact", "version": 1, "advances": false,
+            "args": {
+              "target": { "loc": "plaguemudpile" }, "op": "Climb",
+              "anchor": { "tile": [2561, 9738, 0], "source": "289 maps/m40_152.jm2:4325; pack/loc.pack:plaguemudpile; scripts/quests/quest_elena/scripts/mud_pile.rs2:1-5" },
+              "radius": 5
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } } }
+            ] },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_east_surface" } } }
+          },
+          {
+            "id": "withdraw-cure-coins", "kind": "bank", "version": 1, "advances": false,
+            "comment": "owns_inventory with coin_float 0: draw coins for Heckel Funch's chocolate dust and bucket of milk (gnome.inv:82-105) plus any banked gasmask or spade.",
+            "args": {
+              "op": "withdraw", "at": "nearest",
+              "items": [{ "obj": "coins", "qty": 50 }, { "obj": "gasmask", "qty": 1 }, { "obj": "spade", "qty": 1 }],
+              "partial_ok": true
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "chocolaty_milk" } } },
+              { "All": [
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "chocolate_dust" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } }
+              ] },
+              { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 20 } } },
+              { "All": [
+                { "Fact": { "kind": "bank_known", "version": 1, "args": {} } },
+                { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins", "qty": 1 } } } }
+              ] }
+            ] },
+            "settle": { "All": [] }
+          },
+          {
+            "id": "enter-stronghold-for-cure", "kind": "walk", "version": 1, "advances": false,
+            "comment": "First entry through the Gnome Stronghold south gate with %femi_help = 0 opens Femi's two-choice dialogue (gnome_gate.rs2:21-23; femi.rs2:75-112); walk through answering \"OK then\" before the shop buy steps.",
+            "args": {
+              "tile": [2461, 3385, 0], "radius": 2,
+              "source": "289 maps/m38_52.jm2:4801,5846; scripts/areas/area_gnome/scripts/gnome_gate.rs2:21-23",
+              "dialogue": { "prefer": ["OK then"] }
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "chocolaty_milk" } } },
+              { "All": [
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "chocolate_dust" } } },
+                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } }
+              ] },
+              { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2461, 3440, 0], "radius": 58 } } },
+              { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2493, 3488, 1], "radius": 20 } } }
+            ] },
+            "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2461, 3385, 0], "radius": 2 } } }
+          },
+          {
             "id": "buy-chocolate-dust-from-heckel", "kind": "buy", "version": 1,
             "args": {
               "shop": { "npc": "gnome_heckelfunch", "anchor": { "tile": [2493, 3488, 1], "source": "289 maps/m38_54.jm2:8892; pack/npc.pack:gnome_heckelfunch; scripts/areas/area_gnome/configs/gnome.npc:714-735; gnome.inv:82-105 stocks chocolate_dust" } },
@@ -759,6 +856,59 @@
             "args": { "item": "snape_grass", "target": { "item": "chocolaty_milk" }, "product": "hangover_cure" },
             "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } },
             "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "hangover_cure" } } }
+          },
+          {
+            "id": "recover-spade-for-cure-return", "kind": "interact", "version": 1, "advances": false,
+            "args": {
+              "target": { "ground": "spade" }, "op": "Take",
+              "anchor": { "tile": [2574, 3331, 0], "source": "289 maps/m40_52.jm2:7348; pack/obj.pack:spade" },
+              "radius": 3, "wait_if_missing": true
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "spade" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
+            ] },
+            "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "spade" } } }
+          },
+          {
+            "id": "wear-gasmask-for-cure-return", "kind": "equip", "version": 1,
+            "comment": "East-to-west pipe entry requires a worn gasmask (scripts/quests/quest_elena/scripts/sewerpipe.rs2:143-153).",
+            "args": { "obj": "gasmask" },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "gasmask" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
+            ] },
+            "settle": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "gasmask" } } }
+          },
+          {
+            "id": "dig-to-sewer-with-cure", "kind": "use_on", "version": 1, "advances": false,
+            "args": {
+              "item": "spade", "target": { "loc": "plaguemudpatch1" },
+              "anchor": { "tile": [2566, 3331, 0], "source": "289 maps/m40_52.jm2:4755; pack/loc.pack:plaguemudpatch1; scripts/quests/quest_elena/scripts/mud_patch.rs2:1-14" },
+              "radius": 5
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
+            ] },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } }
+          },
+          {
+            "id": "squeeze-pipe-with-cure", "kind": "interact", "version": 1, "advances": false,
+            "args": {
+              "target": { "loc": "plaguesewerpipe" }, "op": "Search",
+              "anchor": { "tile": [2530, 9701, 0], "source": "289 maps/m39_151.jm2:4992; pack/loc.pack:plaguesewerpipe; scripts/quests/quest_elena/scripts/sewerpipe.rs2:1-17,32-48" },
+              "radius": 5
+            },
+            "skip_if": { "Any": [
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } },
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "bravek_office" } } }
+            ] },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_west_surface" } } }
           },
           {
             "id": "reenter-bravek-office", "kind": "interact", "version": 1, "advances": false,

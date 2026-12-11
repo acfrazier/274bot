@@ -11,7 +11,586 @@
     "quest_points": 2,
     "requirements": [],
     "items": [],
-    "acquire": {},
+    "acquire": {
+      "prepare-arena-mage": [
+        {
+          "id": "withdraw-arena-mage-supplies",
+          "kind": "bank",
+          "version": 1,
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "partial_ok": true,
+            "items": [
+              {
+                "obj": "coins",
+                "qty": 8000
+              },
+              {
+                "obj": "lobster",
+                "qty": 16
+              },
+              {
+                "obj": "chaosrune",
+                "qty": 40
+              },
+              {
+                "obj": "mindrune",
+                "qty": 80
+              },
+              {
+                "obj": "airrune",
+                "qty": 280
+              },
+              {
+                "obj": "firerune",
+                "qty": 400
+              },
+              {
+                "obj": "khazard_cellkeys",
+                "qty": 1
+              },
+              {
+                "obj": "khazard_helmet",
+                "qty": 1
+              },
+              {
+                "obj": "khazard_platemail",
+                "qty": 1
+              }
+            ]
+          },
+          "comment": "Withdraw coins, food, and any banked runes or Khazard disguise pieces before entering the locked Fight Arena boss gauntlet.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 35
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 80
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 280
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 400
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "lobster",
+                        "qty": 10
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "coins",
+                        "qty": 20
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "All": []
+          }
+        },
+        {
+          "id": "buy-arena-chaos-runes",
+          "kind": "buy",
+          "version": 1,
+          "args": {
+            "shop": {
+              "npc": "aubury",
+              "anchor": {
+                "tile": [
+                  3253,
+                  3402,
+                  0
+                ],
+                "source": "content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"
+              }
+            },
+            "obj": "chaosrune",
+            "qty": 35,
+            "est_gp": 4200
+          },
+          "comment": "content/scripts/areas/area_varrock/configs/varrock.inv:52 stocks chaos runes for Fire Bolt.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "chaosrune",
+                    "qty": 35
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "chaosrune",
+                "qty": 35
+              }
+            }
+          }
+        },
+        {
+          "id": "buy-arena-mind-runes",
+          "kind": "buy",
+          "version": 1,
+          "args": {
+            "shop": {
+              "npc": "aubury",
+              "anchor": {
+                "tile": [
+                  3253,
+                  3402,
+                  0
+                ],
+                "source": "content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"
+              }
+            },
+            "obj": "mindrune",
+            "qty": 80,
+            "est_gp": 450
+          },
+          "comment": "content/scripts/areas/area_varrock/configs/varrock.inv:50 stocks mind runes for Fire Strike.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "mindrune",
+                    "qty": 80
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "mindrune",
+                "qty": 80
+              }
+            }
+          }
+        },
+        {
+          "id": "buy-arena-air-runes",
+          "kind": "buy",
+          "version": 1,
+          "args": {
+            "shop": {
+              "npc": "aubury",
+              "anchor": {
+                "tile": [
+                  3253,
+                  3402,
+                  0
+                ],
+                "source": "content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"
+              }
+            },
+            "obj": "airrune",
+            "qty": 280,
+            "est_gp": 1500
+          },
+          "comment": "content/scripts/areas/area_varrock/configs/varrock.inv:48 stocks air runes.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "airrune",
+                    "qty": 280
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "airrune",
+                "qty": 280
+              }
+            }
+          }
+        },
+        {
+          "id": "buy-arena-fire-runes",
+          "kind": "buy",
+          "version": 1,
+          "args": {
+            "shop": {
+              "npc": "aubury",
+              "anchor": {
+                "tile": [
+                  3253,
+                  3402,
+                  0
+                ],
+                "source": "content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"
+              }
+            },
+            "obj": "firerune",
+            "qty": 400,
+            "est_gp": 2200
+          },
+          "comment": "content/scripts/areas/area_varrock/configs/varrock.inv:46 stocks fire runes.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "firerune",
+                    "qty": 400
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "firerune",
+                "qty": 400
+              }
+            }
+          }
+        },
+        {
+          "id": "buy-arena-bread",
+          "kind": "buy",
+          "version": 1,
+          "args": {
+            "shop": {
+              "npc": "baker_merchant",
+              "anchor": {
+                "tile": [
+                  2654,
+                  3311,
+                  0
+                ],
+                "source": "content/maps/m41_51.jm2:10991"
+              }
+            },
+            "obj": "bread",
+            "qty": 10,
+            "est_gp": 126
+          },
+          "comment": "Fallback food when bank lobsters are absent: content/scripts/areas/area_ardougne_east/configs/ardougne_east.inv:24.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "bread",
+                    "qty": 10
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "lobster",
+                    "qty": 10
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "bread",
+                "qty": 10
+              }
+            }
+          }
+        },
+        {
+          "id": "recharge-arena-prayer",
+          "kind": "interact",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "target": {
+              "loc": "altar",
+              "tile": [
+                2606,
+                3208,
+                0
+              ],
+              "source": "content/maps/m40_50.jm2:5710; content/pack/loc.pack:409"
+            },
+            "op": "Pray-at",
+            "anchor": {
+              "tile": [
+                2606,
+                3209,
+                0
+              ],
+              "source": "content/maps/m40_50.jm2:5710"
+            },
+            "radius": 2
+          },
+          "comment": "Top up Prayer at the Ardougne Monastery altar so Protect from Melee lasts 250+ ticks without offensive melee prayer drain.",
+          "skip_if": {
+            "Any": [
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "prayer_points_at_least",
+                  "version": 1,
+                  "args": {
+                    "level": 40
+                  }
+                }
+              },
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "prayer",
+                      "level": 40
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "prayer_points_at_least",
+              "version": 1,
+              "args": {
+                "level": 40
+              }
+            }
+          }
+        }
+      ]
+    },
     "bank": "nearest",
     "coin_float": 5,
     "loadouts": {},
@@ -48,13 +627,66 @@
           ]
         ],
         "source": "content/maps/m40_49.jm2:5260,8468; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:32-54"
+      },
+      "arena_pit": {
+        "boxes": [
+          [
+            2583,
+            3154,
+            2606,
+            3169,
+            0
+          ],
+          [
+            2584,
+            3153,
+            2606,
+            3153,
+            0
+          ],
+          [
+            2584,
+            3170,
+            2604,
+            3170,
+            0
+          ],
+          [
+            2604,
+            3152,
+            2605,
+            3152,
+            0
+          ]
+        ],
+        "source": "content/maps/m40_49.jm2:6576,8454; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46,140-174"
+      },
+      "arena_jail_cell": {
+        "boxes": [
+          [
+            2597,
+            3142,
+            2601,
+            3144,
+            0
+          ]
+        ],
+        "source": "content/maps/m40_49.jm2:8450; content/scripts/quests/quest_arena/scripts/general_khazard.rs2:52-72 (0_40_49_40_6 = 2600,3142,0)"
       }
     },
     "tools": [
       "obj:khazard_helmet",
       "obj:khazard_platemail",
       "obj:khazard_cellkeys",
-      "obj:khali_brew"
+      "obj:khali_brew",
+      "obj:chaosrune",
+      "obj:mindrune",
+      "obj:airrune",
+      "obj:firerune",
+      "obj:lobster",
+      "obj:bread",
+      "obj:cabbage",
+      "obj:coins"
     ],
     "owns_inventory": true
   },
@@ -180,43 +812,200 @@
           "recovery_entry": null,
           "steps": [
             {
-              "id": "withdraw-arena-kit", "kind": "bank", "version": 1, "advances": false,
-              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}, {"obj": "rune_platelegs", "qty": 1}, {"obj": "rune_kiteshield", "qty": 1}, {"obj": "lobster", "qty": 16}, {"obj": "coins", "qty": 20}], "partial_ok": true},
-              "skip_if": {"Any": [{"All": [{"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}]}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 5}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}]},
-              "settle": {"All": []},
-              "comment": "owns_inventory: nothing else draws coins for this Path, and buy-brew pays five from held coins only (content/scripts/quests/quest_arena/scripts/khazard_barman.rs2:26-36; the 1210 sweep reached it with 16 lobsters and no coins and looped to a settle timeout), so twenty coins ride along. Fight Arena locks the player inside the arena from arena:6 onward with no reachable bank (quest_arena.rs2:93-174); khazard_guard.rs2:7,45,73 checks only worn khazard_helmet and khazard_platemail, leaving weapon, legs and shield free."
-            },
-            {
-              "id": "equip-arena-weapon", "kind": "equip", "version": 1, "advances": false,
-              "args": {"obj": "rune_scimitar"},
-              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}}, {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "attack", "level": 40}}}}]},
-              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}
-            },
-            {
-              "id": "equip-arena-legs", "kind": "equip", "version": 1, "advances": false,
-              "args": {"obj": "rune_platelegs"},
-              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_platelegs"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_platelegs"}}}}, {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "defence", "level": 40}}}}]},
-              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_platelegs"}}}
-            },
-            {
-              "id": "equip-arena-shield", "kind": "equip", "version": 1, "advances": false,
-              "args": {"obj": "rune_kiteshield"},
-              "skip_if": {"Any": [{"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_kiteshield"}}}, {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_kiteshield"}}}}, {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "defence", "level": 40}}}}]},
-              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_kiteshield"}}}
-            },
-            {
-              "id": "buy-fight-food", "kind": "buy", "version": 1, "advances": false,
-              "args": {"shop": {"npc": "baker_merchant", "anchor": {"tile": [2654, 3311, 0], "source": "content/maps/m41_51.jm2:10991"}}, "obj": "bread", "qty": 10, "est_gp": 126},
-              "skip_if": {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]},
-              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}},
-              "comment": "Buy provisions before the arena sequence when bank food is absent: content/scripts/areas/area_ardougne_east/configs/ardougne_east.inv:15-25; content/scripts/shop/scripts/shop.rs2:59-68,131-147,182-187."
-            },
-            {
-              "id": "pick-fight-food", "kind": "interact", "version": 1, "advances": false,
-              "args": {"target": {"loc": "cabbage"}, "op": "Pick", "anchor": {"tile": [3046, 3287, 0], "source": "content/maps/m47_51.jm2:5743-5756"}, "radius": 12, "wait_if_missing": true, "until": {"obj": "cabbage", "qty": 10}, "settle_ms": 180000},
-              "skip_if": {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "cabbage", "qty": 10}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 10}}}]},
-              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "cabbage", "qty": 10}}},
-              "comment": "Pick extra provisions before the chained fights when bank food is absent: content/scripts/general_use/scripts/pickables.rs2:42-51; content/scripts/player/configs/consumption/consume_normal.dbrow:32-38."
+              "id": "prepare-arena-supplies-0",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "prepare-arena-mage",
+                "max_restarts": 1
+              },
+              "comment": "Provision Fire Bolt and Fire Strike runes, food, coins, and full Prayer before starting Fight Arena.",
+              "skip_if": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
             },
             {
               "id": "start",
@@ -255,7 +1044,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/lady_servil.rs2:27-43; content/maps/m40_49.jm2:8430.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:1",
@@ -740,6 +1530,202 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "prepare-arena-supplies-5",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "prepare-arena-mage",
+                "max_restarts": 1
+              },
+              "comment": "Ensure runes, food, and full Prayer are ready right before freeing Jeremy enters the locked arena pit.",
+              "skip_if": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
               "id": "free-jeremy",
               "kind": "use_on",
               "version": 1,
@@ -777,7 +1763,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:77-89; scripts/quests/quest_arena/scripts/jeremy_servil.rs2:57-93.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:6",
@@ -785,6 +1772,301 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "recover-supplies-stage6",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "prepare-arena-mage",
+                "max_restarts": 1
+              },
+              "comment": "Re-provision runes, food, and Prayer if recovering outside the arena pit at stage 6.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_pit"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_jail_cell"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "chaosrune",
+                            "qty": 30
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "mindrune",
+                            "qty": 60
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "airrune",
+                            "qty": 220
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "firerune",
+                            "qty": 320
+                          }
+                        }
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "lobster",
+                                "qty": 8
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "bread",
+                                "qty": 8
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "prayer_points_at_least",
+                              "version": 1,
+                              "args": {
+                                "level": 40
+                              }
+                            }
+                          },
+                          {
+                            "Not": {
+                              "Fact": {
+                                "kind": "skill_at_least",
+                                "version": 1,
+                                "args": {
+                                  "skill": "prayer",
+                                  "level": 40
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "recover-enter-pit-stage6",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door2",
+                  "tile": [
+                    2606,
+                    3152,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6054; content/pack/loc.pack:82"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2607,
+                    3152,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6054; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:102"
+                },
+                "radius": 2
+              },
+              "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:102 opens fightarena_door2 into the arena pit during stage 6.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "arena_pit"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "arena_pit"
+                  }
+                }
+              }
+            },
+            {
+              "id": "strip-metal-for-ogre",
+              "kind": "unequip",
+              "version": 1,
+              "args": {
+                "all": true
+              },
+              "comment": "Unequip metal armour before casting Fire Bolt/Fire Strike against the Magic-1, Magic-Defence-0 arena bosses.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              }
+            },
             {
               "id": "fight-ogre",
               "kind": "combat",
@@ -807,10 +2089,15 @@
                 "kill_budget_ticks": 600,
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 12,
                   "auto_retaliate": true
-                }
+                },
+                "spells": [
+                  "fire_bolt",
+                  "fire_strike"
+                ],
+                "fallback_spells": true
               },
               "skip_if": {
                 "Any": []
@@ -831,7 +2118,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/khazard_ogre.rs2:1-20; scripts/quests/quest_arena/scripts/jeremy_servil.rs2:95-145.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:8",
@@ -883,6 +2171,288 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "recover-supplies-stage9",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "prepare-arena-mage",
+                "max_restarts": 1
+              },
+              "comment": "Re-provision runes, food, and Prayer if recovering outside both the jail cell and arena pit at stage 9.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_pit"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_jail_cell"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "chaosrune",
+                            "qty": 30
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "mindrune",
+                            "qty": 60
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "airrune",
+                            "qty": 220
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "firerune",
+                            "qty": 320
+                          }
+                        }
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "lobster",
+                                "qty": 8
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "bread",
+                                "qty": 8
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "prayer_points_at_least",
+                              "version": 1,
+                              "args": {
+                                "level": 40
+                              }
+                            }
+                          },
+                          {
+                            "Not": {
+                              "Fact": {
+                                "kind": "skill_at_least",
+                                "version": 1,
+                                "args": {
+                                  "skill": "prayer",
+                                  "level": 40
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "reenter-arena-pit-stage9",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door1",
+                  "tile": [
+                    2617,
+                    3171,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576; content/pack/loc.pack:81"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2617,
+                    3172,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576,8472; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46"
+                },
+                "radius": 1,
+                "dialogue": "continue"
+              },
+              "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46 escorts a returning prisoner back into the arena pit through fightarena_door1.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "arena_pit"
+                  }
+                }
+              }
+            },
+            {
               "id": "leave-jail",
               "kind": "talk",
               "version": 1,
@@ -904,18 +2474,31 @@
                 }
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "near",
-                  "version": 1,
-                  "args": {
-                    "tile": [
-                      2602,
-                      3156,
-                      0
-                    ],
-                    "radius": 8
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2602,
+                          3156,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -933,6 +2516,33 @@
               },
               "comment": "content/scripts/quests/quest_arena/scripts/hengrad.rs2:1-70; content/maps/m40_49.jm2:8450. After the dialogue closes (:18) the guard script keeps the player in the cell for p_delay(0) + p_delay(9) = 11 ticks (:23-26; engine PlayerOps.ts:376-380 holds p_delay(n) for n+1 ticks), then forcemoves it through the prison door into the arena (:29-67) and opens a mesbox (:69) before the scorpion is released (:70). The jail has no walk route to the arena or back, so a re-talk or approach during that escort fails with NoPath. The mesbox opens 41 ticks after the dialogue closes: 11 quiet ticks, forcemove plus p_delay(4 - $delay_diff) = 5 (:28-30), p_delay(0) = 1 (:32), p_teleport plus p_delay(1) = 2 (:45-46), forcemoves of 2, 5 and 9 tiles at one tile per tick (:48-51; content/scripts/skill_agility/scripts/agility.rs2:18-43,125-128), p_delay(1) = 2 (:52) and a 4-tile forcemove (:67). gap_ticks 45 keeps the conversation open across that whole escort without a gap re-arm, which only movement, chat or inventory changes supply, and the conversation continues the closing mesbox. @arena_release_scorp then sends the scorpion at the player (content/scripts/quests/quest_arena/scripts/quest_arena.rs2:193-226, ~npc_retaliate(0)); expect_combat hands that fight to fight-scorpion instead of clearing it and re-approaching Hengrad from the arena, which has no route back into the cell.",
               "advances": false
+            },
+            {
+              "id": "strip-metal-for-scorpion",
+              "kind": "unequip",
+              "version": 1,
+              "args": {
+                "all": true
+              },
+              "comment": "Unequip metal armour before casting Fire Bolt/Fire Strike against the Magic-1, Magic-Defence-0 arena bosses.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              }
             },
             {
               "id": "fight-scorpion",
@@ -956,10 +2566,15 @@
                 "kill_budget_ticks": 600,
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 12,
                   "auto_retaliate": true
-                }
+                },
+                "spells": [
+                  "fire_bolt",
+                  "fire_strike"
+                ],
+                "fallback_spells": true
               },
               "skip_if": {
                 "Any": []
@@ -981,7 +2596,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/khazard_scorpion.rs2:1-20; scripts/quests/quest_arena/scripts/quest_arena.rs2:193-228.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:10",
@@ -989,6 +2605,315 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "recover-supplies-stage10",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "prepare-arena-mage",
+                "max_restarts": 1
+              },
+              "comment": "Re-provision runes, food, and Prayer if recovering outside the arena pit at stage 10.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_pit"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "arena_jail_cell"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "chaosrune",
+                            "qty": 30
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "mindrune",
+                            "qty": 60
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "airrune",
+                            "qty": 220
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "firerune",
+                            "qty": 320
+                          }
+                        }
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "lobster",
+                                "qty": 8
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "item_count_at_least",
+                              "version": 1,
+                              "args": {
+                                "obj": "bread",
+                                "qty": 8
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "prayer_points_at_least",
+                              "version": 1,
+                              "args": {
+                                "level": 40
+                              }
+                            }
+                          },
+                          {
+                            "Not": {
+                              "Fact": {
+                                "kind": "skill_at_least",
+                                "version": 1,
+                                "args": {
+                                  "skill": "prayer",
+                                  "level": 40
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 30
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 60
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 220
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 320
+                      }
+                    }
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 8
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "bread",
+                            "qty": 8
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "prayer_points_at_least",
+                          "version": 1,
+                          "args": {
+                            "level": 40
+                          }
+                        }
+                      },
+                      {
+                        "Not": {
+                          "Fact": {
+                            "kind": "skill_at_least",
+                            "version": 1,
+                            "args": {
+                              "skill": "prayer",
+                              "level": 40
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "id": "reenter-arena-pit-stage10",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door1",
+                  "tile": [
+                    2617,
+                    3171,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576; content/pack/loc.pack:81"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2617,
+                    3172,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576,8472; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46"
+                },
+                "radius": 1,
+                "dialogue": "continue"
+              },
+              "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46 escorts a returning prisoner back into the arena pit through fightarena_door1.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "arena_pit"
+                  }
+                }
+              }
+            },
+            {
+              "id": "strip-metal-for-bouncer",
+              "kind": "unequip",
+              "version": 1,
+              "args": {
+                "all": true
+              },
+              "comment": "Unequip metal armour before casting Fire Bolt/Fire Strike against the Magic-1, Magic-Defence-0 arena bosses.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "equipment_only",
+                  "version": 1,
+                  "args": {
+                    "objs": []
+                  }
+                }
+              }
+            },
             {
               "id": "fight-bouncer",
               "kind": "combat",
@@ -1011,10 +2936,15 @@
                 "kill_budget_ticks": 600,
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 12,
                   "auto_retaliate": true
-                }
+                },
+                "spells": [
+                  "fire_bolt",
+                  "fire_strike"
+                ],
+                "fallback_spells": true
               },
               "skip_if": {
                 "Any": []
@@ -1035,7 +2965,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/bouncer.rs2:1-21; scripts/quests/quest_arena/scripts/general_khazard.rs2:81-103.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:11",
@@ -1043,6 +2974,66 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "reenter-arena-pit-stage11",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "fightarena_door1",
+                  "tile": [
+                    2617,
+                    3171,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576; content/pack/loc.pack:81"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2617,
+                    3172,
+                    0
+                  ],
+                  "source": "content/maps/m40_49.jm2:6576,8472; content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46"
+                },
+                "radius": 1,
+                "dialogue": "continue"
+              },
+              "comment": "content/scripts/quests/quest_arena/scripts/quest_arena.rs2:44-46 escorts a returning prisoner back into the arena pit through fightarena_door1.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_pit"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "arena_jail_cell"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "arena_pit"
+                  }
+                }
+              }
+            },
             {
               "id": "release-servils",
               "kind": "talk",
@@ -1078,7 +3069,8 @@
               "comment": "content/scripts/quests/quest_arena/scripts/jeremy_servil.rs2:35-38; scripts/quests/quest_arena/scripts/general_khazard.rs2:93-103.",
               "advances": true
             }
-          ]
+          ],
+          "order": "ordered"
         },
         {
           "stage": "arena:12",
