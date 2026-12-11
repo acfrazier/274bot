@@ -2243,6 +2243,7 @@ globs = [
   "crates/host-play/src/route_inspect.rs",
   "crates/nav-planner/src/world.rs",
   "crates/script/src/travel/boat_fare.rs",
+  "crates/script/src/travel/boat_fare/**",
   "crates/script/src/travel/walk.rs",
   "crates/script/src/travel/walk/**",
   "crates/script-js/src/compat/travel.rs",
@@ -2478,6 +2479,7 @@ cells = [
 globs = [
   "crates/scenario/src/scenarios/boat_fare.rs",
   "crates/script/src/travel/boat_fare.rs",
+  "crates/script/src/travel/boat_fare/**",
   "crates/script-js/src/compat/travel.rs",
   "crates/script-js/src/compat/travel_host.rs",
   "crates/script/src/travel/mod.rs",
@@ -2539,6 +2541,7 @@ globs = [
   "crates/host-play/src/walk_arm.rs",
   "crates/host-play/src/walk_map/**",
   "crates/script/src/travel/boat_fare.rs",
+  "crates/script/src/travel/boat_fare/**",
   "crates/script/src/travel/walk.rs",
   "crates/script/src/travel/walk/**",
   "crates/script-js/src/compat/travel.rs",
