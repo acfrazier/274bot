@@ -32,8 +32,6 @@ mod unix_server {
     const B64_TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const MIN_DITCH_ESCAPE_Z: i32 = 3490;
-    const FORBIDDEN_SHARED_PORTS: &[u16] =
-        &[81, 1080, 1180, 9898, 9988, 43594, 43595, 44594, 44694];
     const STAGE_TOP_LINKS: &[&str] = &[
         "src",
         "node_modules",
@@ -582,10 +580,10 @@ mod unix_server {
     }
 
     fn verify_isolated_ports(ports: ServerPorts) -> Result<(), String> {
+        if ports.game == ports.web || ports.game == ports.mgmt || ports.web == ports.mgmt {
+            return Err("isolated game, web, and mgmt ports must be distinct".to_owned());
+        }
         for p in [ports.game, ports.web, ports.mgmt] {
-            if FORBIDDEN_SHARED_PORTS.contains(&p) {
-                return Err(format!("refusing shared lab engine port {p}"));
-            }
             if port_open(p) {
                 return Err(format!("port {p} is already listening on 127.0.0.1"));
             }

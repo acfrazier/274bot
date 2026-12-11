@@ -1,4 +1,4 @@
-//! Live real-time 600ms Engine A dual-client slot driver, Tutorial Island mainland readiness,
+//! Live real-time 600ms rev-289 dual-client slot driver, Tutorial Island mainland readiness,
 //! batched `<= 4` `USER_EVENT`s/tick cheat provisioner, and opening MSB ambush sync.
 
 use std::sync::Arc;
@@ -37,7 +37,7 @@ const ITEM_RUNE_MED_HELM: i32 = 1147;
 const ITEM_RUNE_CHAINBODY: i32 = 1113;
 const ITEM_RUNE_PLATELEGS: i32 = 1079;
 
-/// One persistent real `274bot` `Client` slot connected to real-time Engine A (`44594/1080`).
+/// One persistent real `274bot` `Client` slot connected to a real-time rev-289 server.
 pub struct LiveDuelSlot {
     /// In-game username.
     pub username: String,
@@ -56,7 +56,7 @@ pub struct LiveDuelSlot {
 }
 
 impl LiveDuelSlot {
-    /// Prepare, `maininit()`, log in to Engine A, and ensure mainland UI readiness (`tutorial=1000`).
+    /// Prepare, `maininit()`, log in to the rev-289 server, and ensure mainland UI readiness (`tutorial=1000`).
     pub fn connect_and_ready(
         template: &SharedClientTemplate,
         username: &str,
@@ -270,7 +270,7 @@ impl LiveDuelSlot {
     }
 }
 
-/// Wait for both active duel slots to advance one synchronized 600ms server tick on Engine A.
+/// Wait for both active duel slots to advance one synchronized 600ms server tick.
 pub fn wait_both_next_tick(
     alice: &mut LiveDuelSlot,
     bob: &mut LiveDuelSlot,
@@ -281,7 +281,7 @@ pub fn wait_both_next_tick(
     let mut b_done = !bob.client.ingame || bob.client.stream.is_none();
     while !(a_done && b_done) {
         if Instant::now() >= deadline {
-            return Err("timed out waiting for synchronized 600ms Engine A tick".to_owned());
+            return Err("timed out waiting for synchronized 600ms rev-289 server tick".to_owned());
         }
         if !a_done {
             a_done = poll_slot_ready(alice, tables);
@@ -357,7 +357,7 @@ pub struct TickDispatchEnv<'a> {
     pub world: Option<&'a NavWorld>,
 }
 
-/// Dispatch one joint `[action_alice, action_bob]` pair and flush encrypted wire bytes to Engine A.
+/// Dispatch one joint `[action_alice, action_bob]` pair and flush encrypted wire bytes.
 pub fn dispatch_pair_actions(
     alice: &mut LiveDuelSlot,
     bob: &mut LiveDuelSlot,

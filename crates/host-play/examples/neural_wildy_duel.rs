@@ -1,5 +1,5 @@
-//! Pure-Rust `Neural Alice vs. Neural Bob` Live Wilderness PvP Duel Runner on Real Engine A
-//! (`127.0.0.1:44594` / HTTP `1080`, standard 600ms real-time ticks, `0` Python, `0` `unsafe`).
+//! Pure-Rust `Neural Alice vs. Neural Bob` Live Wilderness PvP Duel Runner
+//! against a local rev-289 server (standard 600ms real-time ticks, `0` Python, `0` `unsafe`).
 
 #[path = "neural_wildy_duel_support/parity.rs"]
 mod parity;
@@ -155,7 +155,7 @@ fn run_live_duel_session(
 ) -> Result<(), String> {
     let work_dir = env::temp_dir().join(format!("rl-duel-work-{}", std::process::id()));
     let _work_guard = TempWorkGuard(work_dir.clone());
-    let template = build_engine_a_template(cfg, &work_dir)?;
+    let template = build_server_template(cfg, &work_dir)?;
     let game_data = match template.game_data() {
         Some(data) => data,
         None => api::game_data::for_revision(ClientRevision::R289)
@@ -165,7 +165,7 @@ fn run_live_duel_session(
     let world = template.world();
 
     println!(
-        "[connect] Connecting `{}` & `{}` to Engine A ({}:{} / HTTP {})...",
+        "[connect] Connecting `{}` & `{}` to rev-289 server ({}:{} / HTTP {})...",
         cfg.alice_name, cfg.bob_name, cfg.host, cfg.port, cfg.web_port
     );
     let mut alice =
@@ -527,7 +527,7 @@ fn spawn_for_round(choice: CorridorChoice, round: usize) -> (char, WorldTile) {
     (cor, tile)
 }
 
-fn build_engine_a_template(
+fn build_server_template(
     cfg: &DuelCliConfig,
     work_dir: &Path,
 ) -> Result<Arc<SharedClientTemplate>, String> {
@@ -560,17 +560,12 @@ fn parse_cli_args() -> Result<DuelCliConfig, String> {
         verify_parity: None,
         bench_iters: 2000,
         host: "127.0.0.1".to_owned(),
-        port: 44594,
-        web_port: 1080,
-        engine_dir: first_env_path(&[
-            "ENGINE_A_DIR",
-            "WORLD_ENGINE_DIR",
-            "BOT_ENGINE_DIR",
-            "ENGINE_DIR",
-        ]),
-        nav_pack: first_env_path(&["BOT_NAV_PACK", "WORLD_NAV_PACK", "NAV_PACK"]),
-        alice_name: "rlalice01".to_owned(),
-        bob_name: "rlbob01".to_owned(),
+        port: 43594,
+        web_port: 80,
+        engine_dir: first_env_path(&["ENGINE_DIR"]),
+        nav_pack: first_env_path(&["NAV_PACK", "BOT_NAV_PACK"]),
+        alice_name: "alice".to_owned(),
+        bob_name: "bob".to_owned(),
         password: "rlduelpass1".to_owned(),
         rounds: 3,
         loop_forever: false,
