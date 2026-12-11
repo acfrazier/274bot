@@ -75,6 +75,12 @@ pub(crate) fn swing_started_this_tick() -> bool {
     })
 }
 
+/// Forget the module clock and every `new AttackClock()` of the script that ran on this thread.
+pub(crate) fn reset() {
+    FIGHT.set(AttackClock::new());
+    CLOCKS.with(|clocks| clocks.borrow_mut().clear());
+}
+
 /// `new AttackClock()`: a fresh clock; returns its slot.
 pub(crate) fn clock_new() -> usize {
     CLOCKS.with(|clocks| {

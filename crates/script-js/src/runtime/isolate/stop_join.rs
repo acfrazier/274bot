@@ -1,21 +1,5 @@
 use super::*;
 
-/// How an isolate is retired. A join stops with the JS stop hook; a validation
-/// stop does not invoke the hook and reports through the validation owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Retirement {
-    /// Stop with the JS stop hook, then join under supervision.
-    Join,
-    /// Validation isolate: stop without the hook.
-    Validation,
-}
-
-impl Retirement {
-    fn invokes_hook(self) -> bool {
-        self == Self::Join
-    }
-}
-
 impl Drop for LoadIsolate {
     fn drop(&mut self) {
         self.revoke_compat_journal();
@@ -113,18 +97,16 @@ impl LoadIsolate {
     /// Transfer Stop and actual join custody to the one process supervisor.
     /// The slot receives a receipt only after join or credited quarantine.
     pub fn join_detached(self, done: Sender<StopCompletion>) {
-        self.retire(Retirement::Join, done);
+        self.retire(done);
     }
 
-    pub(super) fn retire(self, mode: Retirement, done: Sender<StopCompletion>) {
+    fn retire(self, done: Sender<StopCompletion>) {
         self.revoke_compat_journal();
-        self.send(IsolateCmd::Run(RunCmd::Stop {
-            invoke_hook: mode.invokes_hook(),
-        }));
+        self.send(IsolateCmd::Run(RunCmd::Stop { invoke_hook: true }));
         teardown::begin_stop(&self.teardown, self.terminate.get());
         supervisor::get()
             .expect("isolate creation initialized the supervisor")
-            .retire(self, done, mode == Retirement::Validation);
+            .retire(self, done);
     }
 
     /// Synchronous test/embedder stop uses the same process retirement owner.
@@ -135,7 +117,7 @@ impl LoadIsolate {
 
     pub(super) fn join_inner(self) -> Vec<String> {
         let (tx, rx) = mpsc::channel();
-        self.retire(Retirement::Join, tx);
+        self.retire(tx);
         rx.recv_timeout(SETUP_TIMEOUT + JOIN_TIMEOUT + Duration::from_secs(1))
             .map(|completion| completion.logs)
             .unwrap_or_else(|_| vec!["JS isolate still retiring under process supervision".into()])

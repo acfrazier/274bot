@@ -48,11 +48,13 @@
 //! State a bot keeps on its isolate thread instead of in its context (the
 //! observed scene, machine rows, wait clocks, event listeners) is still one
 //! per thread. A gameplay bot therefore keeps its own isolate thread
-//! (`isolate.rs`); a pool hosts scripts that do not depend on that state.
+//! (`isolate.rs`); a pool hosts scripts that do not depend on that state, or
+//! one script at a time with that state reset between them, as catalog
+//! validation does (`isolate/validation_shard.rs`).
 
 use super::engine::Engine;
 pub use super::engine::HeapUsage;
-use super::isolate::LoadIsolateError;
+use super::isolate::{wire_card, CardWireFailure, IsolateLoad, LoadIsolateError};
 use super::module_loader::ModuleSource;
 use super::v8_runtime::{JsError, Runtime};
 use crate::materialize::lineage_v8;
@@ -257,30 +259,32 @@ impl V8ContextSlot {
     }
 }
 
-#[cfg(feature = "test-hooks")]
-impl SharedV8Pool {
-    /// Test seam: open a slot and load one run of a prepared card into it,
-    /// wired as an isolate thread wires its own (`LoadIsolate::spawn_test_card`
-    /// without the thread). The wiring configures this thread's bot state,
-    /// which every slot wired on the thread then shares.
-    #[doc(hidden)]
-    pub fn load_test_card(&self, card: &crate::TestCard) -> Result<V8ContextSlot, SlotError> {
-        let mut slot = self.open()?;
-        slot.wire_for_test(card)?;
-        Ok(slot)
+impl V8ContextSlot {
+    /// Load one run of a card into the slot, wired as an isolate thread wires
+    /// its own (`isolate/thread.rs`: the carrier, the host surface, the card's
+    /// modules, the startup evals). The wiring configures this thread's bot
+    /// state, which every slot wired on the thread then shares; the caller
+    /// resets it between cards.
+    pub(super) fn wire_card(&mut self, load: IsolateLoad) -> Result<(), CardWireFailure> {
+        let _call = self.fence.call(self.id);
+        wire_card(&mut self.runtime, load)
     }
 }
 
 #[cfg(feature = "test-hooks")]
-impl V8ContextSlot {
-    fn wire_for_test(&mut self, card: &crate::TestCard) -> Result<(), SlotError> {
-        let _call = self.fence.call(self.id);
-        super::isolate::wire_for_test(&mut self.runtime, card.load()).map_err(|err| {
-            if self.runtime.heap_latch().exhausted() {
+impl SharedV8Pool {
+    /// Test seam: open a slot and load one run of a prepared card into it
+    /// (`LoadIsolate::spawn_test_card` without the thread).
+    #[doc(hidden)]
+    pub fn load_test_card(&self, card: &crate::TestCard) -> Result<V8ContextSlot, SlotError> {
+        let mut slot = self.open()?;
+        slot.wire_card(card.load()).map_err(|failure| {
+            if failure.heap_exhausted {
                 SlotError::HeapExhausted
             } else {
-                SlotError::Script(err)
+                SlotError::Script(failure.message)
             }
-        })
+        })?;
+        Ok(slot)
     }
 }
