@@ -76,13 +76,13 @@ local MIN_PARTY = 4
 
 local KIT = {
     worn = {
-        "Rune full helm", "Amulet of glory(4)", "Black d'hide body", "Black d'hide chaps",
-        "Black d'hide vambraces", "Climbing boots", "Dragon mace",
+        "Rune full helm", "Amulet of glory(4)", "Dragonhide body", "Dragonhide chaps",
+        "Dragon vambraces", "Climbing boots", "Dragon mace",
     },
     ammo = "Adamant arrow",
     carry = {
         { "Magic shortbow", 1 }, { "Prayer potion(4)", 2 }, { "Superantipoison(4)", 1 },
-        { "Super strength(4)", 1 }, { "Super attack(4)", 1 }, { "Karambwan", 3 },
+        { "Super strength(4)", 1 }, { "Super attack(4)", 1 }, { "Cooked karambwan", 3 },
     },
 }
 

@@ -43,6 +43,7 @@ fn admit_file_interact(
             track_door_crossing,
             avoid,
             cross,
+            allow_danger_zones,
         }
         | InteractReq::WalkNear {
             x,
@@ -57,11 +58,13 @@ fn admit_file_interact(
             track_door_crossing,
             avoid,
             cross,
+            allow_danger_zones,
             ..
         } if !allow_teleports
             && !allow_wilderness
             && !allow_bank_fetch
             && !track_door_crossing
+            && !allow_danger_zones
             && *allow_prereq_dialogue != Some(true)
             && *allow_quest_start != Some(true)
             && avoid.is_empty()
