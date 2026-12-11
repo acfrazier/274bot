@@ -224,7 +224,11 @@ impl ShopRun {
                     format!("the route to {names} is undecided")
                 }
             }
-            BlockReason::AuthoredShortage | BlockReason::SupplyMissing => {
+            BlockReason::AuthoredShortage
+            | BlockReason::SupplyMissing
+            | BlockReason::MissingSkill { .. }
+            | BlockReason::MissingQuest { .. }
+            | BlockReason::MembersOnlyItem { .. } => {
                 unreachable!("shop refusal reason")
             }
         }

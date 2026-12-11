@@ -67,6 +67,20 @@ fn waiting_clause(item: &str, reason: &BlockReason, now_tick: u64) -> String {
             "free {slots_needed} pack {}",
             if *slots_needed == 1 { "slot" } else { "slots" }
         ),
+        BlockReason::MissingSkill {
+            skill,
+            have,
+            need,
+            step_item,
+        } => format!(
+            "train {skill} to {need} (have {have}) for {step_item}, or put a {item} in the pack"
+        ),
+        BlockReason::MissingQuest { quest, step_item } => {
+            format!("complete the {quest} quest for {step_item}, or put a {item} in the pack")
+        }
+        BlockReason::MembersOnlyItem { step_item } => {
+            format!("log in to a members world for {step_item}, or put a {item} in the pack")
+        }
     }
 }
 

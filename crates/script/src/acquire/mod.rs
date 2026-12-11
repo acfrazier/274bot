@@ -4,6 +4,7 @@
 //! target. Bank hints require a visit before they can refuse a request.
 
 pub mod buy;
+pub mod dag;
 /// The flax-pocket search and carve (`api/acquisition/flaxPocket.ts`).
 pub mod flax_pocket;
 pub mod plan;
@@ -69,9 +70,20 @@ impl SourceSet {
     pub const BANK: Self = Self(4);
     pub const SHOP: Self = Self(8);
     pub const CHILD: Self = Self(16);
+    /// Static map ground spawns that can be taken.
+    pub const GROUND: Self = Self(32);
+    /// Skill gathering and field harvests.
+    pub const GATHER: Self = Self(64);
+    /// Recipe transformations of held ingredients.
+    pub const CRAFT: Self = Self(128);
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    /// The union, usable in constants.
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 }
 
@@ -293,6 +305,23 @@ pub enum BlockReason {
     NoSpace {
         slots_needed: i32,
     },
+    /// Every way to make the item needs a stat level the player lacks. The
+    /// planner never plans a skill grind.
+    MissingSkill {
+        skill: &'static str,
+        have: u8,
+        need: u8,
+        step_item: Arc<str>,
+    },
+    /// Every way to make the item needs a quest that is not complete.
+    MissingQuest {
+        quest: Arc<str>,
+        step_item: Arc<str>,
+    },
+    /// The only ways to make the item are members content on a free world.
+    MembersOnlyItem {
+        step_item: Arc<str>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -347,6 +376,9 @@ impl AcquireBlock {
             BlockReason::NoVendor => "no-vendor",
             BlockReason::NoStock { .. } => "no-stock",
             BlockReason::NoSpace { .. } => "no-space",
+            BlockReason::MissingSkill { .. } => "missing-skill",
+            BlockReason::MissingQuest { .. } => "missing-quest",
+            BlockReason::MembersOnlyItem { .. } => "members-only-item",
         }
     }
 

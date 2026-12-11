@@ -52,6 +52,14 @@ impl SelectedGameData {
         crate::gather_methods::prepare(self, worker)
     }
 
+    /// Verify and decode the selected recipe family, or share the copy another user holds. Off-pump only.
+    pub fn prepare_recipes(
+        &self,
+        worker: &mut crate::selected::FamilyPreparation,
+    ) -> Result<Arc<crate::recipes::RecipeCatalog>, crate::selected::FactError> {
+        crate::recipes::prepare(self, worker)
+    }
+
     /// Return the prepared quest catalog from cache. This never decodes or hashes.
     pub fn try_quests(&self) -> Option<Arc<crate::quest_facts::QuestCatalog>> {
         crate::quest_facts::cached(self)
@@ -65,6 +73,11 @@ impl SelectedGameData {
     /// Cache-only: the prepared gathering catalog after its first process decode. Never decodes.
     pub fn try_gathering(&self) -> Option<Arc<crate::gather_methods::GatherCatalog>> {
         crate::gather_methods::cached(self)
+    }
+
+    /// Cache-only: the prepared recipe catalog after its first process decode. Never decodes.
+    pub fn try_recipes(&self) -> Option<Arc<crate::recipes::RecipeCatalog>> {
+        crate::recipes::cached(self)
     }
 
     pub(super) fn decode(

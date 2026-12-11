@@ -47,6 +47,7 @@ pub mod query;
 pub mod quest_facts;
 pub mod quest_progress;
 pub mod random;
+pub mod recipes;
 pub mod run_policy;
 #[cfg(feature = "scenario-observe")]
 pub mod scenario_observe;

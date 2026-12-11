@@ -1,0 +1,349 @@
+//! Item-production facts decoded from the checked `recipes.json` family.
+//!
+//! Every row is read from content scripts by the generator, keyed by numeric
+//! item id (never a display name: two objs can share one). The catalog is
+//! immutable and process-shared; lookups borrow from it and never allocate.
+
+use crate::game_data::SelectedGameData;
+use crate::selected::{FactError, SourceSpan};
+use serde::Deserialize;
+use std::sync::Arc;
+
+mod cache;
+mod wire;
+
+pub use cache::{cached, prepare};
+
+/// A stat the content gates a production step on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeSkill {
+    Smithing,
+    Fletching,
+    Crafting,
+    Cooking,
+}
+
+impl RecipeSkill {
+    /// The skill's lowercase content name, as the stat table spells it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Smithing => "smithing",
+            Self::Fletching => "fletching",
+            Self::Crafting => "crafting",
+            Self::Cooking => "cooking",
+        }
+    }
+}
+
+/// How a recipe is carried out, which fixes the native machine that runs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeKind {
+    Smelt,
+    Smith,
+    Fletch,
+    Craft,
+    Spin,
+    Cook,
+    /// Items used on each other with no stat and no station.
+    Combine,
+    Mill,
+}
+
+/// A placed world object a recipe is performed at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Station {
+    Furnace,
+    Anvil,
+    SpinningWheel,
+    PottersWheel,
+    PotteryOven,
+    /// A range only: the raw item has a refusal message at fires.
+    CookingRange,
+    /// A fire only.
+    CookingFire,
+    /// Either a range or a fire.
+    CookingSurface,
+    Windmill,
+}
+
+/// An item id with a per-process count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(from = "(i32, u32)")]
+pub struct ItemQty {
+    pub item: i32,
+    pub count: u32,
+}
+
+impl From<(i32, u32)> for ItemQty {
+    fn from((item, count): (i32, u32)) -> Self {
+        Self { item, count }
+    }
+}
+
+/// One production process. `inputs` and `outputs` are per process.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    /// A stable key unique within the catalog, never an item name.
+    pub id: Arc<str>,
+    pub kind: RecipeKind,
+    pub skill: Option<RecipeSkill>,
+    /// The base level the engine tests with `stat(skill) < level`; 0 for none.
+    pub level: u8,
+    /// A script gate or a members item anywhere in the row: free worlds refuse it.
+    pub members: bool,
+    pub station: Option<Station>,
+    /// Consumed. A held count below the amount refuses the process.
+    pub inputs: Box<[ItemQty]>,
+    /// Held and kept.
+    pub tools: Box<[i32]>,
+    /// The first output is the product.
+    pub outputs: Box<[ItemQty]>,
+    /// Handed back on success: the empty container of a mixed one.
+    pub returns: Box<[ItemQty]>,
+    /// A fixed success chance `(numerator, denominator)`, independent of stats.
+    pub chance: Option<(u8, u8)>,
+    /// A `stat_random` roll against the player's level: a run can fail.
+    pub stat_roll: bool,
+    pub source: Arc<str>,
+}
+
+impl Recipe {
+    /// Whether one process can fail, so inputs must be over-provisioned.
+    pub fn may_fail(&self) -> bool {
+        self.chance.is_some() || self.stat_roll
+    }
+
+    /// The units of `item` one process yields, 0 when it is not an output.
+    pub fn yield_of(&self, item: i32) -> u32 {
+        self.outputs
+            .iter()
+            .filter(|out| out.item == item)
+            .map(|out| out.count)
+            .sum()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HarvestKind {
+    /// An empty container used on a world loc: water, sand.
+    ContainerFill,
+    /// An item used on an NPC: shears on a sheep, a bucket on a cow.
+    NpcUse,
+    /// A loc operated with no item: flax, wheat, onion.
+    LocPick,
+}
+
+/// One world interaction yielding an item with no skill script.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Harvest {
+    pub id: Arc<str>,
+    pub kind: HarvestKind,
+    pub locs: Box<[i32]>,
+    pub npcs: Box<[i32]>,
+    /// The item held for the action: a consumed container or a kept tool.
+    pub held: Option<i32>,
+    pub consumes_held: bool,
+    pub outputs: Box<[ItemQty]>,
+    pub members: bool,
+    pub chance: Option<(u8, u8)>,
+    pub source: Arc<str>,
+}
+
+/// Selling terms of one NPC-owned shop inv. Stock is the `shop_stock` family.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShopTerms {
+    pub inv: Arc<str>,
+    /// NPC config aliases that own the inv.
+    pub keepers: Box<[Arc<str>]>,
+    pub sell: i32,
+    pub buy: i32,
+    pub delta: i32,
+    pub scope: Arc<str>,
+    pub allstock: bool,
+    pub source: Arc<str>,
+}
+
+/// The immutable recipe catalog of one revision.
+#[derive(Debug)]
+pub struct RecipeCatalog {
+    recipes: Box<[Recipe]>,
+    harvests: Box<[Harvest]>,
+    shops: Box<[ShopTerms]>,
+    /// `(output item, recipe index)` sorted, so a lookup is a binary search.
+    recipe_outputs: Box<[(i32, u32)]>,
+    harvest_outputs: Box<[(i32, u32)]>,
+}
+
+fn output_index<'a, T: 'a>(
+    rows: &'a [T],
+    outputs: impl Fn(&'a T) -> &'a [ItemQty],
+) -> Result<Box<[(i32, u32)]>, &'static str> {
+    let mut index = Vec::new();
+    for (row, value) in rows.iter().enumerate() {
+        let row = u32::try_from(row).map_err(|_| "more rows than a u32 index holds")?;
+        for out in outputs(value) {
+            index.push((out.item, row));
+        }
+    }
+    index.sort_unstable();
+    index.dedup();
+    Ok(index.into_boxed_slice())
+}
+
+fn rows_of<'a, T>(
+    rows: &'a [T],
+    index: &'a [(i32, u32)],
+    item: i32,
+) -> impl Iterator<Item = &'a T> + 'a {
+    let start = index.partition_point(|(id, _)| *id < item);
+    index[start..]
+        .iter()
+        .take_while(move |(id, _)| *id == item)
+        .map(|(_, row)| &rows[*row as usize])
+}
+
+impl RecipeCatalog {
+    pub(crate) fn from_rows(
+        recipes: Vec<Recipe>,
+        harvests: Vec<Harvest>,
+        shops: Vec<ShopTerms>,
+    ) -> Result<Self, &'static str> {
+        let recipe_outputs = output_index(&recipes, |recipe| &recipe.outputs)?;
+        let harvest_outputs = output_index(&harvests, |harvest| &harvest.outputs)?;
+        Ok(Self {
+            recipes: recipes.into_boxed_slice(),
+            harvests: harvests.into_boxed_slice(),
+            shops: shops.into_boxed_slice(),
+            recipe_outputs,
+            harvest_outputs,
+        })
+    }
+
+    /// Every recipe, ordered by id.
+    pub fn recipes(&self) -> &[Recipe] {
+        &self.recipes
+    }
+
+    /// Every harvest, ordered by id.
+    pub fn harvests(&self) -> &[Harvest] {
+        &self.harvests
+    }
+
+    /// Every NPC-owned shop's selling terms, ordered by inv.
+    pub fn shops(&self) -> &[ShopTerms] {
+        &self.shops
+    }
+
+    /// Recipes that yield `item`, in id order. Allocation-free.
+    pub fn by_output_id(&self, item: i32) -> impl Iterator<Item = &Recipe> + '_ {
+        rows_of(&self.recipes, &self.recipe_outputs, item)
+    }
+
+    /// Harvests that yield `item`, in id order. Allocation-free.
+    pub fn harvests_by_output_id(&self, item: i32) -> impl Iterator<Item = &Harvest> + '_ {
+        rows_of(&self.harvests, &self.harvest_outputs, item)
+    }
+
+    /// The selling terms of the shop inv `inv`.
+    pub fn shop_terms(&self, inv: &str) -> Option<&ShopTerms> {
+        self.shops
+            .binary_search_by(|terms| (*terms.inv).cmp(inv))
+            .ok()
+            .map(|index| &self.shops[index])
+    }
+}
+
+/// One shop's opening price for an item, from any NPC-owned shop (not only
+/// the 26 curated shops of the posted shop list).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShopOffer<'a> {
+    pub inv: &'a str,
+    /// The first keeper config that owns the inv.
+    pub keeper: &'a str,
+    pub baseline: i32,
+    pub restock_ticks: i32,
+    /// The item's base cost, the price scale.
+    pub cost: i32,
+    pub sell: i32,
+    pub delta: i32,
+    /// Gp for one unit at baseline stock.
+    pub unit_price: i64,
+    /// The stocked item is a members item.
+    pub members: bool,
+}
+
+impl ShopOffer<'_> {
+    /// Gp for one unit when `stock` units are on the shelf (`shop.rs2:131-147`).
+    pub fn price_at(&self, stock: i32) -> i64 {
+        crate::shop_facts::unit_price_values(self.cost, self.baseline, self.sell, self.delta, stock)
+    }
+}
+
+/// The offer one shop row makes for `item`, priced at baseline stock.
+fn offer_in<'a>(
+    row: &'a crate::shop_facts::ShopStockRow,
+    item: &'a crate::game_data::GameItem,
+    catalog: &'a RecipeCatalog,
+) -> Option<ShopOffer<'a>> {
+    let alias = item.alias.as_deref()?;
+    let stock = row.items.iter().find(|stock| stock.obj == alias)?;
+    let terms = catalog.shop_terms(&row.inv)?;
+    Some(ShopOffer {
+        inv: &row.inv,
+        keeper: row.keepers.first()?,
+        baseline: stock.baseline,
+        restock_ticks: stock.restock_ticks,
+        cost: item.cost,
+        sell: terms.sell,
+        delta: terms.delta,
+        unit_price: crate::shop_facts::unit_price_values(
+            item.cost,
+            stock.baseline,
+            terms.sell,
+            terms.delta,
+            stock.baseline,
+        ),
+        members: item.members,
+    })
+}
+
+/// Every shop that stocks `item_id`, priced at baseline stock. Items the game
+/// data cannot name and shops without selling terms yield nothing.
+pub fn shop_offers<'a>(
+    data: &'a SelectedGameData,
+    catalog: &'a RecipeCatalog,
+    item_id: i32,
+) -> impl Iterator<Item = ShopOffer<'a>> + 'a {
+    let item = data.item_by_id(item_id);
+    let rows = data.shop_stock().map_or(&[][..], |facts| &facts.rows[..]);
+    rows.iter()
+        .filter_map(move |row| offer_in(row, item?, catalog))
+}
+
+/// Decode a catalog from fixture bytes, for tests of consumers that need a
+/// catalog the generated pack does not hold.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn decode_fixture(bytes: &[u8]) -> Result<RecipeCatalog, FactError> {
+    wire::decode(bytes)
+}
+
+fn invalid(reason: impl Into<String>) -> FactError {
+    FactError::Invalid {
+        source: SourceSpan {
+            file: Arc::from("recipes.json"),
+            first: 0,
+            last: 0,
+        },
+        reason: Arc::from(reason.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests;
