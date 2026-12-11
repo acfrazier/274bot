@@ -17,7 +17,7 @@ use crate::native::{
     NativeMachine,
 };
 use api::quest_progress::EvidenceStamp;
-use api::snapshot::WidgetView;
+use api::snapshot::{SnapshotView, WidgetView};
 use serde::Deserialize;
 use std::sync::Arc;
 use std::task::Poll;
@@ -300,8 +300,7 @@ impl Prompt {
                 .is_some_and(|open| open.value)
                 .then_some(InteractReq::AnswerCount { value }),
             Op::Button(component_id) => {
-                let widgets = cx.snapshot().widgets()?.value;
-                let widget = shown_component(widgets, component_id)?;
+                let widget = shown_button(cx.snapshot(), component_id)?;
                 Some(if widget.button_type == BUTTON_TYPE_PAUSE {
                     InteractReq::ContinueDialog {
                         component_id: Some(component_id),
@@ -316,6 +315,25 @@ impl Prompt {
 
 fn failure(before: &str, op: Op, after: &str) -> ActionError {
     ActionError::Failed(Arc::from(format!("{before} {} {after}", op.what())))
+}
+
+/// The shown component on an open interface root, else on an available side
+/// tab (the server accepts `IF_BUTTON` for either, so the tab needs no focus).
+fn shown_button(snapshot: SnapshotView<'_>, component_id: i32) -> Option<&WidgetView> {
+    if let Some(widgets) = snapshot.widgets() {
+        if let Some(widget) = shown_component(widgets.value, component_id) {
+            return Some(widget);
+        }
+    }
+    for tab in snapshot.side_tabs()?.value {
+        if !tab.available {
+            continue;
+        }
+        if let Some(widget) = shown_component(&tab.widgets, component_id) {
+            return Some(widget);
+        }
+    }
+    None
 }
 
 /// The component, when it and every layer above it are not hidden. The widget
