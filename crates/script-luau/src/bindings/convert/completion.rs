@@ -6,7 +6,8 @@ use script::surface::client::{Awaited, SeatCompletion, WalkCompletion};
 
 /// The value that resumes an awaited binding. Session and progress awaits
 /// resume with the JS v2 outcome shape; bank awaits return a tagged seat
-/// result; a walk returns its result table, and `api.wait` returns nil.
+/// result; a keeper purchase returns its receipt; a walk returns its result
+/// table, and `api.wait` returns nil.
 pub(crate) fn completion(
     lua: &Lua,
     awaited: Option<Awaited>,
@@ -39,6 +40,8 @@ fn terminal_result(
 ) -> mlua::Result<Table> {
     if is_session_family(awaited) {
         session_terminal_result(lua, outcome)
+    } else if is_shop(awaited) {
+        shop_receipt(lua, outcome, value)
     } else {
         bank_result(lua, outcome, value)
     }
@@ -55,6 +58,9 @@ fn aborted_result(
         Awaited::Seat { .. } if is_session_family(Some(awaited)) => {
             session_aborted_result(lua, reason).map(Value::Table)
         }
+        Awaited::Seat { .. } if is_shop(Some(awaited)) => {
+            shop_receipt(lua, SeatTerminal::Aborted(reason), None).map(Value::Table)
+        }
         Awaited::Seat { .. } => {
             bank_result(lua, SeatTerminal::Aborted(reason), None).map(Value::Table)
         }
@@ -69,6 +75,47 @@ fn is_session_family(awaited: Option<Awaited>) -> bool {
             ..
         })
     )
+}
+
+fn is_shop(awaited: Option<Awaited>) -> bool {
+    matches!(
+        awaited,
+        Some(Awaited::Seat {
+            kind: NativeKind::Shop,
+            ..
+        })
+    )
+}
+
+/// The keeper purchase receipt `{ bought, held, refusal }`. A purchase that
+/// did not finish reports nothing bought and why in `refusal`.
+fn shop_receipt(lua: &Lua, outcome: SeatTerminal, value: Option<&[u8]>) -> mlua::Result<Table> {
+    let result = lua.create_table()?;
+    match (outcome, value) {
+        (SeatTerminal::Done, Some(bytes)) => {
+            let receipt = script::channel::decode(bytes).map_err(|error| {
+                mlua::Error::RuntimeError(format!("shop receipt is invalid: {error}"))
+            })?;
+            return match channel_value(lua, receipt)? {
+                Value::Table(table) => Ok(table),
+                _ => Err(mlua::Error::RuntimeError(
+                    "shop receipt is not a record".to_owned(),
+                )),
+            };
+        }
+        (SeatTerminal::Refused(reason), _) => {
+            result.raw_set("refusal", format!("refused: {reason:?}"))?;
+        }
+        (SeatTerminal::Aborted(reason), _) => {
+            result.raw_set("refusal", format!("aborted: {}", abort_reason(reason)))?;
+        }
+        (SeatTerminal::Done | SeatTerminal::Failed, _) => {
+            result.raw_set("refusal", "failed")?;
+        }
+    }
+    result.raw_set("bought", 0)?;
+    result.raw_set("held", 0)?;
+    Ok(result)
 }
 
 fn session_done_result(lua: &Lua, value: serde_json::Value) -> mlua::Result<Table> {

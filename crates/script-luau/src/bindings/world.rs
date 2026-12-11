@@ -93,6 +93,18 @@ pub(crate) fn inventory_use_on(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply
     Ok(Out::from(host.interact(request)?))
 }
 
+pub(crate) fn inventory_use_on_loc(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    let frame = host.frame.ok_or(Refusal::NoInput)?;
+    let request = convert::use_on_loc_request(lua, args, frame.input, host.game_data)?;
+    Ok(Out::from(host.interact(request)?))
+}
+
+pub(crate) fn shop_buy(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    Ok(Out::from(
+        host.shop(convert::shop_buy_args(lua, args.first())?)?,
+    ))
+}
+
 pub(crate) fn inventory_option(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
     let frame = host.frame.ok_or(Refusal::NoInput)?;
     let request = convert::option_request(args, frame.input, host.game_data)?;

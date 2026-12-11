@@ -10,8 +10,11 @@
 # The convert.rs split into convert/ modules adds a per-file header and imports.
 # The format guard refuses a string for a numeric conversion (ADR 0023 item 26), and the format guard and each binding that takes every argument cap the argument count at N_v.
 # The guarded iterators of ipairs and utf8.codes refuse a string for the numeric argument that the native iterator would convert (ADR 0023 item 26).
-# InteractReq::Walk and WalkNear carry allow_danger_zones; both walk rows send false until the option is bound.
+# InteractReq::Walk and WalkNear carry allow_danger_zones; walk.to and walk.near bind it from the allowDangerZones option (convert/interact.rs).
+# Macro Luau v2 world reads (convert/reads.rs, convert/items.rs): api.stat, inventory/equipment items and count, inventory.free, bank.count, npcs, locs, ground and walkable shape lent-frame rows into Luau tables. Selection, ranking and the 64-row bound live in script::api_world; the conversions only build tables.
+# Macro Luau v2 team and shop members (convert/team.rs, convert/interact.rs, convert/completion.rs): roster, signal-value and option validation for api.team.*, the keeper request of api.shop.buy and its receipt table, and inventory.useOnLoc's item and loc resolution.
+# The two new convert/ modules add their per-file header and imports; the binding rows stay one-line conversions plus one host call.
 mean_binding_lines = 4
-convert_lines = 1875
+convert_lines = 2518
 prelude_lines = 844
 scenario_prelude_extra_lines = 57

@@ -8,11 +8,15 @@
 
 pub(crate) mod convert;
 mod host;
+mod reads;
 mod session;
+mod team;
 mod world;
 
 pub(crate) use host::{Frame, Host};
+pub(crate) use reads::*;
 pub(crate) use session::*;
+pub(crate) use team::*;
 pub(crate) use world::*;
 
 use convert::{Args, Reply};
@@ -482,5 +486,157 @@ pub(crate) static BINDINGS: &[Binding] = &[
         call: Call::Host(quest_progress),
         signature: "(quest: string) -> QuestProgressOutcome",
         doc: "Run one owned quest progress read and return its typed progress page.",
+    },
+    Binding {
+        path: "stat",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(stat_read),
+        signature: "(skill: string) -> StatRow?",
+        doc: "The skill's level, base level and xp, or nil for an unknown skill.",
+    },
+    Binding {
+        path: "inventory.items",
+        kind: Kind::Read,
+        arity: 0,
+        call: Call::Frame(inventory_items),
+        signature: "() -> { ItemRow }",
+        doc: "The occupied backpack slots from the lent snapshot.",
+    },
+    Binding {
+        path: "inventory.count",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(inventory_count),
+        signature: "(nameOrId: string | number) -> number",
+        doc: "Total units of one carried item, by name or id.",
+    },
+    Binding {
+        path: "inventory.free",
+        kind: Kind::Read,
+        arity: 0,
+        call: Call::Frame(inventory_free),
+        signature: "() -> number",
+        doc: "The free backpack slots.",
+    },
+    Binding {
+        path: "inventory.useOnLoc",
+        kind: Kind::Request,
+        arity: 3,
+        call: Call::Host(inventory_use_on_loc),
+        signature: "(itemNameOrId: string | number, locNameOrId: string | number, tile: Tile?) -> ()",
+        doc: "Queue using a carried item on a scene loc, named at `tile` or the nearest match.",
+    },
+    Binding {
+        path: "equipment.items",
+        kind: Kind::Read,
+        arity: 0,
+        call: Call::Frame(equipment_items),
+        signature: "() -> { ItemRow }",
+        doc: "The occupied worn slots from the lent snapshot.",
+    },
+    Binding {
+        path: "equipment.count",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(equipment_count),
+        signature: "(nameOrId: string | number) -> number",
+        doc: "Total units of one worn item, by name or id.",
+    },
+    Binding {
+        path: "bank.count",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(bank_count),
+        signature: "(nameOrId: string | number) -> number?",
+        doc: "Total units of one item in the open bank, or nil while no bank is observable.",
+    },
+    Binding {
+        path: "npcs",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(npcs_read),
+        signature: "(filter: EntityFilter?) -> { NpcRow }",
+        doc: "The nearest matching NPCs, at most 64, nearest first.",
+    },
+    Binding {
+        path: "locs",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(locs_read),
+        signature: "(filter: EntityFilter?) -> { LocRow }",
+        doc: "The nearest matching locs, at most 64, nearest first.",
+    },
+    Binding {
+        path: "ground",
+        kind: Kind::Read,
+        arity: 1,
+        call: Call::Frame(ground_read),
+        signature: "(filter: EntityFilter?) -> { GroundRow }",
+        doc: "The nearest matching ground stacks, at most 64, nearest first.",
+    },
+    Binding {
+        path: "walkable",
+        kind: Kind::Read,
+        arity: 3,
+        call: Call::Frame(walkable_read),
+        signature: "(x: number, z: number, level: number?) -> boolean",
+        doc: "Whether the loaded scene marks the tile walkable.",
+    },
+    Binding {
+        path: "team.join",
+        kind: Kind::Request,
+        arity: 1,
+        call: Call::Host(team_join),
+        signature: "(roster: { string }) -> TeamSeat?",
+        doc: "Queue joining the team of this roster; the role and size, or nil while the player's name is unknown.",
+    },
+    Binding {
+        path: "team.leave",
+        kind: Kind::Request,
+        arity: 0,
+        call: Call::Host(team_leave),
+        signature: "() -> ()",
+        doc: "Queue leaving the team.",
+    },
+    Binding {
+        path: "team.lead",
+        kind: Kind::Request,
+        arity: 0,
+        call: Call::Host(team_lead),
+        signature: "() -> ()",
+        doc: "Queue handing the lead to the next active member.",
+    },
+    Binding {
+        path: "team.state",
+        kind: Kind::Read,
+        arity: 0,
+        call: Call::Frame(team_state),
+        signature: "() -> TeamState?",
+        doc: "The team as the hub reads now, or nil when not on a team.",
+    },
+    Binding {
+        path: "team.signal",
+        kind: Kind::Request,
+        arity: 3,
+        call: Call::Host(team_signal),
+        signature: "(kind: string, value: any, options: SignalOptions?) -> ()",
+        doc: "Queue publishing a bounded signal; a nil value clears it.",
+    },
+    Binding {
+        path: "team.get",
+        kind: Kind::Read,
+        arity: 2,
+        call: Call::Frame(team_get),
+        signature: "(kind: string, roleOrAll: (number | \"team\")?) -> any",
+        doc: "The live signal of one member (default: this one) or of the team.",
+    },
+    Binding {
+        path: "shop.buy",
+        kind: Kind::Await,
+        arity: 1,
+        call: Call::Host(shop_buy),
+        signature: "(request: ShopBuyRequest) -> ShopBuyResult",
+        doc: "Buy from a named keeper and wait for the purchase receipt.",
     },
 ];

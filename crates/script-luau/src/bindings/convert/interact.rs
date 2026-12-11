@@ -3,6 +3,7 @@ use api::script_contract::MAX_START_CHARGE;
 use mlua::{BorrowedStr, Lua, Table, Value};
 use script::bank::request::{BankSeatArgs, BankSeatOperation};
 use script::interact::{InspectAvoidWire, InteractReq};
+use script::native_shop::ShopSeatArgs;
 
 use super::settings::{
     reject_non_sequence_keys, reject_unknown_keys, AVOID_RECT_KEYS, INSPECT_OPTION_KEYS, LIST_16,
@@ -13,12 +14,13 @@ use super::values::{
     WalkShape,
 };
 
-/// The three `FindOptions` flags of the JS v2 walk op. Omitted flags are false.
+/// The `FindOptions` flags of the JS v2 walk op and `allowDangerZones`. Omitted flags are false.
 #[derive(Default)]
 struct WalkOptions {
     allow_teleports: bool,
     allow_wilderness: bool,
     allow_bank_fetch: bool,
+    allow_danger_zones: bool,
 }
 
 fn option_flag(table: &Table, name: &'static str) -> Result<bool, Refusal> {
@@ -36,6 +38,7 @@ fn walk_options(value: &Value) -> Result<WalkOptions, Refusal> {
             allow_teleports: option_flag(table, "allow_teleports")?,
             allow_wilderness: option_flag(table, "allow_wilderness")?,
             allow_bank_fetch: option_flag(table, "allow_bank_fetch")?,
+            allow_danger_zones: option_flag(table, "allowDangerZones")?,
         }),
         _ => Err(refuse("options", "a table or nil")),
     }
@@ -63,7 +66,7 @@ pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq,
                 track_door_crossing: false,
                 avoid: Vec::new(),
                 cross: Vec::new(),
-                allow_danger_zones: false,
+                allow_danger_zones: options.allow_danger_zones,
             })
         }
         WalkShape::Near => {
@@ -84,7 +87,7 @@ pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq,
                 track_door_crossing: false,
                 avoid: Vec::new(),
                 cross: Vec::new(),
-                allow_danger_zones: false,
+                allow_danger_zones: options.allow_danger_zones,
             })
         }
     }
@@ -368,5 +371,28 @@ pub(crate) fn inspect_route_request(lua: &Lua, args: &Args) -> Result<InteractRe
         cross: Vec::new(),
         request_id: 0,
         max_expansions,
+    })
+}
+
+const SHOP_BUY_KEYS: &[&str] = &["keeper", "item", "quantity"];
+
+pub(crate) fn shop_buy_args(lua: &Lua, value: &Value) -> Result<ShopSeatArgs, Refusal> {
+    let Value::Table(table) = value else {
+        return Err(refuse("request", "a table"));
+    };
+    reject_unknown_keys(lua, table, SHOP_BUY_KEYS, STEPS_4, "request")?;
+    let keeper = required_text(&table.raw_get::<Value>("keeper")?, "keeper")?;
+    let item_name = required_text(&table.raw_get::<Value>("item")?, "item")?;
+    let quantity = nonnegative(&table.raw_get::<Value>("quantity")?, "quantity")?;
+    if keeper.is_empty() || item_name.is_empty() || quantity < 1 {
+        return Err(refuse(
+            "request",
+            "a keeper name, an item name and a quantity from 1",
+        ));
+    }
+    Ok(ShopSeatArgs::BuyFromKeeper {
+        keeper,
+        item_name,
+        quantity: quantity as u32,
     })
 }

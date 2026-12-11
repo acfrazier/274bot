@@ -223,6 +223,7 @@ globs = [
   "crates/host-play/src/script_interact.rs",
   "crates/host-play/src/script_interact/**",
   "crates/script-luau/src/**",
+  "crates/script/src/api_world.rs",
   "crates/script/src/interact.rs",
   "crates/script/src/interact/modal_close.rs",
 ]

@@ -454,6 +454,7 @@ impl SeatClient {
                 | InteractReq::PuzzleMove { .. }
                 | InteractReq::WalkNearestBank
                 | InteractReq::InspectRoute { .. }
+                | InteractReq::Team(_)
         ) {
             return Err(ClientError::NotInteraction);
         }

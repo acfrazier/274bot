@@ -1,10 +1,11 @@
 use mlua::{Lua, Value};
+use script::api_world::{entity_tile, nearest_locs, EntityFilter};
 use script::interact::InteractReq;
-use script::native::snapshot_source::{ItemRowInput, SnapshotInput};
+use script::native::snapshot_source::{ItemRowInput, SnapshotInput, TileInput};
 
 use super::interact::{optional_nonnegative, optional_text, required_borrowed_text, required_text};
-use super::settings::{reject_unknown_keys, STEPS_3, STEPS_4, STEPS_7, WITHDRAW_X_KEYS};
-use super::values::{integer, nonnegative, nonnegative_u64, refuse, Args, Refusal};
+use super::settings::{reject_unknown_keys, STEPS_3, STEPS_4, STEPS_7, TILE_KEYS, WITHDRAW_X_KEYS};
+use super::values::{integer, nonnegative, nonnegative_u64, refuse, Args, Out, Refusal, Reply};
 
 const OPEN_BOOTH_OPTION_KEYS: &[&str] = &["name", "action"];
 const OPEN_STAND_OPTION_KEYS: &[&str] = &["name", "stand_op", "choose"];
@@ -253,5 +254,164 @@ pub(crate) fn withdraw_x_request(lua: &Lua, args: &Args) -> Result<InteractReq, 
             &table.raw_get::<Value>("bank_generation")?,
             "bank_generation",
         )?,
+    })
+}
+
+fn count_by_id(rows: &[ItemRowInput<'_>], id: i32) -> i64 {
+    let total: i64 = rows
+        .iter()
+        .filter(|row| row.slot >= 0 && row.id == id)
+        .map(|row| i64::from(row.count))
+        .sum();
+    total
+}
+
+fn count_by_name(
+    rows: &[ItemRowInput<'_>],
+    alias_id: Option<i32>,
+    name: &str,
+    game_data: Option<&api::game_data::SelectedGameData>,
+) -> i64 {
+    let total: i64 = rows
+        .iter()
+        .filter(|row| row.slot >= 0 && !row.noted && row_matches(row, alias_id, name, game_data))
+        .map(|row| i64::from(row.count))
+        .sum();
+    total
+}
+
+/// The units held in `rows`: every row of the item id, or every un-noted row
+/// that the name or alias selects.
+pub(crate) fn item_count_out(
+    item: &Value,
+    rows: &[ItemRowInput<'_>],
+    game_data: Option<&api::game_data::SelectedGameData>,
+) -> Reply {
+    let total = match item {
+        Value::String(_) => {
+            let name = required_borrowed_text(item, "item")?;
+            let alias_id = resolve_alias_id(&name, game_data, "item")?;
+            count_by_name(rows, alias_id, &name, game_data)
+        }
+        Value::Integer(_) | Value::Number(_) => count_by_id(rows, nonnegative(item, "item")?),
+        _ => return Err(refuse("item", "an item name or id")),
+    };
+    Ok(Out::One(Value::Number(total as f64)))
+}
+
+/// The open bank's count, or `nil` while no bank snapshot is observable.
+pub(crate) fn bank_count_out(
+    item: &Value,
+    input: &SnapshotInput<'_>,
+    game_data: Option<&api::game_data::SelectedGameData>,
+) -> Reply {
+    let observable = input.bank_open && input.bank_loaded;
+    let rows = if observable { input.bank } else { &[] };
+    let count = item_count_out(item, rows, game_data)?;
+    if observable {
+        Ok(count)
+    } else {
+        Ok(Out::One(Value::Nil))
+    }
+}
+
+fn held_row<'rows, 'data>(
+    item: &Value,
+    rows: &'rows [ItemRowInput<'data>],
+    game_data: Option<&api::game_data::SelectedGameData>,
+    argument: &'static str,
+) -> Result<&'rows ItemRowInput<'data>, Refusal> {
+    match item {
+        Value::String(_) => {
+            let name = required_borrowed_text(item, argument)?;
+            resolve_item_row(&name, rows, game_data, argument)
+        }
+        Value::Integer(_) | Value::Number(_) => {
+            let id = nonnegative(item, argument)?;
+            rows.iter()
+                .find(|row| row.slot >= 0 && row.id == id)
+                .ok_or_else(|| refuse(argument, "an item id in the posted rows"))
+        }
+        _ => Err(refuse(argument, "an item name or id")),
+    }
+}
+
+/// The loc that an item is used on.
+struct LocTarget {
+    tile: TileInput,
+    name: Option<String>,
+    id: Option<i32>,
+}
+
+fn loc_target(
+    lua: &Lua,
+    tile: &Value,
+    loc: &Value,
+    input: &SnapshotInput<'_>,
+) -> Result<LocTarget, Refusal> {
+    let (name, id) = match loc {
+        Value::String(_) => (Some(required_text(loc, "loc")?), None),
+        Value::Integer(_) | Value::Number(_) => (None, Some(nonnegative(loc, "loc")?)),
+        _ => return Err(refuse("loc", "a loc name or id")),
+    };
+    match tile {
+        Value::Nil => {
+            let filter = EntityFilter {
+                name: name.as_deref(),
+                id,
+                radius: None,
+            };
+            match nearest_locs(input.locs, input.here, &filter).first() {
+                Some(row) => Ok(LocTarget {
+                    tile: entity_tile(row),
+                    name: row.name.map(str::to_owned),
+                    id: Some(row.id),
+                }),
+                None => Err(refuse("loc", "a loc in the scene")),
+            }
+        }
+        Value::Table(table) => {
+            reject_unknown_keys(lua, table, TILE_KEYS, STEPS_4, "tile")?;
+            let level = match table.raw_get::<Value>("level")? {
+                Value::Nil => input.here.map_or(0, |here| here.level),
+                other => integer(&other, "level")?,
+            };
+            Ok(LocTarget {
+                tile: TileInput {
+                    x: integer(&table.raw_get::<Value>("x")?, "x")?,
+                    z: integer(&table.raw_get::<Value>("z")?, "z")?,
+                    level,
+                },
+                name,
+                id,
+            })
+        }
+        _ => Err(refuse("tile", "a tile table or nil")),
+    }
+}
+
+pub(crate) fn use_on_loc_request(
+    lua: &Lua,
+    args: &Args,
+    input: &SnapshotInput<'_>,
+    game_data: Option<&api::game_data::SelectedGameData>,
+) -> Result<InteractReq, Refusal> {
+    let source = held_row(args.first(), input.inv, game_data, "item")?;
+    let Some(source_name) = source.name else {
+        return Err(refuse("item", "a named posted item"));
+    };
+    let target = loc_target(lua, args.third(), args.second(), input)?;
+    Ok(InteractReq::UseOn {
+        name: source_name.to_owned(),
+        kind: "loc".to_owned(),
+        target_name: target.name,
+        x: target.tile.x,
+        z: target.tile.z,
+        level: target.tile.level,
+        index: None,
+        source_item_id: Some(source.id),
+        source_item_slot: Some(source.slot),
+        target_item_id: target.id,
+        target_item_slot: None,
     })
 }
