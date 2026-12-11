@@ -85,6 +85,7 @@ impl<'a> SlotObserveCtx<'a> {
             self.args.slot_bank.session_started();
         } else {
             observe_client_session_exit(c, &self.args.arm);
+            crate::script_team::suspend(&self.args.slot_teams, &self.args.arm, self.username);
             end_slot_session(SessionWork {
                 name: self.username,
                 arm: &self.args.arm,
@@ -182,6 +183,7 @@ impl<'a> SlotObserveCtx<'a> {
                 run_policy: Some(run_policy),
                 debug_replies: Some(&mut self.debug_replies),
                 service_arm: Some(self.args.arm.as_ref()),
+                teams: Some(self.args.slot_teams.as_ref()),
                 statuses: Some(&self.args.slot_statuses),
             },
         )

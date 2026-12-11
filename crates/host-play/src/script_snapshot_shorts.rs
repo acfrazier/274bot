@@ -61,6 +61,7 @@ pub(crate) struct SnapshotShortsInput<'a> {
     pub(crate) precomputed_flood: Option<&'a api::query::ReachFlood>,
     pub(crate) reach_stamp: u64,
     pub(crate) guardian_active_event: Option<&'a str>,
+    pub(crate) team: Option<&'a script::team::TeamSnapshot>,
 }
 
 /// The frame's item-pack rows: inventory, bank, equipment, trade, shop, main

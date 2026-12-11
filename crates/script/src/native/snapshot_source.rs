@@ -470,6 +470,8 @@ pub struct NativeFactsInput<'a> {
     /// Guardian-owned or currently handled random event. `Some("")` explicitly
     /// clears the last event; `None` leaves this delta field omitted.
     pub guardian_active_event: Option<&'a str>,
+    /// The member's team as the hub reads now. `None` for a solo slot.
+    pub team: Option<&'a crate::team::TeamSnapshot>,
 }
 
 /// A terminal select-only result. Its ordinal is resolved against Start's

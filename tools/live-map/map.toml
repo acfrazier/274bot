@@ -197,6 +197,8 @@ globs = [
   "crates/script/src/surface/test_support.rs",
   "crates/script/src/slot.rs",
   "crates/script/src/slot/**",
+  "crates/script/src/team.rs",
+  "crates/host-play/src/script_team.rs",
   "crates/script/tests/extension_dock.rs",
   "crates/script/tests/scenario_slot.rs",
   "crates/script/tests/surface_loading.rs",
@@ -217,6 +219,7 @@ globs = [
   "crates/host-play/src/script_interact.rs",
   "crates/script-luau/src/**",
   "crates/script/src/interact.rs",
+  "crates/script/src/interact/modal_close.rs",
 ]
 cells = [
   "scenario.file-light-sources-r377-live|LIVE=1 BOT_REVISION=377 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip SCENARIO_FILE=tests/scenarios/file_light_sources_r377.luau SCENARIO_CASE=exterior-lifecycle SCENARIO_EVIDENCE=${LIVE_EVIDENCE_DIR:?} ENGINE_DIR=${ENGINE_377_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_377_UNPACK_DIR:?} BOT_NAV_SNAPSHOT_ROOT=${CLIENT_377_UNPACK_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_377_DIR:?} WORLD_CONTENT_DIR=${GAME_DATA_377_CONTENT:?} WORLD_NAV_PACK=${NAV_PACK_377:?} WORLD_NAV_FLAGS=${NAV_FLAGS_377:?} NAV_PACK=${NAV_PACK_377:?} NAV_FLAGS=${NAV_FLAGS_377:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p scenario --no-default-features --features scenario-luau --test scenario_file -- --ignored --exact scenario_file --nocapture --test-threads=1",
@@ -1338,6 +1341,7 @@ globs = [
   "crates/script/src/channel.rs",
   "crates/script/src/ctx.rs",
   "crates/script/src/interact.rs",
+  "crates/script/src/interact/modal_close.rs",
   "crates/script-js/src/wire/isolate_fb.rs",
   "crates/script-js/src/wire/isolate_fb/**",
   "crates/host-play/src/script_snapshot.rs",
@@ -2794,6 +2798,7 @@ globs = [
   "crates/host/src/key_input_tests.rs",
   "crates/host/src/slot_io.rs",
   "crates/script/src/interact.rs",
+  "crates/script/src/interact/modal_close.rs",
   "crates/script-js/src/runtime/isolate/thread.rs",
   "crates/script-js/src/wire/isolate_fb.rs",
   "crates/script-js/src/wire/isolate_fb/**",

@@ -476,6 +476,7 @@ impl Play {
             slot_queue: Arc::clone(&self.queue),
             slot_statuses: Arc::clone(&self.statuses),
             slot_scripts: Arc::clone(&self.scripting.scripts),
+            slot_teams: Arc::clone(&self.scripting.teams),
             #[cfg(all(
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")

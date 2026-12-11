@@ -127,6 +127,7 @@ export default class T extends LoopingBot {
             track_door_crossing: true,
             avoid: _,
             cross: _,
+            allow_danger_zones: false,
         }] => *request_id,
         other => panic!("walkOpening starts a native walk segment, got {other:?}"),
     };

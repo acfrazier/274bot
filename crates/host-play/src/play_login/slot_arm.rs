@@ -39,6 +39,9 @@ pub struct SlotArm {
     /// Pump shutdown signal, derived from the mailbox's terminal command.
     /// The legacy client startup and render loops read this atomic directly.
     pub stop: Arc<AtomicBool>,
+    /// The script on this slot joined a team: set by its first `Join`, cleared
+    /// when it leaves. Solo slots keep it false and never touch the team hub.
+    pub(crate) team_tracked: AtomicBool,
     /// Live guardian toggle (`ProfileSettings.random_events`). Mirrored
     /// from the vault on spawn and by panel/TUI settings writes so a
     /// toggle-off never acts/holds without a respawn.
@@ -121,6 +124,7 @@ impl SlotArm {
             #[cfg(test)]
             assert_cancel_order: AtomicBool::new(false),
             stop: Arc::new(AtomicBool::new(false)),
+            team_tracked: AtomicBool::new(false),
             random_events: live.random_events,
             lamp_auto: live.lamp_auto,
             lamp_skill: live.lamp_skill,

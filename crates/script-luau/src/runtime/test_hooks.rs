@@ -138,6 +138,7 @@ fn await_walk(
         track_door_crossing: false,
         avoid: Vec::new(),
         cross: Vec::new(),
+        allow_danger_zones: false,
     };
     let baseline = state
         .test_clocks

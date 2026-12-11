@@ -145,6 +145,7 @@ pub(super) struct ObserveFrame<'f> {
     pub(super) cache: Option<Arc<Cache>>,
     pub(super) obj_names_arc: Option<Arc<api::obj_names::ObjNames>>,
     pub(super) service_arm: Option<&'f SlotArm>,
+    pub(super) teams: Option<&'f script::team::TeamHub>,
     pub(super) statuses: Option<&'f Arc<Mutex<Vec<crate::SlotStatus>>>>,
     pub(super) cure_poison: script::survival::CurePoison,
     #[cfg(all(
@@ -212,6 +213,8 @@ pub(super) struct ObservePassState {
     pub(super) script_wait: Option<host::ScriptWait>,
     /// The Guardian's Fight child has rows to dispatch this frame, and may.
     pub(super) child_rows: bool,
+    /// The slot's run state after this frame's tick, for the team hub.
+    pub(super) run_state: Option<script::RunState>,
 }
 
 /// Per-tick inputs passed into `tick_running_slot`.
@@ -279,5 +282,6 @@ pub(crate) struct ObserveInputs<'i> {
     pub(crate) run_policy: Option<&'i mut ScriptRunPolicy>,
     pub(crate) debug_replies: Option<&'i mut super::super::debug_replies::DebugReplies>,
     pub(crate) service_arm: Option<&'i SlotArm>,
+    pub(crate) teams: Option<&'i script::team::TeamHub>,
     pub(crate) statuses: Option<&'i Arc<Mutex<Vec<crate::SlotStatus>>>>,
 }

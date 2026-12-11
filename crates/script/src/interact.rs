@@ -1,63 +1,5 @@
-use std::sync::Arc;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ModalRoots {
-    AnyOpenRoot,
-    PathRoots(Arc<[i32]>),
-}
-
-/// Permission to close observed main-interface roots.
-///
-/// Compatibility `Modals.close` uses every open root. A compiled Quester Path
-/// carries only roots its selected operations can open.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModalCloseCapability {
-    roots: ModalRoots,
-}
-
-impl ModalCloseCapability {
-    /// Permit the compatibility API to close any open main interface.
-    pub fn any_open_root() -> Self {
-        Self {
-            roots: ModalRoots::AnyOpenRoot,
-        }
-    }
-
-    /// Permit no main-interface close.
-    pub fn none() -> Self {
-        Self {
-            roots: ModalRoots::PathRoots(Arc::from([])),
-        }
-    }
-
-    /// Build the root set compiled from a Quester Path's operations.
-    pub(crate) fn from_path_roots(roots: Vec<i32>) -> Self {
-        Self {
-            roots: ModalRoots::PathRoots(Arc::from(roots)),
-        }
-    }
-
-    /// Whether this capability permits closing the observed root.
-    pub fn allows(&self, root: i32) -> bool {
-        if root == -1 {
-            return false;
-        }
-        match &self.roots {
-            ModalRoots::AnyOpenRoot => true,
-            ModalRoots::PathRoots(roots) => roots.contains(&root),
-        }
-    }
-
-    /// Whether the observed root is no longer the authorized close target.
-    pub fn target_closed(&self, target_root: i32, observed_root: i32) -> bool {
-        self.allows(target_root) && target_root != observed_root
-    }
-
-    /// Whether this capability contains no closeable roots.
-    pub fn is_empty(&self) -> bool {
-        matches!(&self.roots, ModalRoots::PathRoots(roots) if roots.is_empty())
-    }
-}
+mod modal_close;
+pub use modal_close::ModalCloseCapability;
 
 /// One interact request the shim `Bank`/`Banking` modules queue on the
 /// host handle (`__rs2b0t_host.interact`); the isolate thread forwards the
@@ -125,6 +67,10 @@ pub enum InteractReq {
         /// Per-walk named danger-zone exemptions. Empty on old callers.
         #[serde(default)]
         cross: Vec<String>,
+        /// Exempt every named danger zone for this walk. Luau opt-in;
+        /// compatibility walks keep their own policy.
+        #[serde(default)]
+        allow_danger_zones: bool,
     },
     /// Packed near-tile navigation; compat tile requests preserve the requested
     /// walkable tile as their route end while using radius only for arrival.
@@ -162,6 +108,10 @@ pub enum InteractReq {
         /// Per-walk named danger-zone exemptions. Empty on old callers.
         #[serde(default)]
         cross: Vec<String>,
+        /// Exempt every named danger zone for this walk. Luau opt-in;
+        /// compatibility walks keep their own policy.
+        #[serde(default)]
+        allow_danger_zones: bool,
     },
     /// Select the nearest packed booth stand in Rust and route to that exact stand.
     #[serde(rename = "walk-nearest-bank")]
@@ -483,6 +433,10 @@ pub enum InteractReq {
     /// Native combat-session control; public JS interact rows cannot forge it.
     #[serde(rename = "combat-stop", skip_deserializing)]
     CombatStop { request_id: u64 },
+    /// Native team write; public JS interact rows cannot forge it. A
+    /// non-game row, so it passes while a native seat owns the foreground.
+    #[serde(rename = "team", skip_deserializing)]
+    Team(crate::team::TeamOp),
     /// Reserved native progress-family control; public JS interact rows cannot forge it.
     #[serde(rename = "progress-read", skip_deserializing)]
     ProgressRead {
@@ -607,6 +561,7 @@ impl InteractReq {
                 | Self::GatherStop { .. }
                 | Self::CombatFight { .. }
                 | Self::CombatStop { .. }
+                | Self::Team(_)
                 | Self::ProgressRead { .. }
                 | Self::CastNpc { .. }
                 | Self::NoteProgress

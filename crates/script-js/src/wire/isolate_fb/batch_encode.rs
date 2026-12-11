@@ -44,9 +44,8 @@ pub(super) fn seat_interact_class(
         InteractReq::GatherRun { .. }
         | InteractReq::GatherStop { .. }
         | InteractReq::CombatFight { .. }
-        | InteractReq::CombatStop { .. } => {
-            Err("native gather/combat families are Luau-only".into())
-        }
+        | InteractReq::CombatStop { .. }
+        | InteractReq::Team(_) => Err("native gather/combat/team families are Luau-only".into()),
         InteractReq::RunPolicyOverride { .. } => Ok(SeatInteractClass::RunPolicy),
         InteractReq::ProgressRead { .. } | InteractReq::CastNpc { .. } => {
             Err("native family starts must use typed seat starts".into())

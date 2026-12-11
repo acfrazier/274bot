@@ -1,20 +1,44 @@
-//! Slot-owned Shop.buyById runner. The JS family carries only typed input and
-//! receives the native machine's observed purchase count.
+//! Slot-owned Shop seat runner. `Shop.buyById` presses Buy on the shop the
+//! script opened; a keeper purchase hands the named keeper and item to the
+//! acquisition [`AcquireBuy`] machine. The seat family carries only typed
+//! input and receives the native machine's observed purchase.
 use super::*;
+use crate::acquire::buy::BuyMachine as AcquireBuy;
 use crate::native::request::NativeKind;
-use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions};
-use crate::native_shop::{BuyMachine, BuyReceipt, BuyRequest, ShopBuyByIdArgs};
+use crate::native::{ActionContext, ActionError, ActionHandle, NativeActions, NativeMachine};
+use crate::native_shop::{BuyMachine, BuyRequest, KeeperBuyReceipt, KeeperPlan, ShopSeatArgs};
 use api::script_contract::AuthorityStatus;
 use api::selected::{ClientRevision, RunKey};
 use std::task::Poll;
+
+/// What the run drives, with its machine handle.
+enum ShopPlan {
+    ById {
+        request: BuyRequest,
+        handle: Option<ActionHandle<BuyMachine>>,
+    },
+    /// Boxed: the acquisition machine is far larger than the by-id one.
+    Keeper(Box<KeeperRun>),
+}
+
+struct KeeperRun {
+    plan: KeeperPlan,
+    handle: Option<ActionHandle<AcquireBuy>>,
+}
 
 struct ShopRun {
     id: RequestId,
     run: RunKey,
     revision: ClientRevision,
-    args: ShopBuyByIdArgs,
-    handle: Option<ActionHandle<BuyMachine>>,
+    plan: ShopPlan,
     needs_resume: bool,
+}
+
+/// What a finished shop request publishes.
+enum ShopOutcome {
+    /// The units `Shop.buyById` bought.
+    Bought(i32),
+    Receipt(KeeperBuyReceipt),
 }
 
 /// Where a shop run's native action stands after this frame's start or resume.
@@ -27,28 +51,33 @@ enum ShopGate {
     Finish(ActionError),
 }
 
-/// Start or resume the run's native action for this frame.
-fn advance_shop(
+/// Start or resume one machine for this frame. `request` builds its arguments
+/// from the frame, or `None` while they are not observable yet.
+fn advance_shop<M: NativeMachine>(
     actions: &mut NativeActions,
-    run: &mut ShopRun,
-    request: BuyRequest,
+    handle: &mut Option<ActionHandle<M>>,
+    needs_resume: &mut bool,
+    request: impl FnOnce(&ActionContext<'_>) -> Option<M::Args>,
     cx: &mut ActionContext<'_>,
 ) -> ShopGate {
-    if run.needs_resume {
-        match run.handle.as_mut() {
+    if *needs_resume {
+        match handle.as_mut() {
             Some(handle) => match actions.resume_kept(NativeKind::Shop, handle, cx) {
-                Ok(()) => run.needs_resume = false,
+                Ok(()) => *needs_resume = false,
                 Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
                     return ShopGate::Hold;
                 }
                 Err(error) => return ShopGate::Finish(error),
             },
-            None => run.needs_resume = false,
+            None => *needs_resume = false,
         }
     }
-    if run.handle.is_none() {
-        match actions.begin::<BuyMachine>(request, cx) {
-            Ok(handle) => run.handle = Some(handle),
+    if handle.is_none() {
+        let Some(args) = request(cx) else {
+            return ShopGate::Hold;
+        };
+        match actions.begin::<M>(args, cx) {
+            Ok(begun) => *handle = Some(begun),
             Err(ActionError::Held | ActionError::Busy | ActionError::BudgetExhausted) => {
                 return ShopGate::Hold;
             }
@@ -56,6 +85,64 @@ fn advance_shop(
         }
     }
     ShopGate::Ready
+}
+
+/// Advance one machine a frame. `Some` is its terminal result.
+fn step_shop<M: NativeMachine>(
+    actions: &mut NativeActions,
+    handle: &mut Option<ActionHandle<M>>,
+    needs_resume: &mut bool,
+    request: impl FnOnce(&ActionContext<'_>) -> Option<M::Args>,
+    cx: &mut ActionContext<'_>,
+) -> Option<Result<M::Output, ActionError>> {
+    match advance_shop(actions, handle, needs_resume, request, cx) {
+        ShopGate::Hold => None,
+        ShopGate::Finish(error) => Some(Err(error)),
+        ShopGate::Ready => match handle.as_ref() {
+            Some(handle) => match actions.poll(handle, cx) {
+                Poll::Ready(result) => Some(result),
+                Poll::Pending => None,
+            },
+            None => None,
+        },
+    }
+}
+
+/// What a refused request publishes: the by-id count is zero, a keeper
+/// purchase names why.
+fn refusal_outcome(args: &ShopSeatArgs, reason: &str) -> ShopOutcome {
+    match args {
+        ShopSeatArgs::ById(_) => ShopOutcome::Bought(0),
+        ShopSeatArgs::BuyFromKeeper { .. } => {
+            ShopOutcome::Receipt(KeeperBuyReceipt::refused(reason))
+        }
+    }
+}
+
+/// The run a request drives, its names resolved against the run's content.
+fn shop_plan(
+    args: &ShopSeatArgs,
+    selected: &api::game_data::SelectedGameData,
+) -> Result<ShopPlan, &'static str> {
+    Ok(match args {
+        ShopSeatArgs::ById(by_id) => ShopPlan::ById {
+            request: BuyRequest {
+                item_id: by_id
+                    .exact_item_id()
+                    .ok_or("the item id is not an exact integer")?,
+                quantity: by_id.quantity,
+            },
+            handle: None,
+        },
+        ShopSeatArgs::BuyFromKeeper {
+            keeper,
+            item_name,
+            quantity,
+        } => ShopPlan::Keeper(Box::new(KeeperRun {
+            plan: KeeperPlan::resolve(selected, keeper, item_name, *quantity)?,
+            handle: None,
+        })),
+    })
 }
 
 #[derive(Default)]
@@ -122,32 +209,41 @@ impl SlotScript {
         }
     }
 
-    pub(super) fn start_shop(&mut self, id: RequestId, args: ShopBuyByIdArgs) {
-        let Some(run) = self.admit_shop(id, args) else {
-            self.finish_shop(id, 0);
-            return;
-        };
-        self.shop
-            .get_or_insert_with(|| Box::new(ShopSeat::default()))
-            .active = Some(run);
+    pub(super) fn start_shop(&mut self, id: RequestId, args: ShopSeatArgs) {
+        match self.admit_shop(id, &args) {
+            Ok(run) => {
+                self.shop
+                    .get_or_insert_with(|| Box::new(ShopSeat::default()))
+                    .active = Some(run);
+            }
+            Err(refusal) => self.finish_shop(id, refusal),
+        }
     }
 
-    /// Admit a `Shop.buyById` as the slot's active run. `None` refuses it, and
-    /// a refusal changes no run state.
-    fn admit_shop(&mut self, id: RequestId, args: ShopBuyByIdArgs) -> Option<Box<ShopRun>> {
-        let item_id = args.exact_item_id()?;
+    /// Admit a shop request as the slot's active run. A refusal changes no
+    /// run state and carries what the request publishes instead.
+    fn admit_shop(
+        &mut self,
+        id: RequestId,
+        args: &ShopSeatArgs,
+    ) -> Result<Box<ShopRun>, ShopOutcome> {
+        let refuse = |reason: &str| refusal_outcome(args, reason);
         if !self.surface_active() {
-            return None;
+            return Err(refuse("the slot has no running script surface"));
         }
         let selected = self
             .surface_start
             .as_ref()
-            .and_then(|identity| identity.game_data.clone())?;
-        let revision = compiled::selected_revision(&selected).ok()?;
+            .and_then(|identity| identity.game_data.clone())
+            .ok_or_else(|| refuse("the run has no selected game data"))?;
+        let plan = shop_plan(args, &selected).map_err(refuse)?;
+        let revision =
+            compiled::selected_revision(&selected).map_err(|_| refuse("unsupported revision"))?;
         let generation = self
             .control_generation
             .max(self.runtime_generation)
-            .checked_add(1)?;
+            .checked_add(1)
+            .ok_or_else(|| refuse("the run generation is exhausted"))?;
         let run = RunKey {
             slot: self.incarnation,
             run: generation,
@@ -157,21 +253,17 @@ impl SlotScript {
                 .map_or(self.work_epoch, |seat| seat.run().session),
         };
         if self.active_shop_live() {
-            return None;
+            return Err(refuse("another shop request is live"));
         }
         if let Some(shop) = self.shop.as_mut() {
             shop.active = None;
         }
         self.control_generation = generation;
-        Some(Box::new(ShopRun {
+        Ok(Box::new(ShopRun {
             id,
             run,
             revision,
-            args: ShopBuyByIdArgs {
-                item_id: f64::from(item_id),
-                quantity: args.quantity,
-            },
-            handle: None,
+            plan,
             needs_resume: false,
         }))
     }
@@ -191,26 +283,29 @@ impl SlotScript {
             .is_some_and(|seat| seat.lookup(active_id) == AuthorityStatus::Live)
     }
 
-    fn finish_shop(&mut self, id: RequestId, bought: i32) {
+    fn finish_shop(&mut self, id: RequestId, outcome: ShopOutcome) {
         let mut shop = self
             .shop
             .take()
             .unwrap_or_else(|| Box::new(ShopSeat::default()));
-        self.complete_shop(&mut shop, id, bought);
+        self.complete_shop(&mut shop, id, outcome);
         self.shop = Some(shop);
     }
 
-    fn complete_shop(&mut self, shop: &mut ShopSeat, id: RequestId, bought: i32) {
-        let value = serde_json::Value::from(bought);
+    fn complete_shop(&mut self, shop: &mut ShopSeat, id: RequestId, outcome: ShopOutcome) {
+        let value = match outcome {
+            ShopOutcome::Bought(bought) => serde_json::Value::from(bought),
+            ShopOutcome::Receipt(receipt) => serde_json::json!(receipt),
+        };
         let bytes = match crate::channel::encode(&value) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.pending_logs
-                    .push(format!("Shop.buyById result encoding failed: {error}"));
+                    .push(format!("Shop result encoding failed: {error}"));
                 if let Some(seat) = self.seat.as_deref_mut() {
                     if let Err(error) = seat.complete(id, true) {
                         self.pending_logs
-                            .push(format!("Shop.buyById failure terminal failed: {error:?}"));
+                            .push(format!("Shop failure terminal failed: {error:?}"));
                     }
                 }
                 return;
@@ -224,7 +319,7 @@ impl SlotScript {
             Some(Ok(())) => shop.values.push((id, bytes)),
             Some(Err(error)) => self
                 .pending_logs
-                .push(format!("Shop.buyById terminal refused: {error:?}")),
+                .push(format!("Shop terminal refused: {error:?}")),
             None => {}
         }
     }
@@ -243,11 +338,6 @@ impl SlotScript {
             self.shop = Some(shop);
             return;
         };
-        let Some(item_id) = run.args.exact_item_id() else {
-            self.complete_shop(&mut shop, run.id, 0);
-            self.shop = Some(shop);
-            return;
-        };
         if !self.dispatch_open() || ctx.compiled.hold {
             shop.active = Some(run);
             self.shop = Some(shop);
@@ -259,31 +349,18 @@ impl SlotScript {
         };
         if run.run.session != seat_run.session {
             run.run.session = seat_run.session;
-            run.needs_resume = run.handle.is_some();
+            run.needs_resume = run.plan.has_handle();
         }
-        let request = BuyRequest {
-            item_id,
-            quantity: run.args.quantity,
-        };
-        match self.drive_shop(ctx, &mut run, request) {
-            Some(result) => self.complete_shop(
-                &mut shop,
-                run.id,
-                result.map_or(0, |receipt| receipt.bought),
-            ),
+        match self.drive_shop(ctx, &mut run) {
+            Some(outcome) => self.complete_shop(&mut shop, run.id, outcome),
             None => shop.active = Some(run),
         }
         self.shop = Some(shop);
     }
 
     /// Drive the run's native action one frame in the slot's frame context.
-    /// `Some` is the run's terminal result; `None` leaves the run going.
-    fn drive_shop(
-        &mut self,
-        ctx: &ScriptCtx<'_>,
-        run: &mut ShopRun,
-        request: BuyRequest,
-    ) -> Option<Result<BuyReceipt, ActionError>> {
+    /// `Some` is what the run publishes; `None` leaves the run going.
+    fn drive_shop(&mut self, ctx: &ScriptCtx<'_>, run: &mut ShopRun) -> Option<ShopOutcome> {
         let retained = self
             .retained
             .get_or_insert_with(|| Arc::new(std::sync::Mutex::new(RetainedMemory::default())));
@@ -298,16 +375,43 @@ impl SlotScript {
             &mut self.native_runtime,
         );
         let mut actions = NativeActions { _private: () };
-        match advance_shop(&mut actions, run, request, &mut cx) {
-            ShopGate::Hold => None,
-            ShopGate::Finish(error) => Some(Err(error)),
-            ShopGate::Ready => match run.handle.as_ref() {
-                Some(handle) => match actions.poll(handle, &mut cx) {
-                    Poll::Ready(result) => Some(result),
-                    Poll::Pending => None,
-                },
-                None => None,
-            },
+        let ShopRun {
+            plan, needs_resume, ..
+        } = run;
+        match plan {
+            ShopPlan::ById { request, handle } => {
+                let request = *request;
+                let result = step_shop(
+                    &mut actions,
+                    handle,
+                    needs_resume,
+                    |_| Some(request),
+                    &mut cx,
+                )?;
+                Some(ShopOutcome::Bought(
+                    result.map_or(0, |receipt| receipt.bought),
+                ))
+            }
+            ShopPlan::Keeper(keeper) => {
+                let KeeperRun { plan, handle } = &mut **keeper;
+                let item_id = plan.item_id();
+                let begin =
+                    |cx: &ActionContext<'_>| plan.request(cx.snapshot().stock().held(item_id)?);
+                let result = step_shop(&mut actions, handle, needs_resume, begin, &mut cx)?;
+                Some(ShopOutcome::Receipt(match result {
+                    Ok(receipt) => KeeperBuyReceipt::from_machine(&receipt),
+                    Err(error) => KeeperBuyReceipt::refused(error.to_string()),
+                }))
+            }
+        }
+    }
+}
+
+impl ShopPlan {
+    fn has_handle(&self) -> bool {
+        match self {
+            Self::ById { handle, .. } => handle.is_some(),
+            Self::Keeper(keeper) => keeper.handle.is_some(),
         }
     }
 }

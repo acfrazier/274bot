@@ -235,6 +235,7 @@ pub(super) fn post_surface_page(
                 crossed: crossing.crossed,
             },
         );
+    let team = crate::script_team::snapshot(frame.teams, frame.service_arm, frame.name);
     let accepted = with_script_snapshot_input_shorts(
         SnapshotShortsInput {
             tick: frame.tick,
@@ -262,6 +263,7 @@ pub(super) fn post_surface_page(
             precomputed_flood: packed.flood.as_deref(),
             reach_stamp: packed.stamp,
             guardian_active_event: Some(frame.guardian_active_event.unwrap_or("")),
+            team: team.as_ref(),
         },
         |input, native| post_surface_input(slot, frame, delivery, post, input, &mut Some(native)),
     );

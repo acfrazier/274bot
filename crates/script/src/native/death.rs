@@ -325,6 +325,7 @@ impl DeathRecovery {
             cross: Vec::new(),
             allow_prereq_dialogue: None,
             allow_quest_start: None,
+            allow_danger_zones: false,
         });
         self.phase = RecoveryPhase::Walking;
         Some(Ok(Tick::Wait))

@@ -38,6 +38,7 @@ fn walk_verb(step: &Value, kind: &str) -> Option<InteractReq> {
             cross: Vec::new(),
             allow_prereq_dialogue: None,
             allow_quest_start: None,
+            allow_danger_zones: false,
         }),
         "walk-near" if step.get("loc_id").is_none() => Some(InteractReq::WalkNear {
             x: i32_field(step, "x")?,
@@ -54,6 +55,7 @@ fn walk_verb(step: &Value, kind: &str) -> Option<InteractReq> {
             cross: Vec::new(),
             allow_prereq_dialogue: None,
             allow_quest_start: None,
+            allow_danger_zones: false,
         }),
         "walk-nearest-bank" => Some(InteractReq::WalkNearestBank),
         _ => None,

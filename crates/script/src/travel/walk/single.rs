@@ -230,6 +230,7 @@ impl Walk {
                 avoid,
                 allow_prereq_dialogue,
                 allow_quest_start,
+                allow_danger_zones: false,
             }
         } else {
             InteractReq::Walk {
@@ -245,6 +246,7 @@ impl Walk {
                 cross,
                 allow_prereq_dialogue,
                 allow_quest_start,
+                allow_danger_zones: false,
             }
         }
     }

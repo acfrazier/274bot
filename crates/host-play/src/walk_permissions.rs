@@ -519,3 +519,7 @@ fn resolve_compiled_options(
         decision,
     )
 }
+
+#[cfg(test)]
+#[path = "walk_permissions_tests.rs"]
+mod tests;
