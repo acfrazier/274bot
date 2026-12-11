@@ -29,7 +29,7 @@ use crate::router::{
     find_blocking_zones, find_first_with_avoid_budgets, find_with_avoid, FindOptions, MissingReq,
     MissingReqView, MissingRequirements, RouteError, SearchEnv, FIRST_TARGET_BUDGET, NODE_BUDGET,
 };
-use crate::service_pick::{service_access_tiles, Sides};
+use crate::service_pick::{counter_npc_access_tiles, service_access_tiles, Sides};
 use crate::world_state::WorldState;
 use crate::zones::ZoneKey;
 /// Borrowed view of route requirements used by the fetch planners.
@@ -206,16 +206,29 @@ pub fn planning_rows<'a, M: MissingRequirementsView + ?Sized>(
 /// The standable tiles `stand` is used from by the shared service-footprint
 /// access rule. BankBudget uses in-line reach: its Open tries a teller first,
 /// and a teller across a booth answers only a player in line with the counter.
+/// When an NPC banker has no adjacent in-line stand because a counter encloses
+/// it (`misc_banker.rs2:25-30`, `p_aprange(2)`), fall back to the unobstructed
+/// two-tile in-line counter stands (still at most four per stand).
 pub fn bank_access_tiles<'a>(
     collision: &'a WorldCollision,
     stand: &BankStand,
 ) -> impl Iterator<Item = WorldTile> + 'a {
-    service_access_tiles(
+    let mut slots = [None; 4];
+    let mut any_direct = false;
+    for (slot, tile) in slots.iter_mut().zip(service_access_tiles(
         collision,
         Footprint::tile(stand.tile),
         AccessReach::InLine,
         Sides::ALL,
-    )
+    )) {
+        *slot = Some(tile);
+        any_direct = true;
+    }
+    if !any_direct && matches!(stand.access, crate::pack::BankAccess::Npc { .. }) {
+        slots = counter_npc_access_tiles(collision, stand.tile);
+    }
+    let _ = collision;
+    slots.into_iter().flatten()
 }
 
 /// Whether `tile` is one of `stand`'s [`bank_access_tiles`].

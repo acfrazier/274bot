@@ -210,7 +210,7 @@ pub(crate) fn bank_candidates(
         for index in 0..facts.banks().len() {
             if !facts.banks()[index].eligible(
                 |id| if id == 10 { fishing_base } else { None },
-                |quest| state.quests.contains(quest),
+                |quest| quest_admitted(quest, state),
                 preferences,
             ) {
                 continue;
@@ -233,6 +233,29 @@ pub(crate) fn bank_candidates(
         order,
         target_count,
     }
+}
+
+/// Whether `state` proves a catalog bank's quest prerequisite: completed row,
+/// or proven stage-50+ Legends' Guild entry (`legends_door.rs2:6`).
+fn quest_admitted(quest: &str, state: &WorldState) -> bool {
+    if state.quests.contains(quest) {
+        return true;
+    }
+    if !quest.eq_ignore_ascii_case("Legends Quest") {
+        return false;
+    }
+    let gate = api::selected::QuestGate::Window(api::selected::StageWindow {
+        quest: api::selected::FactKey::new("legends"),
+        signal: api::selected::FactKey::new("legendsquest"),
+        values: api::selected::InclusiveRange {
+            min: Some(50),
+            max: Some(75),
+        },
+    });
+    state
+        .quest_evidence
+        .as_ref()
+        .is_some_and(|evidence| evidence.test(&gate) == api::selected::Truth::True)
 }
 /// Candidate rows over a ground stand pool, in `eligible` order. A row with no
 /// stand tile gets no target. A row with `Unknown` coverage is counted: its
@@ -396,3 +419,7 @@ pub(crate) fn service_candidates(
         rows,
     ))
 }
+
+#[cfg(test)]
+#[path = "candidates_tests.rs"]
+mod candidates_tests;

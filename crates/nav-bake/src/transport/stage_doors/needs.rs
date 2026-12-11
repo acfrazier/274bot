@@ -69,9 +69,10 @@ impl Cond {
 pub(in crate::transport) fn cheaper(a: Cond, b: Cond) -> Cond {
     let cost = |n: &Needs| {
         n.varps.len()
+            + n.quests.len()
             + 2 * n.skills.len()
             + usize::from(n.members) * 2
-            + 4 * (n.items.len() + n.worn.len())
+            + 4 * (n.items.len() + n.worn.len() + n.forbidden_held.len() + n.forbidden_worn.len())
     };
     if cost(&b.needs) < cost(&a.needs) {
         b

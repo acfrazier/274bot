@@ -35,6 +35,19 @@ assert.deepEqual(facts.journals.map((journal) => journal.id), [
     'blackarmgang:phoenixgang-stage',
     'hero:phoenixgang-stage',
     'priestperil:mausoleum-progress',
+    'legends:guild-access',
+]);
+const legendsJournal = facts.journals.find((journal) => journal.id === 'legends:guild-access')!;
+assert.deepEqual(legendsJournal.establishes, {
+    quest: 'legends',
+    signal: 'legendsquest',
+    values: { min: 50, max: 75 },
+});
+assert.deepEqual(legendsJournal.rules.map((rule) => rule.proves), [
+    { min: 0, max: 0 },
+    { min: 50, max: 50 },
+    { min: 51, max: 74 },
+    { min: 75, max: 75 },
 ]);
 assert.deepEqual(facts.journals[0].establishes.values, { min: 10, max: 10 });
 assert.equal(facts.journals[0].establishes.quest, 'blackarmgang');

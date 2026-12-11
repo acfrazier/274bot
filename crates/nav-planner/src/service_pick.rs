@@ -87,6 +87,38 @@ pub(crate) fn wall_between(collision: &WorldCollision, a: WorldTile, b: WorldTil
         || collision.walkable_word(b.x, b.z, b.level) & b_face != 0
 }
 
+/// Standable in-line tiles two steps from an enclosed NPC banker across a
+/// one-tile blocked counter (`misc_banker.rs2:25-30`, `banker.rs2:14-19`:
+/// `p_aprange(2)`), rejecting walls on either shared edge.
+pub(crate) fn counter_npc_access_tiles(
+    collision: &WorldCollision,
+    origin: WorldTile,
+) -> [Option<WorldTile>; 4] {
+    const CARDINALS: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
+    let mut out = [None; 4];
+    for (slot, (dx, dz)) in out.iter_mut().zip(CARDINALS) {
+        let mid = WorldTile {
+            x: origin.x + dx,
+            z: origin.z + dz,
+            level: origin.level,
+        };
+        let far = WorldTile {
+            x: origin.x + 2 * dx,
+            z: origin.z + 2 * dz,
+            level: origin.level,
+        };
+        if collision.covered(mid)
+            && !collision.standable(mid)
+            && !wall_between(collision, origin, mid)
+            && collision.standable(far)
+            && !wall_between(collision, mid, far)
+        {
+            *slot = Some(far);
+        }
+    }
+    out
+}
+
 pub(crate) fn resolve_shop_keepers(
     data: &api_read::game_data::SelectedGameData,
     collision: &WorldCollision,
