@@ -60,9 +60,12 @@ cargo build --release -p host-play --example neural_wildy_duel \
 Always use `--release` for rollouts and for timing. The Gym server needs a Unix
 host and Node.js (`NODE_BIN` overrides the `node` command).
 
-You also need a **lockstep-patched** Lost City 289 engine checkout: a normal
-engine directory that listens on `LOCKSTEP_SOCK` and answers the commands below.
-The server refuses to start if `src/app.ts` is missing from it. For the cache and
+You also need a **lockstep-patched** Lost City 289 engine checkout. Apply the
+bundled patch ([`tools/engine-patches/289/lockstep-289.patch`](../../tools/engine-patches/289/lockstep-289.patch))
+to a clean Lost City rev-289 engine checkout with `git apply` so it listens on
+`LOCKSTEP_SOCK`, exposes `resetArena` (including post-`update_all` varp writes
+for autocast spells), and advances one tick per request. The Gym server refuses
+to start if `src/app.ts` is missing from `--engine-dir`. For the cache and
 navigation pack, see [Cache and local engine](cache-and-local-engine.md).
 
 ## Run the Gym server
