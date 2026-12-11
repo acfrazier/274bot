@@ -65,7 +65,8 @@ impl<'a> Player<'a> {
     }
 
     pub(super) fn coins(mut self, gp: i32) -> Self {
-        self.stock.held.insert(995, gp);
+        let coins = self.id("coins");
+        self.stock.held.insert(coins, gp);
         self
     }
 

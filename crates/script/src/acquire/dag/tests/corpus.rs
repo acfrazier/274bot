@@ -3,9 +3,12 @@
 //! Each test skips where the build embeds no local game data.
 
 use super::fake::all_sources;
-use super::real::{real, Player};
-use crate::acquire::dag::{DagNodeOp, DagPlan, DagStep, DagVerdict, HarvestOp};
+use super::real::{real, Player, Real};
+use crate::acquire::dag::{
+    CatalogSupply, DagNodeOp, DagPlan, DagStep, DagVerdict, HarvestOp, Supply,
+};
 use crate::acquire::{BlockReason, SourceSet};
+use api::gather_methods::known_rows;
 use std::sync::Arc;
 
 const BASE: SourceSet = SourceSet::PACK.or(SourceSet::WORN).or(SourceSet::BANK);
@@ -64,6 +67,43 @@ fn qty_of(steps: &[(String, &DagStep)], alias: &str) -> Option<i32> {
         .iter()
         .find(|(name, _)| name == alias)
         .map(|(_, step)| step.target_qty)
+}
+
+/// Every shop, gather method and world harvest of a free-world plan is one a
+/// free world can use: a shop with a keeper in the free zones that has stock,
+/// a method with a placement there, a harvest the content loads there.
+fn assert_free_world_reachable(real: &Real, player: &Player<'_>, plan: &DagPlan) {
+    for step in plan.steps.iter() {
+        let item = player.alias(step.item_id);
+        match &step.op {
+            DagNodeOp::ShopBuy { .. } => assert!(
+                api::recipes::shop_offers(&real.data, &real.recipes, step.item_id)
+                    .any(|offer| !offer.members && offer.baseline > 0),
+                "{item} is bought where only a members world can shop"
+            ),
+            DagNodeOp::GatherNode {
+                harvest: HarvestOp::Catalog { method },
+            } => {
+                let found = real.gather.method(method).expect("planned method");
+                assert!(
+                    known_rows(&found.spots)
+                        .iter()
+                        .any(|spot| real.recipes.free_tile(spot.origin.x, spot.origin.z)),
+                    "{method} for {item} has no placement in a free zone"
+                );
+            }
+            DagNodeOp::GatherNode {
+                harvest: HarvestOp::World { harvest, .. },
+            } => assert!(
+                real.recipes
+                    .harvests()
+                    .iter()
+                    .any(|row| row.id == *harvest && !row.members_only()),
+                "{harvest} for {item} is members only"
+            ),
+            _ => {}
+        }
+    }
 }
 
 macro_rules! with_real {
@@ -244,19 +284,28 @@ fn soft_clay_and_the_unfired_bowl_work_on_a_free_world() {
 #[test]
 fn balls_of_wool_are_bought_or_sheared_and_spun() {
     with_real!(real);
-    let player = Player::new(&real, false).coins(100).skill("crafting", 5);
-    let bought = plan_of(player.verdict("ball_of_wool", 20, all_sources()));
+    let members = Player::new(&real, true).coins(100).skill("crafting", 5);
+    let bought = plan_of(members.verdict("ball_of_wool", 20, all_sources()));
     assert!(matches!(bought.steps[0].op, DagNodeOp::ShopBuy { .. }) && bought.steps.len() == 1);
-    let spun = plan_of(player.verdict("ball_of_wool", 3, no_shop()));
-    assert_eq!(recipes(&spun), ["spin:ball_of_wool"]);
-    let shear = spun
-        .steps
-        .iter()
-        .find(|step| step.item_id == player.id("wool"))
-        .expect("wool");
-    assert!(
-        matches!(&shear.op, DagNodeOp::GatherNode { harvest: HarvestOp::World { harvest, .. } } if &**harvest == "npc:wool")
-    );
+    let player = Player::new(&real, false).coins(100).skill("crafting", 5);
+    for (qty, sources) in [(20, all_sources()), (3, no_shop())] {
+        let spun = plan_of(player.verdict("ball_of_wool", qty, sources));
+        assert_eq!(recipes(&spun), ["spin:ball_of_wool"]);
+        let shear = spun
+            .steps
+            .iter()
+            .find(|step| step.item_id == player.id("wool"))
+            .expect("wool");
+        assert!(
+            matches!(&shear.op, DagNodeOp::GatherNode { harvest: HarvestOp::World { harvest, .. } } if &**harvest == "npc:wool")
+        );
+        assert!(spun
+            .steps
+            .iter()
+            .all(|step| step.item_id != player.id("ball_of_wool")
+                || !matches!(step.op, DagNodeOp::ShopBuy { .. })));
+        assert_free_world_reachable(&real, &player, &spun);
+    }
 }
 
 #[test]
@@ -273,10 +322,11 @@ fn flour_is_bought_or_milled_from_picked_grain() {
 #[test]
 fn bread_is_bought_or_baked_from_dough() {
     with_real!(real);
-    let player = Player::new(&real, false).coins(100).skill("cooking", 10);
+    let player = Player::new(&real, true).coins(100).skill("cooking", 10);
     let bought = plan_of(player.verdict("bread", 3, no_ground()));
     assert!(matches!(bought.steps[0].op, DagNodeOp::ShopBuy { .. }) && bought.steps.len() == 1);
-    let baked = plan_of(player.verdict("bread", 3, no_shop()));
+    let free = Player::new(&real, false).coins(100).skill("cooking", 10);
+    let baked = plan_of(free.verdict("bread", 3, no_shop()));
     assert_eq!(
         recipes(&baked),
         [
@@ -285,11 +335,17 @@ fn bread_is_bought_or_baked_from_dough() {
             "cook:bread:bread_dough"
         ]
     );
+    assert_free_world_reachable(&real, &free, &baked);
     let bake = baked.steps.last().expect("bread step");
     assert!(
         matches!(&bake.op, DagNodeOp::Cook(p) if p.processes == 3 && p.attempts > 3),
         "burn margin"
     );
+    let shopped = plan_of(free.verdict("bread", 3, no_ground()));
+    assert!(
+        !matches!(shopped.steps[..], [ref only] if matches!(only.op, DagNodeOp::ShopBuy { .. }))
+    );
+    assert_free_world_reachable(&real, &free, &shopped);
 }
 
 #[test]
@@ -355,6 +411,40 @@ fn trout_is_a_rod_feathers_a_fishing_spot_and_a_fire_with_a_burn_margin() {
         .expect("bait");
     assert_eq!(feathers.target_qty, 14);
     assert_eq!(recipes(&plan), ["cook:trout:raw_trout"]);
+    assert_ne!(method(&fish.op), Some("fishing.loc_2027.op1"));
+    assert_free_world_reachable(&real, &player, &plan);
+}
+
+#[test]
+fn gather_methods_with_no_free_placement_are_members_options() {
+    with_real!(real);
+    let player = Player::new(&real, false);
+    let supply = CatalogSupply {
+        data: &real.data,
+        recipes: &real.recipes,
+        gather: Some(&real.gather),
+    };
+    let members_only = |alias: &str, method: &str| {
+        supply
+            .gather_options(player.id(alias))
+            .into_iter()
+            .find(|option| &*option.method == method)
+            .unwrap_or_else(|| panic!("{method} yields {alias}"))
+            .members
+    };
+    for (alias, method) in [
+        ("raw_trout", "fishing.loc_2027.op1"),
+        ("maple_logs", "woodcutting.maple"),
+        ("uncut_sapphire", "mining.gems"),
+    ] {
+        assert!(members_only(alias, method), "{method}");
+    }
+    for (alias, method) in [
+        ("raw_trout", "fishing.freshfish.op1"),
+        ("logs", "woodcutting.normal"),
+    ] {
+        assert!(!members_only(alias, method), "{method}");
+    }
 }
 
 #[test]
@@ -380,13 +470,24 @@ fn single_ingredient_items_are_one_leaf() {
     for alias in ["leather_gloves", "silk", "needle"] {
         let plan = plan_of(player.verdict(alias, 1, all_sources()));
         assert_eq!(plan.steps.len(), 1, "{alias}");
+        assert_free_world_reachable(&real, &player, &plan);
     }
-    let rope = plan_of(
-        Player::new(&real, true)
-            .coins(100)
-            .verdict("rope", 1, all_sources()),
+    let members = Player::new(&real, true).coins(100);
+    let rope = plan_of(members.verdict("rope", 1, no_ground()));
+    assert!(matches!(rope.steps[..], [ref only] if matches!(only.op, DagNodeOp::ShopBuy { .. })));
+}
+
+#[test]
+fn rope_on_a_free_world_is_a_spawn_because_every_shop_that_sells_it_is_members_only() {
+    with_real!(real);
+    let free = Player::new(&real, false).coins(100);
+    let spawn = plan_of(free.verdict("rope", 1, all_sources()));
+    assert_eq!(spawn.steps.len(), 1);
+    assert_eq!(spawn.steps[0].op, DagNodeOp::GroundTake);
+    assert_eq!(
+        free.verdict("rope", 1, no_ground()),
+        Err(BlockReason::SupplyMissing)
     );
-    assert_eq!(rope.steps.len(), 1);
 }
 
 #[test]

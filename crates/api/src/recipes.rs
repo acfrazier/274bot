@@ -83,6 +83,30 @@ impl From<(i32, u32)> for ItemQty {
     }
 }
 
+/// An item the engine uses up one unit of every `runs` runs of a recipe, from
+/// a counter that outlives the run (leather thread: `%thread_used > 4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(from = "(i32, u32)")]
+pub struct Upkeep {
+    pub item: i32,
+    pub runs: u32,
+}
+
+impl From<(i32, u32)> for Upkeep {
+    fn from((item, runs): (i32, u32)) -> Self {
+        Self { item, runs }
+    }
+}
+
+impl Upkeep {
+    /// Units to hold for `attempts` runs. The counter persists between
+    /// sessions and the script wants a unit in hand before every run, so the
+    /// division gets one spare.
+    pub fn units_for(&self, attempts: u32) -> u32 {
+        attempts.div_ceil(self.runs.max(1)).saturating_add(1)
+    }
+}
+
 /// One production process. `inputs` and `outputs` are per process.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +132,14 @@ pub struct Recipe {
     pub chance: Option<(u8, u8)>,
     /// A `stat_random` roll against the player's level: a run can fail.
     pub stat_roll: bool,
+    /// A quest that must be complete before the engine runs this recipe.
+    pub quest: Option<Arc<str>>,
+    /// Held items the engine uses up slowly, over many runs.
+    #[serde(default)]
+    pub upkeep: Box<[Upkeep]>,
+    /// The script refuses to start with a full pack, before it deletes inputs.
+    #[serde(default)]
+    pub needs_free_slot: bool,
     pub source: Arc<str>,
 }
 
@@ -151,8 +183,18 @@ pub struct Harvest {
     pub consumes_held: bool,
     pub outputs: Box<[ItemQty]>,
     pub members: bool,
+    /// A placement of the locs or npcs lies in a free-to-play zone.
+    pub free: bool,
     pub chance: Option<(u8, u8)>,
     pub source: Arc<str>,
+}
+
+impl Harvest {
+    /// Whether a free world cannot do this: a members row, or one whose locs
+    /// and npcs all stand outside the free-to-play zones.
+    pub fn members_only(&self) -> bool {
+        self.members || !self.free
+    }
 }
 
 /// Selling terms of one NPC-owned shop inv. Stock is the `shop_stock` family.
@@ -167,6 +209,8 @@ pub struct ShopTerms {
     pub delta: i32,
     pub scope: Arc<str>,
     pub allstock: bool,
+    /// A keeper stands in a free-to-play zone: free worlds can reach the shop.
+    pub free: bool,
     pub source: Arc<str>,
 }
 
@@ -176,6 +220,8 @@ pub struct RecipeCatalog {
     recipes: Box<[Recipe]>,
     harvests: Box<[Harvest]>,
     shops: Box<[ShopTerms]>,
+    /// Level-0 free-to-play zone keys, ascending.
+    free_zones: Box<[u32]>,
     /// `(output item, recipe index)` sorted, so a lookup is a binary search.
     recipe_outputs: Box<[(i32, u32)]>,
     harvest_outputs: Box<[(i32, u32)]>,
@@ -214,6 +260,7 @@ impl RecipeCatalog {
         recipes: Vec<Recipe>,
         harvests: Vec<Harvest>,
         shops: Vec<ShopTerms>,
+        free_zones: Vec<u32>,
     ) -> Result<Self, &'static str> {
         let recipe_outputs = output_index(&recipes, |recipe| &recipe.outputs)?;
         let harvest_outputs = output_index(&harvests, |harvest| &harvest.outputs)?;
@@ -221,9 +268,18 @@ impl RecipeCatalog {
             recipes: recipes.into_boxed_slice(),
             harvests: harvests.into_boxed_slice(),
             shops: shops.into_boxed_slice(),
+            free_zones: free_zones.into_boxed_slice(),
             recipe_outputs,
             harvest_outputs,
         })
+    }
+
+    /// Whether a placement on tile `(x, z)` loads on a free world: its
+    /// level-0 zone is a free-to-play zone (`GameMap.ts` `isFreeToPlay` looks
+    /// the zone up at level 0 whatever the placement's level).
+    pub fn free_tile(&self, x: i32, z: i32) -> bool {
+        let key = ((x >> 3) & 0x7ff) | (((z >> 3) & 0x7ff) << 11);
+        u32::try_from(key).is_ok_and(|key| self.free_zones.binary_search(&key).is_ok())
     }
 
     /// Every recipe, ordered by id.
@@ -275,7 +331,8 @@ pub struct ShopOffer<'a> {
     pub delta: i32,
     /// Gp for one unit at baseline stock.
     pub unit_price: i64,
-    /// The stocked item is a members item.
+    /// The stocked item is a members item, or every keeper stands outside the
+    /// free-to-play zones: a free world cannot buy it.
     pub members: bool,
 }
 
@@ -310,7 +367,7 @@ fn offer_in<'a>(
             terms.delta,
             stock.baseline,
         ),
-        members: item.members,
+        members: item.members || !terms.free,
     })
 }
 

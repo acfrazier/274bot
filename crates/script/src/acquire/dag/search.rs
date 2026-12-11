@@ -26,6 +26,12 @@ pub(super) struct RawStep {
     pub op: DagNodeOp,
     pub consumes: Vec<(i32, i32)>,
     pub produces: Vec<(i32, i32)>,
+    /// Failed runs leave a burnt or spoilt item each, which holds a slot
+    /// until it is dropped; a lucky run of a chance step holds one as well.
+    pub junk: i32,
+    /// The script refuses to start with a full pack (`inv_freespace < 1`
+    /// before it deletes inputs), so a slot must be free first.
+    pub needs_free_slot: bool,
 }
 
 impl RawStep {
@@ -41,6 +47,8 @@ impl RawStep {
             op,
             consumes: Vec::new(),
             produces: vec![(item, qty)],
+            junk: 0,
+            needs_free_slot: false,
         }
     }
 
@@ -87,6 +95,9 @@ pub(super) struct State {
     /// Steps that do world work; pack and bank leaves are free.
     pub nodes: usize,
     pub coin_reserve: i64,
+    /// Coins sit in the pack at some point of the plan: carried, or withdrawn
+    /// to spend. They take one slot.
+    pub coins_carried: bool,
 }
 
 impl State {
@@ -145,6 +156,10 @@ impl Found {
     /// among equals, so the choice never depends on hashing or timing.
     pub(super) fn offer(&mut self, base: &State, trial: State, kind: u8) {
         self.seq += 1;
+        if trial.nodes > MAX_DAG_NODES {
+            self.refuse(Fail::supply());
+            return;
+        }
         let canonical = (u32::from(kind) << 16) | self.seq;
         let key = RankKey::new(trial.cost.since(base.cost), canonical);
         if self.best.as_ref().is_none_or(|(held, _)| key < *held) {
@@ -443,10 +458,11 @@ pub(super) fn members_gate(
 
 /// Refuse when the stat is below the gate or unobserved.
 pub(super) fn skill_gate(world: &DagWorld<'_>, gate: SkillGate, item: i32) -> Result<(), Fail> {
-    let have = world.skills.level(gate.skill).unwrap_or(0);
-    if have >= gate.level {
+    let observed = world.skills.level(gate.skill);
+    if observed.is_some_and(|have| have >= gate.level) {
         return Ok(());
     }
+    let have = observed.unwrap_or(0);
     Err(Fail(BlockReason::MissingSkill {
         skill: gate.skill,
         have,

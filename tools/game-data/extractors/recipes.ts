@@ -2,7 +2,9 @@
 // Every row is read from the selected content tree; nothing is hand-listed. Items are numeric `obj.pack` ids, never
 // display names (`unstrung_yew_shortbow` and `yew_shortbow` are both "Yew shortbow"). A construct the extractor does
 // not recognise throws, so a changed content script refuses generation instead of producing a silent gap.
-import { integer } from './common.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { integer, parseFreeToPlayZones, parseJm2LocPlacements, parseJm2NpcPlacements, parseMapsquarePath, placementMapFiles, worldFromMapsquare, zoneIndex } from './common.ts';
 import { indexContent, parseDbRows, parseSections, spanRef, stripComment, walkContent, type ContentIndex, type DbRow, type Rs2Block, type Section, type Span } from './gathering-content.ts';
 
 export const RECIPES_SCHEMA = 1;
@@ -28,6 +30,12 @@ export type RecipeWire = {
     chance: [number, number] | null;
     /** The engine rolls `stat_random` against the player's level, so a run may fail and burn its inputs. */
     stat_roll: boolean;
+    /** Quest key that must be complete, from a script gate on the whole recipe. */
+    quest: string | null;
+    /** `[item, runs]`: the engine uses up one unit of `item` every `runs` runs (a persistent counter). */
+    upkeep: [number, number][];
+    /** The script refuses to start with a full pack: it tests `inv_freespace(inv) < 1` before it deletes anything. */
+    needs_free_slot: boolean;
     source: string;
 };
 
@@ -43,6 +51,8 @@ export type HarvestWire = {
     consumes_held: boolean;
     outputs: ItemQty[];
     members: boolean;
+    /** At least one placement of the locs or npcs lies in a `maps/free2play.csv` zone, so a free world can reach it. */
+    free: boolean;
     chance: [number, number] | null;
     source: string;
 };
@@ -56,10 +66,16 @@ export type ShopTermsWire = {
     delta: number;
     scope: string;
     allstock: boolean;
+    /** At least one keeper placement lies in a `maps/free2play.csv` zone, so a free world can reach the shop. */
+    free: boolean;
     source: string;
 };
 
-export type RecipesFacts = { recipes: RecipeWire[]; harvests: HarvestWire[]; shops: ShopTermsWire[] };
+/**
+ * `free_zones` are the level-0 zone keys of `maps/free2play.csv` (`zoneIndex(x, z, 0)`), ascending: the engine loads a
+ * placed loc or npc on a free world only when its tile's level-0 zone is listed (`GameMap.isFreeToPlay` ignores the level).
+ */
+export type RecipesFacts = { recipes: RecipeWire[]; harvests: HarvestWire[]; shops: ShopTermsWire[]; free_zones: number[] };
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -146,6 +162,9 @@ type AliasRecipe = {
     returns: [string, number][];
     chance: [number, number] | null;
     stat_roll: boolean;
+    quest: string | null;
+    upkeep: [string, number][];
+    needs_free_slot: boolean;
     gated: boolean;
     span: Span;
 };
@@ -168,13 +187,16 @@ function resolve(c: Content, rows: AliasRecipe[]): RecipeWire[] {
             returns: ids(row.returns),
             chance: row.chance,
             stat_roll: row.stat_roll,
+            quest: row.quest,
+            upkeep: row.upkeep.map(([alias, runs]): [number, number] => [c.id(alias, row.id), runs]),
+            needs_free_slot: row.needs_free_slot,
             source: spanRef(row.span),
         };
     });
 }
 
 function recipe(partial: Partial<AliasRecipe> & Pick<AliasRecipe, 'id' | 'kind' | 'inputs' | 'outputs' | 'span'>): AliasRecipe {
-    return { skill: null, level: 0, station: null, tools: [], returns: [], chance: null, stat_roll: false, gated: false, ...partial };
+    return { skill: null, level: 0, station: null, tools: [], returns: [], chance: null, stat_roll: false, quest: null, upkeep: [], needs_free_slot: false, gated: false, ...partial };
 }
 
 function requireText(c: Content, file: string, pattern: RegExp, why: string) {
@@ -229,15 +251,20 @@ function smelting(c: Content): AliasRecipe[] {
 
 function smithing(c: Content): AliasRecipe[] {
     const file = 'scripts/skill_smithing/configs/smithing/smithing.dbrow';
-    requireText(c, 'scripts/skill_smithing/scripts/smithing/smithing.rs2', /inv_total\(inv, hammer\) < 1/, 'hammer requirement');
+    const script = 'scripts/skill_smithing/scripts/smithing/smithing.rs2';
+    requireText(c, script, /inv_total\(inv, hammer\) < 1/, 'hammer requirement');
+    // The interface hides claws until Death Plateau is complete, and dart tips refuse before Tourist Trap teaches darts.
+    requireText(c, script, /%death_equiproom < \^death_complete/, 'claws need Death Plateau');
+    requireText(c, script, /%desertrescue < \^desertrescue_learned_darts/, 'dart tips need Tourist Trap');
     const rows = parseDbRows(file, c.index.text(file)).filter((row) => row.table === 'smithing');
     if (rows.length === 0) throw new Error(`${file}: no smithing rows`);
     return rows.map((row) => {
         const product = dbRequired(row, 'product')[0]!;
+        const quest = product.endsWith('_claws') ? 'death' : product.endsWith('_dart_tip') ? 'desertrescue' : null;
         return recipe({
             id: `smith:${product}`, kind: 'smith', skill: 'smithing', level: integer(dbRequired(row, 'levelrequired')[0]!, row.name), station: 'anvil',
             inputs: [[dbRequired(row, 'bar')[0]!, integer(dbRequired(row, 'bar_amount')[0]!, row.name)]], tools: ['hammer'],
-            outputs: [[product, integer(dbRequired(row, 'product_amount')[0]!, row.name)]], span: row.span,
+            outputs: [[product, integer(dbRequired(row, 'product_amount')[0]!, row.name)]], quest, span: row.span,
         });
     });
 }
@@ -406,16 +433,20 @@ function glassBlowing(c: Content): AliasRecipe[] {
     });
 }
 
+const LEATHER_THREAD_RUNS = 5;
+
 function leather(c: Content): AliasRecipe[] {
     const file = 'scripts/skill_crafting/configs/leather/leather.dbrow';
     const script = 'scripts/skill_crafting/scripts/leather/leather.rs2';
     requireText(c, script, /inv_total\(inv, thread\) < 1/, 'thread requirement');
+    // Thread is used up, not kept: a counter deletes one reel after every fifth garment (`%thread_used > 4`).
+    requireText(c, script, /%thread_used > 4\)\s*\{\s*inv_del\(inv, thread, 1\)/, 'one thread reel per five garments');
     return parseDbRows(file, c.index.text(file)).filter((row) => row.table === 'craft_leather_table').map((row) => {
         const [hide, count] = dbRequired(row, 'leather');
         const product = dbRequired(row, 'product')[0]!;
         return recipe({
             id: `craft:${product}`, kind: 'craft', skill: 'crafting', level: integer(dbRequired(row, 'levelrequired')[0]!, row.name),
-            inputs: [[hide!, integer(count!, row.name)]], tools: ['needle', 'thread'], outputs: [[product, 1]], gated: dbRequired(row, 'members')[0] === 'true', span: row.span,
+            inputs: [[hide!, integer(count!, row.name)]], tools: ['needle'], upkeep: [['thread', LEATHER_THREAD_RUNS]], outputs: [[product, 1]], gated: dbRequired(row, 'members')[0] === 'true', span: row.span,
         });
     });
 }
@@ -431,24 +462,35 @@ function gems(c: Content): AliasRecipe[] {
     });
 }
 
+/** The cooking scripts refuse a thorough karambwan until Tai Bwo Wannai Trio is complete (`%tbwt_tinsay` final reward). */
+const COOKING_QUESTS = new Map([['tbwt_cooked_karambwan', 'tbwt']]);
+/** The gnome stage-one dishes keep their mould, tin or tray inside the half-baked item; it comes back at the last stage. */
+const HALF_BAKED = new Set(['half_baked_batta', 'half_baked_bowl', 'half_baked_crunchy']);
+
 function cooking(c: Content): AliasRecipe[] {
     const file = 'scripts/skill_cooking/configs/cooking_source/cooking_generic.dbrow';
+    requireText(c, 'scripts/skill_cooking/scripts/cooking.rs2', /%tbwt_tinsay = \^tbwt_tinsay_claimed_final_reward/, 'thorough karambwan needs the Tai Bwo Wannai Trio reward');
     const rows: AliasRecipe[] = [];
     for (const row of parseDbRows(file, c.index.text(file)).filter((r) => r.table === 'cooking_generic')) {
         const cooked = dbRequired(row, 'cooked')[0]!;
+        const uncooked = dbRequired(row, 'uncooked')[0]!;
         // A row that turns food into its own burnt form is a deliberate burn, not a way to get an item.
         if (cooked.startsWith('burnt_')) continue;
         if (cooked === 'null') continue; // the row only carries a refusal message (raw oomlie must be wrapped first)
-        const uncooked = dbRequired(row, 'uncooked')[0]!;
+        if (cooked === uncooked) continue; // a no-op self-loop (`tbwt_jogre_bones`), not a way to get an item
+        if (cooked.startsWith('spoilt_')) continue; // the oven spoils an unfinished gnome dish
         const chance = dbField(row, 'successchance');
         const [low, high] = chance ? chance.map((v) => integer(v, row.name)) : [undefined, undefined];
         if (low === 0 && high === 0) continue; // always burns
+        const burnt = dbField(row, 'burnt')?.[0];
         const range = (field: string) => (dbField(row, field)?.[0] ?? '').length > 0;
         const station: RecipeStation = range('cantcookmessage_fire') ? 'cooking_range' : range('cantcookmessage_range') ? 'cooking_fire' : 'cooking_surface';
-        const additional = dbField(row, 'additional')?.[0];
+        const additional = HALF_BAKED.has(cooked) ? undefined : dbField(row, 'additional')?.[0];
+        // A range of 1..1 or one at 256 and above always succeeds, and a row whose burnt form is its product cannot burn.
+        const rolls = !(low === 1 && high === 1) && burnt !== cooked && !(low !== undefined && low >= 256);
         rows.push(recipe({
             id: `cook:${cooked}:${uncooked}`, kind: 'cook', skill: 'cooking', level: integer(dbRequired(row, 'levelrequired')[0]!, row.name), station,
-            inputs: [[uncooked, 1]], outputs: [[cooked, 1]], returns: additional ? [[additional, 1]] : [], stat_roll: !(low === 1 && high === 1), span: row.span,
+            inputs: [[uncooked, 1]], outputs: [[cooked, 1]], returns: additional ? [[additional, 1]] : [], stat_roll: rolls, quest: COOKING_QUESTS.get(cooked) ?? null, span: row.span,
         }));
     }
     return rows;
@@ -461,12 +503,13 @@ function dough(c: Content): AliasRecipe[] {
     const body = c.code(block);
     const choices = [...body.matchAll(/\$choice = (\w+);/g)].map((m) => m[1]!);
     if (choices.length !== 4) throw new Error(`${file}: dough_interface offers ${choices.length} doughs, expected 4`);
+    match(body, /^\s*if ?\(inv_freespace\(inv\) < 1\)/m, 'dough needs a free slot before it deletes anything');
     match(body, /inv_del\(inv, pot_flour, 1\)/, 'dough consumes a pot of flour');
     match(body, /inv_add\(inv, pot_empty, 1\)/, 'dough returns the pot');
     for (const { alias: water } of c.objsWithParam('is_water_source')) {
         const empty = param(c.obj(water), 'next_obj_stage');
         for (const choice of choices) {
-            rows.push(recipe({ id: `combine:${choice}:${water}`, kind: 'combine', inputs: [['pot_flour', 1], [water, 1]], outputs: [[choice, 1]], returns: [['pot_empty', 1], ...(empty ? [[empty, 1] as [string, number]] : [])], span: block.span }));
+            rows.push(recipe({ id: `combine:${choice}:${water}`, kind: 'combine', inputs: [['pot_flour', 1], [water, 1]], outputs: [[choice, 1]], returns: [['pot_empty', 1], ...(empty ? [[empty, 1] as [string, number]] : [])], needs_free_slot: true, span: block.span }));
         }
     }
     const pies = 'scripts/skill_cooking/scripts/cooking_inv/scripts/pies/pies.rs2';
@@ -491,8 +534,8 @@ function milling(c: Content): AliasRecipe[] {
     return [recipe({ id: 'mill:pot_flour', kind: 'mill', station: 'windmill', inputs: [['grain', 1], ['pot_empty', 1]], outputs: [['pot_flour', 1]], span: take.span })];
 }
 
-function harvests(c: Content): HarvestWire[] {
-    const out: HarvestWire[] = [];
+function harvests(c: Content): Omit<HarvestWire, 'free'>[] {
+    const out: Omit<HarvestWire, 'free'>[] = [];
     const locIds = (aliases: string[], why: string) => aliases.map((alias) => required(c.index.packs.loc.get(alias), `${why}: unknown loc ${alias}`)).sort((a, b) => a - b);
     const locsInCategory = (category: string) => c.index.loc.all().filter((section) => section.props.get('category')?.[0] === category).map((section) => section.name);
     const fill = (id: string, held: string, product: string, locs: number[], span: Span, gated = false) => out.push({
@@ -538,7 +581,7 @@ function locIdsNpc(c: Content, aliases: string[]): number[] {
 }
 
 /** Selling terms for every NPC-owned shop inv, so a recipe input can be priced beyond the 26 curated shops. */
-function shopTerms(c: Content): ShopTermsWire[] {
+function shopTerms(c: Content): Omit<ShopTermsWire, 'free'>[] {
     const defaults = new Map<string, number>();
     const paramsFile = 'scripts/shop/configs/shopkeeper.param';
     for (const section of parseSections(paramsFile, c.index.text(paramsFile))) {
@@ -559,7 +602,7 @@ function shopTerms(c: Content): ShopTermsWire[] {
         const read = (key: string) => paramInt(npc, key, required(defaults.get(key), `shopkeeper.param: no default for ${key}`));
         (owners.get(inv) ?? owners.set(inv, []).get(inv)!).push({ config: npc.name, sell: read('shop_sell_multiplier'), buy: read('shop_buy_multiplier'), delta: read('shop_delta'), span: npc.span });
     }
-    const rows: ShopTermsWire[] = [];
+    const rows: Omit<ShopTermsWire, 'free'>[] = [];
     for (const [inv, keepers] of [...owners].sort(([a], [b]) => cmp(a, b))) {
         const stock = required(invs.get(inv), `${inv}: owned_shop names an inv without stock rows`);
         const first = keepers[0]!;
@@ -571,6 +614,32 @@ function shopTerms(c: Content): ShopTermsWire[] {
         rows.push({ inv, keepers: keepers.map((keeper) => keeper.config).sort(cmp), sell: first.sell, buy: first.buy, delta: first.delta, scope: stock.props.get('scope')?.[0] ?? '', allstock: stock.props.get('allstock')?.[0] === 'yes', source: spanRef(first.span) });
     }
     return rows;
+}
+
+/**
+ * The loc and npc ids with at least one placement in a free-to-play zone, read as the engine loads maps
+ * (`GameMap.isFreeToPlay` looks the zone up at level 0). An id with no placement at all is never free.
+ */
+function freePlacements(c: Content, locs: ReadonlySet<number>, npcs: ReadonlySet<number>): { locs: Set<number>; npcs: Set<number>; zones: number[] } {
+    const csv = path.join(c.index.root, 'maps/free2play.csv');
+    if (!fs.existsSync(csv)) throw new Error('recipes: maps/free2play.csv required file missing');
+    const zones = parseFreeToPlayZones(fs.readFileSync(csv, 'utf8'));
+    const free = { locs: new Set<number>(), npcs: new Set<number>(), zones: [...zones].filter((zone) => zone >>> 22 === 0).sort((a, b) => a - b) };
+    for (const map of placementMapFiles(c.index.root)) {
+        const { mx, mz } = parseMapsquarePath(map);
+        const text = fs.readFileSync(path.join(c.index.root, map), 'utf8');
+        const inFreeZone = (lx: number, lz: number, plane: number) => {
+            const world = worldFromMapsquare(mx, mz, lx, lz, plane);
+            return zones.has(zoneIndex(world.x, world.z, 0));
+        };
+        for (const placement of parseJm2LocPlacements(text, locs)) {
+            if (inFreeZone(placement.lx, placement.lz, placement.plane)) free.locs.add(placement.loc_id);
+        }
+        for (const placement of parseJm2NpcPlacements(text)) {
+            if (npcs.has(placement.npc_id) && inFreeZone(placement.lx, placement.lz, placement.plane)) free.npcs.add(placement.npc_id);
+        }
+    }
+    return free;
 }
 
 export function extractRecipesFacts(content: string): RecipesFacts {
@@ -585,5 +654,14 @@ export function extractRecipesFacts(content: string): RecipesFacts {
         seen.add(row.id);
     }
     const recipes = resolve(c, aliasRows).sort((a, b) => cmp(a.id, b.id));
-    return { recipes, harvests: harvests(c).sort((a, b) => cmp(a.id, b.id)), shops: shopTerms(c) };
+    const harvestRows = harvests(c).sort((a, b) => cmp(a.id, b.id));
+    const shopRows = shopTerms(c);
+    const keeperIds = (row: { keepers: string[] }) => row.keepers.map((alias) => required(c.index.packs.npc.get(alias), `unknown npc ${alias}`));
+    const free = freePlacements(c, new Set(harvestRows.flatMap((row) => row.locs)), new Set([...harvestRows.flatMap((row) => row.npcs), ...shopRows.flatMap(keeperIds)]));
+    return {
+        recipes,
+        harvests: harvestRows.map((row) => ({ ...row, free: row.locs.some((loc) => free.locs.has(loc)) || row.npcs.some((npc) => free.npcs.has(npc)) })),
+        shops: shopRows.map((row) => ({ ...row, free: keeperIds(row).some((npc) => free.npcs.has(npc)) })),
+        free_zones: free.zones,
+    };
 }

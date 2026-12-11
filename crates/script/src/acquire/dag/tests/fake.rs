@@ -32,6 +32,7 @@ pub(super) const RING_MOULD: i32 = 7030;
 #[derive(Default)]
 pub(super) struct Stock {
     pub held: HashMap<i32, i32>,
+    pub worn: HashMap<i32, i32>,
     pub banked: HashMap<i32, i32>,
     pub origin: Option<Origin>,
 }
@@ -40,8 +41,8 @@ impl Counts for Stock {
     fn held(&self, id: i32) -> Option<i32> {
         Some(self.held.get(&id).copied().unwrap_or(0))
     }
-    fn worn(&self, _id: i32) -> Option<i32> {
-        Some(0)
+    fn worn(&self, id: i32) -> Option<i32> {
+        Some(self.worn.get(&id).copied().unwrap_or(0))
     }
     fn banked(&self, id: i32) -> Option<i32> {
         Some(self.banked.get(&id).copied().unwrap_or(0))
@@ -218,7 +219,7 @@ impl Row {
         Self(json!({
             "id": id, "kind": kind, "skill": null, "level": 0, "members": false,
             "station": null, "inputs": [], "tools": [], "outputs": [], "returns": [],
-            "chance": null, "stat_roll": false, "source": "fixture"
+            "chance": null, "stat_roll": false, "quest": null, "source": "fixture"
         }))
     }
 
@@ -250,6 +251,28 @@ impl Row {
 
     pub(super) fn chance(mut self, num: u8, den: u8) -> Self {
         self.0["chance"] = json!([num, den]);
+        self
+    }
+
+    pub(super) fn stat_roll(mut self) -> Self {
+        self.0["stat_roll"] = json!(true);
+        self
+    }
+
+    pub(super) fn quest(mut self, quest: &str) -> Self {
+        self.0["quest"] = json!(quest);
+        self
+    }
+
+    /// One unit of `item` is used up every `runs` runs.
+    pub(super) fn upkeep(mut self, item: i32, runs: u32) -> Self {
+        self.0["upkeep"] = json!([[item, runs]]);
+        self
+    }
+
+    /// The script wants a free slot before it deletes anything.
+    pub(super) fn needs_free_slot(mut self) -> Self {
+        self.0["needs_free_slot"] = json!(true);
         self
     }
 
@@ -303,7 +326,7 @@ pub(super) fn smithy_recipes() -> Vec<Value> {
 pub(super) fn harvest_flax() -> Value {
     json!({
         "id": "pick:flax", "kind": "loc_pick", "locs": [7100], "npcs": [], "held": null,
-        "consumes_held": false, "outputs": [[FLAX, 1]], "members": true, "chance": null, "source": "fixture"
+        "consumes_held": false, "outputs": [[FLAX, 1]], "members": true, "free": false, "chance": null, "source": "fixture"
     })
 }
 
@@ -314,7 +337,7 @@ pub(super) fn catalog(mut recipes: Vec<Value>, mut harvests: Vec<Value>) -> Reci
     harvests.sort_by_key(key);
     let family = json!({
         "schema": 1,
-        "facts": { "recipes": recipes, "harvests": harvests, "shops": [] }
+        "facts": { "recipes": recipes, "harvests": harvests, "shops": [], "free_zones": [] }
     });
     decode_fixture(family.to_string().as_bytes()).expect("fixture catalog decodes")
 }

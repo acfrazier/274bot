@@ -25,6 +25,9 @@ impl SkillLevels for StatLevels<'_> {
         let stat = self.0.iter().find(|stat| {
             api::snapshot::stat_name(usize::try_from(stat.index).unwrap_or(usize::MAX)) == skill
         })?;
+        if !stat.used || stat.base <= 0 {
+            return None;
+        }
         u8::try_from(stat.effective.clamp(0, i32::from(u8::MAX))).ok()
     }
 }
@@ -64,7 +67,7 @@ impl Supply for CatalogSupply<'_> {
         catalog
             .methods()
             .iter()
-            .filter_map(|method| method_option(method, id))
+            .filter_map(|method| method_option(method, id, self.recipes))
             .collect()
     }
 }
@@ -84,9 +87,11 @@ fn gate_of(minimum: SkillMinimum) -> SkillGate {
     }
 }
 
-/// The method as an option for `id`, or `None` when it does not yield `id` or
-/// its facts are incomplete: an unknown gate never counts as satisfied.
-fn method_option(method: &GatherMethod, id: i32) -> Option<GatherOption> {
+/// The method as an option for `id`, or `None` when it does not yield `id`, its
+/// facts are incomplete (an unknown gate never counts as satisfied) or it has
+/// no known placement at all. A method none of whose placements lies in a
+/// free-to-play zone is a members method: a free world never loads it.
+fn method_option(method: &GatherMethod, id: i32, recipes: &RecipeCatalog) -> Option<GatherOption> {
     let yielded = known_rows(&method.products)
         .iter()
         .find(|yielded| yielded.item == id)?;
@@ -129,6 +134,16 @@ fn method_option(method: &GatherMethod, id: i32) -> Option<GatherOption> {
             | RequirementKind::QuestPoints(_)
             | RequirementKind::Item(_) => return None,
         }
+    }
+    let spots = known_rows(&method.spots);
+    if spots.is_empty() {
+        return None;
+    }
+    if !spots
+        .iter()
+        .any(|spot| recipes.free_tile(spot.origin.x, spot.origin.z))
+    {
+        option.members = true;
     }
     Some(option)
 }

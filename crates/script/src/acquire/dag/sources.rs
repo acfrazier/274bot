@@ -1,7 +1,7 @@
 //! Candidate sources for one item: shop, ground spawn, gather method, world
 //! harvest. Recipes are in `craft`.
 
-use super::ledger::COINS;
+use super::ledger::{worn_count, COINS};
 use super::model::{DagNodeOp, GatherOption, HarvestOp, ToolOption};
 use super::search::{
     gather_cost, ground_cost, members_gate, quest_gate, shop_cost, skill_gate, Fail, Found, Path,
@@ -138,6 +138,10 @@ impl Search<'_> {
             skill_gate(self.world, gate, item)?;
         }
         let mut trial = base.clone();
+        if worn_count(self.world.counts, self.sources, tool.item) > 0 {
+            trial.ledger.ready_worn_tool(tool.item);
+            return Ok(trial);
+        }
         self.acquire_tool(&mut trial, tool.item, path)?;
         Ok(trial)
     }
@@ -160,7 +164,7 @@ impl Search<'_> {
         path: Path,
         harvest: &Harvest,
     ) -> Result<State, Fail> {
-        members_gate(self.world, harvest.members, item)?;
+        members_gate(self.world, harvest.members_only(), item)?;
         let per = harvest
             .outputs
             .iter()

@@ -20,6 +20,7 @@ struct Facts {
     recipes: Vec<Recipe>,
     harvests: Vec<Harvest>,
     shops: Vec<ShopTerms>,
+    free_zones: Vec<u32>,
 }
 
 fn check_items(owner: &str, items: &[ItemQty]) -> Result<(), FactError> {
@@ -60,6 +61,11 @@ fn check_recipe(recipe: &Recipe) -> Result<(), FactError> {
     if recipe.tools.iter().any(|tool| *tool <= 0) {
         return Err(invalid(format!("{id}: tool id out of range")));
     }
+    if recipe.upkeep.iter().any(|up| up.item <= 0 || up.runs == 0) {
+        return Err(invalid(format!(
+            "{id}: upkeep item or run count out of range"
+        )));
+    }
     check_chance(id, recipe.chance)
 }
 
@@ -85,6 +91,20 @@ fn unique<'a>(what: &str, keys: impl Iterator<Item = &'a str>) -> Result<(), Fac
     Ok(())
 }
 
+fn check_order(
+    recipes: &[Recipe],
+    harvests: &[Harvest],
+    shops: &[ShopTerms],
+) -> Result<(), FactError> {
+    if !recipes.windows(2).all(|pair| pair[0].id < pair[1].id)
+        || !harvests.windows(2).all(|pair| pair[0].id < pair[1].id)
+        || !shops.windows(2).all(|pair| pair[0].inv < pair[1].inv)
+    {
+        return Err(invalid("rows are not in id order"));
+    }
+    Ok(())
+}
+
 pub(super) fn decode(bytes: &[u8]) -> Result<RecipeCatalog, FactError> {
     let family: Family = serde_json::from_slice(bytes)
         .map_err(|error| invalid(format!("recipe family: {error}")))?;
@@ -98,17 +118,16 @@ pub(super) fn decode(bytes: &[u8]) -> Result<RecipeCatalog, FactError> {
         recipes,
         harvests,
         shops,
+        free_zones,
     } = family.facts;
     unique("recipe", recipes.iter().map(|recipe| &*recipe.id))?;
     unique("harvest", harvests.iter().map(|harvest| &*harvest.id))?;
     unique("shop", shops.iter().map(|shop| &*shop.inv))?;
     recipes.iter().try_for_each(check_recipe)?;
     harvests.iter().try_for_each(check_harvest)?;
-    if !recipes.windows(2).all(|pair| pair[0].id < pair[1].id)
-        || !harvests.windows(2).all(|pair| pair[0].id < pair[1].id)
-        || !shops.windows(2).all(|pair| pair[0].inv < pair[1].inv)
-    {
-        return Err(invalid("rows are not in id order"));
+    check_order(&recipes, &harvests, &shops)?;
+    if !free_zones.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err(invalid("free zones are not ascending"));
     }
-    RecipeCatalog::from_rows(recipes, harvests, shops).map_err(invalid)
+    RecipeCatalog::from_rows(recipes, harvests, shops, free_zones).map_err(invalid)
 }

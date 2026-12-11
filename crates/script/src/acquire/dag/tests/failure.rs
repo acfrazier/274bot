@@ -1,9 +1,12 @@
 //! Every way a request refuses or defers, before any valid plan.
 
 use super::fake::*;
-use crate::acquire::dag::{DagNodeOp, DagVerdict};
+use crate::acquire::dag::{
+    DagNodeOp, DagVerdict, GatherOption, SkillGate, SkillLevels, StatLevels,
+};
 use crate::acquire::{BlockReason, SourceSet};
 use api::bank_memory::Origin;
+use api::snapshot::StatView;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -268,7 +271,7 @@ fn a_nearly_full_pack_refuses_with_the_slots_one_unit_needs() {
     let scene = trained();
     assert_eq!(
         scene.plan_with(NAILS, 2, all_sources(), 27),
-        Err(BlockReason::NoSpace { slots_needed: 4 })
+        Err(BlockReason::NoSpace { slots_needed: 5 })
     );
 }
 
@@ -277,6 +280,121 @@ fn recipes_stay_closed_when_the_craft_source_is_not_allowed() {
     let sources = SourceSet::PACK | SourceSet::BANK | SourceSet::SHOP | SourceSet::GATHER;
     assert_eq!(
         trained().plan_with(NAILS, 2, sources, 0),
+        Err(BlockReason::SupplyMissing)
+    );
+}
+
+#[test]
+fn a_recipe_behind_a_quest_names_the_quest_until_it_is_complete() {
+    const CLAWS: i32 = 9910;
+    const BAR: i32 = 9911;
+    let shelf = Shelf::default()
+        .item(COINS, "coins", Kind::Stack)
+        .item(BAR, "bronze_bar", Kind::Plain)
+        .item(CLAWS, "bronze_claws", Kind::Plain)
+        .shop(BAR, 1, 10);
+    let recipes = vec![Row::new("smith:bronze_claws", "smith")
+        .quest("death")
+        .inputs(json!([[BAR, 2]]))
+        .outputs(json!([[CLAWS, 1]]))
+        .build()];
+    let mut scene = Scene::new(shelf, catalog(recipes, vec![])).coins(10);
+    let missing = Err(BlockReason::MissingQuest {
+        quest: name("death"),
+        step_item: name("bronze_claws"),
+    });
+    assert_eq!(scene.plan(CLAWS, 1), missing, "an unobserved quest");
+    scene.quests.0.insert("death", false);
+    assert_eq!(scene.plan(CLAWS, 1), missing, "an unfinished quest");
+    scene.quests.0.insert("death", true);
+    assert!(scene.plan(CLAWS, 1).is_ok());
+}
+
+#[test]
+fn an_unobserved_stat_fails_even_a_level_zero_gate() {
+    const LOGS: i32 = 9920;
+    let option = GatherOption {
+        method: name("woodcutting.normal"),
+        gates: vec![SkillGate {
+            skill: "woodcutting",
+            level: 0,
+        }],
+        quests: Vec::new(),
+        members: false,
+        tools: Vec::new(),
+        consumes: Vec::new(),
+    };
+    let shelf = Shelf::default()
+        .item(COINS, "coins", Kind::Stack)
+        .item(LOGS, "logs", Kind::Plain)
+        .gather(LOGS, option);
+    let scene = Scene::new(shelf, catalog(vec![], vec![])).coins(10);
+    assert!(matches!(
+        scene.plan(LOGS, 1),
+        Err(BlockReason::MissingSkill {
+            skill: "woodcutting",
+            need: 0,
+            ..
+        })
+    ));
+    assert!(scene.skill("woodcutting", 0).plan(LOGS, 1).is_ok());
+}
+
+#[test]
+fn a_stat_table_before_the_first_stat_packet_observes_no_level() {
+    let slot = (0..api::snapshot::stat_count())
+        .find(|index| api::snapshot::stat_name(*index) == "mining")
+        .expect("mining slot");
+    let table = |base, effective, used| {
+        [StatView {
+            index: i32::try_from(slot).expect("slot"),
+            name: "mining".to_owned(),
+            effective,
+            base,
+            xp: 0,
+            used,
+        }]
+    };
+    let level = |stats: &[StatView]| StatLevels(stats).level("mining");
+    assert_eq!(
+        level(&table(0, 0, true)),
+        None,
+        "base 0 is the pre-packet table"
+    );
+    assert_eq!(level(&table(60, 60, false)), None, "an unused slot");
+    assert_eq!(
+        level(&table(60, 58, true)),
+        Some(58),
+        "a drained stat counts as it is"
+    );
+}
+
+fn wide_scene(inputs: i32) -> Scene {
+    const PRODUCT: i32 = 9900;
+    let parts: Vec<i32> = (0..inputs).map(|part| 9901 + part).collect();
+    let mut shelf =
+        Shelf::default()
+            .item(COINS, "coins", Kind::Stack)
+            .item(PRODUCT, "product", Kind::Stack);
+    for part in &parts {
+        shelf = shelf.item(*part, "part", Kind::Stack).shop(*part, 1, 10);
+    }
+    let wanted: Vec<_> = parts.iter().map(|part| json!([part, 1])).collect();
+    let recipes = vec![Row::new("make:product", "craft")
+        .inputs(json!(wanted))
+        .outputs(json!([[PRODUCT, 1]]))
+        .build()];
+    Scene::new(shelf, catalog(recipes, vec![])).coins(1000)
+}
+
+#[test]
+fn a_plan_never_has_more_than_thirty_two_world_steps() {
+    assert!(matches!(
+        wide_scene(31).plan(9900, 1),
+        Err(BlockReason::NoSpace { .. })
+    ));
+    assert_eq!(
+        wide_scene(32).plan(9900, 1),
         Err(BlockReason::SupplyMissing)
     );
 }

@@ -25,6 +25,7 @@ LOCAL_DATA_REQUIRED_OUTPUTS = (
     run_nightly.Path("crates/api/data/game-data/274/bank_npcs.json"),
     run_nightly.Path("crates/api/data/game-data/289/bank_npcs.json"),
     run_nightly.Path("crates/api/data/game-data/289/prereq_steps.json"),
+    run_nightly.Path("crates/api/data/game-data/289/recipes.json"),
     run_nightly.Path("crates/api/data/game-data/bank-catalog.json"),
     run_nightly.Path("crates/api/data/game-data/cook-catalog.json"),
     run_nightly.Path("crates/api/data/game-data/gather-catalog.json"),

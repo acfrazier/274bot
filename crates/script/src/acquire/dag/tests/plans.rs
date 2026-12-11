@@ -2,6 +2,7 @@
 
 use super::fake::*;
 use crate::acquire::dag::{DagNodeOp, DagPlan, DagStep, HarvestOp};
+use serde_json::json;
 use std::collections::HashSet;
 
 fn smithy() -> Scene {
@@ -91,7 +92,7 @@ fn carried_tools_cost_nothing() {
 }
 
 #[test]
-fn thirty_nails_split_into_a_trip_of_eighteen_and_the_rest() {
+fn thirty_nails_split_into_a_trip_of_sixteen_and_the_rest() {
     let mut scene = smithy();
     scene.stock.held.insert(HAMMER, 1);
     scene.stock.held.insert(PICKAXE, 1);
@@ -103,10 +104,12 @@ fn thirty_nails_split_into_a_trip_of_eighteen_and_the_rest() {
             nails.batch_qty,
             nails.bank_between_batches
         ),
-        (30, 18, true)
+        (30, 16, true)
     );
-    assert_eq!(step(&plan, COAL).batch_qty, 18);
-    assert_eq!(step(&plan, IRON_ORE).batch_qty, 9);
+    assert_eq!(step(&plan, COAL).batch_qty, 16);
+    assert_eq!(step(&plan, COAL).target_qty, 30);
+    assert_eq!(step(&plan, IRON_ORE).batch_qty, 8);
+    assert_eq!(step(&plan, IRON_ORE).target_qty, 15);
     assert_eq!(plan.trips, 2);
     assert!(u32::from(plan.peak_working_slots) <= 28);
 }
@@ -186,4 +189,64 @@ fn a_ground_spawn_beats_a_shop_with_a_long_restock_wait() {
     let scene = Scene::new(shelf, catalog(vec![], vec![])).coins(100);
     let plan = scene.plan(9400, 3).expect("plan");
     assert_eq!(plan.steps[0].op, DagNodeOp::GroundTake);
+}
+
+#[test]
+fn worn_gear_serves_a_gather_tool_but_not_a_recipe_tool_or_an_ingredient() {
+    let mut scene = smithy();
+    scene.stock.worn.insert(PICKAXE, 1);
+    scene.stock.worn.insert(HAMMER, 1);
+    scene.stock.worn.insert(STEEL_BAR, 5);
+    let plan = scene.plan(NAILS, 2).expect("plan");
+    assert_eq!(count(&plan, PICKAXE), 0);
+    assert!(matches!(step(&plan, HAMMER).op, DagNodeOp::ShopBuy { .. }));
+    assert_eq!(step(&plan, IRON_ORE).target_qty, 1);
+    assert!(plan
+        .steps
+        .iter()
+        .all(|step| !matches!(step.op, DagNodeOp::InPack | DagNodeOp::InBank)));
+}
+
+#[test]
+fn a_worn_item_still_counts_toward_the_request_itself() {
+    let mut scene = smithy();
+    scene.stock.worn.insert(HAMMER, 1);
+    assert_eq!(
+        scene.plan_with(HAMMER, 1, all_sources(), 0),
+        Ok(crate::acquire::dag::DagVerdict::Satisfied)
+    );
+}
+
+#[test]
+fn leather_thread_is_used_up_a_reel_in_five_garments_with_a_spare() {
+    const LEATHER: i32 = 9800;
+    const THREAD: i32 = 9801;
+    const NEEDLE: i32 = 9802;
+    const GLOVES: i32 = 9803;
+    let shelf = Shelf::default()
+        .item(COINS, "coins", Kind::Stack)
+        .item(LEATHER, "leather", Kind::Plain)
+        .item(THREAD, "thread", Kind::Stack)
+        .item(NEEDLE, "needle", Kind::Plain)
+        .item(GLOVES, "leather_gloves", Kind::Plain)
+        .shop(LEATHER, 1, 100)
+        .shop(THREAD, 1, 100)
+        .shop(NEEDLE, 1, 5);
+    let recipes = vec![Row::new("craft:leather_gloves", "craft")
+        .inputs(json!([[LEATHER, 1]]))
+        .tools(json!([NEEDLE]))
+        .upkeep(THREAD, 5)
+        .outputs(json!([[GLOVES, 1]]))
+        .build()];
+    let plan = Scene::new(shelf, catalog(recipes, vec![]))
+        .coins(100)
+        .plan(GLOVES, 10)
+        .expect("plan");
+    assert_eq!(step(&plan, THREAD).target_qty, 3);
+    assert_eq!(step(&plan, LEATHER).target_qty, 10);
+    assert_eq!(
+        step(&plan, NEEDLE).target_qty,
+        1,
+        "the needle is a kept tool"
+    );
 }

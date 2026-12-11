@@ -26,7 +26,7 @@ pub use model::{
 };
 pub use selected::{CatalogSupply, StatLevels};
 
-use self::ledger::{label, seed_counts};
+use self::ledger::{label, seed_counts, worn_count, COINS};
 use self::search::{Path, RawStep, Search, State};
 use crate::acquire::{BlockReason, SourceSet};
 use crate::native_bank::Withdrawal;
@@ -39,7 +39,8 @@ pub const MAX_DAG_NODES: usize = 32;
 
 /// Plan the acquisition of `need`, or say why it cannot be planned.
 pub fn plan_dag(need: &DagNeed, world: &DagWorld<'_>) -> Result<DagVerdict, BlockReason> {
-    let present = present_count(need, world);
+    let carried = carried_count(need, world);
+    let present = carried.saturating_add(worn_count(world.counts, need.sources, need.item));
     if present >= need.target {
         return Ok(DagVerdict::Satisfied);
     }
@@ -47,58 +48,68 @@ pub fn plan_dag(need: &DagNeed, world: &DagWorld<'_>) -> Result<DagVerdict, Bloc
         return Ok(DagVerdict::NeedsBankScan);
     }
     let working = capacity::PACK_SLOTS.saturating_sub(u32::from(need.protected_slots));
+    let mut start = State::default();
+    let search = search_for(need, world);
+    start
+        .ledger
+        .exclude_pack(need.item, carried, &|id| search.seed(id));
+    let stays: Vec<(i32, i32)> = if carried > 0 {
+        vec![(need.item, carried)]
+    } else {
+        Vec::new()
+    };
     let fit = capacity::fit(
         need.target - present,
         working,
         &|id| is_stackable(world, id),
-        &|units| search_units(need, world, present, units),
+        &stays,
+        start,
+        &|base, units| search_units(&search, base, need.item, units),
     )?;
     Ok(DagVerdict::Plan(assemble(world, fit)))
 }
 
-fn is_stackable(world: &DagWorld<'_>, id: i32) -> bool {
-    match world.supply.item(id) {
-        Some(item) => item.stackable,
-        None => false,
-    }
-}
-
-fn present_count(need: &DagNeed, world: &DagWorld<'_>) -> i32 {
-    let (pack, _) = seed_counts(world.counts, need.sources, false, need.item);
-    pack
-}
-
-/// Search for `units` more of the item, with the pack's own copies already counted.
-fn search_units(
-    need: &DagNeed,
-    world: &DagWorld<'_>,
-    present: i32,
-    units: i32,
-) -> Result<State, BlockReason> {
-    let search = Search {
+fn search_for<'a>(need: &DagNeed, world: &'a DagWorld<'a>) -> Search<'a> {
+    Search {
         world,
         sources: need.sources,
         bank_ok: need.sources.contains(SourceSet::BANK),
-    };
-    let mut state = State::default();
-    state
-        .ledger
-        .exclude_pack(need.item, present, &|id| search.seed(id));
+    }
+}
+
+/// Coins are one stack however many there are, known to the planner even when
+/// the item table does not name them.
+fn is_stackable(world: &DagWorld<'_>, id: i32) -> bool {
+    id == COINS
+        || match world.supply.item(id) {
+            Some(item) => item.stackable,
+            None => false,
+        }
+}
+
+/// Units of the item the pack carries, counted when the request allows the pack.
+fn carried_count(need: &DagNeed, world: &DagWorld<'_>) -> i32 {
+    seed_counts(world.counts, need.sources, false, need.item).0
+}
+
+/// Search for `units` more of the item from `base`, with the pack's own copies
+/// already counted.
+fn search_units(
+    search: &Search<'_>,
+    base: &State,
+    item: i32,
+    units: i32,
+) -> Result<State, BlockReason> {
+    let mut state = base.clone();
     search
-        .acquire(&mut state, need.item, units, Path::root())
+        .acquire(&mut state, item, units, Path::root())
         .map_err(|fail| fail.0)?;
+    state.coins_carried = state.coin_reserve > 0 || search.coins(&mut state).0 > 0;
     Ok(state)
 }
 
 fn assemble(world: &DagWorld<'_>, fit: capacity::Fit) -> DagPlan {
-    let steps = fit
-        .trip
-        .steps
-        .iter()
-        .map(|step| plan_step(step, &fit.full.steps))
-        .collect();
-    let withdrawals = fit
-        .trip
+    let withdrawals = fit.trips[0]
         .ledger
         .withdrawals()
         .map(|(id, taken)| Withdrawal {
@@ -113,27 +124,109 @@ fn assemble(world: &DagWorld<'_>, fit: capacity::Fit) -> DagPlan {
         })
         .collect();
     DagPlan {
-        steps,
+        steps: merge_trips(&fit.trips).into(),
         initial_withdrawals: withdrawals,
-        coin_reserve: fit.full.coin_reserve,
+        coin_reserve: fit.trips.iter().map(|trip| trip.coin_reserve).sum(),
         peak_working_slots: u8::try_from(fit.peak).unwrap_or(u8::MAX),
-        trips: fit.trips,
-        est_ticks: fit.full.cost.ticks,
+        trips: u32::try_from(fit.trips.len()).unwrap_or(u32::MAX),
+        est_ticks: fit
+            .trips
+            .iter()
+            .fold(0u32, |total, trip| total.saturating_add(trip.cost.ticks)),
     }
 }
 
-/// A trip step with the whole-request count of the same action.
-fn plan_step(trip: &RawStep, full: &[RawStep]) -> DagStep {
-    let target = full
+/// One step per action across every trip: the units it adds in all of them,
+/// the most it adds in one, and the shape of that fullest trip. A step only a
+/// later trip needs (the mining of a bar the bank could not cover) is still in
+/// the plan, placed after the steps that feed it and before the ones it feeds.
+fn merge_trips(trips: &[State]) -> Vec<DagStep> {
+    let mut merged: Vec<DagStep> = Vec::new();
+    for trip in trips {
+        let actions = trip_actions(&trip.steps);
+        for (at, step) in actions.iter().enumerate() {
+            match placed_at(&merged, step) {
+                Some(index) => {
+                    let have = &mut merged[index];
+                    have.target_qty = have.target_qty.saturating_add(step.qty);
+                    let spent = gp_of(&have.op).saturating_add(gp_of(&step.op));
+                    if step.qty > have.batch_qty {
+                        have.batch_qty = step.qty;
+                        have.op = step.op.clone();
+                    }
+                    if let DagNodeOp::ShopBuy { est_cost_gp } = &mut have.op {
+                        *est_cost_gp = spent;
+                    }
+                }
+                None => {
+                    let place = insertion(&merged, &actions, at);
+                    merged.insert(place, plan_step(step));
+                }
+            }
+        }
+    }
+    for step in &mut merged {
+        step.bank_between_batches = step.batch_qty < step.target_qty;
+    }
+    merged
+}
+
+/// A trip's steps with any two of the same action in one trip added together.
+fn trip_actions(steps: &[RawStep]) -> Vec<RawStep> {
+    let mut actions: Vec<RawStep> = Vec::with_capacity(steps.len());
+    for step in steps {
+        match actions
+            .iter_mut()
+            .find(|have| have.item == step.item && same_action(&have.op, &step.op))
+        {
+            Some(have) => have.qty = have.qty.saturating_add(step.qty),
+            None => actions.push(step.clone()),
+        }
+    }
+    actions
+}
+
+/// Where a new action goes: before the first later step of its trip that is
+/// already placed, and after every earlier one.
+fn insertion(merged: &[DagStep], actions: &[RawStep], at: usize) -> usize {
+    let after = actions[..at]
         .iter()
-        .find(|step| step.item == trip.item && same_action(&step.op, &trip.op))
-        .map_or(trip.qty, |step| step.qty.max(trip.qty));
+        .filter_map(|step| placed_at(merged, step))
+        .max();
+    let before = actions[at + 1..]
+        .iter()
+        .filter_map(|step| placed_at(merged, step))
+        .min();
+    match (after, before) {
+        (Some(after), Some(before)) if before > after => before,
+        (Some(after), _) => after + 1,
+        (None, Some(before)) => before,
+        (None, None) => merged.len(),
+    }
+}
+
+/// Where the action already stands in the merged steps.
+fn placed_at(merged: &[DagStep], step: &RawStep) -> Option<usize> {
+    merged
+        .iter()
+        .position(|have| have.item_id == step.item && same_action(&have.op, &step.op))
+}
+
+/// What a shop step costs, 0 for any other.
+fn gp_of(op: &DagNodeOp) -> i64 {
+    match op {
+        DagNodeOp::ShopBuy { est_cost_gp } => *est_cost_gp,
+        _ => 0,
+    }
+}
+
+fn plan_step(step: &RawStep) -> DagStep {
     DagStep {
-        item_id: trip.item,
-        target_qty: target,
-        batch_qty: trip.qty,
-        bank_between_batches: trip.qty < target,
-        op: trip.op.clone(),
+        item_id: step.item,
+        target_qty: step.qty,
+        batch_qty: step.qty,
+        bank_between_batches: false,
+        op: step.op.clone(),
     }
 }
 

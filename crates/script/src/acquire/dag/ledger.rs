@@ -31,7 +31,10 @@ impl Taken {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Ledger {
     rows: Vec<Row>,
+    /// Tools in the pack.
     tools: Vec<i32>,
+    /// Tools worn.
+    worn: Vec<i32>,
 }
 
 /// The starting `(pack, bank)` counts of an item.
@@ -82,14 +85,28 @@ impl Ledger {
         (row.pack, row.bank)
     }
 
+    /// Whether the tool is already in hand, in the pack or worn.
     pub(super) fn tool_ready(&self, id: i32) -> bool {
-        self.tools.contains(&id)
+        self.tools.contains(&id) || self.worn.contains(&id)
     }
 
+    /// A tool the pack carries from here on.
     pub(super) fn ready_tool(&mut self, id: i32) {
         if !self.tool_ready(id) {
             self.tools.push(id);
         }
+    }
+
+    /// A tool the player wields: it uses no pack slot.
+    pub(super) fn ready_worn_tool(&mut self, id: i32) {
+        if !self.tool_ready(id) {
+            self.worn.push(id);
+        }
+    }
+
+    /// Tools that occupy a pack slot on every later trip.
+    pub(super) fn carried_tools(&self) -> impl Iterator<Item = i32> + '_ {
+        self.tools.iter().copied()
     }
 
     /// Bank units claimed so far, `(id, units)` in claim order.
@@ -101,7 +118,9 @@ impl Ledger {
     }
 }
 
-/// The starting counts of `id` under the request's sources.
+/// The starting counts of `id` under the request's sources: the pack's own
+/// units and the bank's. Worn equipment is not here: a worn item is neither an
+/// ingredient nor something `opheldu` can use, so only [`worn_count`] reads it.
 pub(super) fn seed_counts(
     counts: &dyn crate::acquire::plan::Counts,
     sources: crate::acquire::SourceSet,
@@ -114,17 +133,25 @@ pub(super) fn seed_counts(
     } else {
         0
     };
-    let worn = if sources.contains(SourceSet::WORN) {
-        counts.worn(id).unwrap_or(0)
-    } else {
-        0
-    };
     let bank = if bank_ok {
         counts.banked(id).unwrap_or(0)
     } else {
         0
     };
-    (pack.max(0).saturating_add(worn.max(0)), bank.max(0))
+    (pack.max(0), bank.max(0))
+}
+
+/// Units of `id` worn, when the request allows worn items.
+pub(super) fn worn_count(
+    counts: &dyn crate::acquire::plan::Counts,
+    sources: crate::acquire::SourceSet,
+    id: i32,
+) -> i32 {
+    if sources.contains(crate::acquire::SourceSet::WORN) {
+        counts.worn(id).unwrap_or(0).max(0)
+    } else {
+        0
+    }
 }
 
 /// Item name for a withdrawal row.

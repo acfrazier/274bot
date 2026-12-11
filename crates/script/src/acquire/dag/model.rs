@@ -69,13 +69,17 @@ pub enum DagNodeOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DagStep {
     pub item_id: i32,
-    /// Units of `item_id` this step adds across every trip.
+    /// Units of `item_id` this action adds across every trip.
     pub target_qty: i32,
-    /// Units added on one trip: `target_qty` when the pack fits the whole plan.
+    /// Units added on the fullest single trip: `target_qty` when the pack
+    /// fits the whole plan.
     pub batch_qty: i32,
     /// True when `batch_qty < target_qty`, so each trip's output moves to the
     /// bank before the next trip starts.
     pub bank_between_batches: bool,
+    /// The action, with the run counts of that fullest trip. An action only a
+    /// later trip needs is still a step: the plan lists every action of every
+    /// trip, each once.
     pub op: DagNodeOp,
 }
 
@@ -83,7 +87,8 @@ pub struct DagStep {
 pub struct DagPlan {
     /// Leaves first, the requested item last.
     pub steps: Box<[DagStep]>,
-    /// Banked ingredients, tools and coins to take out for the first trip.
+    /// Banked ingredients, tools and coins to take out for the first trip. A
+    /// later trip draws the rest of the bank's stock when it reopens the bank.
     pub initial_withdrawals: Box<[Withdrawal]>,
     /// Coins every shop step needs, across all trips.
     pub coin_reserve: i64,

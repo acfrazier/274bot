@@ -56,6 +56,51 @@ if (content) {
     assert.deepEqual(recipe('craft:softclay:jug_water').returns, [[id('jug_empty'), 1]]);
     assert.ok(recipe('combine:bread_dough:bucket_water').returns.some(([item]) => item === id('pot_empty')));
 
+    // Quest gates the scripts put on a whole recipe: Death Plateau claws, Tourist Trap dart tips, the Tai Bwo Wannai Trio karambwan.
+    assert.equal(recipe('smith:rune_claws').quest, 'death');
+    assert.equal(recipe('smith:bronze_dart_tip').quest, 'desertrescue');
+    assert.equal(recipe('cook:tbwt_cooked_karambwan:tbwt_raw_karambwan').quest, 'tbwt');
+    assert.equal(recipe('smith:nails').quest, null);
+
+    // Cooking rows that are not a way to get an item are skipped: no-op self-loops and the spoilt gnome dishes.
+    for (const row of facts.recipes.filter((r) => r.kind === 'cook')) {
+        assert.ok(!row.id.includes(':spoilt_'), row.id);
+        assert.ok(!row.inputs.some(([item]) => row.outputs.some(([out]) => out === item)), `${row.id} turns food into itself`);
+    }
+    // The gnome mould stays in the half-baked dish, and paste that cannot burn never rolls a stat.
+    for (const half of ['half_baked_batta:raw_batta', 'half_baked_bowl:raw_gnomebowl', 'half_baked_crunchy:raw_crunchies']) {
+        assert.deepEqual(recipe(`cook:${half}`).returns, [], half);
+    }
+    assert.equal(recipe('cook:swamppaste:rawswamppaste').stat_roll, false);
+
+    // Leather thread is used up, one reel in five garments, not kept as a tool.
+    const gloves = recipe('craft:leather_gloves');
+    assert.deepEqual(gloves.tools, [id('needle')]);
+    assert.deepEqual(gloves.upkeep, [[id('thread'), 5]]);
+
+    // The dough interface refuses a full pack before it deletes the flour.
+    assert.equal(recipe('combine:bread_dough:bucket_water').needs_free_slot, true);
+    assert.equal(recipe('smith:nails').needs_free_slot, false);
+
+    // Free-world reach comes from free2play.csv placements: Wydin's store and the Lumbridge cows are in it, the Ardougne bakery and flax are not.
+    const shop = (inv: string) => {
+        const found = facts.shops.find((row) => row.inv === inv);
+        assert.ok(found, inv);
+        return found;
+    };
+    const harvest = (key: string) => {
+        const found = facts.harvests.find((row) => row.id === key);
+        assert.ok(found, key);
+        return found;
+    };
+    assert.equal(shop('wydinstore').free, true);
+    assert.equal(shop('adventurershop').free, false);
+    assert.equal(harvest('npc:bucket_milk').free, true);
+    assert.equal(harvest('pick:flax').free, false);
+    assert.ok(facts.free_zones.length > 0);
+    assert.deepEqual(facts.free_zones, [...facts.free_zones].sort((a, b) => a - b));
+    assert.equal(new Set(facts.free_zones).size, facts.free_zones.length);
+
     // Every row is addressable by a unique id and sorted, so the Rust decoder can refuse disorder.
     const ids = facts.recipes.map((row) => row.id);
     assert.deepEqual(ids, [...ids].sort());

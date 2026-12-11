@@ -2,7 +2,7 @@
 
 use super::model::{DagNodeOp, Process, SkillGate};
 use super::search::{
-    members_gate, process_cost, skill_gate, Fail, Found, Path, RawStep, Search, State,
+    members_gate, process_cost, quest_gate, skill_gate, Fail, Found, Path, RawStep, Search, State,
 };
 use crate::acquire::SourceSet;
 use api::recipes::{Recipe, RecipeKind};
@@ -72,6 +72,9 @@ impl Search<'_> {
         recipe: &Recipe,
     ) -> Result<State, Fail> {
         members_gate(self.world, recipe.members, item)?;
+        if let Some(quest) = &recipe.quest {
+            quest_gate(self.world, quest, item)?;
+        }
         if let Some(skill) = recipe.skill.filter(|_| recipe.level > 0) {
             let gate = SkillGate {
                 skill: skill.name(),
@@ -83,6 +86,10 @@ impl Search<'_> {
         let mut trial = base.clone();
         for input in recipe.inputs.iter() {
             self.acquire(&mut trial, input.item, scaled(input.count, attempts), path)?;
+        }
+        for up in recipe.upkeep.iter() {
+            let units = i32::try_from(up.units_for(attempts)).unwrap_or(i32::MAX);
+            self.acquire(&mut trial, up.item, units, path)?;
         }
         for tool in recipe.tools.iter() {
             self.acquire_tool(&mut trial, *tool, path)?;
@@ -107,12 +114,23 @@ impl Search<'_> {
             .iter()
             .map(|input| (input.item, scaled(input.count, attempts)))
             .collect();
+        for up in recipe.upkeep.iter() {
+            let used = attempts.div_ceil(up.runs.max(1));
+            step.consumes.push((up.item, scaled(used, 1)));
+            self.add(trial, up.item, scaled(up.units_for(attempts) - used, 1));
+        }
         step.produces = recipe
             .outputs
             .iter()
             .chain(recipe.returns.iter())
             .map(|out| (out.item, scaled(out.count, processes)))
             .collect();
+        step.junk = if recipe.may_fail() {
+            scaled(attempts - processes, 1)
+        } else {
+            0
+        };
+        step.needs_free_slot = recipe.needs_free_slot;
         for (made, count) in step.produces.clone() {
             let kept = if made == item { count - qty } else { count };
             self.add(trial, made, kept);
