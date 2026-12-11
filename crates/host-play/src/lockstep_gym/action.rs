@@ -15,8 +15,9 @@ use script::combat::CombatTables;
 
 use super::action_combat::{dispatch_combat_or_escape, dispatch_movement};
 use super::action_items::{
-    best_melee_switch, best_ranged_switch, best_spec_switch, best_standard_food, first_combo_food,
-    first_cure_or_boost_potion, first_prayer_potion, varp_value, worn_obj_at_slot,
+    best_melee_switch, best_ranged_switch, best_standard_food, first_combo_food,
+    first_cure_or_boost_potion, first_prayer_potion, select_inventory_spec_switch, varp_value,
+    worn_obj_at_slot,
 };
 pub use super::action_mask::compute_action_mask;
 pub(crate) use super::action_mask::player_attackable;
@@ -631,7 +632,7 @@ fn dispatch_spec_switch_and_arm(
     let mut tab = rhand
         .and_then(|id| ctx.tables.selected().special_weapon(id))
         .map(|sp| sp.tab);
-    if let Some((item, spec)) = best_spec_switch(ctx.snapshot, ctx.tables) {
+    if let Some((item, spec)) = select_inventory_spec_switch(ctx.snapshot, ctx.tables, rhand) {
         if wear_held_item(ctx.snapshot, ctx.client, item) {
             used += 1;
             rhand = Some(item.def.id);

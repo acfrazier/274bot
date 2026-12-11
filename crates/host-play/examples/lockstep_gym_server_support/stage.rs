@@ -137,6 +137,8 @@ pub fn build_slot_configs(slots: usize) -> Vec<LockstepSlotConfig> {
     [
         ("alice", "gymsecret1", 11_001),
         ("bob", "gymsecret2", 22_002),
+        ("carol", "gymsecret3", 33_003),
+        ("dave", "gymsecret4", 44_004),
     ]
     .into_iter()
     .take(slots)
@@ -334,8 +336,8 @@ fn apply_one_flag(raw: &mut RawArgs, flag: &str, val: &str) -> Result<(), String
 }
 
 fn finalize_config(raw: RawArgs) -> Result<ServerConfig, String> {
-    if !(1..=2).contains(&raw.slots) {
-        return Err(format!("slots must be 1 or 2, got {}", raw.slots));
+    if !(1..=4).contains(&raw.slots) {
+        return Err(format!("slots must be 1..=4, got {}", raw.slots));
     }
     let pid = std::process::id();
     let engine_dir = raw

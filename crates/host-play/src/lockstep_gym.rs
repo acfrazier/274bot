@@ -138,4 +138,6 @@ pub enum LockstepGymError {
 }
 
 #[cfg(test)]
+mod pvm_tests;
+#[cfg(test)]
 mod tests;

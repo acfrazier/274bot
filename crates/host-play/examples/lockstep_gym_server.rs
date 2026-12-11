@@ -4,6 +4,9 @@
 #[cfg(unix)]
 #[path = "lockstep_gym_server_support/stage.rs"]
 mod stage;
+#[cfg(unix)]
+#[path = "lockstep_gym_server_support/telemetry.rs"]
+mod telemetry;
 
 #[cfg(not(unix))]
 fn main() {
@@ -13,15 +16,15 @@ fn main() {
 
 #[cfg(unix)]
 mod unix_server {
+    use std::collections::BTreeMap;
     use std::fs;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::PathBuf;
 
     use host_play::lockstep_gym::{
-        compute_escape_reward, ActionDispatchReport, EscapeOutcome, EscapeRewardConfig,
-        EscapeStepMetrics, GymAction, LockstepGymEnv, ResetBatch, SlotObservation, StepBatch,
-        OBS_BYTE_LEN,
+        compute_escape_reward, EscapeOutcome, EscapeRewardConfig, EscapeStepMetrics, GymAction,
+        LockstepGymEnv, ResetBatch, SlotObservation, StepBatch, OBS_BYTE_LEN,
     };
     use serde::Deserialize;
     use serde_json::{json, Value};
@@ -29,6 +32,7 @@ mod unix_server {
     use crate::stage::{
         build_slot_configs, build_template, parse_config, ManagedEngine, ServerConfig,
     };
+    use crate::telemetry::{collect_arena_npcs, slot_info_json, TrackedNpcState};
 
     const B64_TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -42,12 +46,12 @@ mod unix_server {
         }
     }
 
-    #[derive(Clone, Copy)]
     struct EpisodeTask {
         escape_z: Option<i32>,
         max_ticks: u32,
         prev_dist: i32,
-        slot_died: [bool; 2],
+        slot_died: Vec<bool>,
+        npc_tracker: BTreeMap<usize, TrackedNpcState>,
     }
 
     #[derive(Clone, Copy, Deserialize)]
@@ -91,7 +95,8 @@ mod unix_server {
             escape_z: None,
             max_ticks: 200,
             prev_dist: 0,
-            slot_died: [false; 2],
+            slot_died: vec![false; cfg.slots],
+            npc_tracker: BTreeMap::new(),
         };
         handle_client(stream, &mut env, &mut task)?;
         drop(env);
@@ -171,15 +176,12 @@ mod unix_server {
                 .map_or(0, |t| (t.z - (ez - 1)).max(0)),
             _ => 0,
         };
-        let d0 = obs.first().is_some_and(|s| !s.logged_out && s.hp_eff <= 0);
-        let d1 = obs.get(1).is_some_and(|s| !s.logged_out && s.hp_eff <= 0);
-        *task = EpisodeTask {
-            escape_z,
-            max_ticks,
-            prev_dist: start_dist,
-            slot_died: [d0, d1],
-        };
-        Ok(encode_reset_reply(&batch, *task))
+        task.escape_z = escape_z;
+        task.max_ticks = max_ticks;
+        task.prev_dist = start_dist;
+        task.slot_died = obs.iter().map(|s| !s.logged_out && s.hp_eff <= 0).collect();
+        task.npc_tracker.clear();
+        Ok(encode_reset_reply(env, &batch, task))
     }
 
     fn unpack_scenario(scenario: Option<&Value>) -> (Option<&Value>, Option<i32>, u32) {
@@ -217,7 +219,7 @@ mod unix_server {
         let batch: StepBatch = env
             .step(&actions)
             .map_err(|e| format!("step failed: {e}"))?;
-        Ok(encode_step_reply(&batch, task))
+        Ok(encode_step_reply(env, &batch, task))
     }
 
     fn encode_obs_and_masks(observations: &[SlotObservation]) -> (Vec<String>, Vec<&[bool]>) {
@@ -232,12 +234,23 @@ mod unix_server {
         (obs, mask)
     }
 
-    fn encode_reset_reply(batch: &ResetBatch, task: EpisodeTask) -> Value {
+    fn encode_reset_reply(
+        env: &LockstepGymEnv,
+        batch: &ResetBatch,
+        task: &mut EpisodeTask,
+    ) -> Value {
         let (obs, mask) = encode_obs_and_masks(&batch.observations);
+        let arena_npcs =
+            collect_arena_npcs(env, &mut task.npc_tracker, Some(&batch.rpc.arena_npcs));
         let slots: Vec<Value> = batch
             .observations
             .iter()
-            .map(|s| slot_info_json(s, None))
+            .zip(env.slots().iter())
+            .enumerate()
+            .map(|(idx, (s, live))| {
+                let died = task.slot_died.get(idx).copied().unwrap_or(false);
+                slot_info_json(s, live, died, None)
+            })
             .collect();
         json!({
             "ok": true,
@@ -247,7 +260,7 @@ mod unix_server {
                 "engine_tick": batch.rpc.tick,
                 "episode_tick": 0,
                 "reset_ms": batch.rpc.reset_ms,
-                "arena_npcs": batch.rpc.arena_npcs.len(),
+                "arena_npcs": arena_npcs,
                 "escape_z": task.escape_z,
                 "max_ticks": task.max_ticks,
                 "dist_to_safe": task.prev_dist,
@@ -256,15 +269,21 @@ mod unix_server {
         })
     }
 
-    fn encode_step_reply(batch: &StepBatch, task: &mut EpisodeTask) -> Value {
+    fn encode_step_reply(env: &LockstepGymEnv, batch: &StepBatch, task: &mut EpisodeTask) -> Value {
         let (obs, mask) = encode_obs_and_masks(&batch.observations);
+        let eval = evaluate_task_outcomes(batch, task);
+        let arena_npcs = collect_arena_npcs(env, &mut task.npc_tracker, None);
         let slots: Vec<Value> = batch
             .observations
             .iter()
+            .zip(env.slots().iter())
             .zip(batch.dispatch_reports.iter())
-            .map(|(s, rep)| slot_info_json(s, Some(rep)))
+            .enumerate()
+            .map(|(idx, ((s, live), rep))| {
+                let died = task.slot_died.get(idx).copied().unwrap_or(false);
+                slot_info_json(s, live, died, Some(rep))
+            })
             .collect();
-        let eval = evaluate_task_outcomes(batch, task);
         json!({
             "ok": true,
             "obs": obs,
@@ -278,6 +297,7 @@ mod unix_server {
                 "outcome": eval.outcome_label,
                 "escaped_via": eval.escaped_via,
                 "dist_to_safe": task.prev_dist,
+                "arena_npcs": arena_npcs,
                 "slots": slots,
             }
         })
@@ -292,7 +312,12 @@ mod unix_server {
     }
 
     fn evaluate_task_outcomes(batch: &StepBatch, task: &mut EpisodeTask) -> StepTaskEval {
-        for (idx, obs) in batch.observations.iter().enumerate().take(2) {
+        let n = batch.observations.len();
+        if task.slot_died.len() < n {
+            task.slot_died.resize(n, false);
+        }
+        let was_dead = task.slot_died.clone();
+        for (idx, obs) in batch.observations.iter().enumerate() {
             if !obs.logged_out && (obs.hp_eff <= 0 || batch.terminated[idx]) {
                 task.slot_died[idx] = true;
             }
@@ -300,30 +325,33 @@ mod unix_server {
         if let Some(escape_z) = task.escape_z {
             return evaluate_escape_slot0(batch, task, escape_z);
         }
-        evaluate_non_escape(batch, task)
+        evaluate_non_escape(batch, task, &was_dead)
     }
 
-    fn evaluate_non_escape(batch: &StepBatch, task: &EpisodeTask) -> StepTaskEval {
+    fn evaluate_non_escape(
+        batch: &StepBatch,
+        task: &EpisodeTask,
+        was_dead: &[bool],
+    ) -> StepTaskEval {
         let n = batch.observations.len();
         let any_dead = task.slot_died.iter().take(n).any(|&d| d);
         let terminated: Vec<bool> = (0..n)
             .map(|i| batch.terminated[i] || task.slot_died[i])
             .collect();
+        let all_term = terminated.iter().copied().all(std::convert::identity);
         let any_term = any_dead || batch.any_terminated();
-        let hit_cap = batch.episode_tick >= task.max_ticks && !any_term;
-        let rewards = if task.slot_died[0] && batch.rewards[0] > -1.0 {
-            if n == 2 {
-                vec![-1.0, 1.0]
-            } else {
-                vec![-1.0]
-            }
-        } else {
-            batch.rewards.clone()
-        };
-        let outcome_label = match (any_dead, any_term, hit_cap) {
-            (true, _, _) => "died",
-            (_, true, _) => "terminated",
-            (_, _, true) => "truncated",
+        let episode_done = if n <= 2 { any_term } else { all_term };
+        let hit_cap = batch.episode_tick >= task.max_ticks && !episode_done;
+        let rewards = non_escape_rewards(batch, &task.slot_died, was_dead);
+        let outcome_label = match (
+            all_term && any_dead,
+            any_dead && n <= 2,
+            any_term && n <= 2,
+            hit_cap,
+        ) {
+            (true, _, _, _) | (_, true, _, _) => "died",
+            (_, _, true, _) => "terminated",
+            (_, _, _, true) => "truncated",
             _ => "ongoing",
         };
         StepTaskEval {
@@ -333,6 +361,26 @@ mod unix_server {
             outcome_label,
             escaped_via: None,
         }
+    }
+
+    fn non_escape_rewards(batch: &StepBatch, slot_died: &[bool], was_dead: &[bool]) -> Vec<f32> {
+        let n = batch.observations.len();
+        if n <= 2 {
+            if slot_died[0] && batch.rewards[0] > -1.0 {
+                return if n == 2 { vec![-1.0, 1.0] } else { vec![-1.0] };
+            }
+            return batch.rewards.clone();
+        }
+        batch
+            .rewards
+            .iter()
+            .enumerate()
+            .map(|(i, &r)| match (was_dead[i], slot_died[i]) {
+                (true, _) => 0.0,
+                (false, true) => -1.0,
+                (false, false) => r,
+            })
+            .collect()
     }
 
     fn evaluate_escape_slot0(
@@ -374,7 +422,13 @@ mod unix_server {
         );
         task.prev_dist = dist;
         let n = batch.observations.len();
-        let rewards = if n == 2 { vec![r0, -r0] } else { vec![r0] };
+        let rewards = if n == 2 {
+            vec![r0, -r0]
+        } else {
+            let mut out = vec![0.0; n];
+            out[0] = r0;
+            out
+        };
         let via = match (escaped && obs0.logged_out, crossed) {
             (true, _) => Some("logout"),
             (_, true) => Some("ditch"),
@@ -387,30 +441,6 @@ mod unix_server {
             outcome_label: label,
             escaped_via: via,
         }
-    }
-
-    fn slot_info_json(slot: &SlotObservation, rep: Option<&ActionDispatchReport>) -> Value {
-        let f = slot.obs.f32_slice();
-        json!({
-            "server_slot": slot.server_slot,
-            "hp_eff": slot.hp_eff,
-            "max_hp": ((f[1] * 99.0).round() as i32).max(1),
-            "prayer_eff": (f[2] * 99.0).round() as i32,
-            "sa_energy": (f[12] * 1000.0).round() as i32,
-            "sa_armed": f[13] > 0.5,
-            "prot_melee": f[20] > 0.5,
-            "attack_rem": (f[26] * 8.0).round() as i32,
-            "eat_rem": (f[27] * 3.0).round() as i32,
-            "logout_lock_rem": (f[30] * 16.0).round() as i32,
-            "tile": slot.tile.map(|t| [t.x, t.z, t.level]),
-            "wilderness_level": slot.wilderness_level,
-            "logged_out": slot.logged_out,
-            "user_events_emitted": rep.map_or(0, |r| r.user_events_emitted),
-            "pray_sent": rep.is_some_and(|r| r.pray_sent),
-            "consume_sent": rep.map_or(0, |r| r.consume_sent),
-            "switch_sent": rep.map_or(0, |r| r.switch_sent),
-            "terminal_op_sent": rep.is_some_and(|r| r.terminal_op_sent),
-        })
     }
 
     fn encode_base64_2196(bytes: &[u8; OBS_BYTE_LEN]) -> String {

@@ -241,12 +241,13 @@ fn is_prayer_potion(tables: &CombatTables, obj_id: i32) -> bool {
     )
 }
 
-/// First cure or stat-boost potion row in `snapshot.inventory()` (prioritizing antipoison when poisoned).
+/// First cure or stat-boost potion row in `snapshot.inventory()` (prioritizing antipoison when
+/// poisoned, then unboosted combat skills, then any remaining non-prayer potion).
 pub(crate) fn first_cure_or_boost_potion<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
 ) -> Option<&'a ItemView> {
-    if varp_value(snapshot, 102) > 0 {
+    if player_is_poisoned(snapshot) {
         if let Some(cure) = snapshot
             .inventory()
             .iter()
@@ -255,10 +256,54 @@ pub(crate) fn first_cure_or_boost_potion<'a>(
             return Some(cure);
         }
     }
+    if let Some(unboosted) = snapshot
+        .inventory()
+        .iter()
+        .find(|item| potion_targets_unboosted_stat(snapshot, tables, item.def.id))
+    {
+        return Some(unboosted);
+    }
     snapshot
         .inventory()
         .iter()
         .find(|item| is_non_prayer_potion(tables, item.def.id))
+}
+
+fn player_is_poisoned(snapshot: &GameSnapshot) -> bool {
+    if varp_value(snapshot, 102) > 0 {
+        return true;
+    }
+    if let Some(hm) = snapshot.hitmarks() {
+        if hm
+            .marks
+            .iter()
+            .any(|m| m.value > 0 && m.kind == 2 && m.cycle > hm.loop_cycle)
+        {
+            return true;
+        }
+    }
+    snapshot
+        .chat()
+        .is_some_and(|c| c.contains("You have been poisoned"))
+}
+
+fn potion_targets_unboosted_stat(
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    obj_id: i32,
+) -> bool {
+    let Some((kind, _)) = potion_doses_of(tables, obj_id) else {
+        return false;
+    };
+    let stat_idx = match kind {
+        PotionKind::SuperAttack => 0,
+        PotionKind::SuperDefence => 1,
+        PotionKind::SuperStrength => 2,
+        PotionKind::Ranging => 4,
+        PotionKind::Magic => 6,
+        _ => return false,
+    };
+    stat_effective(snapshot, stat_idx) <= stat_base(snapshot, stat_idx)
 }
 
 fn is_antipoison_potion(tables: &CombatTables, obj_id: i32) -> bool {
@@ -318,16 +363,44 @@ fn is_ranged_weapon(tables: &CombatTables, obj_id: i32) -> bool {
     ws.style & StyleMask::RANGED.bits() != 0
 }
 
-/// First special-attack weapon switch in `snapshot.inventory()`.
+/// Highest-priority special-attack weapon switch in `snapshot.inventory()`, preferring affordable
+/// melee special weapons (e.g. Dragon mace / DDS) ahead of ranged bows (e.g. Magic shortbow).
 pub(crate) fn best_spec_switch<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
 ) -> Option<(&'a ItemView, SpecialWeaponFact)> {
+    let sa_energy = varp_value(snapshot, 300);
     let selected = tables.selected();
     snapshot
         .inventory()
         .iter()
-        .find_map(|item| Some((item, selected.special_weapon(item.def.id)?)))
+        .filter_map(|item| Some((item, selected.special_weapon(item.def.id)?)))
+        .max_by_key(|(item, sp)| {
+            let affordable = sa_energy >= i32::from(sp.energy);
+            let is_melee = (sp.style & StyleMask::MELEE.bits()) != 0;
+            (affordable, is_melee, -item.slot)
+        })
+}
+
+/// Backpack special-weapon switch to equip on `equip_op == 4`, returning `None` when `current_rhand`
+/// is already an affordable unarmed melee special weapon so consecutive specs re-arm in place.
+pub(crate) fn select_inventory_spec_switch<'a>(
+    snapshot: &'a GameSnapshot,
+    tables: &CombatTables,
+    current_rhand: Option<i32>,
+) -> Option<(&'a ItemView, SpecialWeaponFact)> {
+    let sa_energy = varp_value(snapshot, 300);
+    let selected = tables.selected();
+    let worn_melee_ready = varp_value(snapshot, 301) == 0
+        && current_rhand
+            .and_then(|id| selected.special_weapon(id))
+            .is_some_and(|sp| {
+                (sp.style & StyleMask::MELEE.bits()) != 0 && sa_energy >= i32::from(sp.energy)
+            });
+    if worn_melee_ready {
+        return None;
+    }
+    best_spec_switch(snapshot, tables).filter(|(_, sp)| sa_energy >= i32::from(sp.energy))
 }
 
 /// Charged Amulet of glory in worn equipment or backpack (`(item, is_worn)`).
@@ -468,8 +541,8 @@ pub(crate) fn sorted_nearby_players(snapshot: &GameSnapshot) -> Vec<&PlayerView>
     players
 }
 
-/// Top 6 nearby NPCs sorted deterministically by threat priority:
-/// `(!targeting_me, !attackable, cheb_dist, npc.index)`.
+/// Top 6 nearby NPCs sorted deterministically by boss/threat priority:
+/// `(!attackable, -size, !targeting_me, footprint_cheb_dist, npc.index)`.
 pub(crate) fn sorted_nearby_npcs<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
@@ -496,15 +569,19 @@ fn npc_threat_key(
     here: WorldTile,
     self_target: Option<ActorTargetView>,
     tables: &CombatTables,
-) -> (bool, bool, i32, usize) {
-    let targeting_me = self_target.is_some() && npc.target == self_target;
+) -> (bool, i32, bool, i32, usize) {
     let attackable = npc_is_attackable(npc, tables);
-    (
-        !targeting_me,
-        !attackable,
-        cheb_dist(here, npc.network),
-        npc.index,
-    )
+    let size_rank = -npc.size.clamp(1, 5);
+    let targeting_me = self_target.is_some() && npc.target == self_target;
+    let dist = npc_footprint_cheb_dist(here, npc.network, npc.size);
+    (!attackable, size_rank, !targeting_me, dist, npc.index)
+}
+
+fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {
+    let span = size.max(1) - 1;
+    let nearest_x = here.x.clamp(sw.x, sw.x + span);
+    let nearest_z = here.z.clamp(sw.z, sw.z + span);
+    (here.x - nearest_x).abs().max((here.z - nearest_z).abs())
 }
 
 /// True when `npc` exposes an `"Attack"` action in either its live snapshot actions or `CombatTables`.
