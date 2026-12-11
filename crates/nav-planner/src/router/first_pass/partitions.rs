@@ -32,7 +32,7 @@ pub(super) async fn first_zone_table(
     filter: &ZoneFilter<'_>,
     targets: &[WorldTile],
     fallback: &[WorldTile],
-    zones: ZoneExempt,
+    grants: (ZoneExempt, ZoneExempt),
 ) -> Result<(FirstZonePartitions, Vec<u16>), SearchCursorError> {
     let partition_capacity = targets
         .len()
@@ -51,7 +51,7 @@ pub(super) async fn first_zone_table(
         offset_capacity,
     )?;
     let key_count =
-        count_goal_zone_keys(&mut partitions, graph, filter, targets, fallback, zones).await?;
+        count_goal_zone_keys(&mut partitions, graph, filter, targets, fallback, grants).await?;
     let mut zone_keys = Vec::new();
     zone_keys
         .try_reserve_exact(key_count)
@@ -78,7 +78,7 @@ async fn count_goal_zone_keys(
     filter: &ZoneFilter<'_>,
     targets: &[WorldTile],
     fallback: &[WorldTile],
-    zones: ZoneExempt,
+    grants: (ZoneExempt, ZoneExempt),
 ) -> Result<usize, SearchCursorError> {
     let mut key_count = 0usize;
     for (index, &target) in targets.iter().chain(fallback.iter()).enumerate() {
@@ -88,7 +88,7 @@ async fn count_goal_zone_keys(
             .checked_add(key_len)
             .ok_or(SearchCursorError::ResultNotRepresentable)?;
         partitions.push_key_offset(key_count)?;
-        if key_len != 0 || zones != ZoneExempt::NONE {
+        if key_len != 0 || grants.0 != grants.1 {
             partitions.push_index(index)?;
         }
     }
@@ -292,12 +292,50 @@ pub(super) struct SweepInputs<'a> {
     pub(super) zone_keys: &'a [u16],
 }
 
+/// Sweep every applicable exemption level over the sorted partition table.
+pub(super) async fn run_granted_sweeps(sweep: SweepInputs<'_>) -> Result<(), SearchCursorError> {
+    let base = sweep
+        .core
+        .relax
+        .initial_zone_exemptions(sweep.core.options.zones);
+    let zones = sweep.core.options.zones;
+    for granted in [base, zones]
+        .into_iter()
+        .take(1 + usize::from(zones != base))
+    {
+        let next = granted_sweep(
+            SweepInputs {
+                merged: &mut *sweep.merged,
+                env: sweep.env,
+                core: sweep.core,
+                materialization: sweep.materialization,
+                graph: sweep.graph,
+                state: sweep.state,
+                from: sweep.from,
+                filter: sweep.filter,
+                targets: sweep.targets,
+                fallback: sweep.fallback,
+                partitions: sweep.partitions,
+                zone_keys: sweep.zone_keys,
+            },
+            granted,
+            base,
+        )
+        .await?;
+        if !next {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// One granted-exemption sweep over the sorted partition table: every
 /// partition run gets its completion filter and core pass, folded into
 /// `merged`. Returns whether a later sweep can still change the answer.
-pub(super) async fn granted_sweep(
+async fn granted_sweep(
     sweep: SweepInputs<'_>,
     granted: ZoneExempt,
+    base_exempt: ZoneExempt,
 ) -> Result<bool, SearchCursorError> {
     let ctx = CorePassCtx {
         env: sweep.env,
@@ -314,7 +352,7 @@ pub(super) async fn granted_sweep(
         let first_key_range = sweep.partitions.target_key_range(first_index)?;
         let first_key = &sweep.zone_keys[first_key_range];
         let end = partition_run_end(sweep.partitions, sweep.zone_keys, start, first_key).await?;
-        if first_key.is_empty() && granted == ZoneExempt::NONE {
+        if first_key.is_empty() && granted == base_exempt {
             start = end;
             continue;
         }

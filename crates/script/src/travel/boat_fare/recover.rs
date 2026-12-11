@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Per-attempt stand re-selections while Luthas wanders (`npc 379`
+/// `wanderrange: 5`, `maxrange: 7`, `m45_49.jm2:5842-6502`).
+const STAND_RETARGETS: u32 = 7;
+
 pub(super) enum Stage {
     LocateLuthas(Locate),
     WaitLuthas(Waiting),
@@ -30,6 +34,7 @@ pub(super) struct Waiting {
 pub(super) struct Approach {
     second: bool,
     attempt: u32,
+    retargets: u32,
     tried_stands: TriedStands,
     stand: WorldTile,
     walk: Walk,
@@ -188,7 +193,6 @@ impl Recover {
                     return Err(false);
                 }
             };
-            tried_stands.insert(stand);
             match Walk::begin_compat_avoiding(
                 stand,
                 0,
@@ -201,6 +205,7 @@ impl Recover {
                     return Ok(Stage::TalkWalk(Approach {
                         second,
                         attempt,
+                        retargets: 0,
                         tried_stands,
                         stand,
                         walk,
@@ -218,6 +223,7 @@ impl Recover {
                 Err(false) => {
                     let detail = "the host could not start a walk to the stand";
                     log_approach_failure(logs, attempt, ApproachFailure::Walk, stand, detail);
+                    tried_stands.insert(stand);
                     if let Some(current) = here() {
                         tried_stands.insert(current);
                     }
@@ -257,7 +263,7 @@ impl Recover {
                 _ => None,
             },
             Stage::Talk(Dialogue {
-                talk: Talk::Open(reach),
+                talk: Talk::Open { reach, .. },
                 ..
             }) => reach.release(),
             Stage::Talk(_) => None,
@@ -394,38 +400,195 @@ fn step_approach(
     host: &mut dyn Host,
     logs: &mut VecDeque<String>,
 ) -> Flow {
-    let (second, attempt, tried_stands, stand) = (
-        approach.second,
-        approach.attempt,
-        approach.tried_stands,
-        approach.stand,
-    );
-    let Some(arrived) = approach.walk.step(host) else {
-        return Flow::Return(None);
-    };
-    if arrived {
-        return match Talk::start(facts, host, logs) {
-            Ok(talk) => Flow::Next(Box::new(Stage::Talk(Dialogue {
-                second,
-                attempt,
-                tried_stands,
-                stand,
-                talk,
-            }))),
-            Err(done) => Flow::Return(Some(done)),
-        };
+    match approach.walk.step(host) {
+        None => step_approach_inflight(facts, approach, host, logs),
+        Some(true) => step_approach_arrived(facts, approach, host, logs),
+        Some(false) => fail_approach_walk(facts, approach, approach.stand, host, logs),
     }
+}
+
+fn step_approach_inflight(
+    facts: &BoatFacts,
+    approach: &Approach,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    if luthas_operable_here(host, &facts.luthas_name) == Some(true) {
+        approach.walk.abort(host);
+        return start_dialogue_at(
+            facts,
+            approach,
+            here().unwrap_or(approach.stand),
+            host,
+            logs,
+        );
+    }
+    if approach.retargets < STAND_RETARGETS
+        && !stand_still_beside_luthas(host, &facts.luthas_name, approach.stand)
+    {
+        approach.walk.abort(host);
+        return retarget_approach(facts, approach, host, logs);
+    }
+    Flow::Return(None)
+}
+
+fn step_approach_arrived(
+    facts: &BoatFacts,
+    approach: &Approach,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    let (modal, cont) = chat_state();
+    if modal != -1 || cont {
+        return start_dialogue_at(facts, approach, approach.stand, host, logs);
+    }
+    match luthas_operable_here(host, &facts.luthas_name) {
+        Some(true) => start_dialogue_at(facts, approach, approach.stand, host, logs),
+        Some(false) if approach.retargets < STAND_RETARGETS => {
+            retarget_approach(facts, approach, host, logs)
+        }
+        Some(false) => fail_approach_moved(
+            facts,
+            approach,
+            "Luthas moved away from the selected stand",
+            host,
+            logs,
+        ),
+        None => restage_missing_luthas(facts, approach, host, logs),
+    }
+}
+
+fn start_dialogue_at(
+    facts: &BoatFacts,
+    approach: &Approach,
+    stand: WorldTile,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    match Talk::start(facts, host, logs) {
+        Ok(talk) => Flow::Next(Box::new(Stage::Talk(Dialogue {
+            second: approach.second,
+            attempt: approach.attempt,
+            tried_stands: approach.tried_stands,
+            stand,
+            talk,
+        }))),
+        Err(done) => Flow::Return(Some(done)),
+    }
+}
+
+fn retarget_approach(
+    facts: &BoatFacts,
+    approach: &Approach,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    let Ok(stand) = next_talk_stand(host, &facts.luthas_name, &approach.tried_stands) else {
+        return fail_approach_moved(
+            facts,
+            approach,
+            "no reachable stand after Luthas moved",
+            host,
+            logs,
+        );
+    };
+    match Walk::begin_compat_avoiding(stand, 0, TALK_WALK_MS, false, WalkOptions::default(), host) {
+        Ok(walk) => Flow::Next(Box::new(Stage::TalkWalk(Approach {
+            second: approach.second,
+            attempt: approach.attempt,
+            retargets: approach.retargets + 1,
+            tried_stands: approach.tried_stands,
+            stand,
+            walk,
+        }))),
+        Err(true) => start_dialogue_at(facts, approach, stand, host, logs),
+        Err(false) => fail_approach_walk(facts, approach, stand, host, logs),
+    }
+}
+
+fn fail_approach_walk(
+    facts: &BoatFacts,
+    approach: &Approach,
+    stand: WorldTile,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
     let detail = "the host walk did not reach the selected stand";
-    log_approach_failure(logs, attempt, ApproachFailure::Walk, stand, detail);
-    let mut tried = tried_stands;
+    log_approach_failure(logs, approach.attempt, ApproachFailure::Walk, stand, detail);
+    let mut tried = approach.tried_stands;
+    tried.insert(stand);
     if let Some(current) = here() {
         tried.insert(current);
     }
-    if attempt >= TALK_ATTEMPTS {
-        log_terminal_failure(logs, attempt, detail);
+    if approach.attempt >= TALK_ATTEMPTS {
+        log_terminal_failure(logs, approach.attempt, detail);
         return Flow::Return(Some(false));
     }
-    advance(Recover::talk(facts, second, attempt + 1, tried, host, logs))
+    advance(Recover::talk(
+        facts,
+        approach.second,
+        approach.attempt + 1,
+        tried,
+        host,
+        logs,
+    ))
+}
+
+fn fail_approach_moved(
+    facts: &BoatFacts,
+    approach: &Approach,
+    detail: &str,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    log_approach_failure(
+        logs,
+        approach.attempt,
+        ApproachFailure::Walk,
+        approach.stand,
+        detail,
+    );
+    if approach.attempt >= TALK_ATTEMPTS {
+        log_terminal_failure(logs, approach.attempt, detail);
+        return Flow::Return(Some(false));
+    }
+    advance(Recover::talk(
+        facts,
+        approach.second,
+        approach.attempt + 1,
+        approach.tried_stands,
+        host,
+        logs,
+    ))
+}
+
+fn restage_missing_luthas(
+    facts: &BoatFacts,
+    approach: &Approach,
+    host: &mut dyn Host,
+    logs: &mut VecDeque<String>,
+) -> Flow {
+    let detail = "the approach walk ended without Luthas in view";
+    log_staging_failure(logs, approach.attempt, facts.luthas_anchor, detail);
+    if approach.attempt >= TALK_ATTEMPTS {
+        log_terminal_failure(logs, approach.attempt, detail);
+        return Flow::Return(Some(false));
+    }
+    if host.arrived(facts.luthas_anchor, 2) {
+        return Flow::Next(Box::new(Stage::WaitLuthas(Waiting {
+            second: approach.second,
+            attempt: approach.attempt,
+            tried_stands: approach.tried_stands,
+        })));
+    }
+    advance(Recover::locate_luthas(
+        facts,
+        approach.second,
+        approach.attempt + 1,
+        approach.tried_stands,
+        host,
+        logs,
+    ))
 }
 
 fn step_dialogue(

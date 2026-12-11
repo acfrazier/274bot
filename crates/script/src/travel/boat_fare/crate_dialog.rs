@@ -162,6 +162,46 @@ pub(super) enum PagePhase {
     Ticks(u32),
 }
 
+/// `luthas.rs2:17-27` closes the modal, adds 30 coins, and runs `p_delay(3)`
+/// (`3 + 1` server cycles) before opening `@multi4` (`luthas_thanks`).
+const LUTHAS_PAYOUT_DELAY_TICKS: u32 = 5;
+
+#[derive(Clone, Copy)]
+pub(super) struct PayoutFollowup {
+    coins_id: i32,
+    min_after_payout: i32,
+    waited_ticks: u32,
+    answered: bool,
+}
+
+impl PayoutFollowup {
+    pub(super) fn capture(facts: &BoatFacts) -> Self {
+        Self {
+            coins_id: facts.coins,
+            min_after_payout: held(facts.coins).saturating_add(facts.coin_payout),
+            waited_ticks: 0,
+            answered: false,
+        }
+    }
+
+    fn note_answer(&mut self) {
+        if held(self.coins_id) >= self.min_after_payout {
+            self.answered = true;
+        }
+    }
+
+    fn should_wait_on_closed_modal(&mut self) -> bool {
+        if self.answered || held(self.coins_id) < self.min_after_payout {
+            return false;
+        }
+        if self.waited_ticks >= LUTHAS_PAYOUT_DELAY_TICKS {
+            return false;
+        }
+        self.waited_ticks += 1;
+        true
+    }
+}
+
 /// Frozen `talkChoosingBy(npc, [], prefer)`'s page loop (`strict`) or
 /// `driveChoice(prefer)` (`prompts.ts:40–64`).
 pub(super) struct DialogPages {
@@ -169,6 +209,7 @@ pub(super) struct DialogPages {
     pub(super) prefer: Vec<String>,
     pub(super) pages: u32,
     pub(super) phase: PagePhase,
+    pub(super) payout: Option<PayoutFollowup>,
 }
 
 impl DialogPages {
@@ -178,6 +219,14 @@ impl DialogPages {
             prefer: prefer.to_vec(),
             pages: 0,
             phase: PagePhase::Head,
+            payout: None,
+        }
+    }
+
+    pub(super) fn new_luthas(prefer: &[String], payout: PayoutFollowup) -> Self {
+        Self {
+            payout: Some(payout),
+            ..Self::new(true, prefer)
         }
     }
 
@@ -214,12 +263,7 @@ impl DialogPages {
         logs: &mut VecDeque<String>,
     ) -> Option<bool> {
         let (modal, cont) = chat_state();
-        let limit = if self.strict {
-            TALK_PAGES
-        } else {
-            CHOICE_PAGES
-        };
-        if self.pages >= limit {
+        if self.pages >= self.page_limit() {
             return Some(modal == -1);
         }
         self.pages += 1;
@@ -227,47 +271,81 @@ impl DialogPages {
             return Some(false);
         }
         if cont {
-            host.emit(InteractReq::ContinueDialog { component_id: None });
-            host.clock().arm(PAGE_ACK_MS);
-            self.phase = PagePhase::Ack {
-                before: modal,
-                then: 1,
-            };
-            return None;
+            return self.emit_continue(modal, host);
         }
-        let pick = with_scene(|scene| option_pick(scene, &self.prefer));
-        match pick {
-            Some(Ok(index)) => {
-                host.emit(InteractReq::Answer {
-                    option: i32::try_from(index + 1).unwrap_or(i32::MAX),
-                });
-                host.clock().arm(PAGE_ACK_MS);
-                self.phase = PagePhase::Ack {
-                    before: modal,
-                    then: 2,
-                };
-                None
-            }
-            Some(Err(options)) => {
-                logs.push_back(if self.strict {
-                    format!("no rule or preference matched [{options}] after \"\"")
-                } else {
-                    format!("no preferred option in [{options}]")
-                });
-                Some(false)
-            }
-            None if modal == -1 => Some(true),
+        match with_scene(|scene| option_pick(scene, &self.prefer)) {
+            Some(Ok(index)) => self.emit_answer(index, modal, host),
+            Some(Err(options)) => self.unmatched_options(&options, logs),
+            None if modal == -1 => self.finish_closed_modal(),
             None => {
                 self.phase = PagePhase::Ticks(1);
                 None
             }
         }
     }
+
+    const fn page_limit(&self) -> u32 {
+        if self.strict {
+            TALK_PAGES
+        } else {
+            CHOICE_PAGES
+        }
+    }
+
+    fn emit_continue(&mut self, modal: i32, host: &mut dyn Host) -> Option<bool> {
+        host.emit(InteractReq::ContinueDialog { component_id: None });
+        host.clock().arm(PAGE_ACK_MS);
+        self.phase = PagePhase::Ack {
+            before: modal,
+            then: 1,
+        };
+        None
+    }
+
+    fn emit_answer(&mut self, index: usize, modal: i32, host: &mut dyn Host) -> Option<bool> {
+        if let Some(payout) = &mut self.payout {
+            payout.note_answer();
+        }
+        host.emit(InteractReq::Answer {
+            option: i32::try_from(index + 1).unwrap_or(i32::MAX),
+        });
+        host.clock().arm(PAGE_ACK_MS);
+        self.phase = PagePhase::Ack {
+            before: modal,
+            then: 2,
+        };
+        None
+    }
+
+    fn unmatched_options(&self, options: &str, logs: &mut VecDeque<String>) -> Option<bool> {
+        logs.push_back(if self.strict {
+            format!("no rule or preference matched [{options}] after \"\"")
+        } else {
+            format!("no preferred option in [{options}]")
+        });
+        Some(false)
+    }
+
+    fn finish_closed_modal(&mut self) -> Option<bool> {
+        if self
+            .payout
+            .as_mut()
+            .is_some_and(PayoutFollowup::should_wait_on_closed_modal)
+        {
+            self.pages = self.pages.saturating_sub(1);
+            self.phase = PagePhase::Ticks(1);
+            return None;
+        }
+        Some(true)
+    }
 }
 
 /// Frozen strict Luthas dialogue using selected NPC identity and choices.
 pub(super) enum Talk {
-    Open(Box<dyn NpcLeg>),
+    Open {
+        reach: Box<dyn NpcLeg>,
+        payout: PayoutFollowup,
+    },
     Drive(DialogPages),
 }
 
@@ -278,15 +356,22 @@ impl Talk {
         host: &mut dyn Host,
         logs: &mut VecDeque<String>,
     ) -> Result<Self, bool> {
+        let payout = PayoutFollowup::capture(facts);
         let (modal, cont) = chat_state();
         if modal != -1 || cont {
-            return Ok(Self::Drive(DialogPages::new(true, &facts.preferences)));
+            return Ok(Self::Drive(DialogPages::new_luthas(
+                &facts.preferences,
+                payout,
+            )));
         }
         if host.talk_target(&facts.luthas_name).is_none() {
             logs.push_back(format!("no '{}' nearby to talk to", facts.luthas_name));
             return Err(false);
         }
-        Ok(Self::Open(host.open_dialogue(&facts.luthas_name)))
+        Ok(Self::Open {
+            reach: host.open_dialogue(&facts.luthas_name),
+            payout,
+        })
     }
 
     pub(super) fn step(
@@ -296,7 +381,7 @@ impl Talk {
         logs: &mut VecDeque<String>,
     ) -> TalkProgress {
         match self {
-            Self::Open(reach) => {
+            Self::Open { reach, payout } => {
                 let status = host.step_npc_leg(&mut **reach);
                 while let Some(line) = reach.pop_log() {
                     logs.push_back(line);
@@ -304,7 +389,8 @@ impl Talk {
                 match status {
                     None => TalkProgress::Pending,
                     Some("done") => {
-                        *self = Self::Drive(DialogPages::new(true, &facts.preferences));
+                        let payout = *payout;
+                        *self = Self::Drive(DialogPages::new_luthas(&facts.preferences, payout));
                         self.step(facts, host, logs)
                     }
                     Some("unreachable") => TalkProgress::Failed(ApproachFailure::Reach),

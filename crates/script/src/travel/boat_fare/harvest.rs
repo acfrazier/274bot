@@ -570,6 +570,33 @@ pub(super) fn next_talk_stand(
     }
 }
 
+/// Whether `here()` is currently an operable stand beside `npc`'s live
+/// footprint (`None` when `npc` is not posted in the scene).
+pub(super) fn luthas_operable_here(host: &dyn Host, npc: &str) -> Option<bool> {
+    let target = host.talk_target(npc)?;
+    let from = here()?;
+    Some(with_reach_view(host, |view| {
+        target.npc_operable_in(Some(view), from)
+    }))
+}
+
+/// Whether `stand` remains a reachable wall-clear stand beside `npc`'s live
+/// footprint (`true` when `npc` or the live flood is temporarily absent).
+pub(super) fn stand_still_beside_luthas(host: &dyn Host, npc: &str, stand: WorldTile) -> bool {
+    let Some(target) = host.talk_target(npc) else {
+        return true;
+    };
+    let Some(from) = here() else {
+        return true;
+    };
+    with_reach_view(host, |view| {
+        !matches!(
+            target.next_stand_in(Some(view), from, |tile| tile != stand),
+            StandSearch::Exhausted
+        )
+    })
+}
+
 pub(super) fn record_recovery_log(logs: &mut VecDeque<String>, line: String) {
     api::host_log!(
         api::hostlog::Category::ScriptLifecycle,
