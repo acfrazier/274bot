@@ -1651,11 +1651,11 @@ fn ordered_plague_city_clerk_door_bravek_runs_once_each() {
 
 /// REVIEW-PATHS-MEMBERS-A-R2 F3: the cellar-gate return skipped only on the
 /// east surface or a gate loc in scene, so upstairs, west surface and sewer
-/// all re-selected it and walked back to an unroutable gate. The basement
-/// skip lets every other area advance down the return leg, while the basement
-/// itself still opens the gate.
+/// all re-selected it and walked back to an unroutable gate. The gate return
+/// runs only inside Elena's cell; on the door tile the player is already out
+/// (the gate teleports an exiting player onto it), so the stairs come next.
 #[test]
-fn plague_city_cellar_return_skips_the_gate_outside_the_basement() {
+fn plague_city_cellar_return_opens_the_gate_only_inside_the_cell() {
     use script::quester::probe::{known_empty_bank, progress_for_stage, Choice, Probe};
 
     let _home = script::IsolatedEnv::enter("path-schema-cellar-return");
@@ -1693,6 +1693,10 @@ fn plague_city_cellar_return_skips_the_gate_outside_the_basement() {
     );
     assert_eq!(
         probe.choice("elena:28", 0, &snapshot_at(2539, 9672)),
+        Choice::Step(FactKey::new("climb-cellar-stairs-return"))
+    );
+    assert_eq!(
+        probe.choice("elena:28", 0, &snapshot_at(2541, 9672)),
         Choice::Step(FactKey::new("open-cellar-gate-return"))
     );
 }

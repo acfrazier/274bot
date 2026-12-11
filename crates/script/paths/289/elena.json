@@ -113,6 +113,10 @@
         "boxes": [[2528, 9664, 2552, 9680, 0]],
         "source": "289 maps/m39_151.jm2:5125,5204,6388; pack/loc.pack:plaguehousestairsup,elenagateshut; pack/npc.pack:elenap"
       },
+      "elena_cell": {
+        "boxes": [[2540, 9669, 2542, 9673, 0]],
+        "source": "289 maps/m39_151.jm2 LOC: east-side wall 997 and door 2526 at local 43,5-9 (2539,9669-9673, angle 2), west-side wall 1658 at local 47,5-9 (2543), walls 1658 at local z 4 (angle 1) and z 10 (angle 3); elenap spawn 2541,9672 (NPC local 45,8)"
+      },
       "elena_sewer": {
         "boxes": [[2528, 9696, 2570, 9740, 0]],
         "source": "289 maps/m39_151.jm2:4992 (pipe 2530,9701), m40_152.jm2:4325 (mud pile 2561,9738); scripts/quests/quest_elena/configs/quest_elena.constant:24-27"
@@ -1003,13 +1007,14 @@
           },
           {
             "id": "unlock-elena-cellar-gate", "kind": "interact", "version": 1, "advances": false,
+            "comment": "With elenakey the gate's ~open_and_close_door teleports the player through into the cell (scripts/quests/quest_elena/scripts/plaguehouse.rs2:35-39; scripts/doors/scripts/open_and_close_doors.rs2:21-38) and the open loc lasts only 3 ticks. Wave 8 settled on loc_present elenagateopen, missed that window, and re-opened the gate from inside (free exit, plaguehouse.rs2:27-30), so the player crossed back and forth until the settle timeout. Being in the cell is the lasting outcome.",
             "args": {
               "target": { "loc": "elenagateshut" }, "op": "Open",
               "anchor": { "tile": [2539, 9672, 0], "source": "289 maps/m39_151.jm2:5204; pack/loc.pack:elenagateshut; scripts/quests/quest_elena/scripts/plaguehouse.rs2:26-47" },
               "radius": 5
             },
-            "skip_if": { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "elenagateopen" } } },
-            "settle": { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "elenagateopen" } } }
+            "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_cell" } } },
+            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_cell" } } }
           },
           {
             "id": "free-elena", "kind": "talk", "version": 1, "advances": true,
@@ -1028,7 +1033,7 @@
         "steps": [
           {
             "id": "open-cellar-gate-return", "kind": "interact", "version": 1, "advances": false,
-            "comment": "West to east via Elena's manhole hint (scripts/quests/quest_elena/scripts/elena.rs2:63). The cellar gate opens freely at varp >= 28 (scripts/quests/quest_elena/scripts/plaguehouse.rs2:26-47). All steps skip once east.",
+            "comment": "West to east via Elena's manhole hint (scripts/quests/quest_elena/scripts/elena.rs2:63). From inside the cell the gate opens freely and teleports the player out onto the door tile 2539,9672 (scripts/quests/quest_elena/scripts/plaguehouse.rs2:27-30); the open loc lasts 3 ticks, so leaving the cell is the settle. All steps skip once east.",
             "args": {
               "target": { "loc": "elenagateshut" }, "op": "Open",
               "anchor": { "tile": [2539, 9672, 0], "source": "289 maps/m39_151.jm2:5204; pack/loc.pack:elenagateshut" },
@@ -1036,10 +1041,9 @@
             },
             "skip_if": { "Any": [
               { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_east_surface" } } },
-              { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "elenagateopen" } } },
-              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_house_basement" } } } }
+              { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_cell" } } } }
             ] },
-            "settle": { "Fact": { "kind": "loc_present", "version": 1, "args": { "loc": "elenagateopen" } } }
+            "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_cell" } } } }
           },
           {
             "id": "climb-cellar-stairs-return", "kind": "interact", "version": 1, "advances": false,

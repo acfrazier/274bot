@@ -2060,14 +2060,15 @@
               "kind": "walk",
               "version": 1,
               "args": {
-                "tile": [3113, 3263, 0],
-                "source": "C maps/m48_50.jm2:6689; pack/npc.pack:916 (leela)",
+                "tile": [3113, 3264, 0],
+                "source": "C maps/m48_50.jm2:6689; pack/npc.pack:916 (leela at 3113,3263); one tile north so every radius-1 arrival has z >= 3263",
                 "radius": 1,
                 "cross": ["draynor-jail-guards"],
                 "guard": "protect"
               },
+              "comment": "Authored order re-selects the first step whose skip_if is false. The jail area (and the nav draynor-jail-guards rect, crates/nav-bake/src/zones.rs:26-34) ends at z 3262, so Wave 8's radius-1 target 3113,3263 settled at 3112,3262, still inside the jail box, and this walk was re-selected until no progress. Every tile within 1 of 3113,3264 lies outside the box.",
               "skip_if": {"Not": {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "jail"}}}},
-              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3113, 3263, 0], "radius": 1}}}
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3113, 3264, 0], "radius": 1}}}
             },
             {
               "id": "100-hassan-reward",
