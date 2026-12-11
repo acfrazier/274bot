@@ -100,10 +100,12 @@ impl SlotScript {
     }
 
     pub(super) fn handle_script_cut(&mut self, now: Instant) {
-        self.cut_restart_times[self.cut_restart_next] = Some(now);
-        self.cut_restart_next = (self.cut_restart_next + 1) % CUT_RESTART_LIMIT;
-        let recent = self
+        let times = self
             .cut_restart_times
+            .get_or_insert_with(|| Box::new([None; CUT_RESTART_LIMIT]));
+        times[self.cut_restart_next] = Some(now);
+        self.cut_restart_next = (self.cut_restart_next + 1) % CUT_RESTART_LIMIT;
+        let recent = times
             .iter()
             .flatten()
             .filter(|cut| now.saturating_duration_since(**cut) <= CUT_RESTART_WINDOW)

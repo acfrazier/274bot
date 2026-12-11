@@ -92,7 +92,7 @@ impl SlotScript {
         self.pending_bank_op = None;
         self.bank_op_result_seq = 0;
         self.bank_op_result = false;
-        self.cut_restart_times = [None; CUT_RESTART_LIMIT];
+        self.cut_restart_times = None;
         self.manual_route_run = None;
         self.manual_route_bank_fetch = None;
         self.cut_restart_next = 0;

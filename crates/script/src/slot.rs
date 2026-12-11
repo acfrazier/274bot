@@ -293,7 +293,7 @@ pub struct SlotScript {
     watchdog: ProgressWatchdog,
     /// Fixed-size rolling window for terminate-driven runtime recreates.
     /// The third cut inside [`CUT_RESTART_WINDOW`] stops the script.
-    cut_restart_times: [Option<Instant>; CUT_RESTART_LIMIT],
+    cut_restart_times: Option<Box<[Option<Instant>; CUT_RESTART_LIMIT]>>,
 
     cut_restart_next: usize,
     /// Stable source identity key for this execution (`catalog:Name` / file path).
@@ -425,7 +425,7 @@ impl SlotScript {
             factories: [const { None }; SurfaceKind::COUNT],
             watchdog: ProgressWatchdog::new(),
 
-            cut_restart_times: [None; CUT_RESTART_LIMIT],
+            cut_restart_times: None,
 
             cut_restart_next: 0,
             source_identity: None,
