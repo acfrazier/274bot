@@ -188,3 +188,172 @@ fn dough_needs_a_free_slot_before_it_takes_the_flour() {
     assert_eq!(loose.peak_working_slots, 3);
     assert!(plan_in(&dough_scene(true), 9702, 1, 24).is_ok());
 }
+
+const JUG: i32 = 9810;
+const WATER: i32 = 9811;
+const DRINK: i32 = 9812;
+
+fn pouring_shelf() -> Shelf {
+    Shelf::default()
+        .item(COINS, "coins", Kind::Stack)
+        .item(JUG, "jug_empty", Kind::Plain)
+        .item(WATER, "jug_water", Kind::Plain)
+        .item(DRINK, "drink", Kind::Stack)
+        .shop(JUG, 1, 100)
+}
+
+fn drink_scene() -> Scene {
+    let recipes = vec![Row::new("make:drink", "craft")
+        .inputs(json!([[WATER, 1]]))
+        .outputs(json!([[DRINK, 1]]))
+        .returns(json!([[JUG, 1]]))
+        .build()];
+    let harvests = vec![harvest_fill("fill:jug_water", JUG, WATER)];
+    Scene::new(pouring_shelf(), catalog(recipes, harvests)).coins(100)
+}
+
+#[test]
+fn a_container_recycled_inside_one_trip_stays_two_fills_around_its_user() {
+    const FLOUR: i32 = 9820;
+    const DOUGH: i32 = 9821;
+    const PIE: i32 = 9822;
+    let shelf = pouring_shelf()
+        .item(FLOUR, "pot_flour", Kind::Plain)
+        .item(DOUGH, "pastry_dough", Kind::Plain)
+        .item(PIE, "pie_shell", Kind::Plain)
+        .shop(FLOUR, 1, 100);
+    let recipes = vec![
+        Row::new("make:dough", "craft")
+            .inputs(json!([[FLOUR, 1], [WATER, 1]]))
+            .outputs(json!([[DOUGH, 1]]))
+            .returns(json!([[JUG, 1]]))
+            .build(),
+        Row::new("make:pie", "craft")
+            .inputs(json!([[DOUGH, 1], [WATER, 1]]))
+            .outputs(json!([[PIE, 1]]))
+            .returns(json!([[JUG, 1]]))
+            .build(),
+    ];
+    let harvests = vec![harvest_fill("fill:jug_water", JUG, WATER)];
+    let scene = Scene::new(shelf, catalog(recipes, harvests)).coins(50);
+    let plan = plan_in(&scene, PIE, 1, 0).expect("plan");
+    let at = |item: i32, nth: usize| {
+        plan.steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| step.item_id == item)
+            .map(|(index, _)| index)
+            .nth(nth)
+            .expect("step")
+    };
+    assert_eq!(
+        plan.steps
+            .iter()
+            .filter(|step| step.item_id == WATER)
+            .count(),
+        2,
+        "the second fill needs the jug the dough hands back"
+    );
+    assert!(
+        at(WATER, 0) < at(DOUGH, 0),
+        "the first fill feeds the dough"
+    );
+    assert!(
+        at(DOUGH, 0) < at(WATER, 1),
+        "the second fill uses the dough's jug"
+    );
+    assert!(at(WATER, 1) < at(PIE, 0));
+}
+
+#[test]
+fn a_repeated_recipe_with_nothing_between_is_one_step_counting_every_run() {
+    const ORE: i32 = 9830;
+    const CORE: i32 = 9831;
+    const LEFT: i32 = 9832;
+    const RIGHT: i32 = 9833;
+    const WHOLE: i32 = 9834;
+    let shelf = Shelf::default()
+        .item(COINS, "coins", Kind::Stack)
+        .item(ORE, "ore", Kind::Plain)
+        .item(CORE, "core", Kind::Plain)
+        .item(LEFT, "left", Kind::Plain)
+        .item(RIGHT, "right", Kind::Plain)
+        .item(WHOLE, "whole", Kind::Plain)
+        .shop(ORE, 1, 100);
+    let recipes = vec![
+        Row::new("make:core", "craft")
+            .inputs(json!([[ORE, 1]]))
+            .outputs(json!([[CORE, 1]]))
+            .build(),
+        Row::new("make:left", "craft")
+            .inputs(json!([[CORE, 1]]))
+            .outputs(json!([[LEFT, 1]]))
+            .build(),
+        Row::new("make:right", "craft")
+            .inputs(json!([[CORE, 1]]))
+            .outputs(json!([[RIGHT, 1]]))
+            .build(),
+        Row::new("make:whole", "craft")
+            .inputs(json!([[LEFT, 1], [RIGHT, 1]]))
+            .outputs(json!([[WHOLE, 1]]))
+            .build(),
+    ];
+    let scene = Scene::new(shelf, catalog(recipes, vec![])).coins(10);
+    let plan = plan_in(&scene, WHOLE, 1, 0).expect("plan");
+    let cores: Vec<&DagStep> = plan.steps.iter().filter(|s| s.item_id == CORE).collect();
+    assert_eq!(cores.len(), 1);
+    assert_eq!(cores[0].target_qty, 2);
+    assert!(
+        matches!(&cores[0].op, DagNodeOp::CraftUseOn(p) if (p.processes, p.attempts) == (2, 2)),
+        "{:?}",
+        cores[0].op
+    );
+}
+
+#[test]
+fn without_the_bank_a_plan_that_needs_several_trips_is_refused() {
+    let mut scene = smithy();
+    scene.stock.held.insert(HAMMER, 1);
+    scene.stock.held.insert(PICKAXE, 1);
+    use crate::acquire::SourceSet;
+    let no_bank = SourceSet::PACK
+        | SourceSet::WORN
+        | SourceSet::SHOP
+        | SourceSet::GROUND
+        | SourceSet::GATHER
+        | SourceSet::CRAFT;
+    let refused = scene.plan_with(NAILS, 30, no_bank, 0);
+    assert!(
+        matches!(refused, Err(BlockReason::NoSpace { slots_needed }) if slots_needed > 28),
+        "{refused:?}"
+    );
+    assert_eq!(
+        plan_in(&scene, NAILS, 30, 0).expect("with the bank").trips,
+        2
+    );
+}
+
+#[test]
+fn empties_a_trip_hands_back_are_banked_and_claimed_by_the_next_trip() {
+    let scene = drink_scene();
+    let plan = plan_in(&scene, DRINK, 12, 20).expect("plan");
+    assert_eq!(plan.trips, 2);
+    assert!(u32::from(plan.peak_working_slots) <= 8);
+    let jugs = |keep: fn(&DagNodeOp) -> bool| {
+        plan.steps
+            .iter()
+            .filter(|step| step.item_id == JUG && keep(&step.op))
+            .map(|step| step.target_qty)
+            .sum::<i32>()
+    };
+    let banked = jugs(|op| *op == DagNodeOp::InBank);
+    let bought = jugs(|op| matches!(op, DagNodeOp::ShopBuy { .. }));
+    assert!(banked > 0, "the empties come back out of the bank");
+    assert_eq!(banked + bought, 12);
+    assert_eq!(
+        jugs(|op| *op == DagNodeOp::InPack),
+        0,
+        "the pack starts the trip empty"
+    );
+    assert!(plan.initial_withdrawals.iter().all(|row| row.id != JUG));
+}

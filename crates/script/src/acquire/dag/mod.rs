@@ -62,8 +62,11 @@ pub fn plan_dag(need: &DagNeed, world: &DagWorld<'_>) -> Result<DagVerdict, Bloc
         need.target - present,
         working,
         &|id| is_stackable(world, id),
-        &stays,
-        start,
+        capacity::Opening {
+            request: &stays,
+            start,
+            bank_ok: need.sources.contains(SourceSet::BANK),
+        },
         &|base, units| search_units(&search, base, need.item, units),
     )?;
     Ok(DagVerdict::Plan(assemble(world, fit)))
@@ -140,24 +143,15 @@ fn assemble(world: &DagWorld<'_>, fit: capacity::Fit) -> DagPlan {
 /// the most it adds in one, and the shape of that fullest trip. A step only a
 /// later trip needs (the mining of a bar the bank could not cover) is still in
 /// the plan, placed after the steps that feed it and before the ones it feeds.
+/// The same action twice in one trip (a container filled, used, then filled
+/// again) stays two steps, and lines up with the same two in the other trips.
 fn merge_trips(trips: &[State]) -> Vec<DagStep> {
     let mut merged: Vec<DagStep> = Vec::new();
     for trip in trips {
         let actions = trip_actions(&trip.steps);
         for (at, step) in actions.iter().enumerate() {
-            match placed_at(&merged, step) {
-                Some(index) => {
-                    let have = &mut merged[index];
-                    have.target_qty = have.target_qty.saturating_add(step.qty);
-                    let spent = gp_of(&have.op).saturating_add(gp_of(&step.op));
-                    if step.qty > have.batch_qty {
-                        have.batch_qty = step.qty;
-                        have.op = step.op.clone();
-                    }
-                    if let DagNodeOp::ShopBuy { est_cost_gp } = &mut have.op {
-                        *est_cost_gp = spent;
-                    }
-                }
+            match placed_at(&merged, &actions, at) {
+                Some(index) => absorb_trip(&mut merged[index], step),
                 None => {
                     let place = insertion(&merged, &actions, at);
                     merged.insert(place, plan_step(step));
@@ -171,31 +165,76 @@ fn merge_trips(trips: &[State]) -> Vec<DagStep> {
     merged
 }
 
-/// A trip's steps with any two of the same action in one trip added together.
+/// Add one trip's run of an action to the merged step.
+fn absorb_trip(have: &mut DagStep, step: &RawStep) {
+    have.target_qty = have.target_qty.saturating_add(step.qty);
+    let spent = gp_of(&have.op).saturating_add(gp_of(&step.op));
+    if step.qty > have.batch_qty {
+        have.batch_qty = step.qty;
+        have.op = step.op.clone();
+    }
+    if let DagNodeOp::ShopBuy { est_cost_gp } = &mut have.op {
+        *est_cost_gp = spent;
+    }
+}
+
+/// A trip's steps with a repeated action added to its earlier run, unless a
+/// step in between makes something the later run uses up: then the later run
+/// must stay after that step.
 fn trip_actions(steps: &[RawStep]) -> Vec<RawStep> {
     let mut actions: Vec<RawStep> = Vec::with_capacity(steps.len());
     for step in steps {
-        match actions
-            .iter_mut()
-            .find(|have| have.item == step.item && same_action(&have.op, &step.op))
-        {
-            Some(have) => have.qty = have.qty.saturating_add(step.qty),
+        match fold_target(&actions, step) {
+            Some(at) => fold_into(&mut actions[at], step),
             None => actions.push(step.clone()),
         }
     }
     actions
 }
 
+/// The earlier run `step` may be added to: the last run of the same action,
+/// when no step after it feeds `step`.
+fn fold_target(actions: &[RawStep], step: &RawStep) -> Option<usize> {
+    let at = actions.iter().rposition(|have| same_key(have, step))?;
+    let fed = actions[at + 1..].iter().any(|between| feeds(between, step));
+    (!fed).then_some(at)
+}
+
+/// Whether `producer` makes an item `consumer` uses up.
+fn feeds(producer: &RawStep, consumer: &RawStep) -> bool {
+    for (made, _) in &producer.produces {
+        if consumer.consumes.iter().any(|(used, _)| used == made) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Add a later run of the same action to an earlier one, counting every run.
+fn fold_into(have: &mut RawStep, step: &RawStep) {
+    have.qty = have.qty.saturating_add(step.qty);
+    match (&mut have.op, &step.op) {
+        (DagNodeOp::Smelt(a), DagNodeOp::Smelt(b))
+        | (DagNodeOp::Smith(a), DagNodeOp::Smith(b))
+        | (DagNodeOp::CraftUseOn(a), DagNodeOp::CraftUseOn(b))
+        | (DagNodeOp::Cook(a), DagNodeOp::Cook(b))
+        | (DagNodeOp::SpinWheel(a), DagNodeOp::SpinWheel(b)) => {
+            a.processes = a.processes.saturating_add(b.processes);
+            a.attempts = a.attempts.saturating_add(b.attempts);
+        }
+        (DagNodeOp::ShopBuy { est_cost_gp: a }, DagNodeOp::ShopBuy { est_cost_gp: b }) => {
+            *a = a.saturating_add(*b);
+        }
+        _ => {}
+    }
+}
+
 /// Where a new action goes: before the first later step of its trip that is
 /// already placed, and after every earlier one.
 fn insertion(merged: &[DagStep], actions: &[RawStep], at: usize) -> usize {
-    let after = actions[..at]
-        .iter()
-        .filter_map(|step| placed_at(merged, step))
-        .max();
-    let before = actions[at + 1..]
-        .iter()
-        .filter_map(|step| placed_at(merged, step))
+    let after = (0..at).filter_map(|i| placed_at(merged, actions, i)).max();
+    let before = (at + 1..actions.len())
+        .filter_map(|i| placed_at(merged, actions, i))
         .min();
     match (after, before) {
         (Some(after), Some(before)) if before > after => before,
@@ -205,11 +244,24 @@ fn insertion(merged: &[DagStep], actions: &[RawStep], at: usize) -> usize {
     }
 }
 
-/// Where the action already stands in the merged steps.
-fn placed_at(merged: &[DagStep], step: &RawStep) -> Option<usize> {
+fn same_key(left: &RawStep, right: &RawStep) -> bool {
+    left.item == right.item && same_action(&left.op, &right.op)
+}
+
+/// Where the trip's `at`-th action stands in the merged steps: the same
+/// numbered run of that action in the merged list as in the trip.
+fn placed_at(merged: &[DagStep], actions: &[RawStep], at: usize) -> Option<usize> {
+    let step = &actions[at];
+    let run = actions[..at]
+        .iter()
+        .filter(|other| same_key(other, step))
+        .count();
     merged
         .iter()
-        .position(|have| have.item_id == step.item && same_action(&have.op, &step.op))
+        .enumerate()
+        .filter(|(_, have)| have.item_id == step.item && same_action(&have.op, &step.op))
+        .map(|(index, _)| index)
+        .nth(run)
 }
 
 /// What a shop step costs, 0 for any other.

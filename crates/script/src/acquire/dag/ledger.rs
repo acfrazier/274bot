@@ -90,6 +90,15 @@ impl Ledger {
         self.tools.contains(&id) || self.worn.contains(&id)
     }
 
+    /// The bank visit between two trips: whatever the pack still holds apart
+    /// from coins goes into the bank, where the next trip claims it again.
+    pub(super) fn bank_between_trips(&mut self) {
+        for row in self.rows.iter_mut().filter(|row| row.id != COINS) {
+            row.bank = row.bank.saturating_add(row.pack);
+            row.pack = 0;
+        }
+    }
+
     /// A tool the pack carries from here on.
     pub(super) fn ready_tool(&mut self, id: i32) {
         if !self.tool_ready(id) {

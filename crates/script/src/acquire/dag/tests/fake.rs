@@ -249,6 +249,11 @@ impl Row {
         self
     }
 
+    pub(super) fn returns(mut self, returns: Value) -> Self {
+        self.0["returns"] = returns;
+        self
+    }
+
     pub(super) fn chance(mut self, num: u8, den: u8) -> Self {
         self.0["chance"] = json!([num, den]);
         self
@@ -321,6 +326,14 @@ pub(super) fn smithy_recipes() -> Vec<Value> {
             .outputs(json!([[BOW_STRING, 1]]))
             .build(),
     ]
+}
+
+/// Filling an empty container at a free-world loc: the empty is used up.
+pub(super) fn harvest_fill(id: &str, empty: i32, full: i32) -> Value {
+    json!({
+        "id": id, "kind": "container_fill", "locs": [7200], "npcs": [], "held": empty,
+        "consumes_held": true, "outputs": [[full, 1]], "members": false, "free": true, "chance": null, "source": "fixture"
+    })
 }
 
 pub(super) fn harvest_flax() -> Value {

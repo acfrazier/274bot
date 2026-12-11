@@ -96,23 +96,43 @@ pub(super) fn peak(trip: &State, carried: &[(i32, i32)], stackable: &dyn Fn(i32)
 /// to plan for.
 type Replan<'a> = &'a dyn Fn(&State, i32) -> Result<State, BlockReason>;
 
-/// Split `total` units into the fewest trips the working slots allow. `start`
-/// holds the ledger the first trip plans against, and `request` the units of
-/// the item the pack already carries, which stay in it on every trip.
+/// What a request starts from.
+pub(super) struct Opening<'a> {
+    /// The units of the item the pack already carries, which stay in it on
+    /// every trip.
+    pub request: &'a [(i32, i32)],
+    /// The state the first trip plans against.
+    pub start: State,
+    /// Whether the bank may be visited between trips.
+    pub bank_ok: bool,
+}
+
+/// Split `total` units into the fewest trips the working slots allow. Trips
+/// after the first need the bank between them, so without it a plan that does
+/// not fit one trip is refused.
 pub(super) fn fit(
     total: i32,
     working: u32,
     stackable: &dyn Fn(i32) -> bool,
-    request: &[(i32, i32)],
-    start: State,
+    opening: Opening<'_>,
     plan: Replan<'_>,
 ) -> Result<Fit, BlockReason> {
+    let Opening {
+        request,
+        start,
+        bank_ok,
+    } = opening;
     let whole = plan(&start, total)?;
     let held = peak(&whole, request, stackable);
     if held <= working {
         return Ok(Fit {
             trips: vec![whole],
             peak: held,
+        });
+    }
+    if !bank_ok {
+        return Err(BlockReason::NoSpace {
+            slots_needed: i32::try_from(held).unwrap_or(i32::MAX),
         });
     }
     let mut base = start;
@@ -151,9 +171,14 @@ fn carried_now(request: &[(i32, i32)], base: &State) -> Vec<(i32, i32)> {
 }
 
 /// The state the next trip starts from: the ledger, and nothing planned yet.
+/// The bank is visited between trips, so what a trip leaves in the pack
+/// (surplus, returned empties) is banked and the next trip claims it from
+/// there; coins stay in the pack.
 fn next_base(trip: &State) -> State {
+    let mut ledger = trip.ledger.clone();
+    ledger.bank_between_trips();
     State {
-        ledger: trip.ledger.clone(),
+        ledger,
         ..State::default()
     }
 }
