@@ -71,7 +71,12 @@ impl LuauSurfaceRun {
         let plan = self.entries_plan(&vm, snap_tick, &facts);
         let mut outcome = None;
         if plan.resume_ready || plan.starts_tick || plan.paints {
-            let frame = Frame { input, native };
+            let state = std::sync::Arc::clone(&self.state);
+            let frame = Frame {
+                input,
+                native,
+                game_data: state.game_data(),
+            };
             match self.lend_entries(&mut vm, &frame, &plan) {
                 Ok(entered) => outcome = entered,
                 Err(()) => {

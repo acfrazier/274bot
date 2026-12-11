@@ -9,6 +9,7 @@ pub mod acquire;
 pub mod api_combat;
 pub mod api_gather;
 pub mod api_progress;
+pub mod api_world;
 
 /// Shared native bank selector and transfer machines.
 pub mod bank;

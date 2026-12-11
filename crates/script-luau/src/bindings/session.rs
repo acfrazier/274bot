@@ -72,13 +72,13 @@ pub(crate) fn status_name(lua: &Lua, frame: &Frame<'_>, _args: &Args) -> Reply {
     convert::text_out(lua, frame.input.my_name)
 }
 
-pub(crate) fn walk_to(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
-    host.walk(convert::walk_request(args, WalkShape::Exact)?)
+pub(crate) fn walk_to(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    host.walk(convert::walk_request(lua, args, WalkShape::Exact)?)
         .map(Out::from)
 }
 
-pub(crate) fn walk_near(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
-    host.walk(convert::walk_request(args, WalkShape::Near)?)
+pub(crate) fn walk_near(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    host.walk(convert::walk_request(lua, args, WalkShape::Near)?)
         .map(Out::from)
 }
 

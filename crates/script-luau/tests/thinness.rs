@@ -25,6 +25,8 @@ const BINDING_FILES: &[&str] = &[
     "host.rs",
     "session.rs",
     "world.rs",
+    "reads.rs",
+    "team.rs",
     "convert/mod.rs",
     "convert/values.rs",
     "convert/log.rs",
@@ -34,6 +36,8 @@ const BINDING_FILES: &[&str] = &[
     "convert/combat.rs",
     "convert/output.rs",
     "convert/completion.rs",
+    "convert/reads.rs",
+    "convert/team.rs",
 ];
 const CORE_CRATES: &[&str] = &["script", "api", "vault"];
 const NUMERIC_TYPES: &[&str] = &[
@@ -508,11 +512,13 @@ impl Census {
                 ));
                 continue;
             };
-            if !matches!(function.file.as_str(), "mod.rs" | "session.rs" | "world.rs")
-                || function.owner.is_some()
+            if !matches!(
+                function.file.as_str(),
+                "mod.rs" | "session.rs" | "world.rs" | "reads.rs" | "team.rs"
+            ) || function.owner.is_some()
             {
                 self.violation(format!(
-                    "T3: binding `{}` must be a free function of mod.rs, session.rs or world.rs",
+                    "T3: binding `{}` must be a free function of mod.rs, session.rs, world.rs, reads.rs or team.rs",
                     row.path
                 ));
             }
@@ -1534,7 +1540,7 @@ fn sources_with(edit: impl Fn(&str, String) -> String) -> Sources {
             .map(|file| file.name.as_str())
             .collect::<BTreeSet<_>>(),
         BINDING_FILES.iter().copied().collect::<BTreeSet<_>>(),
-        "the binding directory has exactly mod.rs, host.rs, session.rs, world.rs and the convert/ modules"
+        "the binding directory has exactly mod.rs, host.rs, session.rs, world.rs, reads.rs, team.rs and the convert/ modules"
     );
     Sources { bindings, outside }
 }
@@ -1909,6 +1915,8 @@ fn parse_exceptions(text: &str) -> BTreeMap<String, String> {
     exceptions
 }
 
+/// Requests with no live cell yet. The macro members (`inventory.useOnLoc`,
+/// `team.*`, `shop.buy`) stay open until a live multi-account Luau cell runs them.
 const OPEN_T6_BINDINGS: &[&str] = &[
     "settings.str",
     "settings.num",
@@ -1917,6 +1925,12 @@ const OPEN_T6_BINDINGS: &[&str] = &[
     "dialog.continue",
     "equipment.wear",
     "interface.button",
+    "inventory.useOnLoc",
+    "team.join",
+    "team.leave",
+    "team.lead",
+    "team.signal",
+    "shop.buy",
 ];
 
 fn parse_native_rows_luau_paths(text: &str) -> BTreeSet<String> {

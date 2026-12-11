@@ -23,6 +23,7 @@ pub(crate) const STEPS_4: &[usize] = &[0, 1, 2, 3];
 pub(crate) const STEPS_5: &[usize] = &[0, 1, 2, 3, 4];
 pub(crate) const STEPS_6: &[usize] = &[0, 1, 2, 3, 4, 5];
 pub(crate) const STEPS_7: &[usize] = &[0, 1, 2, 3, 4, 5, 6];
+pub(crate) const STEPS_9: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8];
 pub(crate) const STEPS_18: &[usize] =
     &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 pub(crate) const STEPS_26: &[usize] = &[
@@ -179,6 +180,28 @@ pub(crate) fn reject_non_sequence_keys(
     Err(refuse(field, "a contiguous list table"))
 }
 
+pub(crate) fn text_list(
+    lua: &Lua,
+    table: &Table,
+    slots: &[i64],
+    steps: &[i64],
+    field: &'static str,
+) -> Result<Vec<String>, Refusal> {
+    let mut items = Vec::new();
+    for &index in slots {
+        match table.raw_get::<Value>(index)? {
+            Value::Nil => break,
+            other => Vec::push(&mut items, required_text(&other, field)?),
+        }
+    }
+    reject_non_sequence_keys(lua, table, items.len(), steps, field)?;
+    Ok(items)
+}
+
+fn text_values(items: Vec<String>) -> serde_json::Value {
+    serde_json::Value::Array(items.into_iter().map(serde_json::Value::String).collect())
+}
+
 pub(crate) fn text_array(
     lua: &Lua,
     table: &Table,
@@ -186,18 +209,7 @@ pub(crate) fn text_array(
     steps: &[i64],
     field: &'static str,
 ) -> Result<serde_json::Value, Refusal> {
-    let mut items = Vec::new();
-    for &index in slots {
-        match table.raw_get::<Value>(index)? {
-            Value::Nil => break,
-            other => Vec::push(
-                &mut items,
-                serde_json::Value::String(required_text(&other, field)?),
-            ),
-        }
-    }
-    reject_non_sequence_keys(lua, table, items.len(), steps, field)?;
-    Ok(serde_json::Value::Array(items))
+    Ok(text_values(text_list(lua, table, slots, steps, field)?))
 }
 
 pub(crate) fn int_array(

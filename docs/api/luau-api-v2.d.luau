@@ -21,7 +21,9 @@
 
 export type Tile = { x: number, z: number, level: number }
 
--- A tile that `api.route.inspect` reads. A missing `level` is 0.
+-- A tile that `api.route.inspect` and `api.inventory.useOnLoc` read. A missing
+-- `level` is 0 for `api.route.inspect` and the player's current level for
+-- `api.inventory.useOnLoc`.
 export type TileInput = { x: number, z: number, level: number? }
 
 -- manifest -----------------------------------------------------------------
@@ -104,10 +106,13 @@ declare function manifest(definition: ScriptManifest): ()
 
 -- walk ---------------------------------------------------------------------
 
+-- `allowDangerZones` lets the walk cross a zone that the walk guard would
+-- refuse; the path-risk bound still applies.
 export type WalkOptions = {
     allow_teleports: boolean?,
     allow_wilderness: boolean?,
     allow_bank_fetch: boolean?,
+    allowDangerZones: boolean?,
 }
 
 export type AbortReason = "reset" | "superseded" | "terminated" | "user-input" | "parent-aborted"
@@ -130,6 +135,62 @@ export type WalkResult = {
     seq: number?,
     aborted: AbortReason?,
 }
+
+-- world reads --------------------------------------------------------------
+
+-- `level` is the current (boosted or drained) level; `base` is the real level.
+export type StatRow = { level: number, base: number, xp: number }
+
+-- One occupied backpack or worn slot. `name` is "" when the host has none.
+export type ItemRow = { id: number, name: string, count: number, slot: number }
+
+-- Every key is optional. `name` ignores case. `radius` is the largest
+-- Chebyshev distance from the player, in tiles.
+export type EntityFilter = { name: string?, id: number?, radius: number? }
+
+-- `tile` is the south-west tile of the NPC's server position.
+export type NpcRow = {
+    index: number,
+    id: number,
+    name: string,
+    tile: Tile,
+    hp: number,
+    maxHp: number,
+    inCombat: boolean,
+}
+
+export type LocRow = { id: number, name: string, tile: Tile }
+export type GroundRow = { id: number, name: string, count: number, tile: Tile }
+
+-- team ---------------------------------------------------------------------
+
+-- The result of `team.join`: the joiner's 1-based role in the sorted roster
+-- and the roster size.
+export type TeamSeat = { role: number, size: number }
+
+export type TeamMember = { name: string, role: number, state: "active" | "suspended" | "absent" }
+
+-- `leader` is the role of the lead member, nil when no member is active.
+export type TeamState = {
+    role: number,
+    size: number,
+    leader: number?,
+    isLeader: boolean,
+    members: { TeamMember },
+}
+
+-- `scope` defaults to "member". Only a "team" signal can latch; a latched
+-- signal outlives its writer until every member is absent.
+export type SignalOptions = { scope: ("member" | "team")?, latch: boolean? }
+
+-- shop ---------------------------------------------------------------------
+
+-- `quantity` is a delta: it buys that many more units on top of what is held.
+export type ShopBuyRequest = { keeper: string, item: string, quantity: number }
+
+-- `refusal` names why fewer units landed than asked: "coins", "stock" or
+-- "space", a name that matches no keeper or item, or a failure or abort text.
+export type ShopBuyResult = { bought: number, held: number, refusal: string? }
 
 -- bank ---------------------------------------------------------------------
 
@@ -487,6 +548,8 @@ declare api: {
         withdrawX: (request: WithdrawXRequest) -> (),
         --- The current bank session generation from the lent snapshot. (Read)
         generation: () -> number,
+        --- Total units of one item in the open bank, or nil while no bank is observable. (Read)
+        count: (nameOrId: string | number) -> number?,
     },
     dialog: {
         --- Queue the current dialog's Continue option. (Request)
@@ -499,6 +562,10 @@ declare api: {
         remove: (name: string) -> (),
         --- Queue wearing the named carried item. (Request)
         wear: (name: string) -> (),
+        --- The occupied worn slots from the lent snapshot. (Read)
+        items: () -> { ItemRow },
+        --- Total units of one worn item, by name or id. (Read)
+        count: (nameOrId: string | number) -> number,
     },
     interface: {
         --- Queue clicking the identified interface component. (Request)
@@ -509,6 +576,14 @@ declare api: {
         option: (name: string, option: number) -> (),
         --- Queue using one carried item on another by name. (Request)
         useOn: (source: string, target: string) -> (),
+        --- The occupied backpack slots from the lent snapshot. (Read)
+        items: () -> { ItemRow },
+        --- Total units of one carried item, by name or id; noted copies count only by id. (Read)
+        count: (nameOrId: string | number) -> number,
+        --- The free backpack slots. (Read)
+        free: () -> number,
+        --- Queue using a carried item on a scene loc, named at `tile` or the nearest match. (Request)
+        useOnLoc: (itemNameOrId: string | number, locNameOrId: string | number, tile: TileInput?) -> (),
     },
     loc: {
         --- Queue the loc option at the exact tile, without an id fallback. (Request)
@@ -548,6 +623,34 @@ declare api: {
         --- Run one native Gatherer session and return its typed outcome. (Await)
         run: (settings: GatherSettings?) -> GatherOutcome,
     },
+    shop: {
+        --- Buy from a named keeper and wait for the purchase receipt. (Await)
+        buy: (request: ShopBuyRequest) -> ShopBuyResult,
+    },
+    team: {
+        --- Queue joining the team of this roster; the role and size, or nil while the player's name is unknown. (Request)
+        join: (roster: { string }) -> TeamSeat?,
+        --- Queue leaving the team. (Request)
+        leave: () -> (),
+        --- Queue handing the lead to the next active member. (Request)
+        lead: () -> (),
+        --- The team as the hub reads now, or nil when not on a team. (Read)
+        state: () -> TeamState?,
+        --- Queue publishing a bounded signal; a nil value clears it. (Request)
+        signal: (kind: string, value: any, options: SignalOptions?) -> (),
+        --- The live signal of one member (default: this one) or of the team. (Read)
+        get: (kind: string, roleOrAll: (number | "team")?) -> any,
+    },
+    --- The skill's level, base level and xp, or nil for an unknown skill. (Read)
+    stat: (skill: string) -> StatRow?,
+    --- The nearest matching NPCs, at most 64, nearest first. (Read)
+    npcs: (filter: EntityFilter?) -> { NpcRow },
+    --- The nearest matching locs, at most 64, nearest first. (Read)
+    locs: (filter: EntityFilter?) -> { LocRow },
+    --- The nearest matching ground stacks, at most 64, nearest first. (Read)
+    ground: (filter: EntityFilter?) -> { GroundRow },
+    --- Whether the loaded scene marks the tile walkable. (Read)
+    walkable: (x: number, z: number, level: number?) -> boolean,
     --- Read one quest-tab row status from the lent snapshot. (Read)
     questStatus: (name: string) -> QuestStatusResult,
     --- Read the index of released quest Paths. (Read)

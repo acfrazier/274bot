@@ -25,6 +25,7 @@ interact.player -> Host::interact
 interface.button -> Host::interact
 inventory.option -> Host::interact
 inventory.useOn -> Host::interact
+inventory.useOnLoc -> Host::interact
 loc.interact -> Host::interact
 log -> Host::log
 puzzle.move -> Host::interact
@@ -33,7 +34,12 @@ route.inspect -> Host::interact
 settings.bool -> Host::setting
 settings.num -> Host::setting
 settings.str -> Host::setting
+shop.buy -> Host::shop
 stop -> Host::stop
+team.join -> Host::interact
+team.lead -> Host::interact
+team.leave -> Host::interact
+team.signal -> Host::interact
 wait -> Host::wait_next_tick
 walk.near -> Host::walk
 walk.nearestBank -> Host::interact
@@ -47,11 +53,24 @@ host Host::interact -> .queue_interaction
 host Host::log -> .log_line
 host Host::quest_progress -> .await_quest_progress
 host Host::setting -> .setting
+host Host::shop -> .await_shop
 host Host::stop -> .request_self_stop
 host Host::wait_next_tick -> .await_next_tick
 host Host::walk -> .await_walk
 script::api_combat::CombatSessionRequest::from_value <- combat_request
 script::api_progress::resolve_quest_status_inputs <- quest_status_out
+script::api_world::EntityFilter <- entity_filter
+script::api_world::EntityFilter <- loc_target
+script::api_world::entity_tile <- ground_rows_out
+script::api_world::entity_tile <- loc_rows_out
+script::api_world::entity_tile <- loc_target
+script::api_world::entity_tile <- npc_rows_out
+script::api_world::nearest_ground <- ground_out
+script::api_world::nearest_locs <- loc_target
+script::api_world::nearest_locs <- locs_out
+script::api_world::nearest_npcs <- npcs_out
+script::api_world::stat <- stat_out
+script::api_world::walkable <- walkable_out
 script::bank::request::BankSeatArgs::new <- bank_request
 script::bank::request::BankSeatOperation::Close <- bank_close
 script::bank::request::BankSeatOperation::DepositAll <- bank_deposit_all
@@ -75,7 +94,12 @@ script::interact::InteractReq::OpenStand <- open_stand_request
 script::interact::InteractReq::Player <- player_request
 script::interact::InteractReq::PuzzleMove <- puzzle_move_request
 script::interact::InteractReq::SetNoteMode <- set_note_mode_request
+script::interact::InteractReq::Team <- team_join_plan
+script::interact::InteractReq::Team <- team_lead_request
+script::interact::InteractReq::Team <- team_leave_request
+script::interact::InteractReq::Team <- team_signal_request
 script::interact::InteractReq::Unequip <- remove_request
+script::interact::InteractReq::UseOn <- use_on_loc_request
 script::interact::InteractReq::UseOn <- use_on_request
 script::interact::InteractReq::Walk <- walk_request
 script::interact::InteractReq::WalkNear <- walk_request
@@ -87,6 +111,9 @@ script::native::SettingsBag::new <- area_box_json
 script::native::SettingsBag::new <- combat_request
 script::native::SettingsBag::new <- combat_target_json
 script::native::SettingsBag::new <- gather_settings
+script::native::snapshot_source::TileInput <- loc_target
+script::native::snapshot_source::TileInput <- walkable_out
+script::native_shop::ShopSeatArgs::BuyFromKeeper <- shop_buy_args
 script::quester::card::released_paths <- quest_paths
 script::surface::client::SeatClient::await_next_tick <- RunState::await_next_tick
 script::surface::client::SeatClient::queue_interaction <- RunState::queue_interaction
@@ -95,3 +122,23 @@ script::surface::client::SeatClient::start_awaited <- RunState::await_bank
 script::surface::client::SeatClient::start_awaited <- RunState::await_combat
 script::surface::client::SeatClient::start_awaited <- RunState::await_gather
 script::surface::client::SeatClient::start_awaited <- RunState::await_quest_progress
+script::surface::client::SeatClient::start_awaited <- RunState::await_shop
+script::team::MemberState::Absent <- state_name
+script::team::MemberState::Active <- state_name
+script::team::MemberState::Suspended <- state_name
+script::team::Primitive::Bool <- primitive
+script::team::Primitive::Number <- primitive
+script::team::Primitive::Str <- primitive
+script::team::SignalScope::Member <- signal_scope
+script::team::SignalScope::Member <- team_signal_request
+script::team::SignalScope::Team <- signal_scope
+script::team::SignalValue::Bool <- signal_value
+script::team::SignalValue::Nil <- signal_out
+script::team::SignalValue::Nil <- signal_value
+script::team::SignalValue::Number <- signal_value
+script::team::SignalValue::Record <- signal_value
+script::team::SignalValue::Str <- signal_value
+script::team::TeamOp::Lead <- team_lead_request
+script::team::TeamOp::Leave <- team_leave_request
+script::team::TeamOp::join <- team_join_plan
+script::team::TeamOp::signal <- team_signal_request

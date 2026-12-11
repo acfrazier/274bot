@@ -8,6 +8,7 @@ use script::interact::InteractReq;
 use script::native::request::NativeKind;
 use script::native::seat_rows::SeatStartArgs;
 use script::native::SettingsBag;
+use script::native_shop::ShopSeatArgs;
 use script::surface::client::SeatClient;
 use script::surface::{ScriptStopReceipt, TickOutcome};
 
@@ -132,6 +133,22 @@ impl RunState {
         }
         let _ = frame.ok_or(Refusal::NoInput)?;
         self.client_lock()?.queue_interaction(request)?;
+        Ok(())
+    }
+
+    /// Starts one keeper purchase through the native shop seat.
+    pub(crate) fn await_shop(
+        &self,
+        args: ShopSeatArgs,
+        frame: Option<&Frame<'_>>,
+    ) -> Result<(), Refusal> {
+        if self.phase() != PHASE_TICK {
+            return Err(Refusal::Run("is only available during tick"));
+        }
+        let _ = frame.ok_or(Refusal::NoInput)?;
+        self.client_lock()?
+            .start_awaited(NativeKind::Shop, SeatStartArgs::Shop(args), None)?;
+        self.wait_armed.store(true, Ordering::Relaxed);
         Ok(())
     }
 

@@ -111,6 +111,55 @@ impl std::fmt::Display for TeamError {
     }
 }
 
+/// A validated join and where the joiner stands in its roster.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoinPlan {
+    pub op: TeamOp,
+    /// The joiner's 1-based role; `None` when the joiner's name is not known.
+    pub role: Option<u8>,
+    /// Members in the normalized roster.
+    pub size: u8,
+}
+
+impl TeamOp {
+    /// Validate a join to the team of `raw`, the way the hub will apply it.
+    /// A known `account` must be in the roster.
+    pub fn join(raw: &[String], account: Option<&str>) -> Result<JoinPlan, TeamError> {
+        let roster = normalize_roster(raw)?;
+        let role = match account.map(canonical_account_name) {
+            Some(account) => {
+                let index = roster
+                    .iter()
+                    .position(|name| *name == account)
+                    .ok_or(TeamError::NotInRoster)?;
+                Some(u8::try_from(index + 1).unwrap_or(u8::MAX))
+            }
+            None => None,
+        };
+        Ok(JoinPlan {
+            role,
+            size: u8::try_from(roster.len()).unwrap_or(u8::MAX),
+            op: Self::Join { roster },
+        })
+    }
+
+    /// Validate a signal write the way the hub will apply it.
+    pub fn signal(
+        kind: String,
+        value: SignalValue,
+        scope: SignalScope,
+        latch: bool,
+    ) -> Result<Self, TeamError> {
+        check_signal(&kind, &value, scope, latch)?;
+        Ok(Self::Signal {
+            kind,
+            value,
+            scope,
+            latch,
+        })
+    }
+}
+
 /// One roster member as a reader sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MemberView {
@@ -138,6 +187,17 @@ pub struct TeamSnapshot {
     /// Roster order: `members[role - 1]`.
     pub members: Vec<MemberView>,
     pub signals: Vec<SignalView>,
+}
+
+impl TeamSnapshot {
+    /// The live signal of `kind`: the member `owner` wrote, or the team's
+    /// when `owner` is `None`.
+    pub fn signal(&self, kind: &str, owner: Option<u8>) -> Option<&SignalValue> {
+        self.signals
+            .iter()
+            .find(|signal| signal.kind == kind && signal.owner == owner)
+            .map(|signal| &signal.value)
+    }
 }
 
 struct Entry {
@@ -172,11 +232,20 @@ pub struct TeamHub {
     state: Mutex<HubState>,
 }
 
-/// Trim, lowercase, drop blanks and duplicates, and sort: the canonical key.
+/// The one spelling of an account name the hub and its callers agree on.
+/// Lowercases, and folds `_` into a space because RS2 base-37 names do not tell
+/// them apart (`kq_1` is displayed as `Kq 1`); runs of separators collapse and
+/// the ends are trimmed.
+pub fn canonical_account_name(raw: &str) -> String {
+    let spaced = raw.to_lowercase().replace('_', " ");
+    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Canonicalize each name, drop blanks and duplicates, and sort: the roster key.
 pub fn normalize_roster(raw: &[String]) -> Result<Vec<String>, TeamError> {
     let mut names: Vec<String> = raw
         .iter()
-        .map(|name| name.trim().to_lowercase())
+        .map(|name| canonical_account_name(name))
         .filter(|name| !name.is_empty())
         .collect();
     names.sort_unstable();
@@ -230,6 +299,22 @@ fn check_value(value: &SignalValue) -> Result<(), TeamError> {
         SignalValue::Record(fields) => record_ok(fields),
     };
     ok.then_some(()).ok_or(TeamError::BadValue)
+}
+
+fn check_signal(
+    kind: &str,
+    value: &SignalValue,
+    scope: SignalScope,
+    latch: bool,
+) -> Result<(), TeamError> {
+    if !kind_ok(kind) {
+        return Err(TeamError::BadKind);
+    }
+    check_value(value)?;
+    if latch && scope == SignalScope::Member {
+        return Err(TeamError::LatchOnMember);
+    }
+    Ok(())
 }
 
 impl Team {
@@ -348,13 +433,7 @@ impl HubState {
         scope: SignalScope,
         latch: bool,
     ) -> Result<(), TeamError> {
-        if !kind_ok(&kind) {
-            return Err(TeamError::BadKind);
-        }
-        check_value(&value)?;
-        if latch && scope == SignalScope::Member {
-            return Err(TeamError::LatchOnMember);
-        }
+        check_signal(&kind, &value, scope, latch)?;
         let (team, writer) = self.member_mut(account)?;
         let table = match scope {
             SignalScope::Member => &mut team.member_signals,

@@ -73,7 +73,9 @@ All status members are Read members with no argument.
 | `api.walk.nearestBank()` | Request | Queues a walk to the nearest bank stand. |
 
 `options` is a table with the optional booleans `allow_teleports`,
-`allow_wilderness` and `allow_bank_fetch`. Each is `false` when you omit it.
+`allow_wilderness`, `allow_bank_fetch` and `allowDangerZones`. Each is `false`
+when you omit it. `allowDangerZones` lets the walk cross a zone that the walk
+guard refuses; the path-risk bound of the guard still applies.
 
 A walk result has these fields:
 
@@ -102,6 +104,7 @@ A walk result has these fields:
 | `api.bank.withdraw(name, action)` | Request | Queues withdrawing the named item with the bank's own option text, for example `"Withdraw-All"`. |
 | `api.bank.withdrawX(request)` | Request | Queues a counted withdrawal. The table needs `name`, `count`, `bank_item_id`, `lands_as_id`, `action` and `bank_generation`. |
 | `api.bank.generation()` | Read | The current bank session generation, for `withdrawX`. |
+| `api.bank.count(nameOrId)` | Read | The units of one item in the open bank, or `nil` while no bank is observable. |
 
 A bank result has `status`, which is `"done"`, `"failed"`, `"refused"` or
 `"aborted"`, and `has_value`. It has `value` when `has_value` is true and
@@ -122,6 +125,7 @@ A bank result has `status`, which is `"done"`, `"failed"`, `"refused"` or
 | `api.inventory.useOn(source, target)` | Request | Queues using one carried item on another. |
 | `api.equipment.wear(name)` | Request | Queues wearing the named carried item. |
 | `api.equipment.remove(name)` | Request | Queues removing the named worn item. |
+| `api.inventory.useOnLoc(itemNameOrId, locNameOrId, tile?)` | Request | Queues using a carried item on a scene loc. Give `tile` (`{ x, z, level? }`, level defaults to the player's) to name the loc's tile, or omit it to use the nearest loc that matches. |
 | `api.dialog.continue()` | Request | Queues the Continue option of the open dialog. |
 | `api.dialog.answer(option)` | Request | Queues a dialog option. The first option is `1`. |
 | `api.interface.button(component_id)` | Request | Queues a click on an interface component. |
@@ -130,11 +134,57 @@ A bank result has `status`, which is `"done"`, `"failed"`, `"refused"` or
 backpack or worn items that the host lends. A name that matches no item, or
 two different items, is refused.
 
+## World reads
+
+All world reads are Read members. They read the lent snapshot, change
+nothing, and refuse a string where a number belongs.
+
+| Member | Class | What it returns |
+| --- | --- | --- |
+| `api.stat(skill)` | Read | `{ level, base, xp }` for the skill (`"hitpoints"`, `"prayer"`, `"attack"` and so on), or `nil` for an unknown skill. |
+| `api.inventory.items()` | Read | The occupied backpack slots as `{ id, name, count, slot }` rows. |
+| `api.inventory.count(nameOrId)` | Read | The units of one carried item. A name does not count noted copies; an id counts exactly that item. |
+| `api.inventory.free()` | Read | The free backpack slots. |
+| `api.equipment.items()` | Read | The occupied worn slots as `{ id, name, count, slot }` rows. |
+| `api.equipment.count(nameOrId)` | Read | The units of one worn item. |
+| `api.npcs(filter?)` | Read | The nearest matching NPCs as `{ index, id, name, tile, hp, maxHp, inCombat }` rows. `tile` is the south-west tile of the NPC's server position. |
+| `api.locs(filter?)` | Read | The nearest matching locs as `{ id, name, tile }` rows. |
+| `api.ground(filter?)` | Read | The nearest matching ground stacks as `{ id, name, count, tile }` rows. |
+| `api.walkable(x, z, level?)` | Read | `true` when the loaded scene marks the tile walkable. `level` defaults to the player's level. |
+
+`filter` is a table with the optional keys `name` (compared without case),
+`id` and `radius` (the largest distance from the player, in tiles). A read
+returns at most 64 rows, nearest first, and none while the host has no player
+tile.
+
+## Teams
+
+A team is a set of accounts that run on one host and are named by the same
+roster. Roles are the 1-based positions in the sorted, lowercase roster.
+
+| Member | Class | What it does |
+| --- | --- | --- |
+| `api.team.join(roster)` | Request | Queues joining the team. `roster` is a list of 1 to 8 account names that includes this player. Returns `{ role, size }`, or `nil` while the player's name is unknown. |
+| `api.team.leave()` | Request | Queues leaving the team. |
+| `api.team.lead()` | Request | Queues handing the lead to the next active member. |
+| `api.team.state()` | Read | `{ role, size, leader, isLeader, members }`, or `nil` when not on a team. Each member is `{ name, role, state }` with `state` `"active"`, `"suspended"` or `"absent"`. |
+| `api.team.signal(kind, value, options?)` | Request | Queues publishing a signal. `value` is `nil` (clears it), a boolean, a number, a string of at most 64 bytes, or a flat record of at most 8 such fields. `options` may hold `scope` (`"member"`, the default, or `"team"`) and `latch` (a boolean; team signals only). |
+| `api.team.get(kind, roleOrAll?)` | Read | The signal of one member by role (this member's own when omitted) or of the team with `"team"`; `nil` when none is live. |
+
+A team write is applied on the next host frame, so `api.team.state()` and
+`api.team.get` show it one tick later.
+
+## Shops
+
+| Member | Class | What it does |
+| --- | --- | --- |
+| `api.shop.buy(request)` | Await | Buys from a named keeper and returns `{ bought, held, refusal }`. `request` needs `keeper`, `item` and `quantity` (1 or more). `quantity` is a delta: it buys that many more units on top of what the player already holds. The player must already be near the shop. `refusal` is `nil` on a full purchase, else `"coins"`, `"stock"`, `"space"`, or the text of the refusal. |
+
 ## Routes and puzzles
 
 | Member | Class | What it does |
 | --- | --- | --- |
-| `api.route.inspect(from, to, options?)` | Request | Queues one route query. A tile is `{ x, z, level }`, and a missing `level` is `0`. |
+| `api.route.inspect(from, to, options?)` | Request | Queues one route query. A tile is `{ x, z, level }`, and a missing `level` is `0` here (`api.inventory.useOnLoc` defaults a missing `level` to the player's level instead). |
 | `api.route.result()` | Read | The latest route result, or `nil`. |
 | `api.puzzle.move(id, slot, component, generation)` | Request | Queues sliding one piece of the open puzzle board. |
 | `api.puzzle.board()` | Read | The open puzzle board, or `nil`. |

@@ -9,11 +9,13 @@ use script::bank::request::BankSeatArgs;
 use script::interact::InteractReq;
 use script::native::snapshot_source::{NativeFactsInput, SnapshotInput};
 use script::native::SettingsBag;
+use script::native_shop::ShopSeatArgs;
 
 /// The posted inputs that the slot lends to one dispatch (ADR 0023 item 2).
 pub(crate) struct Frame<'a> {
     pub(crate) input: &'a SnapshotInput<'a>,
     pub(crate) native: &'a NativeFactsInput<'a>,
+    pub(crate) game_data: Option<&'a api::game_data::SelectedGameData>,
 }
 
 #[derive(Clone, Copy)]
@@ -62,6 +64,10 @@ impl<'a> Host<'a> {
 
     pub(crate) fn combat(self, request: CombatSessionRequest) -> Result<(), Refusal> {
         self.state.await_combat(request, self.frame)
+    }
+
+    pub(crate) fn shop(self, args: ShopSeatArgs) -> Result<(), Refusal> {
+        self.state.await_shop(args, self.frame)
     }
 
     pub(crate) fn gather(self, settings: SettingsBag) -> Result<(), Refusal> {

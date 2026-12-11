@@ -78,6 +78,10 @@ impl Sources {
                 source.push_str(&strip_module_docs(&read(
                     "crates/script-luau/src/bindings/world.rs",
                 )));
+                source.push('\n');
+                source.push_str(&strip_module_docs(&read(
+                    "crates/script-luau/src/bindings/team.rs",
+                )));
                 source
             },
             luau_convert: read_convert_dir(&root),

@@ -179,3 +179,26 @@ fn a_stop_frees_a_suspended_offline_member() {
     forget(&hub, "Alice");
     assert_eq!(hub.team_count(), 0);
 }
+
+#[test]
+fn a_display_name_with_a_space_and_its_underscore_account_are_one_member() {
+    let hub = TeamHub::default();
+    let arm = SlotArm::new(1, false);
+    let mut rows = vec![join(&["kq_1", "bob"])];
+    sync(
+        &hub,
+        &arm,
+        "Kq 1",
+        Some((RunState::Running, 1)),
+        false,
+        &mut rows,
+    );
+    let view = snapshot(Some(&hub), Some(&arm), "Kq 1", 1).expect("joined");
+    assert_eq!(view.members.len(), 2);
+    assert_eq!(view.members[1].name, "kq 1");
+    assert_eq!(view.role, 2);
+    let by_username = snapshot(Some(&hub), Some(&arm), "kq_1", 1).expect("same member");
+    assert_eq!(by_username.role, 2);
+    retire(&hub, &arm, "kq_1");
+    assert_eq!(hub.team_count(), 0, "either spelling leaves the same team");
+}
