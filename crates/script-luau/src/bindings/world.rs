@@ -165,6 +165,11 @@ pub(crate) fn combat_fight(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
     Ok(Out::from(host.combat(convert::combat_request(lua, args)?)?))
 }
 
+#[cfg(feature = "neural-combat")]
+pub(crate) fn combat_neural(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    Ok(Out::from(host.neural(convert::neural_request(lua, args)?)?))
+}
+
 pub(crate) fn gather_run(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
     host.gather(convert::gather_settings(lua, args)?)
         .map(Out::from)

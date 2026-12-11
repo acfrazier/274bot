@@ -538,7 +538,7 @@ impl TeamHub {
 
     /// Normalized roster names of `account`'s active team (`None` when `account` is not in a team).
     pub fn roster_members(&self, account: &str) -> Option<Vec<String>> {
-        let norm = account.trim().to_lowercase();
+        let norm = canonical_account_name(account);
         let hub = self.lock();
         let key = hub.home.get(&norm)?;
         let team = hub.teams.get(key)?;

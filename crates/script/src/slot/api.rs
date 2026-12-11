@@ -244,6 +244,8 @@ impl ApiSeat {
                     .as_ref()
                     .map_or(NativePhase::Working, |s| s.phase),
             ),
+            #[cfg(feature = "neural-combat")]
+            CombatSeat::Neural { token: live, .. } if *live == token => Some(NativePhase::Working),
             _ => None,
         }
     }

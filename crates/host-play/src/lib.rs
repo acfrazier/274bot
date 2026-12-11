@@ -76,6 +76,8 @@ mod scatter;
 mod script_api_live_probe;
 #[cfg(feature = "js")]
 mod script_channels;
+#[cfg(feature = "neural-combat")]
+mod script_neural;
 mod script_runtime;
 mod script_team;
 mod slot_bank_memory;

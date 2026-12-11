@@ -233,3 +233,74 @@ pub(crate) fn gather_settings(lua: &Lua, args: &Args) -> Result<SettingsBag, Ref
     }
     Ok(bag)
 }
+
+#[cfg(feature = "neural-combat")]
+const NEURAL_ALLOWED_KEYS: &[&str] = &[
+    "policy",
+    "stochastic",
+    "temperature",
+    "stopOnNpcDead",
+    "maxTicks",
+];
+
+/// A Luau number that is finite and above zero as an `f32`.
+#[cfg(feature = "neural-combat")]
+fn positive_f32(value: &Value, argument: &'static str) -> Result<f32, Refusal> {
+    let number = match value {
+        Value::Integer(number) => *number as f64,
+        Value::Number(number) => *number,
+        _ => return Err(refuse(argument, "a number above 0")),
+    };
+    let narrowed = number as f32;
+    if number.is_finite() && narrowed.is_finite() && narrowed > 0.0 {
+        Ok(narrowed)
+    } else {
+        Err(refuse(argument, "a finite number above 0"))
+    }
+}
+
+/// `api.combat.neural`: the policy path, sampling and stop conditions of one
+/// host-owned neural combat session. Sampling is stochastic unless the script
+/// turns it off.
+#[cfg(feature = "neural-combat")]
+pub(crate) fn neural_request(
+    lua: &Lua,
+    args: &Args,
+) -> Result<script::neural_combat::NeuralCombatConfig, Refusal> {
+    let Value::Table(table) = args.first() else {
+        return Err(refuse("request", "a table"));
+    };
+    reject_unknown_keys(
+        lua,
+        table,
+        NEURAL_ALLOWED_KEYS,
+        super::settings::STEPS_6,
+        "request",
+    )?;
+    let policy = required_text(&table.raw_get::<Value>("policy")?, "policy")?;
+    if policy.is_empty() {
+        return Err(refuse("policy", "a non-empty path"));
+    }
+    let mut config = script::neural_combat::NeuralCombatConfig::new(policy);
+    config.stochastic = match table.raw_get::<Value>("stochastic")? {
+        Value::Nil => true,
+        Value::Boolean(flag) => flag,
+        _ => return Err(refuse("stochastic", "a boolean or nil")),
+    };
+    config.temperature = match table.raw_get::<Value>("temperature")? {
+        Value::Nil => 1.0,
+        other => positive_f32(&other, "temperature")?,
+    };
+    config.stop_on_npc_dead = super::interact::optional_nonnegative(
+        &table.raw_get::<Value>("stopOnNpcDead")?,
+        "stopOnNpcDead",
+    )?;
+    config.max_ticks = match table.raw_get::<Value>("maxTicks")? {
+        Value::Nil => None,
+        other => match u32::try_from(integer(&other, "maxTicks")?) {
+            Ok(ticks) if ticks > 0 => Some(ticks),
+            _ => return Err(refuse("maxTicks", "an integer above 0")),
+        },
+    };
+    Ok(config)
+}

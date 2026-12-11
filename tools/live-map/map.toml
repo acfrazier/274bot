@@ -1794,6 +1794,7 @@ globs = [
   "crates/host-play/src/lockstep_gym/**",
   "crates/host-play/src/neural_combat.rs",
   "crates/host-play/src/neural_combat/**",
+  "crates/host-play/src/script_neural.rs",
   "crates/host-play/tests/lockstep_gym_live.rs",
   "crates/script/Cargo.toml",
   "crates/script/src/neural_combat.rs",

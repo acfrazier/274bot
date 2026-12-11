@@ -143,6 +143,14 @@ impl SlotScript {
                         }
                     }
                     CombatEnd::Refused { .. } | CombatEnd::Failed { .. } => End::Failed,
+                    #[cfg(feature = "neural-combat")]
+                    CombatEnd::Neural { outcome, .. } => {
+                        if *outcome == crate::neural_combat::NeuralOutcome::Failed {
+                            End::Failed
+                        } else {
+                            End::Done
+                        }
+                    }
                 },
             )
         });
@@ -285,6 +293,8 @@ impl SlotScript {
             CombatSeat::AwaitingAdmission { run, .. } => run.session = session,
             CombatSeat::Running { run, .. } => run.rekey_session(session),
             CombatSeat::Idle | CombatSeat::Preparing { .. } => {}
+            #[cfg(feature = "neural-combat")]
+            CombatSeat::Neural { .. } => {}
         }
         seat.progress.rekey(session);
         seat.cast_npc.rekey(session);

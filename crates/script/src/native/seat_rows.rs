@@ -379,6 +379,9 @@ pub enum SeatStartArgs {
     CastNpc(crate::combat::CastNpcRequest),
     /// Decoded typed Shop seat arguments: `Shop.buyById` or a keeper purchase.
     Shop(crate::native_shop::ShopSeatArgs),
+    /// Decoded `api.combat.neural` request: a host-owned neural combat session.
+    #[cfg(feature = "neural-combat")]
+    Neural(crate::neural_combat::NeuralCombatConfig),
 }
 
 /// One decoded decision answer.

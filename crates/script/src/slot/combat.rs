@@ -58,6 +58,15 @@ pub(super) enum CombatSeat {
         run: Box<CompiledRun>,
         cell: SettleCell,
     },
+    /// A host-owned neural combat session (`api.combat.neural`). The host
+    /// starts and steps it; this seat holds the request open and records the
+    /// host's report. It owns the foreground like a fight.
+    #[cfg(feature = "neural-combat")]
+    Neural {
+        token: u64,
+        /// The request, until the host takes it to start the session.
+        pending: Option<Box<crate::neural_combat::NeuralCombatConfig>>,
+    },
 }
 
 impl CombatSeat {
@@ -67,6 +76,8 @@ impl CombatSeat {
             Self::AwaitingAdmission { token, .. }
             | Self::Preparing { token, .. }
             | Self::Running { token, .. } => Some(*token),
+            #[cfg(feature = "neural-combat")]
+            Self::Neural { token, .. } => Some(*token),
         }
     }
 }
@@ -329,6 +340,8 @@ impl SlotScript {
             CombatSeat::AwaitingAdmission { .. } => {}
             CombatSeat::Preparing { job, .. } => seat.retiring.push(job),
             CombatSeat::Running { run, .. } => self.retire_combat_run(run, StopReason::Operator),
+            #[cfg(feature = "neural-combat")]
+            CombatSeat::Neural { .. } => {}
             CombatSeat::Idle => unreachable!(),
         }
     }
@@ -463,6 +476,17 @@ impl SlotScript {
                 return;
             }
             CombatSeat::Running { token, run, .. } => (*token, run),
+            #[cfg(feature = "neural-combat")]
+            CombatSeat::Neural { token, .. } => {
+                let token = *token;
+                seat.combat = CombatSeat::Idle;
+                seat.combat_page = None;
+                seat.combat_terminal = Some(CombatEnd::Interrupted {
+                    token,
+                    cause: cancel.cause(),
+                });
+                return;
+            }
         };
         let signal = || match cancel {
             Cancel::Pause => run.script.interrupt(Interrupt::Pause),
@@ -502,6 +526,8 @@ impl SlotScript {
             CombatSeat::AwaitingAdmission { .. } => {}
             CombatSeat::Preparing { job, .. } => seat.retiring.push(job),
             CombatSeat::Running { run, .. } => self.retire_combat_run(run, StopReason::Replaced),
+            #[cfg(feature = "neural-combat")]
+            CombatSeat::Neural { .. } => {}
             CombatSeat::Idle => {}
         }
     }
@@ -510,5 +536,112 @@ impl SlotScript {
         if let CombatSeat::Running { run, .. } = std::mem::take(&mut seat.combat) {
             self.retire_combat_run(run, reason);
         }
+    }
+}
+
+/// The host-owned neural combat seat (`api.combat.neural`). The host starts
+/// and steps the session; the seat only carries the request to the host and
+/// the host's report back, so a seat that ends for any reason (a Stop, a
+/// pause, a reset or the watchdog) tells the host to stop the session.
+#[cfg(feature = "neural-combat")]
+impl SlotScript {
+    pub(in crate::slot) fn start_api_neural(
+        &mut self,
+        token: u64,
+        config: crate::neural_combat::NeuralCombatConfig,
+    ) {
+        if !self.surface_active() {
+            return;
+        }
+        let seat = self.api.get_or_insert_with(|| Box::new(ApiSeat::default()));
+        if seat.combat.token() == Some(token)
+            || seat
+                .combat_terminal
+                .as_ref()
+                .is_some_and(|terminal| terminal.token() == token)
+        {
+            return;
+        }
+        if seat.busy() {
+            seat.combat_terminal = Some(neural_end(
+                token,
+                crate::neural_combat::NeuralOutcome::Failed,
+                0,
+                Some("busy".into()),
+            ));
+            return;
+        }
+        seat.combat_page = Some(preparing_page(token));
+        seat.combat = CombatSeat::Neural {
+            token,
+            pending: Some(Box::new(config)),
+        };
+    }
+
+    /// What this slot's neural combat seat asks of the host.
+    pub fn neural_seat(&self) -> crate::neural_combat::NeuralSeatState {
+        use crate::neural_combat::NeuralSeatState;
+        match self.api.as_ref().map(|seat| &seat.combat) {
+            Some(CombatSeat::Neural {
+                token,
+                pending: Some(_),
+            }) => NeuralSeatState::Pending(*token),
+            Some(CombatSeat::Neural {
+                token,
+                pending: None,
+            }) => NeuralSeatState::Running(*token),
+            _ => NeuralSeatState::Idle,
+        }
+    }
+
+    /// Hand the pending request to the host, which starts its session. The
+    /// seat then reads as running until the host reports its end.
+    pub fn neural_seat_take_start(
+        &mut self,
+    ) -> Option<(u64, crate::neural_combat::NeuralCombatConfig)> {
+        let seat = self.api.as_mut()?;
+        let CombatSeat::Neural { token, pending } = &mut seat.combat else {
+            return None;
+        };
+        let token = *token;
+        let config = pending.take()?;
+        seat.combat_page = Some(running_page(token, None));
+        Some((token, *config))
+    }
+
+    /// Settle the seat of request `token` with the host's report. `false`
+    /// when no neural request with that token is live: the seat already ended.
+    pub fn neural_seat_finish(
+        &mut self,
+        token: u64,
+        outcome: crate::neural_combat::NeuralOutcome,
+        ticks: u32,
+        error: Option<String>,
+    ) -> bool {
+        let Some(seat) = self.api.as_mut() else {
+            return false;
+        };
+        if !matches!(&seat.combat, CombatSeat::Neural { token: live, .. } if *live == token) {
+            return false;
+        }
+        seat.combat = CombatSeat::Idle;
+        seat.combat_page = None;
+        seat.combat_terminal = Some(neural_end(token, outcome, ticks, error.map(Into::into)));
+        true
+    }
+}
+
+#[cfg(feature = "neural-combat")]
+fn neural_end(
+    token: u64,
+    outcome: crate::neural_combat::NeuralOutcome,
+    ticks: u32,
+    error: Option<Arc<str>>,
+) -> CombatEnd {
+    CombatEnd::Neural {
+        token,
+        outcome,
+        ticks,
+        error,
     }
 }

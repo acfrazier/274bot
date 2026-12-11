@@ -57,6 +57,15 @@ impl Play {
         Ok(())
     }
 
+    /// A script's Stop or Pause ends the neural combat session it started, at
+    /// once: the driver must not act after its script has.
+    fn stop_script_neural(&self, name: &str) {
+        #[cfg(feature = "neural-combat")]
+        self.scripting.neural_combat.stop_script_slot(name);
+        #[cfg(not(feature = "neural-combat"))]
+        let _ = name;
+    }
+
     /// Pause `name`'s script (operator Pause; survives login until
     /// Resume re-arms it). No-op when the slot has no script.
     pub fn script_pause(&self, name: &str) {
@@ -66,6 +75,7 @@ impl Play {
             };
             pause_script(&mut slot, &self.nav.navs, name);
         }
+        self.stop_script_neural(name);
         self.wake(name);
     }
 
@@ -109,6 +119,7 @@ impl Play {
             }
             Ok(_) => {}
         }
+        self.stop_script_neural(name);
         self.wake(name);
     }
 
@@ -141,6 +152,7 @@ impl Play {
         )
         .unwrap_or(false);
         if stopped {
+            self.stop_script_neural(name);
             self.wake(name);
         }
         stopped

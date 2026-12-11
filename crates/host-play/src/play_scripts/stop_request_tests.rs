@@ -275,3 +275,7 @@ fn a_conditional_stop_request_reaches_only_the_run_of_its_prompt() {
         "the asked run runs no more ticks"
     );
 }
+
+#[cfg(feature = "neural-combat")]
+#[path = "script_neural_tests.rs"]
+mod neural_combat;

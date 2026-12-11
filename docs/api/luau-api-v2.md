@@ -207,6 +207,7 @@ The session members run a native card to its end and return an outcome table.
 | Member | Class | What it does |
 | --- | --- | --- |
 | `api.combat.fight(request)` | Await | Runs one combat session and returns a combat outcome. |
+| `api.combat.neural(request)` | Await | Runs one neural combat session and returns a neural outcome. Only a build with the `neural-combat` feature has it. |
 | `api.gather.run(settings?)` | Await | Runs one Gatherer session and returns a gather outcome. |
 | `api.questProgress(quest)` | Await | Reads the progress of one quest and returns a quest progress outcome. |
 | `api.questStatus(name)` | Read | Reads one row of the quest tab. |
@@ -231,6 +232,22 @@ keys are optional: `pick`, `notTargetingOthers`, `area`, `radius`,
 box `{ min_x, min_z, max_x, max_z, level }` or a list of boxes. The value ends
 as `"fought"` (with `report`), `"stopped"`, `"interrupted"` (with `cause`: `"pause"`, `"died"`, `"reconnect"` or `"user-input"`),
 `"refused"` or `"failed"` (with `reason`).
+
+**Neural combat.** A build with the `neural-combat` feature has `api.combat.neural`.
+It hands the fight to the host's neural policy and waits for it to end. Its
+result is not a session outcome with a `kind`: it is a table
+`{ outcome, ticks, error? }`. The request table has a required `policy`, the
+path of an `RLG2` or `RLG1` checkpoint, and the optional keys `stochastic`
+(a boolean, `true` when absent), `temperature` (a finite number above 0, `1.0`
+when absent), `stopOnNpcDead` (an npc type id, 0 or more) and `maxTicks`
+(an integer above 0). An unknown key, a wrong type or a number given as a
+string is refused. `outcome` is `"target_npc_dead"`, `"max_ticks"`,
+`"player_dead"`, `"logged_out"`, `"stopped"` or `"failed"`. `error` says why a
+session `"failed"` (an unreadable policy, no game data) or why a Stop, a
+pause or a reconnect ended the wait as `"stopped"`. The host never lets the
+policy act on a friendly player (Vault accounts, a team's members, the
+operator's friendly list), and it stops the session as soon as the script is
+stopped or paused, so a paused script never fights.
 
 **Gatherer.** The settings table accepts the Gatherer keys `skill`,
 `woodcuttingResources`, `miningResources`, `fishingMethod`, `targetPreference`,

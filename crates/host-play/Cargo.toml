@@ -259,7 +259,7 @@ windows-sys = { version = "0.59", features = [
 default = ["js", "luau"]
 js = ["dep:script-js"]
 luau = ["dep:script-luau"]
-neural-combat = ["script/neural-combat"]
+neural-combat = ["script/neural-combat", "script-luau?/neural-combat"]
 scenario-luau = ["luau", "script-luau/scenario-luau", "api/scenario-observe", "client/scenario-observe", "dep:toml_edit"]
 render-diagnostics = ["client/render-diagnostics", "host/render-diagnostics"]
 # Opt-in render controls for deterministic integration tests, never timing.

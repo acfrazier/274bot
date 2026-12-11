@@ -6,7 +6,7 @@ mod driver;
 mod hub;
 mod policy_cache;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use crate::friendly::{FriendlyNameError, FriendlySet, FriendlyTargetConfig};
 pub use crate::lockstep_gym::{

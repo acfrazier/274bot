@@ -20,21 +20,25 @@ use script::team::{MemberState, TeamHub, TeamOp};
 
 use super::*;
 
-fn r289_tables() -> Option<Arc<CombatTables>> {
-    let data = match api::game_data::for_revision(ClientRevision::R289) {
-        Ok(data) => data,
+/// The embedded 289 game data, or `None` where the content is not available (CI without it).
+pub(crate) fn r289_game_data() -> Option<Arc<api::game_data::SelectedGameData>> {
+    match api::game_data::for_revision(ClientRevision::R289) {
+        Ok(data) => Some(data),
         Err(api::game_data::GameDataError::LocalDataUnavailable)
             if std::env::var_os("GITHUB_ACTIONS").as_deref()
                 == Some(std::ffi::OsStr::new("true")) =>
         {
-            return None;
+            None
         }
         Err(err) => panic!("embedded 289 game data: {err}"),
-    };
-    Some(CombatTables::build(data).expect("289 combat tables"))
+    }
 }
 
-fn offline_client(seed: i32) -> Client {
+fn r289_tables() -> Option<Arc<CombatTables>> {
+    Some(CombatTables::build(r289_game_data()?).expect("289 combat tables"))
+}
+
+pub(crate) fn offline_client(seed: i32) -> Client {
     let mut client = Client::from_shared_with_revision(
         ClientConfig {
             host: "127.0.0.1".to_owned(),
@@ -68,7 +72,7 @@ fn synthetic_rlg2_bytes(hidden_dim: u32) -> Vec<u8> {
     out
 }
 
-fn write_temp_rlg2(label: &str, hidden_dim: u32) -> PathBuf {
+pub(crate) fn write_temp_rlg2(label: &str, hidden_dim: u32) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "274bot-neural-combat-{label}-{}",
         std::process::id()
@@ -147,7 +151,13 @@ fn make_remote_player(index: usize, name: &str, tile: WorldTile, level: i32) -> 
     player_view(index, base_actor(name, tile, 90), level)
 }
 
-fn make_npc(index: usize, type_id: usize, tile: WorldTile, hp: i32, max_hp: i32) -> NpcView {
+pub(crate) fn make_npc(
+    index: usize,
+    type_id: usize,
+    tile: WorldTile,
+    hp: i32,
+    max_hp: i32,
+) -> NpcView {
     NpcView {
         index,
         r#type: Some(type_id),
@@ -182,7 +192,7 @@ fn make_npc(index: usize, type_id: usize, tile: WorldTile, hp: i32, max_hp: i32)
     }
 }
 
-fn seed_wildy_combat_snapshot(
+pub(crate) fn seed_wildy_combat_snapshot(
     ego: WorldTile,
     ego_hp: i32,
     players: Vec<PlayerView>,
@@ -409,7 +419,7 @@ fn friendly_set_locks_out_vault_extra_and_team_members_and_sorts_hostiles_first(
     let teams = TeamHub::default();
     teams
         .apply(
-            "ego_bot",
+            &script::team::canonical_account_name("ego_bot"),
             TeamOp::Join {
                 roster: vec!["ego_bot".to_owned(), "Team_Pal".to_owned()],
             },

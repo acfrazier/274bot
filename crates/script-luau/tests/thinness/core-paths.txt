@@ -11,6 +11,7 @@ bank.setNoteMode -> Host::interact
 bank.withdraw -> Host::interact
 bank.withdrawX -> Host::interact
 combat.fight -> Host::combat
+combat.neural -> Host::neural
 dialog.answer -> Host::interact
 dialog.continue -> Host::interact
 equipment.remove -> Host::interact
@@ -51,6 +52,7 @@ host Host::combat -> .await_combat
 host Host::gather -> .await_gather
 host Host::interact -> .queue_interaction
 host Host::log -> .log_line
+host Host::neural -> .await_neural
 host Host::quest_progress -> .await_quest_progress
 host Host::setting -> .setting
 host Host::shop -> .await_shop
@@ -114,6 +116,7 @@ script::native::SettingsBag::new <- gather_settings
 script::native::snapshot_source::TileInput <- loc_target
 script::native::snapshot_source::TileInput <- walkable_out
 script::native_shop::ShopSeatArgs::BuyFromKeeper <- shop_buy_args
+script::neural_combat::NeuralCombatConfig::new <- neural_request
 script::quester::card::released_paths <- quest_paths
 script::surface::client::SeatClient::await_next_tick <- RunState::await_next_tick
 script::surface::client::SeatClient::queue_interaction <- RunState::queue_interaction
@@ -121,6 +124,7 @@ script::surface::client::SeatClient::queue_walk <- RunState::await_walk
 script::surface::client::SeatClient::start_awaited <- RunState::await_bank
 script::surface::client::SeatClient::start_awaited <- RunState::await_combat
 script::surface::client::SeatClient::start_awaited <- RunState::await_gather
+script::surface::client::SeatClient::start_awaited <- RunState::await_neural
 script::surface::client::SeatClient::start_awaited <- RunState::await_quest_progress
 script::surface::client::SeatClient::start_awaited <- RunState::await_shop
 script::team::MemberState::Absent <- state_name

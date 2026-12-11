@@ -9,6 +9,8 @@ publish = false
 # crates. They forward the core's seams.
 test-hooks = ["script/test-hooks", "scenario-luau"]
 scenario-luau = []
+# The `api.combat.neural` binding, served by the host's neural combat runtime.
+neural-combat = ["script/neural-combat"]
 
 [dependencies]
 api = { path = "../api" }

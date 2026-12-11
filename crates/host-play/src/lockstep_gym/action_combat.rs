@@ -133,7 +133,9 @@ fn emit_npc_attack_packets(
     budget: u8,
 ) -> u8 {
     if budget >= 2 && snapshot.attached() {
-        let op_idx = action_slot_of(&target.actions, "Attack").unwrap_or(2);
+        let Some(op_idx) = action_slot_of(&target.actions, "Attack") else {
+            return 0;
+        };
         client.out.finish_packet();
         let before = client.out.committed_packet_count();
         let mut inter = Interactions::new(snapshot, client);

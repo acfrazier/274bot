@@ -688,11 +688,33 @@ impl InterruptCause {
 /// One retained terminal outcome, correlated to the isolate's request token.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CombatEnd {
-    Fought { token: u64, report: CombatSummary },
-    Stopped { token: u64 },
-    Interrupted { token: u64, cause: InterruptCause },
-    Refused { token: u64, reason: Arc<str> },
-    Failed { token: u64, reason: Arc<str> },
+    Fought {
+        token: u64,
+        report: CombatSummary,
+    },
+    Stopped {
+        token: u64,
+    },
+    Interrupted {
+        token: u64,
+        cause: InterruptCause,
+    },
+    Refused {
+        token: u64,
+        reason: Arc<str>,
+    },
+    Failed {
+        token: u64,
+        reason: Arc<str>,
+    },
+    /// A host-owned neural combat session ended (`api.combat.neural`).
+    #[cfg(feature = "neural-combat")]
+    Neural {
+        token: u64,
+        outcome: crate::neural_combat::NeuralOutcome,
+        ticks: u32,
+        error: Option<Arc<str>>,
+    },
 }
 
 impl CombatEnd {
@@ -703,6 +725,8 @@ impl CombatEnd {
             | Self::Interrupted { token, .. }
             | Self::Refused { token, .. }
             | Self::Failed { token, .. } => *token,
+            #[cfg(feature = "neural-combat")]
+            Self::Neural { token, .. } => *token,
         }
     }
 }
@@ -747,6 +771,19 @@ impl From<CombatEnd> for Value {
                 "end": "failed",
                 "token": token,
                 "reason": reason,
+            }),
+            #[cfg(feature = "neural-combat")]
+            CombatEnd::Neural {
+                token,
+                outcome,
+                ticks,
+                error,
+            } => serde_json::json!({
+                "end": "neural",
+                "token": token,
+                "outcome": outcome.as_str(),
+                "ticks": ticks,
+                "error": error.as_deref(),
             }),
         }
     }
