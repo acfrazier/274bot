@@ -621,6 +621,65 @@ function normalizeJournalText(text: string) {
     return text.replace(/@[A-Za-z0-9_]+@/g, '').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+function balancedBraceEnd(text: string, openIndex: number) {
+    if (openIndex < 0 || text[openIndex] !== '{') return -1;
+    let depth = 0;
+    let inString = false;
+    for (let i = openIndex; i < text.length; i += 1) {
+        const ch = text[i];
+        if (ch === '"') inString = !inString;
+        if (inString) continue;
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+            depth -= 1;
+            if (depth === 0) return i;
+        }
+    }
+    return -1;
+}
+
+function topExcludedGreaterRange(
+    blockBody: readonly { line: number; text: string }[],
+    source: string,
+    signal: string,
+    constants: ReadonlyMap<string, number>,
+    domain: RangeWire | null,
+    needles: readonly string[],
+): RangeWire | null {
+    if (!domain || domain.max === undefined) return null;
+    const pinnedValue = (name: string) => {
+        const value = constants.get(name);
+        if (value === undefined || !new RegExp(`\\^${escapeRegExp(name)}\\s*=\\s*${value}(?!\\d)`).test(source)) return undefined;
+        return value;
+    };
+    const lines = blockBody.map((entry) => stripComment(entry.text).trim()).filter(Boolean);
+    const full = lines.join('\n');
+    const firstIfIndex = lines.findIndex((line) => !/^def_[A-Za-z0-9_]+\s+\$[A-Za-z0-9_]+\s*;$/.test(line));
+    if (firstIfIndex < 0) return null;
+    const topMatch = new RegExp(`^if\\s*\\(\\s*%${escapeRegExp(signal)}\\s*(?:=|==)\\s*\\^([A-Za-z0-9_]+)\\s*\\)\\s*\\{`).exec(lines[firstIfIndex]);
+    if (!topMatch || pinnedValue(topMatch[1]) !== domain.max) return null;
+    const topFrom = full.indexOf(lines[firstIfIndex]);
+    const topBrace = full.indexOf('{', topFrom);
+    const topEnd = balancedBraceEnd(full, topBrace);
+    if (topEnd < 0) return null;
+    const topBody = full.slice(topBrace + 1, topEnd);
+    if (!topBody.includes('return;') || needles.some((needle) => normalizeJournalText(topBody).includes(needle))) return null;
+    const greaterPattern = new RegExp(`if\\s*\\(\\s*%${escapeRegExp(signal)}\\s*>\\s*\\^([A-Za-z0-9_]+)\\s*\\)\\s*\\{`, 'g');
+    for (const match of full.matchAll(greaterPattern)) {
+        const lower = pinnedValue(match[1]);
+        if (lower === undefined || lower + 1 > domain.max - 1) continue;
+        const braceStart = match.index! + match[0].length - 1;
+        const braceEnd = balancedBraceEnd(full, braceStart);
+        if (braceEnd < 0 || full.slice(braceEnd + 1).trimStart().startsWith('else')) continue;
+        const bodyText = normalizeJournalText(full.slice(braceStart + 1, braceEnd));
+        const outsideText = normalizeJournalText(`${full.slice(0, match.index!)}\n${full.slice(braceEnd + 1)}`);
+        if (needles.every((needle) => bodyText.includes(needle) && !outsideText.includes(needle))) {
+            return { min: lower + 1, max: domain.max - 1 };
+        }
+    }
+    return null;
+}
+
 function journalRuleRange(
     source: string,
     signal: string,
@@ -713,6 +772,17 @@ export function assertPrereqJournalPins(
                     .filter((block) => block.kind === 'if_button' && block.name === `questlist:${journal.quest}`);
                 if (blocks.length !== 1 || !isProductionScript(blocks[0].span.file)) return null;
                 const block = blocks[0];
+                writerDomains ??= captureProgressWriterDomains(content);
+                const signalDomain = writerDomains(journal.establishes.signal);
+                const topExcluded = topExcludedGreaterRange(
+                    block.body,
+                    source,
+                    journal.establishes.signal,
+                    constants,
+                    signalDomain,
+                    rule.all,
+                );
+                if (topExcluded && equalRangeWire(topExcluded, rule.proves)) return topExcluded;
                 const covered = new Set(parseSource(rule.source)
                     .filter(({ file }) => file === block.span.file).flatMap(({ lines }) => lines));
                 if (block.body.some((line) => stripComment(line.text).trim() && !covered.has(line.line))) return null;
@@ -728,12 +798,11 @@ export function assertPrereqJournalPins(
                     const value = Number(match[2]);
                     if (constants.get(match[1]) === value) pinnedConstants.set(match[1], value);
                 }
-                writerDomains ??= captureProgressWriterDomains(content);
                 return boundedJournalRange(
                     nodes,
                     journal.establishes.signal,
                     pinnedConstants,
-                    writerDomains(journal.establishes.signal),
+                    signalDomain,
                     covered,
                     rule.all,
                 );

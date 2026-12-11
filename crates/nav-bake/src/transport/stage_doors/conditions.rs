@@ -318,10 +318,30 @@ impl Eval<'_> {
         match (lhs_val, rhs_val) {
             (Val::Int(a), Val::Int(b)) => int_cond(op, a, b),
             (Val::Bool(a), Val::Bool(b)) => eq_cond(op, a, b),
+            (Val::Bool(a), Val::Int(b)) | (Val::Int(b), Val::Bool(a)) => {
+                bool_int_cond(op, a, b, &self.src.constants)
+            }
             (Val::Coord(a), Val::Coord(b)) => eq_cond(op, a, b),
             (Val::Name(a), Val::Name(b)) => eq_cond(op, a, b),
             _ => Cond::unknown(),
         }
+    }
+}
+
+/// Compare a boolean expression against `^true` or `^false` from `engine.constant`.
+fn bool_int_cond(op: CmpOp, a: bool, b: i32, constants: &HashMap<String, i32>) -> Cond {
+    let (Some(&t), Some(&f)) = (constants.get("true"), constants.get("false")) else {
+        return Cond::unknown();
+    };
+    if t == f {
+        return Cond::unknown();
+    }
+    if b == t {
+        eq_cond(op, a, true)
+    } else if b == f {
+        eq_cond(op, a, false)
+    } else {
+        Cond::unknown()
     }
 }
 

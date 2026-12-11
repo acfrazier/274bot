@@ -166,6 +166,7 @@ pub(crate) struct BankSearch<'a> {
     pub(crate) facts: &'a NamedBankFacts,
     pub(crate) state: &'a WorldState,
     pub(crate) preferences: api::named_banks::BankPreferences,
+    pub(crate) selected: Option<&'a api::game_data::SelectedGameData>,
 }
 
 /// The bank candidates for one pick: the search, the origin tile, the fishing
@@ -181,6 +182,7 @@ pub(crate) fn bank_candidates(
         facts,
         state,
         preferences,
+        selected,
     } = search;
     let mut target_count = 0usize;
     let mut order = Vec::new();
@@ -210,7 +212,7 @@ pub(crate) fn bank_candidates(
         for index in 0..facts.banks().len() {
             if !facts.banks()[index].eligible(
                 |id| if id == 10 { fishing_base } else { None },
-                |quest| state.quests.contains(quest),
+                |quest| quest_admitted(quest, state, selected),
                 preferences,
             ) {
                 continue;
@@ -233,6 +235,44 @@ pub(crate) fn bank_candidates(
         order,
         target_count,
     }
+}
+
+/// Whether `state` proves a catalog bank's quest prerequisite: completed row,
+/// or proven stage-50+ Legends' Guild entry from `PrereqCatalog`'s
+/// `legends:guild-access` gate (`legends_door.rs2:6`).
+fn quest_admitted(
+    quest: &str,
+    state: &WorldState,
+    selected: Option<&api::game_data::SelectedGameData>,
+) -> bool {
+    let catalog = selected.and_then(api::game_data::SelectedGameData::try_prereq_steps);
+    let identity = selected.and_then(api::game_data::SelectedGameData::quest_identity);
+    quest_admitted_with_catalog(quest, state, catalog.as_deref(), identity)
+}
+
+fn quest_admitted_with_catalog(
+    quest: &str,
+    state: &WorldState,
+    catalog: Option<&api::prereq_steps::PrereqCatalog>,
+    identity: Option<&api::game_data::QuestIdentityFacts>,
+) -> bool {
+    if state.quests.contains(quest) {
+        return true;
+    }
+    let Some((display, window)) = catalog
+        .zip(identity)
+        .and_then(|(c, i)| api::prereq_steps::legends_guild_access_gate(c, i))
+    else {
+        return false;
+    };
+    if !quest.eq_ignore_ascii_case(display) {
+        return false;
+    }
+    let gate = api::selected::QuestGate::Window(window.clone());
+    state
+        .quest_evidence
+        .as_ref()
+        .is_some_and(|evidence| evidence.test(&gate) == api::selected::Truth::True)
 }
 /// Candidate rows over a ground stand pool, in `eligible` order. A row with no
 /// stand tile gets no target. A row with `Unknown` coverage is counted: its
@@ -396,3 +436,7 @@ pub(crate) fn service_candidates(
         rows,
     ))
 }
+
+#[cfg(test)]
+#[path = "candidates_tests.rs"]
+mod candidates_tests;

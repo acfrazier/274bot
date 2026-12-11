@@ -62,6 +62,7 @@ pub fn bank_value(bank: &NamedBank) -> Value {
 pub struct BankSelector {
     facts: Arc<NamedBankFacts>,
     preferences: BankPreferences,
+    in_progress_quest: Option<Arc<str>>,
 }
 
 /// The base level of skill `id` in the live stat rows, once posted.
@@ -79,6 +80,39 @@ fn quest_complete(quests: &[QuestStatusView], name: &str) -> bool {
     })
 }
 
+/// Whether a live quest row admits a bank into route-verified selection.
+/// When `in_progress_quest` is resolved from `PrereqCatalog`'s
+/// `legends:guild-access` entry (`legends_door.rs2:6`), yellow `InProgress`
+/// rows stay admissible for the host router and journal gate to prove.
+fn quest_route_admissible(
+    quests: &[QuestStatusView],
+    name: &str,
+    in_progress_quest: Option<&str>,
+) -> bool {
+    let allow_in_progress =
+        in_progress_quest.is_some_and(|allowed| name.eq_ignore_ascii_case(allowed));
+    quests.iter().any(|quest| {
+        if !quest.name.eq_ignore_ascii_case(name) {
+            return false;
+        }
+        match quest.status() {
+            QuestListStatus::Complete => true,
+            QuestListStatus::InProgress => allow_in_progress,
+            QuestListStatus::NotStarted | QuestListStatus::Unknown => false,
+        }
+    })
+}
+
+fn legends_in_progress_quest(
+    selected: Option<&api::game_data::SelectedGameData>,
+) -> Option<Arc<str>> {
+    let selected = selected?;
+    let catalog = selected.try_prereq_steps()?;
+    let identity = selected.quest_identity()?;
+    let (display, _) = api::prereq_steps::legends_guild_access_gate(&catalog, identity)?;
+    Some(Arc::from(display))
+}
+
 /// A roster index as the `u16` the selector speaks; `u16::MAX` is reserved.
 fn roster_index(index: usize) -> Option<u16> {
     u16::try_from(index).ok().filter(|index| *index != u16::MAX)
@@ -86,7 +120,17 @@ fn roster_index(index: usize) -> Option<u16> {
 
 impl BankSelector {
     pub fn new(facts: Arc<NamedBankFacts>, preferences: BankPreferences) -> Self {
-        Self { facts, preferences }
+        Self {
+            facts,
+            preferences,
+            in_progress_quest: None,
+        }
+    }
+
+    /// Bind the active revision's prerequisite catalog for route-verified quest admission.
+    pub fn with_game_data(mut self, selected: Option<&api::game_data::SelectedGameData>) -> Self {
+        self.in_progress_quest = legends_in_progress_quest(selected);
+        self
     }
 
     pub(crate) fn eligible(
@@ -98,6 +142,20 @@ impl BankSelector {
         bank.eligible(
             |id| stat_base(stats, id),
             |name| quest_complete(quests, name),
+            self.preferences,
+        )
+    }
+
+    pub(crate) fn route_eligible(
+        &self,
+        bank: &NamedBank,
+        stats: &[StatView],
+        quests: &[QuestStatusView],
+    ) -> bool {
+        let allowed = self.in_progress_quest.as_deref();
+        bank.eligible(
+            |id| stat_base(stats, id),
+            |name| quest_route_admissible(quests, name, allowed),
             self.preferences,
         )
     }
@@ -117,6 +175,23 @@ impl BankSelector {
             .collect()
     }
 
+    /// Return roster indices admissible for route-verified native selection.
+    pub fn route_eligible_indices(
+        &self,
+        stats: &[StatView],
+        quests: &[QuestStatusView],
+    ) -> Vec<u16> {
+        self.facts
+            .banks()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, bank)| {
+                let index = roster_index(index)?;
+                self.route_eligible(bank, stats, quests).then_some(index)
+            })
+            .collect()
+    }
+
     pub fn named(&self, name: &str, stats: &[StatView], quests: &[QuestStatusView]) -> Option<u16> {
         self.facts
             .banks()
@@ -124,6 +199,27 @@ impl BankSelector {
             .enumerate()
             .find_map(|(index, bank)| {
                 if !bank.name.eq_ignore_ascii_case(name) || !self.eligible(bank, stats, quests) {
+                    return None;
+                }
+                roster_index(index)
+            })
+    }
+
+    /// Look up a named bank admissible for route-verified native selection.
+    pub fn route_named(
+        &self,
+        name: &str,
+        stats: &[StatView],
+        quests: &[QuestStatusView],
+    ) -> Option<u16> {
+        self.facts
+            .banks()
+            .iter()
+            .enumerate()
+            .find_map(|(index, bank)| {
+                if !bank.name.eq_ignore_ascii_case(name)
+                    || !self.route_eligible(bank, stats, quests)
+                {
                     return None;
                 }
                 roster_index(index)

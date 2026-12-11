@@ -4,7 +4,7 @@
 
 use crate::collision::WorldCollision;
 use crate::movement::step_ok;
-use crate::service_pick::{touched_tile, wall_between};
+use crate::service_pick::{counter_npc_access_tiles, touched_tile, wall_between};
 use api_read::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
 use api_read::snapshot::WorldTile;
 use std::cmp::Reverse;
@@ -181,6 +181,41 @@ fn unobstructed_access(
         })
 }
 
+fn outside_footprints(tile: WorldTile, footprints: &[Footprint]) -> bool {
+    footprints.iter().all(|fp| fp.distance(tile) != 0)
+}
+
+fn npc_stand_candidates(footprints: &[Footprint], collision: &WorldCollision) -> Vec<WorldTile> {
+    let direct: Vec<WorldTile> = footprints
+        .iter()
+        .flat_map(|footprint| footprint.around())
+        .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::Adjacent))
+        .collect();
+    if !direct.is_empty() {
+        return direct;
+    }
+    let mut counter = Vec::new();
+    for fp in footprints {
+        if fp.width != 1 || fp.length != 1 {
+            continue;
+        }
+        let stand = WorldTile {
+            x: fp.x,
+            z: fp.z,
+            level: fp.level,
+        };
+        for tile in counter_npc_access_tiles(collision, stand)
+            .into_iter()
+            .flatten()
+        {
+            if outside_footprints(tile, footprints) {
+                counter.push(tile);
+            }
+        }
+    }
+    counter
+}
+
 fn stand_for_collision(
     definition: &BankDefinition,
     footprints: &[Footprint],
@@ -189,11 +224,15 @@ fn stand_for_collision(
     if footprints.is_empty() {
         return None;
     }
-    let mut candidates: Vec<WorldTile> = footprints
-        .iter()
-        .flat_map(|footprint| footprint.around())
-        .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::Adjacent))
-        .collect();
+    let mut candidates: Vec<WorldTile> = if definition.npc.is_some() {
+        npc_stand_candidates(footprints, collision)
+    } else {
+        footprints
+            .iter()
+            .flat_map(|footprint| footprint.around())
+            .filter(|&tile| unobstructed_access(collision, tile, footprints, AccessReach::Adjacent))
+            .collect()
+    };
     candidates.sort_unstable_by_key(|t| (t.x, t.z, t.level));
     candidates.dedup();
     candidates.into_iter().min_by_key(|&tile| {

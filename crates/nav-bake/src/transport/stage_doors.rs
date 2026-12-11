@@ -74,3 +74,6 @@ pub(super) use values::Eval;
 pub(super) use values::Flow;
 pub(super) use values::LocRef;
 pub(super) use values::Val;
+
+#[cfg(test)]
+mod tests;

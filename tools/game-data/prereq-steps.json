@@ -445,6 +445,54 @@
         }
       ],
       "source": "scripts/quests/quest_priestperil/scripts/priestperil_journal.rs2:1"
+    },
+    {
+      "id": "legends:guild-access",
+      "quest": "legends",
+      "establishes": {
+        "quest": "legends",
+        "signal": "legendsquest",
+        "values": { "min": 50, "max": 75 }
+      },
+      "after": [
+        { "proves": { "min": 0, "max": 0 }, "after": { "min": 0, "max": 75 } },
+        { "proves": { "min": 50, "max": 50 }, "after": { "min": 50, "max": 75 } },
+        { "proves": { "min": 51, "max": 74 }, "after": { "min": 51, "max": 75 } },
+        { "proves": { "min": 75, "max": 75 }, "after": { "min": 75, "max": 75 } }
+      ],
+      "reviewed_writes": [],
+      "rules": [
+        {
+          "all": [
+            "i can start this quest by speaking to radimus erkle in the"
+          ],
+          "proves": { "min": 0, "max": 0 },
+          "source": "scripts/quests/quest_legends/scripts/legends_journal.rs2:15-18; scripts/quests/quest_legends/configs/quest_legends.constant:2"
+        },
+        {
+          "all": [
+            "radimus asked me to join him inside the legends guild to discuss my reward."
+          ],
+          "proves": { "min": 50, "max": 50 },
+          "source": "scripts/quests/quest_legends/scripts/legends_journal.rs2:441-443; scripts/quests/quest_legends/configs/quest_legends.constant:31"
+        },
+        {
+          "all": [
+            "radimus erkle, the grand vizier of the legends guild has offered me some training for completing the quest."
+          ],
+          "proves": { "min": 51, "max": 74 },
+          "source": "scripts/quests/quest_legends/scripts/legends_journal.rs2:4-13,445-448; scripts/quests/quest_legends/configs/quest_legends.constant:31; scripts/general/configs/quest.constant:42"
+        },
+        {
+          "all": [
+            "radimus erkle granted me access to the legends' guild facilities.",
+            "quest complete!"
+          ],
+          "proves": { "min": 75, "max": 75 },
+          "source": "scripts/quests/quest_legends/scripts/legends_journal.rs2:4-13; scripts/general/configs/quest.constant:42"
+        }
+      ],
+      "source": "scripts/quests/quest_legends/scripts/legends_journal.rs2:1"
     }
   ]
 }

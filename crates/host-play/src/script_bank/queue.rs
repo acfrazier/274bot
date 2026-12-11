@@ -33,6 +33,7 @@ pub(crate) struct BankSlot<'a> {
     pub(crate) world: &'a Option<Arc<NavWorld>>,
     pub(crate) state: Option<&'a Arc<WorldState>>,
     pub(crate) snapshot: &'a GameSnapshot,
+    pub(crate) selected: Option<&'a api::game_data::SelectedGameData>,
 }
 
 pub(crate) fn service_pick_receipt(

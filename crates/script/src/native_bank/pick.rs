@@ -11,7 +11,7 @@ use crate::native::{
 use api::named_banks::{BankPreferences, NamedBankFacts};
 use api::prereq_steps::ActionableGate;
 use api::quest_progress::EvidenceStamp;
-use api::snapshot::WorldTile;
+use api::snapshot::{QuestStatusView, StatView, WorldTile};
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -239,12 +239,10 @@ impl Select {
         let snapshot = cx.snapshot();
         let stats = snapshot.stats().map_or(&[][..], |rows| rows.value);
         let quests = snapshot.quest_statuses().map_or(&[][..], |rows| rows.value);
-        let selector = BankSelector::new(Arc::clone(&args.facts), args.preferences);
-        let mut eligible = selector.eligible_indices(stats, quests);
-        let explicit_bank = args
-            .explicit
-            .as_deref()
-            .and_then(|name| selector.named(name, stats, quests));
+        let selected = api::game_data::for_revision(cx.revision).ok();
+        let selector = BankSelector::new(Arc::clone(&args.facts), args.preferences)
+            .with_game_data(selected.as_deref());
+        let (mut eligible, explicit_bank) = select_candidates(&selector, &args, stats, quests);
         if let Some(avoid) = avoid.filter(|_| explicit_bank.is_none()) {
             without_avoided(&mut eligible, avoid);
         }
@@ -284,6 +282,30 @@ impl Select {
             immediate: None,
             fallback,
         })
+    }
+}
+
+/// Candidate indices and explicit lookup under the pick's air-fallback contract.
+fn select_candidates(
+    selector: &BankSelector,
+    args: &SelectArgs,
+    stats: &[StatView],
+    quests: &[QuestStatusView],
+) -> (Vec<u16>, Option<u16>) {
+    if args.allow_air_fallback {
+        let eligible = selector.eligible_indices(stats, quests);
+        let explicit = args
+            .explicit
+            .as_deref()
+            .and_then(|name| selector.named(name, stats, quests));
+        (eligible, explicit)
+    } else {
+        let eligible = selector.route_eligible_indices(stats, quests);
+        let explicit = args
+            .explicit
+            .as_deref()
+            .and_then(|name| selector.route_named(name, stats, quests));
+        (eligible, explicit)
     }
 }
 
