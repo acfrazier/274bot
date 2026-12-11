@@ -86,16 +86,7 @@ fn invoke_output(
     row: &Binding,
     values: &MultiValue,
 ) -> Result<Out, Refusal> {
-    state.check_lua(lua)?;
-    match catch_unwind(AssertUnwindSafe(|| {
-        output_row_call(lua, state, row, values)
-    })) {
-        Ok(reply) => reply,
-        Err(_) => {
-            state.internal_failure();
-            Err(Refusal::Run("failed inside the host"))
-        }
-    }
+    invoke(lua, state, || output_row_call(lua, state, row, values))
 }
 
 fn output_row_call(
@@ -180,21 +171,24 @@ fn prelude_count(value: &Value) -> Option<usize> {
     }
 }
 
-/// Check the run before the body, and contain a panic of the body
-/// (`design-r3.md` rule X11).
+/// Check the run before the body and after it, and contain a panic of the
+/// body (`design-r3.md` rule X11). The check after the body gives a deadline,
+/// a memory cap or a Stop request that the body passed to the call itself.
 fn invoke(
     lua: &Lua,
     state: &RunState,
     body: impl FnOnce() -> Result<Out, Refusal>,
 ) -> Result<Out, Refusal> {
     state.check_lua(lua)?;
-    match catch_unwind(AssertUnwindSafe(body)) {
-        Ok(reply) => reply,
+    let reply = match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(reply) => reply?,
         Err(_) => {
             state.internal_failure();
-            Err(Refusal::Run("failed inside the host"))
+            return Err(Refusal::Run("failed inside the host"));
         }
-    }
+    };
+    state.check_lua(lua)?;
+    Ok(reply)
 }
 
 /// The Luau error value of a refusal. A VM error sets the latch when it
@@ -207,14 +201,14 @@ fn refusal_value(
     fallback: &LuaString,
 ) -> Value {
     if let Refusal::Vm(error) = refusal {
-        state.observe_callback_error(&error);
+        state.observe_error(&error);
         return Value::String(fallback.clone());
     }
     let message = refusal_message(path, refusal);
     match lua.create_string(message) {
         Ok(message) => Value::String(message),
         Err(error) => {
-            state.observe_callback_error(&error);
+            state.observe_error(&error);
             Value::String(fallback.clone())
         }
     }

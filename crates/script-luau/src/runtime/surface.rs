@@ -4,7 +4,7 @@ use std::sync::Arc;
 #[cfg(feature = "test-hooks")]
 use std::time::Duration;
 
-use mlua::{Error, Function, Lua, LuaString, MultiValue, Scope, Thread, Value};
+use mlua::{Error, Function, Lua, LuaString, Scope, Thread, Value};
 
 use crate::canvas::{self, CanvasArgs};
 #[cfg(feature = "scenario-luau")]
@@ -42,7 +42,7 @@ impl LuauSurfaceRun {
         match thread.reset(function.clone()) {
             Ok(()) => true,
             Err(error) => {
-                self.state.observe_resume_error(&error);
+                self.state.observe_error(&error);
                 self.state.internal_failure();
                 false
             }
@@ -71,7 +71,7 @@ impl LuauSurfaceRun {
         }
         vm.tick_needs_reset = false;
         self.state.wait_armed.store(false, Ordering::Relaxed);
-        match execute_entry::<MultiValue>(
+        match execute_entry::<()>(
             &EntryCall {
                 lua: &vm.lua,
                 state: self.state.as_ref(),
@@ -99,9 +99,7 @@ impl LuauSurfaceRun {
                     message,
                 })
             }
-            EntryOutcome::SelfStop
-            | EntryOutcome::Trip(_)
-            | EntryOutcome::InternalAfterSelfStop => {
+            EntryOutcome::Stopped | EntryOutcome::Trip(_) | EntryOutcome::InternalAfterSelfStop => {
                 vm.tick_suspended = false;
                 None
             }
@@ -115,7 +113,7 @@ impl LuauSurfaceRun {
         args: A,
     ) -> Option<TickOutcome> {
         self.state.wait_armed.store(false, Ordering::Relaxed);
-        match execute_entry::<MultiValue>(
+        match execute_entry::<()>(
             &EntryCall {
                 lua: &vm.lua,
                 state: self.state.as_ref(),
@@ -143,9 +141,7 @@ impl LuauSurfaceRun {
                     message,
                 })
             }
-            EntryOutcome::SelfStop
-            | EntryOutcome::Trip(_)
-            | EntryOutcome::InternalAfterSelfStop => {
+            EntryOutcome::Stopped | EntryOutcome::Trip(_) | EntryOutcome::InternalAfterSelfStop => {
                 vm.tick_suspended = false;
                 None
             }
@@ -185,9 +181,7 @@ impl LuauSurfaceRun {
             Ok(EntryOutcome::Yielded) => Some("onPaint yielded outside api.wait".to_owned()),
             Ok(EntryOutcome::UserError(message)) => Some(format!("onPaint: {message}")),
             Ok(
-                EntryOutcome::SelfStop
-                | EntryOutcome::Trip(_)
-                | EntryOutcome::InternalAfterSelfStop,
+                EntryOutcome::Stopped | EntryOutcome::Trip(_) | EntryOutcome::InternalAfterSelfStop,
             ) => return None,
             Err(error) => {
                 self.conversion_failed(&error);
@@ -242,12 +236,14 @@ fn canvas_call(
 ) -> (bool, Value) {
     let result = catch_unwind(AssertUnwindSafe(|| {
         state.check_lua(lua)?;
-        canvas::record(lua, recorder, args)
+        let value = canvas::record(lua, recorder, args)?;
+        state.check_lua(lua)?;
+        Ok(value)
     }));
     let message = match result {
         Ok(Ok(value)) => return (true, value),
         Ok(Err(error)) => {
-            state.observe_callback_error(&error);
+            state.observe_error(&error);
             match error {
                 Error::RuntimeError(message) => message,
                 _ => bounded_display(&error),
@@ -261,7 +257,7 @@ fn canvas_call(
     let value = match lua.create_string(message) {
         Ok(value) => value,
         Err(error) => {
-            state.observe_callback_error(&error);
+            state.observe_error(&error);
             fallback.clone()
         }
     };

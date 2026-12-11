@@ -78,6 +78,31 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   client refuses, is refused on the message line with its reason. `.` is the
   pane menu everywhere except the 3D View pane (use `:` there).
 
+### Luau scripting
+
+- **Stop** and **Stop all** no longer wait for a running Luau `tick` to
+  return. A Stop asks the script to end its running `tick` or `onPaint` at the
+  next check and then runs `onStop`. **Stop all** and a fleet Stop ask every
+  Luau script first and then stop them in turn, so a script no longer keeps
+  running, or runs into its time limit, while the other bots stop. A script
+  that was stopped this way shows a normal stop, not `luau-watchdog`.
+- A Luau script can no longer catch a refused memory request and continue.
+  The VM reported some refusals as a stack overflow of a library result
+  (`table.unpack`, `string.byte` or `utf8.codepoint` over a very large value)
+  or as an error of the runtime itself; a script could catch those with
+  `pcall`. Each form now stops the script with `luau-memory`, also inside
+  `pcall`, `xpcall` and `onStop`.
+- `string.format` refuses a string for a numeric conversion such as `%d` or
+  `%f`, like the other library functions. One call could convert hundreds of
+  large numeric strings with no check and hold its bot for seconds past the
+  time limit. Convert the string with `tonumber` first.
+- One call of `api.log`, `print` or `string.format` takes at most 8,000
+  arguments.
+- A single Luau library call still runs to its end before the time limit is
+  checked. Every reachable library function now has a recorded bound, a size
+  cap or the 16 MiB memory limit, and a test fails when a function becomes
+  reachable without one.
+
 ### Added
 
 - Experimental `tui-play --tern`: the cockpit over the Tern Surface Protocol.

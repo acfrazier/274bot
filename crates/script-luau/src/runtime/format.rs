@@ -2,6 +2,10 @@ use mlua::{MultiValue, Value};
 
 use super::constants::MAX_LOG_BYTES_PER_ENTRY;
 
+/// The VM would convert the string argument of a numeric conversion to a
+/// number, once for each such conversion of the call (ADR 0023 item 26).
+const NUMERIC_STRING: &str = "string.format: string is not allowed for a numeric argument";
+
 /// The scan position of one format string: the byte index, the next
 /// argument, and the accumulated string-argument bytes.
 struct FormatScan {
@@ -74,12 +78,25 @@ fn scan_width(
     };
     if current == b's' || current == b'q' {
         scan_string_total(values, scan);
+    } else if numeric_conversion(current) {
+        if let Some(Value::String(_)) = values.get(scan.argument) {
+            return Err(NUMERIC_STRING);
+        }
     }
     if scan.index < format.len() {
         scan.index += 1;
     }
     scan.argument = scan.argument.saturating_add(1);
     Ok(())
+}
+
+/// The conversions of the pinned VM that convert their argument to a number
+/// (`VM/src/lstrlib.cpp:1002-1041`).
+fn numeric_conversion(conversion: u8) -> bool {
+    matches!(
+        conversion,
+        b'c' | b'd' | b'i' | b'o' | b'u' | b'x' | b'X' | b'e' | b'E' | b'f' | b'g' | b'G'
+    )
 }
 
 fn scan_flags(format: &[u8], scan: &mut FormatScan, mut current: u8) -> Option<u8> {

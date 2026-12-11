@@ -449,10 +449,28 @@ by the 600 ms limit. A log line or an entry that goes over its log limit raises
 an error at the `api.log` call instead. That error ends the tick like any other
 uncaught error, and it does not stop the script.
 
+A script cannot catch the memory limit. A request for memory that the VM
+refuses stops the script, also inside `pcall` or `xpcall`. That includes a
+library call whose results need more stack than the limit allows, for example
+`table.unpack` or `string.byte` over a very large value.
+
+The time limits are checked between two statements and inside a pattern
+search. One library call that is not a pattern search runs to its end before
+the check. Each such call is bounded by a size cap of the function or by the
+memory limit, so it ends within tens of milliseconds at most.
+
+A Stop or **Stop all** from the host does not wait for `tick` to return. It
+ends the `tick` or `onPaint` that is running at its next check, and then
+`onStop` runs. Keep state that must survive a Stop consistent between two
+statements, or settle it in `onStop`.
+
 Arguments are checked. A number argument must be a number: the string `"3200"`
 is refused, and so is `3200.5` where an integer is required. A refusal raises a
 Luau error that names the member, for example `api.walk.to: x must be a 32-bit
-integer`. Use `pcall` to catch it.
+integer`. Use `pcall` to catch it. The library functions follow the same rule:
+`string.format("%d", "7")` is an error, and `string.format("%d", tonumber("7"))`
+is not. One call of `api.log`, `print` or `string.format` takes at most 8,000
+arguments.
 
 ## Check a script with types
 

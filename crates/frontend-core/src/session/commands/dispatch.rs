@@ -519,6 +519,8 @@ impl<Io> OperatorSession<Io> {
         self.release_names(names);
     }
 
+    /// Every live run gets its Stop request before the first state read of a
+    /// slot, which waits for that slot's dispatch in flight (ADR 0023 item 29).
     pub(super) fn dispatch_stop_script<S: SlotSurface<Io = Io>>(
         &mut self,
         request: RequestId,
@@ -528,6 +530,7 @@ impl<Io> OperatorSession<Io> {
         submitted: &mut Submitted,
     ) {
         let mut names = self.admitted_names(request);
+        self.post_script_stops(&names);
         if !matches!(targets, Targets::Everyone) {
             self.cancel_waiting_starts(request, command, &mut names, surface, submitted);
         }

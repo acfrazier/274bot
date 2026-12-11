@@ -87,6 +87,9 @@ pub(crate) const LATCH_SELF_STOP: u8 = 1;
 pub(crate) const LATCH_WATCHDOG: u8 = 2;
 pub(crate) const LATCH_MEMORY: u8 = 3;
 pub(crate) const LATCH_INTERNAL: u8 = 4;
+/// A Stop of a control thread asked the run to end the entry in flight
+/// (ADR 0023 item 29). Not a verdict: the Stop that follows runs `onStop`.
+pub(crate) const LATCH_STOP_REQUEST: u8 = 5;
 
 pub(crate) const PHASE_SETUP: u8 = 0;
 pub(crate) const PHASE_LOAD: u8 = 1;

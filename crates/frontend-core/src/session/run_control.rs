@@ -91,10 +91,23 @@ impl<Io> OperatorSession<Io> {
         op
     }
 
+    /// Ask every listed slot's live run to end the entry in flight, before
+    /// any of them is stopped (ADR 0023 item 29). A Stop waits for its slot's
+    /// dispatch. Without the requests, each later slot would run its tick to
+    /// the end, and then new ticks, while the earlier slots stop.
+    pub(crate) fn post_script_stops(&self, names: &[String]) {
+        if let Some(play) = self.play.as_ref() {
+            for name in names {
+                play.script_post_stop(name);
+            }
+        }
+    }
+
     /// Stop every listed slot's script, including a slot still reaping a
     /// previous run with a replacement Start queued behind it: Stop drops
     /// that queued Start. Returns the operation and how many were stopped.
     pub(crate) fn stop_scripts(&mut self, names: &[String]) -> (OperationId, usize) {
+        self.post_script_stops(names);
         let op = self.operations.open(ActionKind::ScriptStop);
         let mut stopped = 0;
         for name in names {

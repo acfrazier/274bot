@@ -228,6 +228,16 @@ local function integer_argument(value)
 end
 
 
+-- The conversions c, d, i, o, u, x, X, e, E, f, g and G of the pinned VM
+-- (VM/src/lstrlib.cpp:1002-1041). Each converts its argument to a number.
+local numeric_conversions = {
+    [99] = true, [100] = true, [105] = true, [111] = true, [117] = true, [120] = true,
+    [88] = true, [101] = true, [69] = true, [102] = true, [103] = true, [71] = true,
+}
+
+-- The bytes of the string arguments of the conversions s, q and *, or -1 when
+-- a string is the argument of a numeric conversion: the VM would convert it
+-- to a number (ADR 0023 item 26).
 local function format_string_argument_bytes(format, ...)
     local total = 0
     local argument = 0
@@ -267,9 +277,12 @@ local function format_string_argument_bytes(format, ...)
                 end
                 if current ~= nil then
                     argument = argument + 1
-                    if current == 113 or current == 115 then
-                        local value = native_select(argument, ...)
-                        if native_type(value) == "string" then
+                    local value = native_select(argument, ...)
+                    if native_type(value) == "string" then
+                        if numeric_conversions[current] then
+                            return -1
+                        end
+                        if current == 113 or current == 115 then
                             total = total + #value
                         end
                     end
@@ -339,6 +352,9 @@ return function(host)
         return function(...)
             if wait_for_resume and not native_isyieldable() then
                 native_error("waiting binding cannot yield from this callback", 2)
+            end
+            if native_select("#", ...) > N_V then
+                native_error("host binding: argument count exceeds N_v (8000)", 2)
             end
             return finish_binding(wait_for_resume, fn(...))
         end
@@ -576,7 +592,37 @@ return function(host)
     guard_positions(utf8_library, "codepoint", {2, 3})
     guard_all_numbers(utf8_library, "char", N_V)
     guard_positions(utf8_library, "len", {2, 3})
-    guard_positions(utf8_library, "codes", {2, 3})
+
+    -- `utf8.codes` and `ipairs` return a native iterator that reads its second
+    -- argument with `lua_tointeger` / `luaL_checkinteger`, which converts a
+    -- string. The iterator they return is the function that script code can
+    -- call by hand, so each is replaced by one guarded iterator of the same
+    -- result shape. A `for ... in` over `ipairs` takes the VM's own path and
+    -- passes no string.
+    local native_ipairs = _G.ipairs
+    local native_codes = utf8_library.codes
+    local native_inext = native_ipairs({})
+    local native_codes_next = native_codes("")
+    local function inext_guarded(state, index)
+        if native_type(index) == "string" then
+            native_error("ipairs: string is not allowed for a numeric argument", 2)
+        end
+        return native_inext(state, index)
+    end
+    local function codes_next_guarded(state, index)
+        if native_type(index) == "string" then
+            native_error("utf8.codes: string is not allowed for a numeric argument", 2)
+        end
+        return native_codes_next(state, index)
+    end
+    _G.ipairs = function(value)
+        local _, state, index = native_ipairs(value)
+        return inext_guarded, state, index
+    end
+    utf8_library.codes = function(subject)
+        local _, state, index = native_codes(subject)
+        return codes_next_guarded, state, index
+    end
 
     guard_positions(buffer_library, "create", {1})
     guard_positions(buffer_library, "readi8", {2})
@@ -654,11 +700,18 @@ return function(host)
         return native_string_split(subject, separator)
     end
     string_library.format = function(format, ...)
+        if native_select("#", ...) > N_V then
+            native_error("string.format: argument count exceeds N_v (8000)", 2)
+        end
         if native_type(format) == "string" then
             if #format > N_F then
                 native_error("string.format: format exceeds N_f (1024 bytes)", 2)
             end
-            if format_string_argument_bytes(format, ...) > N_A then
+            local string_bytes = format_string_argument_bytes(format, ...)
+            if string_bytes < 0 then
+                native_error("string.format: string is not allowed for a numeric argument", 2)
+            end
+            if string_bytes > N_A then
                 native_error("string.format: string arguments exceed N_a (262144 bytes)", 2)
             end
         end

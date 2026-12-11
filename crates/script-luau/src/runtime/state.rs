@@ -8,14 +8,15 @@ use script::native::{ScriptFailure, SettingsBag};
 use script::surface::client::SeatClient;
 
 use super::constants::{
-    DISPATCH_BUDGET, LATCH_EMPTY, LATCH_INTERNAL, LATCH_MEMORY, LATCH_SELF_STOP, LATCH_WATCHDOG,
-    MAX_LOG_BYTES_PER_ENTRY, MAX_LOG_LINES_PER_ENTRY, MAX_LOG_LINE_BYTES, MAX_LOG_QUEUE_BYTES,
-    MAX_LOG_QUEUE_LINES, NO_DEADLINE, PHASE_HOOK, PHASE_SETUP, SOFT_MEMORY_LIMIT_BYTES,
+    DISPATCH_BUDGET, LATCH_EMPTY, LATCH_INTERNAL, LATCH_MEMORY, LATCH_SELF_STOP,
+    LATCH_STOP_REQUEST, LATCH_WATCHDOG, MAX_LOG_BYTES_PER_ENTRY, MAX_LOG_LINES_PER_ENTRY,
+    MAX_LOG_LINE_BYTES, MAX_LOG_QUEUE_BYTES, MAX_LOG_QUEUE_LINES, NO_DEADLINE, PHASE_HOOK,
+    PHASE_SETUP, SOFT_MEMORY_LIMIT_BYTES,
 };
 
 use super::failure::{
-    error_has_lost_refusal, error_has_memory, failure_for_latch, internal_failure,
-    lost_refusal_failure,
+    error_has_lost_refusal, error_has_refusal, failure_for_latch, internal_failure, lost_text,
+    refusal_text,
 };
 use super::support::lock;
 
@@ -170,6 +171,9 @@ impl RunState {
         if latch == LATCH_SELF_STOP && phase != PHASE_HOOK {
             return Err(Error::runtime("Luau script stopped itself"));
         }
+        if latch == LATCH_STOP_REQUEST && phase != PHASE_HOOK {
+            return Err(Error::runtime("Luau script is being stopped"));
+        }
         self.check_memory(lua)?;
         self.check_deadline()?;
         Ok(())
@@ -210,7 +214,7 @@ impl RunState {
     pub(super) fn internal_failure(&self) {
         if self.phase() == PHASE_HOOK {
             self.set_hook_failure(internal_failure());
-        } else if self.latch.load(Ordering::Relaxed) == LATCH_SELF_STOP {
+        } else if entry_stop(self.latch.load(Ordering::Relaxed)) {
             self.vm_broken_after_self_stop
                 .store(true, Ordering::Relaxed);
             self.set_hook_failure(internal_failure());
@@ -219,25 +223,37 @@ impl RunState {
         }
     }
 
-    pub(super) fn observe_callback_error(&self, error: &Error) {
-        if error_has_memory(error) {
+    /// Record what a VM error says about the run, at a place where the
+    /// error ends: a host entry, a binding, or a guarded protected call
+    /// (ADR 0023 item 12). A refused request is the memory verdict. An error
+    /// that the VM put in the place of another error fails the run closed.
+    pub(super) fn observe_error(&self, error: &Error) {
+        if error_has_refusal(error) {
             self.trip(LATCH_MEMORY);
         } else if error_has_lost_refusal(error) {
-            if self.phase() == PHASE_HOOK {
-                self.set_hook_failure(lost_refusal_failure());
-            } else if self.latch.load(Ordering::Relaxed) == LATCH_SELF_STOP {
-                self.vm_broken_after_self_stop
-                    .store(true, Ordering::Relaxed);
-                self.set_hook_failure(lost_refusal_failure());
-            } else {
-                self.trip(LATCH_INTERNAL);
-            }
+            self.internal_failure();
         }
     }
 
-    pub(super) fn observe_resume_error(&self, error: &Error) {
-        if error_has_memory(error) {
+    /// The same record for an error text that a protected call of the
+    /// script caught.
+    pub(super) fn observe_caught_text(&self, text: &[u8]) {
+        if refusal_text(text) {
             self.trip(LATCH_MEMORY);
+        } else if lost_text(text) {
+            self.internal_failure();
+        }
+    }
+
+    /// An error value of the VM library reached a protected call of the
+    /// script. No function of this crate returns an error to that library
+    /// (ADR 0023 item 30), so the value is a failed check of the run or a
+    /// failed conversion of the library. The first leaves the run stopped.
+    /// The second is a refused request or a defect, and each ends the run.
+    pub(super) fn observe_caught_error(&self, lua: &Lua, error: &Error) {
+        self.observe_error(error);
+        if self.check_lua(lua).is_ok() {
+            self.internal_failure();
         }
     }
 
@@ -256,6 +272,25 @@ impl RunState {
 
     pub(super) fn hook_failure(&self) -> Option<ScriptFailure> {
         lock(&self.hook_failure).clone()
+    }
+}
+
+/// A script stop call or a posted Stop request: each ends its Tick or Paint
+/// entry at the next check and is no verdict.
+pub(super) fn entry_stop(latch: u8) -> bool {
+    latch == LATCH_SELF_STOP || latch == LATCH_STOP_REQUEST
+}
+
+impl script::surface::StopRequest for RunState {
+    /// The posted Stop request of ADR 0023 item 29. A control thread writes
+    /// it with no slot lock. An earlier cause keeps the latch.
+    fn post(&self) {
+        let _ = self.latch.compare_exchange(
+            LATCH_EMPTY,
+            LATCH_STOP_REQUEST,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
     }
 }
 

@@ -6,6 +6,8 @@ use api::identity::ExecutionId;
 use api::selected::RunKey;
 use script::native::recovery_hints::RecoveryHintsCell;
 use script::native::snapshot_source::{NativeFactsInput, ReachViewInput, SnapshotInput};
+#[cfg(feature = "test-hooks")]
+use script::surface::extension::ExtensionEndCause;
 use script::surface::extension::{
     ExtensionConstant, ExtensionDock, ExtensionEntry, ExtensionFaultCode, ExtensionFunction,
     ExtensionMode, ExtensionNamespace, ExtensionPayload, ExtensionValue, RunBinding,
@@ -311,6 +313,51 @@ fn uncaught_tick_error_latches_a_durable_scenario_fault() {
         dock.fault().expect("first fault stays latched").code,
         ExtensionFaultCode::UncaughtError
     );
+}
+
+/// A posted Stop request ends the dispatch as a script stop call does
+/// (ADR 0023 item 29): the calls that the dispatch staged are discarded, no
+/// fault is latched, and the Stop that follows ends the run as stopped.
+#[cfg(feature = "test-hooks")]
+#[test]
+fn a_posted_stop_discards_the_staged_calls_of_its_dispatch() {
+    let binding = binding(1);
+    let dock = Arc::new(ExtensionDock::new());
+    let ext = extension(
+        Arc::clone(&dock),
+        binding,
+        vec![function("step", ExtensionMode::Request)],
+    );
+    let mut run = spawn(
+        r#"
+        scenario_header { name = "probe" }
+        return { tick = function()
+            scenario.step("before", "staged before the request")
+            api.__test.postStop()
+            scenario.step("after", "never staged")
+        end }
+        "#,
+        ext,
+    )
+    .expect("scenario card starts");
+
+    assert_eq!(dispatch(&mut *run, 1, false), LentOutcome::Accepted);
+    assert!(dock.fault().is_none(), "a Stop request is not a fault");
+    assert!(
+        !matches!(dock.take(binding), Ok(Some(_))),
+        "the stopped dispatch's staged call is discarded"
+    );
+    assert_eq!(dispatch(&mut *run, 2, false), LentOutcome::Refused);
+
+    let (done_tx, done_rx) = mpsc::channel();
+    run.stop(done_tx);
+    let end = done_rx
+        .recv()
+        .expect("stop completion")
+        .extension_end
+        .expect("a scenario run reports its end");
+    assert_eq!(end.cause, ExtensionEndCause::Stopped);
+    assert!(end.hook_failure.is_none());
 }
 
 #[test]

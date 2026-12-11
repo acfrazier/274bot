@@ -58,8 +58,8 @@ pub(crate) const SCENARIO_PRELUDE: &str = prelude!(
                 else
                     name = name .. ".<non-string>"
                 end
-                return function(...)
-                    return finish_binding(false, scenario_unknown(name, ...))
+                return function()
+                    return finish_binding(false, scenario_unknown(name))
                 end
             end,
         })

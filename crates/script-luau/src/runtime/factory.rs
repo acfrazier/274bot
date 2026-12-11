@@ -347,7 +347,7 @@ fn load_outcome(loaded: EntryOutcome<Value>, load_thread: &Thread) -> Result<Val
         EntryOutcome::UserError(message) => {
             Err(SurfaceError::Spawn(format!("luau-load: {message}")))
         }
-        EntryOutcome::SelfStop | EntryOutcome::InternalAfterSelfStop => Err(SurfaceError::Spawn(
+        EntryOutcome::Stopped | EntryOutcome::InternalAfterSelfStop => Err(SurfaceError::Spawn(
             "luau-load: api.stop is not available while loading".to_owned(),
         )),
         EntryOutcome::Trip(failure) => Err(surface_error(failure)),

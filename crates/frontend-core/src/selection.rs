@@ -310,7 +310,9 @@ pub fn marked_startable<Io>(
 /// Stop the selected profiles through [`OperatorSession::stop_scripts`]. A
 /// row already stopping is not sent a duplicate command; a repeated command
 /// therefore reports an ineligible row rather than enqueueing another stop.
-/// A row still waiting for its Start is cancelled, not stopped.
+/// A row still waiting for its Start is cancelled, not stopped. Each marked
+/// run gets its Stop request before the first slot lock is taken: the state
+/// read of a row waits for that row's dispatch in flight (ADR 0023 item 29).
 pub fn stop_marked<Io>(
     selection: &MarkedSelection,
     core: &mut OperatorSession<Io>,
@@ -323,6 +325,13 @@ pub fn stop_marked<Io>(
         operation: None,
     };
     let profiles = profile_rows(core);
+    if let Some(play) = core.play() {
+        for identity in selection.iter() {
+            if let Some((name, _)) = profiles.iter().find(|(_, id)| *id == identity) {
+                play.script_post_stop(name);
+            }
+        }
+    }
     let mut candidates = Vec::new();
     for identity in selection.iter() {
         let Some((name, _)) = profiles.iter().find(|(_, id)| *id == identity) else {

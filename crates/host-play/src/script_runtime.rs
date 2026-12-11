@@ -108,7 +108,38 @@ pub(super) use script_observe::{
 pub(super) use script_observe::{project_npc_boxes_for_isolate_snapshot, projected_npc_boxes};
 /// Per-uid script cell on the wall. Encode/post/drain take the slot lock
 /// only — the wall map lock is held briefly for lookup/insert.
-pub(super) type ScriptSlot = Arc<Mutex<SlotScript>>;
+pub(super) type ScriptSlot = Arc<SlotCell>;
+
+/// One slot behind its lock. Beside the lock is the cell through which a
+/// control thread posts a Stop request to the slot's live run before it
+/// waits for the lock (ADR 0023 item 29).
+pub(super) struct SlotCell {
+    script: Mutex<SlotScript>,
+    stop_post: Arc<script::surface::StopPost>,
+}
+
+impl SlotCell {
+    fn new(mut script: SlotScript) -> Self {
+        let stop_post = script.stop_post();
+        Self {
+            script: Mutex::new(script),
+            stop_post,
+        }
+    }
+
+    /// The posted-Stop cell of this slot. Reading it takes no slot lock.
+    pub(super) fn stop_post(&self) -> &script::surface::StopPost {
+        &self.stop_post
+    }
+}
+
+impl std::ops::Deref for SlotCell {
+    type Target = Mutex<SlotScript>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.script
+    }
+}
 /// Lock order: wall before slot; never hold slot then wall.
 pub(super) type ScriptWall = Arc<Mutex<HashMap<String, ScriptSlot>>>;
 
@@ -128,7 +159,7 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
             bind_js_surface_factory(&mut slot);
             #[cfg(feature = "luau")]
             bind_luau_surface_factory(&mut slot);
-            Arc::new(Mutex::new(slot))
+            Arc::new(SlotCell::new(slot))
         })
         .clone()
 }

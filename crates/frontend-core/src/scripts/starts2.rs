@@ -17,10 +17,19 @@ use super::{
 };
 
 impl Scripts {
+    /// Stop all. Every live run gets its Stop request before this command
+    /// does any other work, so no run starts another tick while the rest
+    /// stop (ADR 0023 item 29).
     pub(crate) fn stop_all_with_receipt<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
     ) -> (usize, Option<OperationId>) {
+        let names = if core.play().is_some() {
+            slot_names(core)
+        } else {
+            Vec::new()
+        };
+        core.post_script_stops(&names);
         let cancelled = self.admit.drain();
         for entry in &cancelled {
             self.withdraw_start(&entry.profile, "cancelled");
@@ -42,7 +51,6 @@ impl Scripts {
         let (stopped, operation) = if core.play().is_none() {
             (0, None)
         } else {
-            let names = slot_names(core);
             let (operation, stopped) = core.stop_scripts(&names);
             (stopped, Some(operation))
         };

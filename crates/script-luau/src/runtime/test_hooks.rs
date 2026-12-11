@@ -1,6 +1,12 @@
+#[cfg(feature = "test-hooks")]
+use std::collections::HashSet;
+#[cfg(feature = "test-hooks")]
+use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+#[cfg(feature = "test-hooks")]
+use mlua::Function;
 use mlua::{Lua, MultiValue, Table, Value};
 
 use api::script_contract::AbortReason;
@@ -30,7 +36,189 @@ pub(super) fn test_table(lua: &Lua, state: &Arc<RunState>) -> mlua::Result<Table
     test.set("awaitSeat", host_function(lua, state, await_seat)?)?;
     test.set("awaitWalk", host_function(lua, state, await_walk)?)?;
     test.set("awaitProgress", host_function(lua, state, await_progress)?)?;
+    test.set("postStop", host_function(lua, state, post_stop)?)?;
     Ok(test)
+}
+
+/// The posted Stop request of a control thread, written at a known point of
+/// the entry in flight. It is the product's own write through the handle
+/// that the slot gives its host.
+#[cfg(feature = "test-hooks")]
+fn post_stop(_: &Lua, _: MultiValue, state: &RunState) -> mlua::Result<(bool, Option<String>)> {
+    script::surface::StopRequest::post(state);
+    Ok((true, Option::<String>::None))
+}
+
+#[cfg(feature = "test-hooks")]
+impl super::surface::LuauSurfaceRun {
+    /// Every value that script code can reach by name in this run: one
+    /// `path<TAB>kind` row for each global and for each member of each table
+    /// below the globals, at any depth, and each table once. A function is
+    /// `native` (a function of the VM or of the VM library) or `luau` (a
+    /// function of the prelude or of the script). The sandbox gives script
+    /// code an empty global table that reads the frozen globals through its
+    /// metatable, so both tables are read.
+    ///
+    /// Three more kinds of row close the paths that no name leads to:
+    /// - a `<metatable>` row for each table that has a metatable, and for
+    ///   each primitive type that has one, with that metatable's members;
+    /// - `<string metatable>.__index is not string` when the index of the
+    ///   metatable of strings is any table but the `string` library;
+    /// - one `<iterator of …>` row for each library function that returns a
+    ///   function for script code to call: `ipairs`, `utf8.codes` and
+    ///   `string.gmatch`.
+    pub fn sandbox_census_for_test(&self) -> Vec<String> {
+        let mut rows = Vec::new();
+        if let Some(vm) = self.vm.as_ref() {
+            let lua = &vm.lua;
+            let globals = lua.globals();
+            let mut visited = HashSet::new();
+            let frozen = globals.metatable().and_then(|metatable| {
+                match metatable.raw_get::<Value>("__index") {
+                    Ok(Value::Table(frozen)) => Some(frozen),
+                    _ => None,
+                }
+            });
+            if let Some(frozen) = frozen.as_ref() {
+                census_table(frozen, "", &mut visited, &mut rows);
+            }
+            census_table(&globals, "", &mut visited, &mut rows);
+            census_string_metatable(lua, frozen.as_ref(), &mut visited, &mut rows);
+            census_primitive_metatables(lua, &mut visited, &mut rows);
+            census_iterators(lua, frozen.as_ref(), &mut rows);
+        }
+        rows.sort();
+        rows
+    }
+}
+
+/// The members of the metatable of strings, and a row when its `__index` is
+/// not the `string` library itself.
+#[cfg(feature = "test-hooks")]
+fn census_string_metatable(
+    lua: &Lua,
+    frozen: Option<&Table>,
+    visited: &mut HashSet<*const c_void>,
+    rows: &mut Vec<String>,
+) {
+    let Some(metatable) = lua.type_metatable::<mlua::LuaString>() else {
+        return;
+    };
+    census_table(&metatable, "<string metatable>.", visited, rows);
+    let library = frozen.and_then(|frozen| frozen.raw_get::<Value>("string").ok());
+    let index = metatable.raw_get::<Value>("__index").ok();
+    if !matches!(
+        (library, index),
+        (Some(Value::Table(library)), Some(Value::Table(index)))
+            if library.to_pointer() == index.to_pointer()
+    ) {
+        rows.push("<string metatable>.__index is not string\terror".to_owned());
+    }
+}
+
+/// A row, and the members, for each primitive type other than strings that
+/// has a metatable.
+#[cfg(feature = "test-hooks")]
+fn census_primitive_metatables(
+    lua: &Lua,
+    visited: &mut HashSet<*const c_void>,
+    rows: &mut Vec<String>,
+) {
+    for (label, present) in [
+        ("boolean", lua.type_metatable::<bool>()),
+        ("number", lua.type_metatable::<mlua::Number>()),
+        ("lightuserdata", lua.type_metatable::<mlua::LightUserData>()),
+        ("function", lua.type_metatable::<Function>()),
+        ("thread", lua.type_metatable::<mlua::Thread>()),
+    ] {
+        if let Some(metatable) = present {
+            rows.push(format!("<{label} metatable>\ttable"));
+            census_table(&metatable, &format!("<{label} metatable>."), visited, rows);
+        }
+    }
+}
+
+/// One row for the iterator that each of `ipairs`, `utf8.codes` and
+/// `string.gmatch` returns for an empty subject.
+#[cfg(feature = "test-hooks")]
+fn census_iterators(lua: &Lua, frozen: Option<&Table>, rows: &mut Vec<String>) {
+    let empty = || Value::String(lua.create_string("").expect("an empty string"));
+    let probes: [(&str, &[&str], Vec<Value>); 3] = [
+        (
+            "ipairs",
+            &["ipairs"],
+            vec![Value::Table(lua.create_table().expect("an empty table"))],
+        ),
+        ("utf8.codes", &["utf8", "codes"], vec![empty()]),
+        (
+            "string.gmatch",
+            &["string", "gmatch"],
+            vec![empty(), empty()],
+        ),
+    ];
+    for (label, path, arguments) in probes {
+        let kind = iterator_kind(frozen, path, arguments);
+        rows.push(format!("<iterator of {label}>\t{kind}"));
+    }
+}
+
+/// The kind of the first value that the library function at `path` returns
+/// for `arguments`.
+#[cfg(feature = "test-hooks")]
+fn iterator_kind(frozen: Option<&Table>, path: &[&str], arguments: Vec<Value>) -> &'static str {
+    let mut value = frozen.map_or(Value::Nil, |frozen| Value::Table(frozen.clone()));
+    for step in path {
+        value = match value {
+            Value::Table(table) => table.raw_get::<Value>(*step).unwrap_or(Value::Nil),
+            _ => Value::Nil,
+        };
+    }
+    let Value::Function(function) = value else {
+        return "error";
+    };
+    match function.call::<MultiValue>(MultiValue::from_iter(arguments)) {
+        Ok(results) => results.front().map_or("error", value_kind),
+        Err(_) => "error",
+    }
+}
+
+#[cfg(feature = "test-hooks")]
+fn value_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Function(function) if function.info().what == "C" => "native",
+        Value::Function(_) => "luau",
+        other => other.type_name(),
+    }
+}
+
+#[cfg(feature = "test-hooks")]
+fn census_table(
+    table: &Table,
+    prefix: &str,
+    visited: &mut HashSet<*const c_void>,
+    rows: &mut Vec<String>,
+) {
+    if !visited.insert(table.to_pointer()) {
+        return;
+    }
+    for pair in table.pairs::<Value, Value>() {
+        let Ok((key, value)) = pair else {
+            rows.push(format!("{prefix}<unreadable>\terror"));
+            continue;
+        };
+        let name = match &key {
+            Value::String(name) => name.to_string_lossy(),
+            other => format!("<{}>", other.type_name()),
+        };
+        rows.push(format!("{prefix}{name}\t{}", value_kind(&value)));
+        if let Value::Table(member) = &value {
+            census_table(member, &format!("{prefix}{name}."), visited, rows);
+        }
+    }
+    if let Some(metatable) = table.metatable() {
+        rows.push(format!("{prefix}<metatable>\ttable"));
+        census_table(&metatable, &format!("{prefix}<metatable>."), visited, rows);
+    }
 }
 
 #[cfg(feature = "test-hooks")]
