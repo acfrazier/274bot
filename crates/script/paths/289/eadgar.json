@@ -277,9 +277,26 @@
               "settle": {"Not": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "troll_key_eadgar"}}}}
             },
             {
+              "id": "walk-to-stronghold-gate-south", "kind": "walk", "version": 1, "advances": false,
+              "max_attempts": 3, "stop": "stronghold-approach-stalled",
+              "args": {"tile": [2461,3380,0], "radius": 2, "source": "content/maps/m38_52.jm2:4801; content/scripts/areas/area_gnome/scripts/gnome_gate.rs2:1-25"},
+              "comment": "Split the Trollheim-to-Stronghold overland walk before the Gnome Stronghold south gate so a long guardian event hold re-arms cleanly instead of exhausting a single hop budget.",
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "vodka"}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2461,3380,0], "radius": 2}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2461,3440,0], "radius": 58}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 20}}}]},
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2461,3380,0], "radius": 2}}}
+            },
+            {
+              "id": "enter-stronghold-gate", "kind": "walk", "version": 1, "advances": false,
+              "max_attempts": 3, "stop": "stronghold-gate-stalled",
+              "args": {"tile": [2461,3385,0], "radius": 2, "source": "content/maps/m38_52.jm2:4801,5846; content/scripts/areas/area_gnome/scripts/gnome_gate.rs2:21-23", "dialogue": {"prefer": ["OK then"]}},
+              "comment": "The first entry through the Gnome Stronghold gate from the south with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846) opens her two-answer box dialogue instead (gnome_gate.rs2:21-23; femi.rs2:75-112); walk in answering \"OK then.\" (%femi_help = 2, femi.rs2:23-50).",
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "vodka"}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2461,3440,0], "radius": 58}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 20}}}]},
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2461,3385,0], "radius": 2}}}
+            },
+            {
               "id": "walk-to-heckelfunch", "kind": "walk", "version": 1, "advances": false,
-              "args": {"tile": [2493,3488,1], "radius": 4, "source": "content/maps/m38_54.jm2:8892; content/maps/m38_52.jm2:4801,5846", "dialogue": {"prefer": ["OK then"]}},
-              "comment": "The first entry through the Gnome Stronghold gate from the south with %femi_help = 0 and Femi beside the gate (maps/m38_52.jm2:5846) opens her two-answer box dialogue instead (gnome_gate.rs2:21-23; femi.rs2:75-112); a buy step passes no crossing-dialogue preference, so walk in first answering \"OK then.\" (%femi_help = 2, which keeps Femi's Grand Tree sneak-in free, femi.rs2:23-50), as death.json and grandtree.json do.",
+              "max_attempts": 3, "stop": "heckelfunch-walk-stalled",
+              "args": {"tile": [2493,3488,1], "radius": 4, "source": "content/maps/m38_54.jm2:8892"},
+              "comment": "Ascend the Grand Tree to Heckel Funch after crossing the Stronghold gate.",
               "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "vodka"}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 6}}}]},
               "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2493,3488,1], "radius": 6}}}
             },

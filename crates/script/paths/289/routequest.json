@@ -14,12 +14,13 @@
       {"id":"quest:druidspirit","kind":{"Quest":"druidspirit"},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_vanstorm.rs2:43-50; content/scripts/quests/quest_routequest/scripts/routequest_journal.rs2:16-24"},
       {"id":"agility:25","kind":{"Skill":{"skill":"agility","level":25}},"at":"start","source":"content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:118-127"}
     ],
-    "items":[],"acquire":{},"bank":"nearest","coin_float":0,"loadouts":{},
+    "items":[],"acquire":{},"bank":"nearest","coin_float":0,
+    "loadouts":{"melee":{"worn":{"hat":"rune_full_helm","torso":"rune_chainbody","legs":"rune_platelegs","lefthand":"rune_kiteshield","righthand":"rune_scimitar"},"carry":[]}},
     "areas":{"hollows":{"boxes":[[3456,3328,3519,3391,0]],"source":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:34-55"},
       "swamp_bridge":{"boxes":[[3502,3427,3502,3430,0]],"source":"content/maps/m54_53.jm2:4113-4116,5952-5955: the four swamp_bridge1 rungs 3502,3427-3430 between the palms 3502,3426 and 3502,3431 (content/maps/m54_53.jm2:5555-5556). All four carry the blocked-floor flag on the 289 navflags, so walk floods from the south bank 3501,3426 and the north bank 3503,3432 reach none of them; the player only stands there by the climb and rung scripts (routequest_hollow.rs2:48-70,99-161)."},
       "swamp_bridge_past_first_rung":{"boxes":[[3502,3428,3502,3430,0]],"source":"The swamp_bridge rungs from the first repaired rung 3502,3428 onward; see swamp_bridge."},
       "swamp_bridge_past_second_rung":{"boxes":[[3502,3429,3502,3430,0]],"source":"The swamp_bridge rungs from the second repaired rung 3502,3429 onward; see swamp_bridge."}},
-    "tools":["obj:steel_longsword","obj:steel_sword","obj:steel_dagger","obj:steel_mace","obj:steel_warhammer","obj:druid_pouch","obj:woodplank","obj:nails","obj:hammer","obj:coins"],"owns_inventory":true
+    "tools":["obj:steel_longsword","obj:steel_sword","obj:steel_dagger","obj:steel_mace","obj:steel_warhammer","obj:druid_pouch","obj:woodplank","obj:nails","obj:hammer","obj:coins","obj:lobster"],"owns_inventory":true
   },
   "roles":[{
     "role":null,"progress_binding":"journal:routequest",
@@ -43,41 +44,86 @@
       ],"flags":[{"flag":"routequest:all-introduced","all":["i've introduced myself to all the members now"],"any":[]},{"flag":"routequest:hellhound-defeated","all":["i killed the hell hound"],"any":[]}],"monotonic":false
     },
     "prelude":[],"sequences":[
-      {"stage":"routequest:0","required":[],"terminal":false,"recovery_entry":null,"steps":[
+      {"stage":"routequest:0","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+        {"id":"equip-start-kit","kind":"loadout","version":1,"advances":false,
+         "args":{"loadout":"melee","at":"nearest"},
+         "comment":"Equip melee protection before crossing Paterdomus and Mort Myre.",
+         "skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}},
+         "settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}}},
         {"id":"start-myreque","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_vanstorm.rs2:42-65,74-82,91-94,116-120; content/maps/m54_54.jm2:7623.",
          "args":{"npc":"route_vanstrom_klause_sitting","anchor":{"tile":[3503,3477,0],"source":"content/maps/m54_54.jm2:7623"},"leash":8,"prefer":["Yes, I'll do it!","Perhaps I could help you out here.","Why do they need help? Are they in trouble?"],"strict":true},
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"routequest","is":"in_progress"}}}}
       ]},
-      {"stage":"routequest:5","required":[],"terminal":false,"recovery_entry":null,"steps":[
+      {"stage":"routequest:5","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+        {"id":"equip-myreque-kit","kind":"loadout","version":1,"advances":false,
+         "args":{"loadout":"melee","at":"nearest"},
+         "comment":"Equip rune melee gear before withdrawing quest supplies and crossing Mort Myre.",
+         "skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}},
+         "settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}}},
         {"id":"withdraw-myreque-supplies","kind":"bank","version":1,"advances":false,
-         "args":{"op":"withdraw","at":"nearest","items":[{"obj":"steel_longsword","qty":1},{"obj":"steel_sword","qty":2},{"obj":"steel_dagger","qty":1},{"obj":"steel_mace","qty":1},{"obj":"steel_warhammer","qty":1},{"obj":"druid_pouch","qty":15},{"obj":"woodplank","qty":6},{"obj":"nails","qty":30},{"obj":"hammer","qty":1},{"obj":"coins","qty":10}],"partial_ok":true},
-         "comment":"owns_inventory: the generic provisioner draws nothing for this Path. content/scripts/quests/quest_routequest/scripts/quest_routequest.rs2:17-22 and routequest_morton.rs2:63-71,191-216: Cyreg answers 'it doesn't look as if you've got the right sort of weapons' unless the pack holds 1 steel longsword, 2 steel swords, 1 steel dagger, 1 steel mace and 1 steel warhammer; he takes the boat only for at least 5 druid pouch charges and gives it for 3 planks. routequest_hollow.rs2:166-183: each of the three bridge repairs takes 1 plank and 10 nails (3 planks and 30 nails) and routequest_hollow.rs2:166-184 repairs a rung with a hammer. routequest_morton.rs2:14-18: the boatman charges 10 coins from held coins. So the supplies are drawn from the bank before the walk to Cyreg. Skipped once all are held, and when for every item the pack already has enough or the bank is known to lack it.",
-         "skip_if":{"Any":[{"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_longsword"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"steel_sword","qty":2}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_dagger"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_mace"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_warhammer"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"druid_pouch","qty":5}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":6}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"nails","qty":30}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"hammer"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":10}}}]},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_longsword"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_longsword"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"steel_sword","qty":2}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_sword"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_dagger"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_dagger"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_mace"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_mace"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_warhammer"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_warhammer"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"druid_pouch","qty":5}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"druid_pouch"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":6}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"woodplank"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"nails","qty":30}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"nails"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"hammer"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"hammer"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":10}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"coins"}}}}]}]}]},
+         "args":{"op":"withdraw","at":"nearest","items":[{"obj":"steel_longsword","qty":1},{"obj":"steel_sword","qty":2},{"obj":"steel_dagger","qty":1},{"obj":"steel_mace","qty":1},{"obj":"steel_warhammer","qty":1},{"obj":"druid_pouch","qty":15},{"obj":"woodplank","qty":6},{"obj":"nails","qty":30},{"obj":"hammer","qty":1},{"obj":"coins","qty":10},{"obj":"lobster","qty":10}],"partial_ok":true},
+         "comment":"owns_inventory: the generic provisioner draws nothing for this Path. content/scripts/quests/quest_routequest/scripts/quest_routequest.rs2:17-22 and routequest_morton.rs2:63-71,191-216: Cyreg answers 'it doesn't look as if you've got the right sort of weapons' unless the pack holds 1 steel longsword, 2 steel swords, 1 steel dagger, 1 steel mace and 1 steel warhammer; he takes the boat only for at least 5 druid pouch charges and gives it for 3 planks. routequest_hollow.rs2:166-183: each of the three bridge repairs takes 1 plank and 10 nails (3 planks and 30 nails) and routequest_hollow.rs2:166-184 repairs a rung with a hammer. routequest_morton.rs2:14-18: the boatman charges 10 coins from held coins. Ten lobsters fill 10 of the remaining 12 pack slots for Mort Myre and the level-97 skeleton hellhound.",
+         "skip_if":{"Any":[{"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_longsword"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"steel_sword","qty":2}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_dagger"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_mace"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_warhammer"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"druid_pouch","qty":5}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":6}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"nails","qty":30}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"hammer"}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":10}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"lobster"}}}]},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_longsword"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_longsword"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"steel_sword","qty":2}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_sword"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_dagger"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_dagger"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_mace"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_mace"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"steel_warhammer"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"steel_warhammer"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"druid_pouch","qty":5}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"druid_pouch"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":6}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"woodplank"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"nails","qty":30}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"nails"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"hammer"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"hammer"}}}}]},{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":10}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"coins"}}}}]},{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"lobster"}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"lobster"}}}}]}]}]},
          "settle":{"All":[]}},
+        {"id":"walk-to-canifis-for-cyreg","kind":"walk","version":1,"advances":false,
+         "args":{"tile":[3503,3477,0],"radius":6,"source":"content/maps/m54_54.jm2:7623"},
+         "comment":"Stage west-of-Salve walks through Canifis before routing south across Mort Myre to Mort'ton.",
+         "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3555,3385,0],"radius":115}}},
+         "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3503,3477,0],"radius":6}}}},
         {"id":"persuade-cyreg","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:57-77,89-96,106-111,125-132,134-153,155-157,174-180,188-216; content/maps/m55_51.jm2:4547. Carry all six steel weapons, five pouch charges and six planks.",
          "args":{"npc":"route_cyreg_paddlehorn","anchor":{"tile":[3522,3284,0],"source":"content/maps/m55_51.jm2:4547"},"leash":8,"prefer":["Give wooden planks to Cyreg.","What kind of a man are you to say that you don't care?","If you don't tell me, their deaths are on your head!","Resourceful enough to get their own steel weapons?","Well, I guess they'll just die without weapons."],"strict":true},
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:20","routequest:25"]}}}}
       ]},
-      {"stage":"routequest:10","required":[],"terminal":false,"recovery_entry":null,"steps":[
+      {"stage":"routequest:10","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+        {"id":"equip-cyreg-resume-kit","kind":"loadout","version":1,"advances":false,
+         "args":{"loadout":"melee","at":"nearest"},
+         "comment":"Re-equip melee protection if resuming from west of the Salve.",
+         "skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}},
+         "settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}}},
+        {"id":"walk-to-canifis-stage10","kind":"walk","version":1,"advances":false,
+         "args":{"tile":[3503,3477,0],"radius":6,"source":"content/maps/m54_54.jm2:7623"},
+         "comment":"Stage west-of-Salve walks through Canifis before routing south across Mort Myre to Mort'ton.",
+         "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3555,3385,0],"radius":115}}},
+         "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3503,3477,0],"radius":6}}}},
         {"id":"resume-cyreg-persuasion","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:73-77,89-96,106-111,125-132,134-153,155-157,174-180,188-216. This resumes after an interrupted persuasion conversation.",
          "args":{"npc":"route_cyreg_paddlehorn","anchor":{"tile":[3522,3284,0],"source":"content/maps/m55_51.jm2:4547"},"leash":8,"prefer":["Give wooden planks to Cyreg.","What kind of a man are you to say that you don't care?","If you don't tell me, their deaths are on your head!","Resourceful enough to get their own steel weapons?","Well, I guess they'll just die without weapons."],"strict":true},
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:20","routequest:25"]}}}}
       ]},
-      {"stage":"routequest:15","required":[],"terminal":false,"recovery_entry":null,"steps":[
+      {"stage":"routequest:15","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+        {"id":"equip-cyreg-planks-kit","kind":"loadout","version":1,"advances":false,
+         "args":{"loadout":"melee","at":"nearest"},
+         "comment":"Re-equip melee protection before restocking or returning across Mort Myre.",
+         "skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}},
+         "settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}}},
         {"id":"restock-druid-pouch","kind":"bank","version":1,"advances":false,
-         "args":{"op":"withdraw","at":"nearest","items":[{"obj":"druid_pouch","qty":15}],"partial_ok":true},
+         "args":{"op":"withdraw","at":"nearest","items":[{"obj":"druid_pouch","qty":15},{"obj":"lobster","qty":10}],"partial_ok":true},
          "comment":"content/scripts/quests/quest_druidspirit/scripts/ghast.rs2:24-25,204-209 consumes druid_pouch charges when Ghasts attack in Mort Myre; content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:191-201 requires at least 5 charges at Cyreg. Restock from bank when below 5 and the bank holds more.",
          "skip_if":{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"druid_pouch","qty":5}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"druid_pouch"}}}}]}]},
          "settle":{"All":[]}},
+        {"id":"walk-to-canifis-stage15","kind":"walk","version":1,"advances":false,
+         "args":{"tile":[3503,3477,0],"radius":6,"source":"content/maps/m54_54.jm2:7623"},
+         "comment":"Stage west-of-Salve walks through Canifis before routing south across Mort Myre to Mort'ton.",
+         "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3555,3385,0],"radius":115}}},
+         "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3503,3477,0],"radius":6}}}},
         {"id":"give-cyreg-planks","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:75-77,188-216. Five druid pouch charges and three planks are required; keep three more planks for the bridge.",
          "args":{"npc":"route_cyreg_paddlehorn","anchor":{"tile":[3522,3284,0],"source":"content/maps/m55_51.jm2:4547"},"leash":8,"prefer":["Give wooden planks to Cyreg."],"strict":true},
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:20","routequest:25"]}}}}
       ]},
-      {"stage":"routequest:20","required":[],"terminal":false,"recovery_entry":null,"steps":[
+      {"stage":"routequest:20","required":[],"terminal":false,"recovery_entry":null,"order":"ordered","steps":[
+        {"id":"equip-rowboat-kit","kind":"loadout","version":1,"advances":false,
+         "args":{"loadout":"melee","at":"nearest"},
+         "comment":"Ensure melee protection is worn before boarding the swamp boat.",
+         "skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}},
+         "settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"melee"}}}},
+        {"id":"walk-to-canifis-stage20","kind":"walk","version":1,"advances":false,
+         "args":{"tile":[3503,3477,0],"radius":6,"source":"content/maps/m54_54.jm2:7623"},
+         "comment":"Stage west-of-Salve walks through Canifis before routing south across Mort Myre to Mort'ton.",
+         "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3555,3385,0],"radius":115}}},
+         "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3503,3477,0],"radius":6}}}},
         {"id":"board-mortton-boat","kind":"interact","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:1-21,34-55; content/maps/m55_51.jm2:4165; content/scripts/_unpack/289/all.loc:1909-1915. The journey contains p_delay(13).",
          "args":{"target":{"loc":"route_rowboat","tile":[3523,3284,0],"source":"content/maps/m55_51.jm2:4165"},"op":"Board","anchor":{"tile":[3523,3284,0],"source":"content/maps/m55_51.jm2:4165"},"radius":4,"dialogue":{"prefer":["Yes, I'll pay ten gold."],"strict":true,"gap_ticks":14}},

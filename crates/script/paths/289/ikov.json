@@ -36,7 +36,14 @@
         "source": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:155-165"
       }
     ],
-    "items": [],
+    "items": [
+      {
+        "obj": "yew_shortbow",
+        "qty": 1,
+        "kind": "must_have",
+        "acquire": null
+      }
+    ],
     "acquire": {
       "ice-arrow-search": [
         {
@@ -927,11 +934,26 @@
           ]
         ],
         "source": "content/maps/m45_51.jm2:6201-6204, 6206-6207 (six hobgoblin_unarmed spawns, excluding hobgoblin_armed id 123 at 2909,3294,0 on line 6205)"
+      },
+      "dark_stairs_lit_room": {
+        "boxes": [
+          [
+            2639,
+            9760,
+            2654,
+            9767,
+            0
+          ]
+        ],
+        "source": "maps/m41_152.jm2:4556,4911,6358; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:3-10,84-85"
       }
     },
     "tools": [
       "obj:ikov_bootsoflightness",
-      "obj:ikov_bootsoflightnessworn"
+      "obj:ikov_bootsoflightnessworn",
+      "obj:lit_candle",
+      "obj:yew_shortbow",
+      "obj:ikov_shinykey"
     ],
     "owns_inventory": true
   },
@@ -1082,6 +1104,232 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "deposit-before-boots",
+              "kind": "bank",
+              "version": 1,
+              "args": {
+                "op": "deposit_all",
+                "at": "nearest",
+                "keep": [
+                  "limpwurt_root",
+                  "ikov_pendantoflucien",
+                  "lit_candle",
+                  "yew_shortbow",
+                  "ikov_bootsoflightness",
+                  "ikov_lever"
+                ]
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "lit_candle"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "ikov_bootsoflightness"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "ikov_bootsoflightnessworn"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dark_stairs_lit_room"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              },
+              "comment": "Free pack space after hobgoblin root farming before collecting the candle and Boots of Lightness."
+            },
+            {
+              "id": "withdraw-candle-and-bow",
+              "kind": "bank",
+              "version": 1,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "partial_ok": true,
+                "items": [
+                  {
+                    "obj": "lit_candle",
+                    "qty": 1
+                  },
+                  {
+                    "obj": "yew_shortbow",
+                    "qty": 1
+                  },
+                  {
+                    "obj": "lobster",
+                    "qty": 2
+                  }
+                ]
+              },
+              "skip_if": {
+                "All": [
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "lit_candle"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "ikov_bootsoflightness"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "worn",
+                          "version": 1,
+                          "args": {
+                            "obj": "ikov_bootsoflightnessworn"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "in_area",
+                          "version": 1,
+                          "args": {
+                            "area": "dark_stairs_lit_room"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "yew_shortbow"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "worn",
+                          "version": 1,
+                          "args": {
+                            "obj": "yew_shortbow"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              },
+              "comment": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:3-11; scripts/quests/quest_ikov/configs/quest_ikov.obj:1-35"
+            },
+            {
+              "id": "take-monastery-candle",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "ground": "lit_candle"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2598,
+                    3211,
+                    0
+                  ],
+                  "source": "maps/m40_50.jm2:7061"
+                },
+                "radius": 3
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "lit_candle"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "ikov_bootsoflightness"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "ikov_bootsoflightnessworn"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dark_stairs_lit_room"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "lit_candle"
+                  }
+                }
+              },
+              "comment": "maps/m40_50.jm2:7061; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:3-11",
+              "advances": false
+            },
+            {
               "id": "descend-dark-stairs",
               "kind": "interact",
               "version": 1,
@@ -1124,20 +1372,24 @@
                         "obj": "ikov_bootsoflightnessworn"
                       }
                     }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dark_stairs_lit_room"
+                      }
+                    }
                   }
                 ]
               },
               "settle": {
                 "Fact": {
-                  "kind": "near",
+                  "kind": "in_area",
                   "version": 1,
                   "args": {
-                    "tile": [
-                      2641,
-                      9764,
-                      0
-                    ],
-                    "radius": 3
+                    "area": "dark_stairs_lit_room"
                   }
                 }
               },
@@ -1146,6 +1398,8 @@
             },
             {
               "id": "slash-boot-web",
+              "max_attempts": 10,
+              "stop": "boot-web-slash-attempts-exhausted",
               "kind": "interact",
               "version": 1,
               "args": {
@@ -1269,6 +1523,125 @@
               "advances": false
             },
             {
+              "id": "slash-boot-web-return",
+              "max_attempts": 10,
+              "stop": "boot-web-return-slash-attempts-exhausted",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "bigweb_slashable",
+                  "tile": [
+                    2654,
+                    9766,
+                    0
+                  ],
+                  "source": "maps/m41_152.jm2:4911"
+                },
+                "op": "Slash",
+                "anchor": {
+                  "tile": [
+                    2654,
+                    9766,
+                    0
+                  ],
+                  "source": "maps/m41_152.jm2:4911"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "near",
+                        "version": 1,
+                        "args": {
+                          "tile": [
+                            2654,
+                            9767,
+                            0
+                          ],
+                          "radius": 0
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "loc_present",
+                      "version": 1,
+                      "args": {
+                        "loc": "bigweb_slashed"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "loc_present",
+                  "version": 1,
+                  "args": {
+                    "loc": "bigweb_slashed"
+                  }
+                }
+              },
+              "comment": "scripts/general_use/scripts/web.rs2:1-8,18-33; maps/m41_152.jm2:4911",
+              "advances": false
+            },
+            {
+              "id": "climb-up-dark-stairs",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "ikov_darkstairs",
+                  "tile": [
+                    2638,
+                    9763,
+                    0
+                  ],
+                  "source": "maps/m41_152.jm2:4556"
+                },
+                "op": "Climb-up",
+                "anchor": {
+                  "tile": [
+                    2639,
+                    9763,
+                    0
+                  ],
+                  "source": "maps/m41_152.jm2:4556"
+                }
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "dark_stairs_lit_room"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2654,
+                      9809,
+                      0
+                    ],
+                    "radius": 2
+                  }
+                }
+              },
+              "comment": "maps/m41_152.jm2:4556; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:1",
+              "advances": false
+            },
+            {
               "id": "strip-before-bridge",
               "kind": "unequip",
               "version": 1,
@@ -1333,8 +1706,6 @@
                 "op": "deposit_all",
                 "at": "nearest",
                 "keep": [
-                  "lit_candle",
-                  "knife",
                   "limpwurt_root",
                   "yew_shortbow",
                   "ice_arrow",
@@ -1352,8 +1723,6 @@
                       "version": 1,
                       "args": {
                         "objs": [
-                          "lit_candle",
-                          "knife",
                           "limpwurt_root",
                           "yew_shortbow",
                           "ice_arrow",
@@ -1407,30 +1776,6 @@
                         "kind": "item_count_at_least",
                         "version": 1,
                         "args": {
-                          "obj": "knife",
-                          "qty": 2
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "Not": {
-                      "Fact": {
-                        "kind": "item_count_at_least",
-                        "version": 1,
-                        "args": {
-                          "obj": "lit_candle",
-                          "qty": 2
-                        }
-                      }
-                    }
-                  },
-                  {
-                    "Not": {
-                      "Fact": {
-                        "kind": "item_count_at_least",
-                        "version": 1,
-                        "args": {
                           "obj": "yew_shortbow",
                           "qty": 2
                         }
@@ -1455,6 +1800,53 @@
                 "All": []
               },
               "comment": "scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:52-78; configs/quest_ikov.obj:1-35,117-128,160-178,223-240; scripts/skill_herblore/configs/brewing/potions_additives.obj:28-38"
+            },
+            {
+              "id": "withdraw-yew-shortbow",
+              "kind": "bank",
+              "version": 1,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "items": [
+                  {
+                    "obj": "yew_shortbow",
+                    "qty": 1
+                  }
+                ]
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "yew_shortbow"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "yew_shortbow"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "yew_shortbow"
+                  }
+                }
+              },
+              "comment": "scripts/quests/quest_ikov/configs/quest_ikov.obj:1-3,31-35"
             },
             {
               "id": "wear-light-boots",
@@ -2200,7 +2592,211 @@
           "required": [],
           "terminal": false,
           "recovery_entry": null,
+          "order": "ordered",
           "steps": [
+            {
+              "id": "take-shiny-key",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "ground": "ikov_shinykey"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2628,
+                    9859,
+                    0
+                  ],
+                  "source": "maps/m41_154.jm2:8690"
+                },
+                "radius": 3
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "ikov_shinykey"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "near",
+                        "version": 1,
+                        "args": {
+                          "tile": [
+                            2645,
+                            9880,
+                            0
+                          ],
+                          "radius": 35
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "ikov_shinykey"
+                  }
+                }
+              },
+              "comment": "maps/m41_154.jm2:8690; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:221-227",
+              "advances": false
+            },
+            {
+              "id": "climb-exit-ladder",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "ladder_from_cellar",
+                  "tile": [
+                    2659,
+                    9892,
+                    0
+                  ],
+                  "source": "maps/m41_154.jm2:6569"
+                },
+                "op": "Climb-up",
+                "anchor": {
+                  "tile": [
+                    2660,
+                    9892,
+                    0
+                  ],
+                  "source": "maps/m41_154.jm2:6569"
+                }
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "near",
+                    "version": 1,
+                    "args": {
+                      "tile": [
+                        2645,
+                        9880,
+                        0
+                      ],
+                      "radius": 35
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2659,
+                      3492,
+                      0
+                    ],
+                    "radius": 2
+                  }
+                }
+              },
+              "comment": "maps/m41_154.jm2:6569; maps/m41_54.jm2:5191",
+              "advances": false
+            },
+            {
+              "id": "open-shed-door",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "ikov_shinykeydoor",
+                  "tile": [
+                    2657,
+                    3496,
+                    0
+                  ],
+                  "source": "maps/m41_54.jm2:5137"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2657,
+                    3496,
+                    0
+                  ],
+                  "source": "maps/m41_54.jm2:5137"
+                }
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "near",
+                    "version": 1,
+                    "args": {
+                      "tile": [
+                        2658,
+                        3493,
+                        0
+                      ],
+                      "radius": 3
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2657,
+                      3497,
+                      0
+                    ],
+                    "radius": 1
+                  }
+                }
+              },
+              "comment": "maps/m41_54.jm2:5137; scripts/quests/quest_ikov/scripts/ikov_dungeon.rs2:221-227",
+              "advances": false
+            },
+            {
+              "id": "equip-lucien-kit",
+              "kind": "loadout",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "loadout": "melee",
+                "at": "nearest"
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "loadout_ready",
+                  "version": 1,
+                  "args": {
+                    "loadout": "melee"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "loadout_ready",
+                  "version": 1,
+                  "args": {
+                    "loadout": "melee"
+                  }
+                }
+              },
+              "comment": "Equip melee gear and food at McGrubor/Seers bank before walking to Lucien north-west of Varrock."
+            },
             {
               "id": "wear-armadyl-pendant",
               "kind": "equip",
@@ -2248,10 +2844,11 @@
                 },
                 "tactic": {
                   "kind": "open",
-                  "style": "ranged",
+                  "style": "melee",
                   "engage_radius": 8,
                   "auto_retaliate": true
                 },
+                "loadout": "melee",
                 "lost_radius": 12,
                 "kill_budget_ticks": 400
               },
