@@ -1,0 +1,632 @@
+//! Live real-time 600ms rev-289 dual-client slot driver, Tutorial Island mainland readiness,
+//! batched `<= 4` `USER_EVENT`s/tick cheat provisioner, and opening MSB ambush sync.
+
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use api::interact::{self, Driver, Interactions, SendResult};
+use api::prot::Send as ProtSend;
+use api::snapshot::{GameSnapshot, WorldTile};
+use client::client::Client;
+use host::{Pump, SlotInput};
+use host_play::lockstep_gym::{
+    bind_lockstep_observer, compute_action_mask, decode_and_dispatch_action, encode_obs2196,
+    flush_outbound_wire, poll_network, queue_no_timeout, sanitize_pker_mask, ActionDispatchCtx,
+    GymAction, LockstepWireObserver, Obs2196, ObsEncodeInput, SlotCooldowns, ACTION_MASK_LEN,
+};
+use host_play::login_readiness::{
+    observed_welcome_interfaces, try_close_client_welcome, welcome_is_open,
+};
+use host_play::SharedClientTemplate;
+use nav_planner::world::NavWorld;
+use script::combat::CombatTables;
+
+const TICK_WAIT_TIMEOUT: Duration = Duration::from_secs(12);
+const LOGIN_RETRY_TIMEOUT: Duration = Duration::from_secs(20);
+const TRAILING_PACKET_SETTLE_POLLS: usize = 3;
+
+const ITEM_COIF: i32 = 1169;
+const ITEM_AMULET_OF_STRENGTH: i32 = 1725;
+const ITEM_MAGIC_SHORTBOW: i32 = 861;
+const ITEM_LEATHER_BODY: i32 = 1129;
+const ITEM_GREEN_DHIDE_CHAPS: i32 = 1099;
+const ITEM_GREEN_DHIDE_VAMBS: i32 = 1065;
+const ITEM_RUNE_ARROW: i32 = 892;
+const ITEM_RUNE_MED_HELM: i32 = 1147;
+const ITEM_RUNE_CHAINBODY: i32 = 1113;
+const ITEM_RUNE_PLATELEGS: i32 = 1079;
+
+/// One persistent real `274bot` `Client` slot connected to a real-time rev-289 server.
+pub struct LiveDuelSlot {
+    /// In-game username.
+    pub username: String,
+    password: String,
+    /// Underlying headless `Client`.
+    pub client: Client,
+    slot_input: Arc<SlotInput>,
+    wire_observer: Arc<LockstepWireObserver>,
+    pump: Pump,
+    /// Latest drained `GameSnapshot`.
+    pub snapshot: GameSnapshot,
+    /// Host-tracked combat & logout cooldown schedule.
+    pub cooldowns: SlotCooldowns,
+    last_pi: u64,
+    last_ni: u64,
+}
+
+impl LiveDuelSlot {
+    /// Prepare, `maininit()`, log in to the rev-289 server, and ensure mainland UI readiness (`tutorial=1000`).
+    pub fn connect_and_ready(
+        template: &SharedClientTemplate,
+        username: &str,
+        password: &str,
+        uid: i32,
+    ) -> Result<Self, String> {
+        let mut client = template.prepare_client(uid, false)?;
+        client.set_draw(false);
+        client.set_external_reconnect_owner(true);
+        client.maininit();
+        if client.error_loading {
+            return Err(format!(
+                "client maininit failed for `{username}`: {}",
+                client.last_progress_message
+            ));
+        }
+        login_with_retry(&mut client, username, password)?;
+        let slot_input = SlotInput::new();
+        let wire_observer = bind_lockstep_observer(&mut client, &slot_input);
+        let gens = client.session_start_gens();
+        let mut slot = Self {
+            username: username.to_owned(),
+            password: password.to_owned(),
+            client,
+            slot_input,
+            wire_observer,
+            pump: Pump::from_gens(gens),
+            snapshot: GameSnapshot::new(),
+            cooldowns: SlotCooldowns::default(),
+            last_pi: gens.player_info,
+            last_ni: gens.npc_info,
+        };
+        slot.await_initial_scene()?;
+        slot.ensure_mainland_ready()?;
+        Ok(slot)
+    }
+
+    /// Reconnect if a previous duel ended via Alice's clean `IF_BUTTON 2458` logout.
+    pub fn ensure_logged_in(&mut self) -> Result<(), String> {
+        if self.client.ingame && self.client.stream.is_some() {
+            return Ok(());
+        }
+        self.client.out.set_observer(None);
+        if self.client.ingame || self.client.stream.is_some() {
+            self.client.logout();
+        }
+        login_with_retry(&mut self.client, &self.username, &self.password)?;
+        self.wire_observer = bind_lockstep_observer(&mut self.client, &self.slot_input);
+        let gens = self.client.session_start_gens();
+        self.pump = Pump::from_gens(gens);
+        self.snapshot = GameSnapshot::new();
+        self.last_pi = gens.player_info;
+        self.last_ni = gens.npc_info;
+        self.await_initial_scene()?;
+        self.dismiss_welcome_if_open()?;
+        Ok(())
+    }
+
+    fn await_initial_scene(&mut self) -> Result<(), String> {
+        let deadline = Instant::now() + LOGIN_RETRY_TIMEOUT;
+        while Instant::now() < deadline {
+            poll_network(&mut self.client);
+            if self.client.ingame
+                && self.client.scene_state == 2
+                && self.client.gens.player_info > self.last_pi
+                && self.client.gens.npc_info > self.last_ni
+            {
+                self.settle_and_publish();
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Err(format!(
+            "`{}` timed out waiting for scene_state == 2",
+            self.username
+        ))
+    }
+
+    fn settle_and_publish(&mut self) {
+        for _ in 0..TRAILING_PACKET_SETTLE_POLLS {
+            thread::sleep(Duration::from_millis(1));
+            poll_network(&mut self.client);
+        }
+        self.last_pi = self.client.gens.player_info;
+        self.last_ni = self.client.gens.npc_info;
+        self.client.sounds_do_queue();
+        for _ in 0..32 {
+            self.client.move_players();
+            self.client.move_npcs();
+        }
+        self.client.timeout_chat();
+        let drain = self.pump.drain_client(&self.client);
+        if drain.packet_delta > 0 {
+            self.client
+                .out
+                .observe_tick(self.client.gens.player_info, self.client.gens.session);
+        }
+        host::publish_snapshot(&mut self.snapshot, &self.client, drain);
+    }
+
+    fn flush_out(&mut self) -> Result<(), String> {
+        queue_no_timeout(&mut self.client).map_err(|e| e.to_string())?;
+        let _ = flush_outbound_wire(&mut self.client, &self.wire_observer)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    fn dismiss_welcome_if_open(&mut self) -> Result<(), String> {
+        for _ in 0..4 {
+            let (welcome, visible) = observed_welcome_interfaces(&self.client);
+            if !welcome_is_open(welcome, visible) {
+                return Ok(());
+            }
+            let _ = try_close_client_welcome(&self.snapshot, &mut self.client);
+            self.flush_out()?;
+            self.await_raw_tick()?;
+        }
+        Ok(())
+    }
+
+    fn await_raw_tick(&mut self) -> Result<(), String> {
+        let deadline = Instant::now() + TICK_WAIT_TIMEOUT;
+        while Instant::now() < deadline {
+            poll_network(&mut self.client);
+            if self.client.scene_state == 2
+                && self.client.gens.player_info > self.last_pi
+                && self.client.gens.npc_info > self.last_ni
+            {
+                self.settle_and_publish();
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        Err(format!("`{}` raw tick wait timed out", self.username))
+    }
+
+    fn ensure_mainland_ready(&mut self) -> Result<(), String> {
+        self.dismiss_welcome_if_open()?;
+        let inv_tab_ready = self
+            .snapshot
+            .side_tabs()
+            .iter()
+            .any(|t| t.index == 3 && t.available);
+        if !inv_tab_ready {
+            interact::mainland_hop(&mut self.client);
+            self.flush_out()?;
+            self.await_raw_tick()?;
+            self.relog_for_mainland_tabs()?;
+        }
+        let _ = interact::cheat(&mut self.client, "setvar tutorial 1000");
+        self.flush_out()?;
+        self.await_raw_tick()
+    }
+
+    fn relog_for_mainland_tabs(&mut self) -> Result<(), String> {
+        let ifaces = Arc::clone(&self.client.ifaces);
+        if !interact::logout(&mut self.client, &ifaces) {
+            let _ = ProtSend::if_button(2458)
+                .and_then(|pkt| Driver::send_packet(&mut self.client, &pkt));
+        }
+        self.flush_out()?;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < deadline && self.client.ingame && self.client.stream.is_some() {
+            poll_network(&mut self.client);
+            thread::sleep(Duration::from_millis(10));
+        }
+        self.ensure_logged_in()
+    }
+
+    fn run_cheat_batches(&mut self, commands: &[&str]) -> Result<(), String> {
+        for batch in commands.chunks(4) {
+            for cmd in batch {
+                if !interact::cheat(&mut self.client, cmd).is_sent() {
+                    return Err(format!("cheat `{cmd}` refused on slot `{}`", self.username));
+                }
+            }
+            self.flush_out()?;
+            self.await_raw_tick()?;
+        }
+        Ok(())
+    }
+
+    fn clear_active_prayers(&mut self, tables: &CombatTables) -> Result<(), String> {
+        let active_buttons: Vec<i32> = tables
+            .selected()
+            .prayers()
+            .iter()
+            .filter(|p| varp_of(&self.snapshot, p.varp) != 0)
+            .map(|p| p.button_com)
+            .collect();
+        for batch in active_buttons.chunks(4) {
+            for &com_id in batch {
+                let _ = ProtSend::if_button(com_id)
+                    .and_then(|pkt| Driver::send_packet(&mut self.client, &pkt));
+            }
+            self.flush_out()?;
+            self.await_raw_tick()?;
+        }
+        Ok(())
+    }
+
+    fn wear_inventory_ids(&mut self, ids: &[i32]) -> Result<(), String> {
+        for batch in ids.chunks(4) {
+            for &target_id in batch {
+                wear_one_item(&self.snapshot, &mut self.client, target_id)?;
+            }
+            self.flush_out()?;
+            self.await_raw_tick()?;
+        }
+        Ok(())
+    }
+}
+
+/// Wait for both active duel slots to advance one synchronized 600ms server tick.
+pub fn wait_both_next_tick(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    tables: &CombatTables,
+) -> Result<(), String> {
+    let deadline = Instant::now() + TICK_WAIT_TIMEOUT;
+    let mut a_done = !alice.client.ingame || alice.client.stream.is_none();
+    let mut b_done = !bob.client.ingame || bob.client.stream.is_none();
+    while !(a_done && b_done) {
+        if Instant::now() >= deadline {
+            return Err("timed out waiting for synchronized 600ms rev-289 server tick".to_owned());
+        }
+        if !a_done {
+            a_done = poll_slot_ready(alice, tables);
+        }
+        if !b_done {
+            b_done = poll_slot_ready(bob, tables);
+        }
+        if !(a_done && b_done) {
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    Ok(())
+}
+
+fn poll_slot_ready(slot: &mut LiveDuelSlot, tables: &CombatTables) -> bool {
+    poll_network(&mut slot.client);
+    if !slot.client.ingame || slot.client.stream.is_none() {
+        slot.settle_and_publish();
+        return true;
+    }
+    if slot.client.scene_state == 2
+        && slot.client.gens.player_info > slot.last_pi
+        && slot.client.gens.npc_info > slot.last_ni
+    {
+        slot.settle_and_publish();
+        slot.cooldowns.observe_post_tick(&slot.snapshot, tables);
+        return true;
+    }
+    false
+}
+
+/// Encode `(Obs2196, mask[47])` for Alice and PKer-sanitized `(Obs2196, mask[47])` for Bob.
+pub fn observe_pair(
+    alice: &LiveDuelSlot,
+    bob: &LiveDuelSlot,
+    tables: &CombatTables,
+    world: Option<&NavWorld>,
+) -> (
+    Obs2196,
+    [bool; ACTION_MASK_LEN],
+    Obs2196,
+    [bool; ACTION_MASK_LEN],
+) {
+    let w_a = wilderness_level(world, &alice.snapshot);
+    let w_b = wilderness_level(world, &bob.snapshot);
+    let obs_a = encode_obs2196(ObsEncodeInput {
+        snapshot: &alice.snapshot,
+        client: &alice.client,
+        tables,
+        cooldowns: &alice.cooldowns,
+        wilderness_level: w_a,
+    });
+    let mask_a = compute_action_mask(&alice.snapshot, tables, &alice.cooldowns, w_a);
+    let obs_b = encode_obs2196(ObsEncodeInput {
+        snapshot: &bob.snapshot,
+        client: &bob.client,
+        tables,
+        cooldowns: &bob.cooldowns,
+        wilderness_level: w_b,
+    });
+    let raw_mask_b = compute_action_mask(&bob.snapshot, tables, &bob.cooldowns, w_b);
+    (obs_a, mask_a, obs_b, sanitize_pker_mask(&raw_mask_b))
+}
+
+/// Per-tick immutable collaborators passed into [`dispatch_pair_actions`].
+#[derive(Clone, Copy)]
+pub struct TickDispatchEnv<'a> {
+    /// Episode-relative tick counter.
+    pub ep_tick: u16,
+    /// Rev-289 combat tables.
+    pub tables: &'a CombatTables,
+    /// Optional loaded navigation world.
+    pub world: Option<&'a NavWorld>,
+}
+
+/// Dispatch one joint `[action_alice, action_bob]` pair and flush encrypted wire bytes.
+pub fn dispatch_pair_actions(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    actions: [GymAction; 2],
+    env: TickDispatchEnv<'_>,
+) -> Result<(), String> {
+    dispatch_one(alice, actions[0], env)?;
+    dispatch_one(bob, actions[1], env)
+}
+
+fn dispatch_one(
+    slot: &mut LiveDuelSlot,
+    action: GymAction,
+    env: TickDispatchEnv<'_>,
+) -> Result<(), String> {
+    if !slot.client.ingame || slot.client.stream.is_none() {
+        return Ok(());
+    }
+    slot.client.loop_cycle = i32::from(env.ep_tick).saturating_mul(30);
+    slot.cooldowns.episode_tick = env.ep_tick;
+    let wild = wilderness_level(env.world, &slot.snapshot);
+    let _ = decode_and_dispatch_action(
+        action,
+        ActionDispatchCtx {
+            client: &mut slot.client,
+            snapshot: &slot.snapshot,
+            tables: env.tables,
+            cooldowns: &mut slot.cooldowns,
+            wilderness_level: wild,
+            world: env.world,
+            retreat_anchor: None,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    let _ =
+        flush_outbound_wire(&mut slot.client, &slot.wire_observer).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Provision Alice (Lvl 81 Prey) & Bob (Lvl 81 Hybrid PKer), teleport to `alice_spawn` / `1` south,
+/// and fire Bob's opening MSB ambush shot so combat cooldowns & `Obs2196` start engaged.
+pub fn provision_and_stage_duel(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    alice_spawn: WorldTile,
+    tables: &CombatTables,
+    world: Option<&NavWorld>,
+) -> Result<(), String> {
+    alice.ensure_logged_in()?;
+    bob.ensure_logged_in()?;
+    await_post_death_settle(alice, bob, tables)?;
+
+    alice.clear_active_prayers(tables)?;
+    bob.clear_active_prayers(tables)?;
+
+    kit_alice(alice, alice_spawn)?;
+    let bob_spawn = WorldTile::new(alice_spawn.x, alice_spawn.z - 1, alice_spawn.level);
+    kit_bob(bob, bob_spawn)?;
+    align_pair_to_live_tick_edge(alice, bob, tables)?;
+
+    alice.cooldowns = SlotCooldowns::default();
+    bob.cooldowns = SlotCooldowns::default();
+    alice.cooldowns.logout_ready_at = 16;
+
+    let env0 = TickDispatchEnv {
+        ep_tick: 0,
+        tables,
+        world,
+    };
+    let open_shot = GymAction {
+        move_op: 0,
+        consume_op: 0,
+        pray_op: 0,
+        combat_op: 1,
+    };
+    dispatch_pair_actions(alice, bob, [GymAction::NOOP, open_shot], env0)?;
+    wait_both_next_tick(alice, bob, tables)?;
+    dispatch_pair_actions(alice, bob, [GymAction::NOOP, GymAction::NOOP], env0)?;
+    wait_both_next_tick(alice, bob, tables)?;
+    alice.cooldowns.episode_tick = 0;
+    alice.cooldowns.logout_ready_at = 16;
+    bob.cooldowns.episode_tick = 0;
+    Ok(())
+}
+
+fn await_post_death_settle(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    tables: &CombatTables,
+) -> Result<(), String> {
+    align_pair_to_live_tick_edge(alice, bob, tables)?;
+    for _ in 0..14 {
+        let a_ok = stat_eff(&alice.snapshot, 3) > 0 && varp_of(&alice.snapshot, 219) == 0;
+        let b_ok = stat_eff(&bob.snapshot, 3) > 0 && varp_of(&bob.snapshot, 219) == 0;
+        if a_ok && b_ok {
+            return Ok(());
+        }
+        alice.flush_out()?;
+        bob.flush_out()?;
+        wait_both_next_tick(alice, bob, tables)?;
+    }
+    Ok(())
+}
+
+fn align_pair_to_live_tick_edge(
+    alice: &mut LiveDuelSlot,
+    bob: &mut LiveDuelSlot,
+    tables: &CombatTables,
+) -> Result<(), String> {
+    poll_network(&mut alice.client);
+    alice.settle_and_publish();
+    poll_network(&mut bob.client);
+    bob.settle_and_publish();
+    alice.flush_out()?;
+    bob.flush_out()?;
+    wait_both_next_tick(alice, bob, tables)
+}
+
+fn kit_alice(alice: &mut LiveDuelSlot, spawn: WorldTile) -> Result<(), String> {
+    let safe_tele = interact::tele_args(0, 3093, 3493);
+    let wild_tele = interact::tele_args(spawn.level, spawn.x, spawn.z);
+    alice.run_cheat_batches(&[
+        &safe_tele,
+        "~clearinv inv",
+        "~clearinv worn",
+        "~clearskull",
+        "setstat attack 75",
+        "setstat defence 40",
+        "setstat strength 78",
+        "setstat hitpoints 68",
+        "setstat ranged 70",
+        "setstat prayer 43",
+        "setstat magic 70",
+        "setvar sa_energy 1000",
+        "setvar sa_attack 0",
+        "setvar com_mode 1",
+        "setvar poison 0",
+        "setvar frozen 0",
+        "give rune_med_helm 1",
+        "give rune_chainbody 1",
+        "give rune_platelegs 1",
+    ])?;
+    alice.wear_inventory_ids(&[ITEM_RUNE_MED_HELM, ITEM_RUNE_CHAINBODY, ITEM_RUNE_PLATELEGS])?;
+    alice.run_cheat_batches(&[
+        "give shark 1",
+        "give lobster 1",
+        "give tbwt_cooked_karambwan 1",
+        "give 4doseprayerrestore 1",
+        "~energy",
+        &wild_tele,
+    ])
+}
+
+fn kit_bob(bob: &mut LiveDuelSlot, spawn: WorldTile) -> Result<(), String> {
+    let safe_tele = interact::tele_args(0, 3094, 3493);
+    let wild_tele = interact::tele_args(spawn.level, spawn.x, spawn.z);
+    bob.run_cheat_batches(&[
+        &safe_tele,
+        "~clearinv inv",
+        "~clearinv worn",
+        "setvar zanaris 6",
+        "setstat attack 75",
+        "setstat defence 1",
+        "setstat strength 92",
+        "setstat hitpoints 88",
+        "setstat ranged 99",
+        "setstat prayer 43",
+        "setstat magic 70",
+        "setvar com_mode 1",
+        "setvar autocast_spell 0",
+        "setvar attackstyle_magic 0",
+        "setvar poison 0",
+        "setvar frozen 0",
+        "give coif 1",
+        "give amulet_of_strength 1",
+        "give magic_shortbow 1",
+        "give leather_armour 1",
+        "give dragonhide_chaps 1",
+        "give dragon_vambraces 1",
+        "give rune_arrow 200",
+    ])?;
+    bob.wear_inventory_ids(&[
+        ITEM_COIF,
+        ITEM_AMULET_OF_STRENGTH,
+        ITEM_MAGIC_SHORTBOW,
+        ITEM_LEATHER_BODY,
+        ITEM_GREEN_DHIDE_CHAPS,
+        ITEM_GREEN_DHIDE_VAMBS,
+        ITEM_RUNE_ARROW,
+    ])?;
+    bob.run_cheat_batches(&[
+        "give dragon_longsword 1",
+        "give shark 2",
+        "~energy",
+        "setvar sa_energy 1000",
+        "setvar sa_attack 0",
+        "~skull 500",
+        &wild_tele,
+    ])
+}
+
+fn wear_one_item(snapshot: &GameSnapshot, client: &mut Client, obj_id: i32) -> Result<(), String> {
+    let item = snapshot
+        .inventory()
+        .iter()
+        .find(|it| it.def.id == obj_id)
+        .ok_or_else(|| format!("missing inventory item id {obj_id} before equip"))?;
+    let mut inter = Interactions::new(snapshot, client);
+    if matches!(
+        inter.wear_at(item.def.id, Some(item.slot)),
+        SendResult::Sent { .. }
+    ) {
+        return Ok(());
+    }
+    ProtSend::opheld2(item.def.id, item.slot, item.component_id)
+        .and_then(|pkt| Driver::send_packet(client, &pkt))
+        .map_err(|e| format!("opheld2 wear failed for {obj_id}: {e}"))
+}
+
+fn login_with_retry(client: &mut Client, username: &str, password: &str) -> Result<(), String> {
+    let deadline = Instant::now() + LOGIN_RETRY_TIMEOUT;
+    loop {
+        match client.login(username, password, false) {
+            Ok(()) => return Ok(()),
+            Err(err) if err.code == 5 && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(err) => return Err(format!("login `{username}` failed: {err:?}")),
+        }
+    }
+}
+
+/// Effective skill level on `snapshot` (`0` Attack .. `6` Magic).
+pub fn stat_eff(snapshot: &GameSnapshot, index: i32) -> i32 {
+    snapshot
+        .stats()
+        .iter()
+        .find(|s| s.index == index)
+        .map_or(0, |s| s.effective)
+}
+
+/// Base skill level on `snapshot` (`0` Attack .. `6` Magic).
+pub fn stat_base_lvl(snapshot: &GameSnapshot, index: i32) -> i32 {
+    snapshot
+        .stats()
+        .iter()
+        .find(|s| s.index == index)
+        .map_or(1, |s| s.base)
+}
+
+fn varp_of(snapshot: &GameSnapshot, index: i32) -> i32 {
+    snapshot
+        .varps()
+        .iter()
+        .find(|v| v.index == index)
+        .map_or(0, |v| v.value)
+}
+
+fn wilderness_level(world: Option<&NavWorld>, snapshot: &GameSnapshot) -> i32 {
+    let Some((x, z, level)) = snapshot.tile() else {
+        return 0;
+    };
+    let tile = WorldTile::new(x, z, level);
+    if let Some(nav) = world {
+        return nav.wilderness_rules().level(tile);
+    }
+    if level == 0 && (2944..=3391).contains(&x) && (3520..=3967).contains(&z) {
+        ((z - 3520) / 8) + 1
+    } else {
+        0
+    }
+}
