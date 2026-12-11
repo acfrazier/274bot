@@ -17,8 +17,12 @@ mod settings;
 mod team;
 mod values;
 
+#[cfg(feature = "neural-combat")]
+pub(crate) use combat::neural_request;
 pub(crate) use combat::{combat_request, gather_settings};
 pub(crate) use completion::completion;
+#[cfg(feature = "neural-combat")]
+pub(crate) use completion::neural_completion;
 pub(crate) use interact::{
     bank_request, close_request, continue_dialog_request, deposit_request, dialog_answer_request,
     held_by_name_request, held_request, inspect_route_request, interface_button_request,

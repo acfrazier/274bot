@@ -120,6 +120,11 @@ fn strip_module_docs(source: &str) -> String {
         .join("\n")
 }
 
+/// The seat families that need a ledger row. The one family without a row is
+/// `Neural` (`api.combat.neural`, `neural-combat`), named here on purpose: it is
+/// host-owned, covered by the host-play `script_neural` tests, and its Luau row
+/// is T6-open in `thinness.rs`. Any other feature-gated `SeatStartArgs` variant
+/// needs a row and fails closed (ADR 0023 item 31).
 fn seat_rows(source: &str) -> Result<BTreeSet<String>, String> {
     let file = syn::parse_file(source).map_err(|error| format!("seat_rows.rs: {error}"))?;
     let mut declarations = file.items.iter().filter_map(|item| match item {
@@ -134,6 +139,7 @@ fn seat_rows(source: &str) -> Result<BTreeSet<String>, String> {
         .variants
         .iter()
         .filter(|variant| variant.ident != "Empty")
+        .filter(|variant| variant.ident != "Neural")
         .map(|variant| variant.ident.to_string())
         .collect();
     if rows.is_empty() {

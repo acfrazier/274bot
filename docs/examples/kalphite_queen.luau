@@ -1,0 +1,533 @@
+--!nonstrict
+manifest {
+    apiVersion = 2,
+    name = "Kalphite Queen team",
+    version = "0.3.0",
+    author = "274bot",
+    description = "Four accounts kill the Kalphite Queen together. The script fetches the kit, ropes the gates and brings the team home; inside the chamber the neural combat policy fights.",
+    category = "Combat",
+    tags = { "boss", "team", "neural-combat", "example" },
+    settings = {
+        team = {
+            type = "string",
+            default = "",
+            label = "Team",
+            help = "The four account names, separated by commas. Use the same list on every account.",
+        },
+        policy_path = {
+            type = "string",
+            default = "",
+            label = "Policy file",
+            help = "Path to the trained RLG2 policy (.rlg). A build with the neural-combat feature runs it.",
+        },
+        food = { type = "string", default = "Shark", label = "Food" },
+        foodCount = { type = "number", default = 10, min = 4, max = 16, label = "Food to carry" },
+        loot = {
+            type = "string",
+            default = "Dragon,Kalphite",
+            label = "Loot",
+            help = "Pick up a drop whose name has one of these words, separated by commas.",
+        },
+        finish = {
+            type = "boolean",
+            default = false,
+            label = "Finish",
+            help = "Switch this on for one account. Every account then goes to the bank and stops.",
+        },
+    },
+    capabilities = {},
+}
+
+-- Four accounts run this one file. Each needs a members world, Attack 60 (for the
+-- dragon mace), Ranged 50, Prayer 37, 64 hitpoints and no skull. The kit and its
+-- food match what the policy trained with. Lost City must be done
+-- for the dragon mace.
+--
+-- The script walks and banks. It leaves the whole fight to `api.combat.neural`:
+-- the policy holds the protection prayer, eats, swaps weapons at the form change
+-- and spreads the team. The host never lets the policy hit a friendly player, and
+-- it stops the policy at once when this script is stopped or paused. The policy
+-- leaves its prayer on when it ends; it runs out at the bank.
+
+-- Facts of the game content (kalphite_queen.rs2, kalphite_locs.rs2, the 289 maps).
+local QUEEN_GROUND, QUEEN_FLYING = 1158, 1160
+local BANK = { x = 3308, z = 3120, level = 0 }          -- the stand at the Shantay chest
+local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in the desert
+local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
+local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
+local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
+local GATES = {
+    surface = { tile = SURFACE_GATE, plain = 3827, roped = 3828 },
+    lair = { tile = LAIR_GATE, plain = 3830, roped = 3831 },
+}
+local RESPAWN_MIN, RESPAWN_MAX = 50, 100                -- ticks until she is back after she dies
+
+-- Choices of this script, not content.
+local FIGHT_TICKS = 240      -- the policy trained with a 220 tick cap
+local GATHER_WAIT = 100      -- ticks that the leader waits for a late member
+local GATE_WAIT = 150        -- ticks that a member waits at a gate with no rope
+local LOOT_TICKS = RESPAWN_MIN - 10  -- loot only this long after a kill: she returns after RESPAWN_MIN
+local PICK_TICKS = 8
+local RETURN_WAIT = RESPAWN_MAX + 20
+local TRIP_TICKS = 3000
+local FOOD_RESERVE = 3
+local PRAYER_RESERVE = 5
+local MIN_PARTY = 4
+
+local KIT = {
+    worn = {
+        "Rune full helm", "Amulet of glory(4)", "Black d'hide body", "Black d'hide chaps",
+        "Black d'hide vambraces", "Climbing boots", "Dragon mace",
+    },
+    ammo = "Adamant arrow",
+    carry = {
+        { "Magic shortbow", 1 }, { "Prayer potion(4)", 2 }, { "Superantipoison(4)", 1 },
+        { "Super strength(4)", 1 }, { "Super attack(4)", 1 }, { "Karambwan", 3 },
+    },
+}
+
+-- What this account remembers. It stays when `tick` starts again after an error.
+local my = {
+    role = 0,           -- my place in the roster, 1 to 4
+    trip = 0,           -- the trip that I prepare for or that I am on
+    tripStart = 0,
+    kills = 0,
+    roper = false,      -- the order names me to rope the gates
+    deadSince = 0,      -- the tick of my last kill, 0 when none on this trip
+    out = false,        -- I left the bank on an order
+    ropes = 0,          -- ropes that I carry
+    finish = false,     -- the team finishes. This never goes back to false.
+    failures = 0,       -- trips in a row that ended without a kill
+    lastStage = "",
+    lastReady = false,
+    outcome = "-",
+    status = "Starting",
+}
+
+-- ---------------------------------------------------------------------------
+-- Small helpers
+-- ---------------------------------------------------------------------------
+local function here(api)
+    local x, z, level = api.status.tile()
+    if x == nil then return nil end
+    return { x = x, z = z, level = level }
+end
+
+local function distance(a, b) return math.max(math.abs(a.x - b.x), math.abs(a.z - b.z)) end
+
+local function inLair(tile) return tile ~= nil and tile.x >= 3456 and tile.x < 3520 and tile.z >= 9472 and tile.z < 9536 end
+
+-- Wait until `done()` holds, for `ticks` game ticks at most.
+local function waitUntil(api, ticks, done)
+    for _ = 1, ticks do
+        if done() then return true end
+        api.wait()
+    end
+    return done()
+end
+
+local function splitList(text)
+    local words = {}
+    for part in string.gmatch(text, "[^,]+") do
+        local word = string.match(part, "^%s*(.-)%s*$")
+        if word ~= "" then table.insert(words, word) end
+    end
+    return words
+end
+
+local function walkTo(api, tile, radius)
+    local options = { allowDangerZones = true }
+    local result = if radius then api.walk.near(tile.x, tile.z, tile.level, radius, options)
+        else api.walk.to(tile.x, tile.z, tile.level, options)
+    return result.ok
+end
+
+-- ---------------------------------------------------------------------------
+-- The team: the hub owns who is in it, who leads and every signal.
+-- ---------------------------------------------------------------------------
+local function joinTeam(api)
+    local roster = splitList(api.settings.str("team"))
+    if #roster ~= 4 then api.stop("Set Team to four account names, separated by commas") end
+    if api.settings.str("policy_path") == "" then api.stop("Set Policy file to a trained .rlg policy") end
+    local seat = api.team.join(roster)
+    while seat == nil do                              -- the player's name is not known yet
+        api.wait()
+        seat = api.team.join(roster)
+    end
+    my.role = seat.role
+end
+
+local function finishing(api)
+    if not my.finish then
+        if api.settings.bool("finish") then
+            api.team.signal("finish", true, { scope = "team", latch = true })
+            my.finish = true
+        elseif api.team.get("finish", "team") then
+            my.finish = true
+        end
+    end
+    return my.finish
+end
+
+-- Tell the team where I am. Only a change goes out.
+local function publish(api, stage, ready)
+    if stage == my.lastStage and ready == my.lastReady then return end
+    my.lastStage, my.lastReady = stage, ready
+    api.team.signal("status", { trip = my.trip, stage = stage, ready = ready, ropes = my.ropes })
+end
+
+local function currentOrder(api)
+    return api.team.get("order", "team") or { trip = 0, roper = 0 }
+end
+
+-- Only the leader does this: one order for the next trip, when enough members are ready.
+local function leaderDuty(api, waited)
+    local state = api.team.state()
+    if state == nil or not state.isLeader or finishing(api) then return end
+    local ready, active, roper = 0, 0, 0
+    for _, member in ipairs(state.members) do
+        if member.state == "active" then
+            active += 1
+            local status = api.team.get("status", member.role)
+            if status and status.ready and status.trip == my.trip then
+                ready += 1
+                if roper == 0 and status.ropes >= 2 then roper = member.role end
+            end
+        end
+    end
+    if ready >= MIN_PARTY and roper ~= 0 and (ready == active or waited >= GATHER_WAIT) then
+        api.team.signal("order", { trip = my.trip, roper = roper }, { scope = "team" })
+    end
+end
+
+-- A member of my trip other than me is at a gate or in the lair.
+local function othersOnTrip(api)
+    local state = api.team.state()
+    if state == nil then return false end
+    for _, member in ipairs(state.members) do
+        local status = api.team.get("status", member.role)
+        if member.role ~= my.role and member.state == "active" and status
+            and status.trip == my.trip and (status.stage == "gate" or status.stage == "lair") then
+            return true
+        end
+    end
+    return false
+end
+
+-- Hand the lead on and leave: the rest of the team goes on without me.
+local function leaveTeam(api)
+    local state = api.team.state()
+    if state ~= nil and state.isLeader then api.team.lead() end
+    api.team.leave()
+end
+
+-- ---------------------------------------------------------------------------
+-- The bank: the kit, the pass, the order
+-- ---------------------------------------------------------------------------
+-- Withdraw `want` of an item with the bank's own amounts (1, 5, 10).
+local function take(api, name, want)
+    for _ = 1, 40 do
+        local have = api.inventory.count(name)
+        if have >= want then return true end
+        local missing = want - have
+        local step = if missing >= 10 then 10 elseif missing >= 5 then 5 else 1
+        if (api.bank.count(name) or 0) == 0 then return false end
+        api.bank.withdraw(name, "Withdraw-" .. step)
+        waitUntil(api, 6, function() return api.inventory.count(name) > have end)
+    end
+    return api.inventory.count(name) >= want
+end
+
+local function takeAll(api, name)
+    if (api.bank.count(name) or 0) == 0 then return false end
+    api.bank.withdraw(name, "Withdraw-All")
+    return waitUntil(api, 6, function() return api.inventory.count(name) > 0 end)
+end
+
+local function wear(api, name)
+    if api.equipment.count(name) > 0 then return true end
+    api.equipment.wear(name)
+    return waitUntil(api, 6, function() return api.equipment.count(name) > 0 end)
+end
+
+local function openBank(api)
+    return api.bank.openNearest().status == "done"
+end
+
+local function checkAccount(api)
+    if api.stat("prayer").base < 37 then api.stop("This account needs Prayer 37") end
+    if api.stat("hitpoints").base < 64 then api.stop("This account needs 64 hitpoints") end
+end
+
+local function prepare(api)
+    my.status = "Getting the kit"
+    local tile = here(api)
+    if tile == nil or distance(tile, BANK) > 12 then walkTo(api, BANK, 3) end
+    if not openBank(api) then return false end
+    api.bank.depositAll()
+    for _, name in ipairs(KIT.worn) do
+        if api.equipment.count(name) == 0 and not take(api, name, 1) then
+            api.stop("The bank has no " .. name)
+        end
+    end
+    if (api.bank.count(KIT.ammo) or 0) > 0 then takeAll(api, KIT.ammo) end
+    if api.equipment.count(KIT.ammo) + api.inventory.count(KIT.ammo) == 0 then
+        api.stop("The bank has no " .. KIT.ammo)
+    end
+    api.bank.close()
+    for _, name in ipairs(KIT.worn) do
+        if not wear(api, name) then api.stop("This account cannot wear " .. name) end
+    end
+    if api.inventory.count(KIT.ammo) > 0 then
+        api.equipment.wear(KIT.ammo)
+        waitUntil(api, 6, function() return api.inventory.count(KIT.ammo) == 0 end)
+    end
+    if not openBank(api) then return false end
+    local food = api.settings.str("food")
+    for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end
+    local pass = take(api, "Shantay pass", 1)
+    if not pass then take(api, "Coins", 5) end
+    take(api, food, api.settings.num("foodCount"))
+    my.ropes = (api.bank.count("Rope") or 0) >= 2 and take(api, "Rope", 2) and 2 or 0
+    api.bank.close()
+    if not pass then api.shop.buy({ keeper = "Shantay", item = "Shantay pass", quantity = 1 }) end
+    if api.inventory.count("Shantay pass") == 0 then api.stop("No Shantay pass") end
+    if api.inventory.count(food) < FOOD_RESERVE then api.stop("The bank has no " .. food) end
+    return true
+end
+
+-- At the bank: get the kit, say "ready", wait for the order of the leader.
+local function bankStage(api)
+    my.out = false
+    if finishing(api) then
+        leaveTeam(api)
+        api.stop(if api.settings.bool("finish") then "The team finished. Switch Finish off before the next start."
+            else "The team finished at the bank")
+    end
+    if my.failures >= 3 then api.stop("Three trips in a row failed") end
+    my.trip = math.max(my.trip, currentOrder(api).trip + 1)
+    publish(api, "bank", false)
+    if not prepare(api) then return false end
+    local order = currentOrder(api)
+    if order.trip >= my.trip then my.trip = order.trip + 1 end   -- the team left without me
+    local started = api.status.tick()
+    while true do
+        if finishing(api) then return false end
+        order = currentOrder(api)
+        if order.trip == my.trip then break end
+        my.status = "Ready for trip " .. my.trip
+        publish(api, "bank", true)
+        leaderDuty(api, api.status.tick() - started)
+        api.wait()
+    end
+    my.out, my.tripStart, my.deadSince = true, api.status.tick(), 0
+    my.roper = order.roper == my.role
+    publish(api, "gate", false)
+    return true
+end
+
+-- ---------------------------------------------------------------------------
+-- The way down: two gates that need a rope
+-- ---------------------------------------------------------------------------
+local function ropedAt(api, gate)
+    for _, loc in ipairs(api.locs({ id = gate.roped, radius = 4 })) do
+        if loc.tile.x == gate.tile.x and loc.tile.z == gate.tile.z then return true end
+    end
+    return false
+end
+
+-- Go through one gate: the roper ropes it, the others wait for the rope.
+local function passGate(api, gate, arrived)
+    my.status = "At a gate"
+    if not walkTo(api, gate.tile, 1) then return false end
+    local waited = 0
+    while not ropedAt(api, gate) do
+        if my.roper and api.inventory.count("Rope") > 0 then
+            api.inventory.useOnLoc("Rope", gate.plain, gate.tile)
+            waitUntil(api, 6, function() return ropedAt(api, gate) end)
+        else
+            api.wait()
+            waited += 1
+            if waited > GATE_WAIT or finishing(api) then return false end
+        end
+    end
+    api.loc.interact(gate.tile, "Climb-down")
+    return waitUntil(api, 8, function() return arrived(here(api)) end)
+end
+
+local function goDown(api)
+    local tile = here(api)
+    if tile ~= nil and not inLair(tile) then
+        if not passGate(api, GATES.surface, inLair) then return false end
+    end
+    tile = here(api)
+    if tile ~= nil and tile.level == 2 then
+        publish(api, "gate", false)
+        if not passGate(api, GATES.lair, function(at) return at ~= nil and inLair(at) and at.level == 0 end) then
+            return false
+        end
+    end
+    return true
+end
+
+-- ---------------------------------------------------------------------------
+-- The chamber: the policy fights; the script loots, counts and decides
+-- ---------------------------------------------------------------------------
+local function findQueen(api)
+    return api.npcs({ id = QUEEN_GROUND })[1] or api.npcs({ id = QUEEN_FLYING })[1]
+end
+
+local function hasPrayerPotion(api)
+    for _, item in ipairs(api.inventory.items()) do
+        if string.find(item.name, "Prayer potion", 1, true) then return true end
+    end
+    return false
+end
+
+local function leaveReason(api)
+    if finishing(api) then return "the team finishes" end
+    local food = api.inventory.count(api.settings.str("food")) + api.inventory.count("Karambwan")
+    if food <= FOOD_RESERVE then return "food is low" end
+    if api.stat("prayer").level <= PRAYER_RESERVE and not hasPrayerPotion(api) then return "prayer is empty" end
+    if api.status.tick() - my.tripStart > TRIP_TICKS then return "the trip is long" end
+    if my.kills > 0 and not othersOnTrip(api) then return "no other member is here" end
+    return nil
+end
+
+local function wanted(name, words)
+    local lower = string.lower(name)
+    for _, word in ipairs(words) do
+        if string.find(lower, string.lower(word), 1, true) then return true end
+    end
+    return false
+end
+
+-- While she is dead she cannot attack: pick up what lies near, for a bounded time.
+local function loot(api)
+    local words = splitList(api.settings.str("loot"))
+    local tried = {}
+    while api.status.tick() < my.deadSince + LOOT_TICKS and api.inventory.free() > 0 do
+        local picked = false
+        for _, row in ipairs(api.ground({ radius = 14 })) do
+            local key = row.tile.x .. ":" .. row.tile.z .. ":" .. row.id
+            if not tried[key] and wanted(row.name, words) then
+                tried[key] = true
+                local before = api.inventory.count(row.id)
+                api.interact.obj(row.tile.x, row.tile.z, row.tile.level, "Take", row.id)
+                waitUntil(api, PICK_TICKS, function() return api.inventory.count(row.id) > before end)
+                picked = true
+                break
+            end
+        end
+        if not picked then return end
+    end
+end
+
+-- One fight, handed to the neural policy. It ends on her second form's death.
+local function fightOnce(api)
+    my.status = "Fighting"
+    publish(api, "lair", false)
+    local result = api.combat.neural({
+        policy = api.settings.str("policy_path"),
+        stochastic = true,
+        stopOnNpcDead = QUEEN_FLYING,
+        maxTicks = FIGHT_TICKS,
+    })
+    my.outcome = result.outcome
+    api.log("neural", result.outcome, result.ticks, result.error)
+    if result.outcome == "target_npc_dead" then
+        my.kills += 1
+        my.failures = 0
+        my.deadSince = api.status.tick()
+        loot(api)
+    elseif result.outcome == "player_dead" then
+        leaveTeam(api)
+        api.stop("Died in the chamber. The items lie there; fetch them by hand.")
+    end
+    return result.outcome
+end
+
+-- Stay in the chamber while the team can go on: fight each Queen that I see.
+local function chamberStage(api)
+    local waited = 0
+    while true do
+        local why = leaveReason(api)
+        if why then return why end
+        if findQueen(api) then
+            waited = 0
+            local outcome = fightOnce(api)
+            if outcome == "failed" or outcome == "logged_out" or outcome == "stopped" then
+                return "the fight ended with " .. outcome
+            end
+        else
+            my.status = "Waiting for her to return"
+            waited += 1
+            if waited > RETURN_WAIT then return "she did not return" end
+            api.wait()
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- The way home
+-- ---------------------------------------------------------------------------
+local function goHome(api, why)
+    my.status = "Going home: " .. why
+    api.log("Going back to the bank:", why)
+    if my.kills == 0 then my.failures += 1 end
+    publish(api, "home", false)
+    local tile = here(api)
+    if tile ~= nil and tile.level == 0 and inLair(tile) then
+        if walkTo(api, CHAMBER_EXIT, 1) then api.loc.interact(CHAMBER_EXIT, "Climb-up") end
+        waitUntil(api, 8, function() local at = here(api); return at ~= nil and at.level == 2 end)
+        tile = here(api)
+    end
+    if tile ~= nil and tile.level == 2 then
+        if walkTo(api, UPPER_EXIT, 1) then api.loc.interact(UPPER_EXIT, "Climb-up") end
+        waitUntil(api, 8, function() local at = here(api); return at ~= nil and not inLair(at) end)
+    end
+    my.out = false
+    walkTo(api, BANK, 3)
+end
+
+-- ---------------------------------------------------------------------------
+-- The entries
+-- ---------------------------------------------------------------------------
+local function trip(api)
+    local tile = here(api)
+    if tile ~= nil and inLair(tile) and tile.level == 0 then   -- started again inside the chamber
+        goHome(api, chamberStage(api))
+        return
+    end
+    if not my.out and not bankStage(api) then return end
+    if not goDown(api) then
+        goHome(api, "the gates did not open")
+        return
+    end
+    goHome(api, chamberStage(api))
+end
+
+return {
+    tick = function(api: Api)
+        if my.role == 0 then
+            joinTeam(api)
+            checkAccount(api)
+        end
+        while true do
+            trip(api)
+            api.wait()
+        end
+    end,
+    onPaint = function(ctx: PaintContext)
+        ctx.fillStyle = "rgba(0, 0, 0, 0.65)"
+        ctx:fillRect(8, 8, 236, 66)
+        ctx.fillStyle = "#ffffff"
+        ctx.font = "12px sans-serif"
+        ctx:fillText("Kalphite Queen  role " .. my.role .. "  trip " .. my.trip, 16, 26)
+        ctx:fillText(my.status, 16, 42)
+        ctx:fillText("kills " .. my.kills .. "  policy " .. my.outcome, 16, 58)
+    end,
+    onStop = function(reason: string)
+        api.log("Stopped:", reason, "kills", my.kills)
+    end,
+}

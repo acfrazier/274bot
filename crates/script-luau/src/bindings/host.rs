@@ -62,6 +62,14 @@ impl<'a> Host<'a> {
         self.state.queue_interaction(request, self.frame)
     }
 
+    #[cfg(feature = "neural-combat")]
+    pub(crate) fn neural(
+        self,
+        config: script::neural_combat::NeuralCombatConfig,
+    ) -> Result<(), Refusal> {
+        self.state.await_neural(config, self.frame)
+    }
+
     pub(crate) fn combat(self, request: CombatSessionRequest) -> Result<(), Refusal> {
         self.state.await_combat(request, self.frame)
     }

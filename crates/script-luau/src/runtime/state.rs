@@ -56,6 +56,10 @@ pub(crate) struct RunState {
     pub(super) vm_broken_after_self_stop: AtomicBool,
     pub(super) current_tick: AtomicU64,
     pub(super) wait_armed: AtomicBool,
+    /// The request id of the awaited `api.combat.neural`, `0` when none: its
+    /// completion resumes with the neural outcome shape, not a fight's.
+    #[cfg(feature = "neural-combat")]
+    pub(super) neural_wait: AtomicU64,
     #[cfg(feature = "scenario-luau")]
     pub(super) extension_wait_sequence: AtomicU64,
     #[cfg(feature = "scenario-luau")]
@@ -94,6 +98,8 @@ impl RunState {
             vm_broken_after_self_stop: AtomicBool::new(false),
             current_tick: AtomicU64::new(0),
             wait_armed: AtomicBool::new(false),
+            #[cfg(feature = "neural-combat")]
+            neural_wait: AtomicU64::new(0),
             #[cfg(feature = "scenario-luau")]
             extension_wait_sequence: AtomicU64::new(0),
             #[cfg(feature = "scenario-luau")]

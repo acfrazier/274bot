@@ -326,6 +326,31 @@ export type CombatOutcome = {
     reason: string?,
 }
 
+-- neural combat -------------------------------------------------------------
+-- `api.combat.neural` exists only in a build with the `neural-combat` feature.
+
+-- The policy path, sampling and stop conditions of one neural combat session.
+-- `stochastic` defaults to `true`; `temperature` defaults to `1.0`.
+export type NeuralCombatRequest = {
+    -- Path to an `RLG2` (or `RLG1`) checkpoint. Not empty.
+    policy: string,
+    stochastic: boolean?,
+    -- Finite and above 0.
+    temperature: number?,
+    -- Ends the session when an npc of this type id dies (`1160` is the second Kalphite Queen form).
+    stopOnNpcDead: number?,
+    -- Ends the session after this many game ticks. Above 0.
+    maxTicks: number?,
+}
+
+-- `error` says why a session failed to start or step, or why a Stop, a pause or
+-- a reconnect ended the wait.
+export type NeuralCombatOutcome = {
+    outcome: "target_npc_dead" | "max_ticks" | "player_dead" | "logged_out" | "stopped" | "failed",
+    ticks: number,
+    error: string?,
+}
+
 -- gatherer -----------------------------------------------------------------
 
 export type GatherSettings = {
@@ -618,6 +643,8 @@ declare api: {
     combat: {
         --- Run one native combat fight and return its typed outcome. (Await)
         fight: (request: CombatRequest) -> CombatOutcome,
+        --- Run one host-owned neural combat session (feature `neural-combat`) and return its typed outcome. (Await)
+        neural: (request: NeuralCombatRequest) -> NeuralCombatOutcome,
     },
     gather: {
         --- Run one native Gatherer session and return its typed outcome. (Await)

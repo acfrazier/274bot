@@ -455,6 +455,15 @@ pub(crate) static BINDINGS: &[Binding] = &[
         signature: "(request: CombatRequest) -> CombatOutcome",
         doc: "Run one native combat fight and return its typed outcome.",
     },
+    #[cfg(feature = "neural-combat")]
+    Binding {
+        path: "combat.neural",
+        kind: Kind::Await,
+        arity: 1,
+        call: Call::Host(combat_neural),
+        signature: "(request: NeuralCombatRequest) -> NeuralCombatOutcome",
+        doc: "Run one host-owned neural combat session (feature `neural-combat`) and return its typed outcome.",
+    },
     Binding {
         path: "gather.run",
         kind: Kind::Await,

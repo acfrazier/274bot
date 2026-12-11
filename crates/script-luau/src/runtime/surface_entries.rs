@@ -389,6 +389,15 @@ impl LuauSurfaceRun {
                 .map(Value::Table)
                 .map_err(|error| self.conversion_failed(&error));
         }
+        #[cfg(feature = "neural-combat")]
+        if matches!(
+            awaited,
+            Some(Awaited::Seat { id, .. })
+                if id.get() == self.state.neural_wait.load(Ordering::Relaxed)
+        ) {
+            return convert::neural_completion(lua, &completion)
+                .map_err(|error| self.conversion_failed(&error));
+        }
         convert::completion(lua, awaited, &completion)
             .map_err(|error| self.conversion_failed(&error))
     }

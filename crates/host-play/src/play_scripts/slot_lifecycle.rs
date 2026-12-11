@@ -46,6 +46,15 @@ pub(super) fn post_script_stop_if(
     script_slot(scripts, name).is_some_and(|slot| slot.stop_post().post_if(identity, generation))
 }
 
+/// The shared state one Stop transaction touches.
+#[derive(Clone, Copy)]
+pub(super) struct StopWorld<'a> {
+    pub(super) scripts: &'a ScriptWall,
+    pub(super) teams: &'a script::team::TeamHub,
+    pub(super) navs: &'a Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    pub(super) statuses: &'a Arc<Mutex<Vec<crate::SlotStatus>>>,
+}
+
 /// Why a guarded Stop found no slot to stop.
 #[derive(Clone, Copy)]
 pub(super) enum StopMiss {
@@ -56,21 +65,30 @@ pub(super) enum StopMiss {
 /// The one Stop transaction: under `name`'s slot lock, when `accept` allows
 /// the slot, stop it and revoke its navigation work, then (lock released)
 /// retire its published status and its team membership, which an offline slot
-/// would otherwise keep suspended. `Ok(false)`: `accept` refused, nothing ran.
+/// would otherwise keep suspended. `end_neural` ends the script's neural combat
+/// session while the slot lock is still held, so the session never outlives
+/// the slot's Stop nor sees its team stripped (order: script slot, then the
+/// neural hub's sessions; never the team hub under a slot).
+/// `Ok(false)`: `accept` refused, nothing ran.
 pub(super) fn stop_script_slot(
-    scripts: &ScriptWall,
-    teams: &script::team::TeamHub,
-    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
-    statuses: &Arc<Mutex<Vec<crate::SlotStatus>>>,
+    world: StopWorld<'_>,
     name: &str,
     accept: impl FnOnce(&script::SlotScript) -> bool,
+    end_neural: impl FnOnce(),
 ) -> Result<bool, StopMiss> {
+    let StopWorld {
+        scripts,
+        teams,
+        navs,
+        statuses,
+    } = world;
     let slot = script_slot(scripts, name).ok_or(StopMiss::NoSlot)?;
     let mut slot = slot.lock().map_err(|_| StopMiss::Retiring)?;
     if !accept(&slot) {
         return Ok(false);
     }
     slot.stop();
+    end_neural();
     reset_script_nav(navs, name, None);
     drop(slot);
     crate::script_team::forget(teams, name);

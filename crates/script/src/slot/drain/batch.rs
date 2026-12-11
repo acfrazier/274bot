@@ -296,6 +296,8 @@ impl SlotScript {
                 self.start_bank(start.id, request);
             }
             SeatStartArgs::Shop(request) => self.start_shop(start.id, request),
+            #[cfg(feature = "neural-combat")]
+            SeatStartArgs::Neural(config) => self.start_api_neural(start.id.get(), config),
             SeatStartArgs::Empty => {}
         }
     }

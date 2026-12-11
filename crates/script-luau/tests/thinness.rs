@@ -301,6 +301,12 @@ fn parse_rows(file: &syn::File) -> Vec<Row> {
                     .unwrap_or_else(|| panic!("BINDINGS row without `{name}`"))
             };
             let path = expr_lit_str(&field("path")).expect("row path is a string literal");
+            if !cfg!(feature = "neural-combat")
+                && path == "combat.neural"
+                && row.attrs.iter().any(|attr| attr.path().is_ident("cfg"))
+            {
+                continue;
+            }
             let kind = match field("kind") {
                 syn::Expr::Path(path) => path_idents(&path.path)
                     .last()
@@ -1568,14 +1574,30 @@ fn bless() -> bool {
     std::env::var_os("THINNESS_BLESS").is_some()
 }
 
+/// A row that `#[cfg(feature = "neural-combat")]` gates exists only in a build with
+/// that feature.
+///
+/// The checked-in census is of a build with every feature. A build without
+/// `neural-combat` has no `api.combat.neural` binding, so the lines that
+/// name it are left out of what that build compares.
 fn compare_or_bless(name: &str, actual: &str) {
     let path = checked_in(name);
     if bless() {
+        if !cfg!(feature = "neural-combat") {
+            panic!("bless the census with `--features neural-combat`");
+        }
         std::fs::create_dir_all(checked_in("")).expect("the census directory is writable");
         std::fs::write(&path, actual).expect("the census file is writable");
         return;
     }
-    let expected = read(&path);
+    let mut expected = read(&path);
+    if !cfg!(feature = "neural-combat") {
+        expected = expected
+            .lines()
+            .filter(|line| !line.to_ascii_lowercase().contains("neural"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+    }
     assert_eq!(
         expected,
         actual,
@@ -1933,6 +1955,18 @@ const OPEN_T6_BINDINGS: &[&str] = &[
     "shop.buy",
 ];
 
+/// The T6-open requests of this build. `combat.neural` (feature
+/// `neural-combat`) has no live-engine Luau cell: a real hub session needs a
+/// trained policy file and a fight, which the host-play `script_neural` tests
+/// drive against the real `NeuralCombatHub` instead.
+fn open_t6_bindings() -> Vec<&'static str> {
+    let mut open = OPEN_T6_BINDINGS.to_vec();
+    if cfg!(feature = "neural-combat") {
+        open.push("combat.neural");
+    }
+    open
+}
+
 fn parse_native_rows_luau_paths(text: &str) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
     for line in text.lines() {
@@ -1960,6 +1994,7 @@ fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
     let live_map = read(&crate_dir().join("../../tools/live-map/map.toml"));
     let host_play_tests = crate_dir().join("../host-play/tests");
     let scenario_tests = crate_dir().join("../scenario");
+    let open = open_t6_bindings();
     for row in &census.rows {
         if row.kind != "Request" && row.kind != "Await" {
             continue;
@@ -1967,12 +2002,12 @@ fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
         assert!(
             row_paths.contains(&row.path)
                 || exceptions.contains_key(&row.path)
-                || OPEN_T6_BINDINGS.contains(&row.path.as_str()),
+                || open.contains(&row.path.as_str()),
             "rule T6: `{}` needs a native_rows Luau entry, a written exception, or explicit T6-open status",
             row.path
         );
     }
-    for path in OPEN_T6_BINDINGS {
+    for path in &open_t6_bindings() {
         let row = census
             .rows
             .iter()

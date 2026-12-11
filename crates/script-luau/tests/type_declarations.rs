@@ -92,9 +92,14 @@ fn type_fields<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// `api.combat.neural` is declared for every build; only a build with the
+/// `neural-combat` feature registers it.
 #[test]
 fn declarations_list_exactly_the_registered_members_with_their_signatures() {
-    let declared = declared_members(DECLARATIONS);
+    let mut declared = declared_members(DECLARATIONS);
+    if !cfg!(feature = "neural-combat") {
+        declared.remove("combat.neural");
+    }
     let registered: BTreeMap<_, _> = api_members()
         .map(|member| (member.path.to_owned(), member.signature.to_owned()))
         .collect();
@@ -152,6 +157,9 @@ fn the_reference_lists_exactly_the_registered_members_with_their_call_classes() 
         .collect();
     let mut listed = BTreeSet::new();
     for line in REFERENCE.lines().filter(|line| line.starts_with("| `api.")) {
+        if !cfg!(feature = "neural-combat") && line.starts_with("| `api.combat.neural(") {
+            continue;
+        }
         let cells: Vec<_> = line.trim_matches('|').split('|').map(str::trim).collect();
         let member = cells[0]
             .strip_prefix("`api.")

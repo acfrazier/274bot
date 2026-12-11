@@ -174,6 +174,27 @@ impl RunState {
         Ok(())
     }
 
+    /// Starts one host-owned neural combat session through the combat seat.
+    #[cfg(feature = "neural-combat")]
+    pub(crate) fn await_neural(
+        &self,
+        config: script::neural_combat::NeuralCombatConfig,
+        frame: Option<&Frame<'_>>,
+    ) -> Result<(), Refusal> {
+        if self.phase() != PHASE_TICK {
+            return Err(Refusal::Run("is only available during tick"));
+        }
+        let _ = frame.ok_or(Refusal::NoInput)?;
+        let id = self.client_lock()?.start_awaited(
+            NativeKind::Combat,
+            SeatStartArgs::Neural(config),
+            None,
+        )?;
+        self.neural_wait.store(id.get(), Ordering::Relaxed);
+        self.wait_armed.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
     /// Starts one native Gatherer session through the native seat.
     pub(crate) fn await_gather(
         &self,

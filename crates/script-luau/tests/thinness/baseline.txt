@@ -15,7 +15,8 @@
 # Macro Luau v2 team and shop members (convert/team.rs, convert/interact.rs, convert/completion.rs): roster, signal-value and option validation for api.team.*, the keeper request of api.shop.buy and its receipt table, and inventory.useOnLoc's item and loc resolution.
 # The two new convert/ modules add their per-file header and imports; the binding rows stay one-line conversions plus one host call.
 # walk.to and walk.near refuse unknown option keys through the shared unknown-key check, and the entity filter bound counts its third key.
+# RL Brick 3C-2 (feature `neural-combat`): convert/combat.rs adds the `api.combat.neural` request conversion (strict key, boolean and number checks, no string-to-number coercion) and convert/completion.rs its `{ outcome, ticks, error? }` result table; the binding row is one conversion plus one host call.
 mean_binding_lines = 4
-convert_lines = 2532
+convert_lines = 2680
 prelude_lines = 844
 scenario_prelude_extra_lines = 57

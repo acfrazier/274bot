@@ -20,8 +20,8 @@ fn tables_r289() -> Option<Arc<CombatTables>> {
     let data = match api::game_data::for_revision(ClientRevision::R289) {
         Ok(data) => data,
         Err(api::game_data::GameDataError::LocalDataUnavailable)
-            if std::env::var_os("GITHUB_ACTIONS").as_deref()
-                == Some(std::ffi::OsStr::new("true")) =>
+            if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+                || api::test_support::no_local_game_data() =>
         {
             return None;
         }

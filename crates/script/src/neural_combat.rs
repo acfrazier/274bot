@@ -84,3 +84,57 @@ pub enum NeuralCombatStopReason {
     /// Slot logged out or disconnected (`!snapshot.ingame()`).
     LoggedOut,
 }
+
+/// How a script-owned neural combat session (`api.combat.neural`) ended, as
+/// the Luau outcome string names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeuralOutcome {
+    /// The configured target NPC died.
+    TargetNpcDead,
+    /// The configured tick budget ran out.
+    MaxTicks,
+    /// The local player died.
+    PlayerDead,
+    /// The slot logged out or disconnected.
+    LoggedOut,
+    /// The session was stopped before it finished, by the host or the script's own lifecycle.
+    Stopped,
+    /// The session could not start or step.
+    Failed,
+}
+
+impl NeuralOutcome {
+    /// The Luau outcome string.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::TargetNpcDead => "target_npc_dead",
+            Self::MaxTicks => "max_ticks",
+            Self::PlayerDead => "player_dead",
+            Self::LoggedOut => "logged_out",
+            Self::Stopped => "stopped",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// The outcome of a session that ended with `reason`.
+    pub const fn from_stop_reason(reason: NeuralCombatStopReason) -> Self {
+        match reason {
+            NeuralCombatStopReason::ExplicitStop => Self::Stopped,
+            NeuralCombatStopReason::MaxTicksReached => Self::MaxTicks,
+            NeuralCombatStopReason::TargetNpcDead => Self::TargetNpcDead,
+            NeuralCombatStopReason::PlayerDead => Self::PlayerDead,
+            NeuralCombatStopReason::LoggedOut => Self::LoggedOut,
+        }
+    }
+}
+
+/// What a slot's script-owned neural combat seat asks of the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NeuralSeatState {
+    /// No neural request is live.
+    Idle,
+    /// A request waits for the host to start its session.
+    Pending(u64),
+    /// The host started the session of this request.
+    Running(u64),
+}

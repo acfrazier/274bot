@@ -253,3 +253,76 @@ fn abort_reason(reason: api::script_contract::AbortReason) -> &'static str {
         api::script_contract::AbortReason::ParentAborted => "parent-aborted",
     }
 }
+
+/// The pieces of an `api.combat.neural` result: outcome, ticks and error.
+#[cfg(feature = "neural-combat")]
+type NeuralParts = (&'static str, u32, Option<String>);
+
+#[cfg(feature = "neural-combat")]
+fn neural_stopped(error: Option<String>) -> NeuralParts {
+    ("stopped", 0, error)
+}
+
+#[cfg(feature = "neural-combat")]
+fn neural_failed(error: &str) -> NeuralParts {
+    ("failed", 0, Some(error.to_owned()))
+}
+
+#[cfg(feature = "neural-combat")]
+fn neural_end_parts(end: &script::api_combat::CombatEnd) -> NeuralParts {
+    use script::api_combat::CombatEnd;
+    match end {
+        CombatEnd::Neural {
+            outcome,
+            ticks,
+            error,
+            ..
+        } => (
+            outcome.as_str(),
+            *ticks,
+            error.as_deref().map(str::to_owned),
+        ),
+        CombatEnd::Interrupted { cause, .. } => {
+            neural_stopped(Some(format!("interrupted: {}", cause.as_str())))
+        }
+        CombatEnd::Stopped { .. } => neural_stopped(None),
+        CombatEnd::Refused { reason, .. } | CombatEnd::Failed { reason, .. } => {
+            neural_failed(reason)
+        }
+        CombatEnd::Fought { .. } => neural_failed("a fight outcome answered a neural request"),
+    }
+}
+
+#[cfg(feature = "neural-combat")]
+fn neural_terminal_parts(outcome: SeatTerminal) -> NeuralParts {
+    match outcome {
+        SeatTerminal::Refused(reason) => neural_failed(&format!("refused: {reason:?}")),
+        SeatTerminal::Aborted(reason) => {
+            neural_stopped(Some(format!("aborted: {}", abort_reason(reason))))
+        }
+        SeatTerminal::Done | SeatTerminal::Failed => {
+            neural_failed("the session reported no outcome")
+        }
+    }
+}
+
+/// The `api.combat.neural` result `{ outcome, ticks, error? }`. A session that
+/// never ran, or whose wait the run ended, reports why in `error`.
+#[cfg(feature = "neural-combat")]
+pub(crate) fn neural_completion(lua: &Lua, completion: &SeatCompletion) -> mlua::Result<Value> {
+    let (outcome, ticks, error) = match completion {
+        SeatCompletion::Combat(end) => neural_end_parts(end),
+        SeatCompletion::Terminal { result, .. } => neural_terminal_parts(result.outcome),
+        SeatCompletion::Aborted { reason, .. } => {
+            neural_stopped(Some(format!("aborted: {}", abort_reason(*reason))))
+        }
+        _ => neural_failed("unexpected completion of a neural combat session"),
+    };
+    let result = lua.create_table()?;
+    result.raw_set("outcome", outcome)?;
+    result.raw_set("ticks", ticks)?;
+    if let Some(error) = error {
+        result.raw_set("error", error)?;
+    }
+    Ok(Value::Table(result))
+}

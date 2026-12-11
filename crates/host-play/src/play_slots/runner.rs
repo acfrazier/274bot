@@ -595,37 +595,52 @@ impl<'a> SlotFrameRunner<'a> {
         #[cfg(feature = "neural-combat")]
         {
             let args = self.ctx.args;
-            let neural = &args.slot_neural;
-            let name = self.ctx.username;
-            if !c.ingame {
-                neural.hub.notify_session_exit(
-                    name,
-                    &self.nav_snapshot,
-                    c,
-                    neural.game_data.as_ref(),
-                );
-                return false;
+            let script = crate::script_neural::ScriptNeural {
+                hub: &args.slot_neural.hub,
+                scripts: &args.slot_scripts,
+                account: self.ctx.username,
+                world: args.slot_world.clone(),
+                has_game_data: args.slot_neural.game_data.is_some(),
+            };
+            let started = script.begin();
+            let stepped = self.step_neural_hub(c, flags, tick_edge);
+            if script.settle() || started {
+                args.slot_wake.wake();
             }
-            if !tick_edge || flags.hold || flags.guardian_hold {
-                return false;
-            }
-            neural
-                .hub
-                .step_slot_tick(crate::neural_combat::NeuralSlotTickEnv {
-                    account: name,
-                    client: c,
-                    snapshot: &self.nav_snapshot,
-                    game_data: neural.game_data.as_ref(),
-                    registry: &neural.friendly,
-                    preferences: neural.preferences.as_ref(),
-                    teams: &args.slot_teams,
-                })
+            stepped
         }
         #[cfg(not(feature = "neural-combat"))]
         {
             let _ = (c, flags, tick_edge);
             false
         }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    fn step_neural_hub(&self, c: &mut Client, flags: &FrameFlags, tick_edge: bool) -> bool {
+        let args = self.ctx.args;
+        let neural = &args.slot_neural;
+        let name = self.ctx.username;
+        if !c.ingame {
+            neural
+                .hub
+                .notify_session_exit(name, &self.nav_snapshot, c, neural.game_data.as_ref());
+            return false;
+        }
+        if !tick_edge || flags.hold || flags.guardian_hold {
+            return false;
+        }
+        neural
+            .hub
+            .step_slot_tick(crate::neural_combat::NeuralSlotTickEnv {
+                account: name,
+                client: c,
+                snapshot: &self.nav_snapshot,
+                game_data: neural.game_data.as_ref(),
+                registry: &neural.friendly,
+                preferences: neural.preferences.as_ref(),
+                teams: &args.slot_teams,
+            })
     }
 
     fn step_logged_out_title_frame(&mut self, c: &mut Client) {
