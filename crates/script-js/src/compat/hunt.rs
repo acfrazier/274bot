@@ -508,6 +508,7 @@ impl<K: Kind> Hunt<K> {
                 cross: Vec::new(),
                 allow_prereq_dialogue: None,
                 allow_quest_start: None,
+                allow_danger_zones: false,
             }
         } else {
             InteractReq::WalkNear {
@@ -525,6 +526,7 @@ impl<K: Kind> Hunt<K> {
                 cross: Vec::new(),
                 allow_prereq_dialogue: None,
                 allow_quest_start: None,
+                allow_danger_zones: false,
             }
         });
         self.reply = Some(json!({ "queued": true, "walkToken": token }));

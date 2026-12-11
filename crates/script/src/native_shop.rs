@@ -3,9 +3,10 @@
 //! held, side-pack, stock and coin facts. It has no keeper, so it cannot use
 //! the acquisition machine's ordered Trade roundtrip ([`crate::acquire::buy`]);
 //! both share [`crate::acquire::buy::buy_chunk`] for the 1/5/10 batch choice.
-use crate::acquire::buy::buy_chunk;
+use crate::acquire::buy::{buy_chunk, PurchaseRefusal};
 use crate::interact::InteractReq;
 use crate::native::{ActionContext, ActionError, NativeMachine};
+use std::sync::Arc;
 use std::task::Poll;
 
 // Engine L `shop.rs2:23-25,59-98,168-181` checks live price, stock, coins and
@@ -30,6 +31,160 @@ impl ShopBuyByIdArgs {
             && self.item_id >= f64::from(i32::MIN)
             && self.item_id <= f64::from(i32::MAX))
         .then_some(self.item_id as i32)
+    }
+}
+
+/// Typed start arguments of a `NativeKind::Shop` seat.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShopSeatArgs {
+    /// `Shop.buyById`: press Buy on the shop the script already opened.
+    ById(ShopBuyByIdArgs),
+    /// Buy `quantity` more of the item from the named keeper with the
+    /// acquisition machine, [`crate::acquire::buy::BuyMachine`]. The machine
+    /// opens the shop (walking up when needed) but only approaches a keeper
+    /// that is visible in `snapshot.npcs()`; it does not search the world for
+    /// one, so the script must already be near the shop.
+    BuyFromKeeper {
+        keeper: String,
+        item_name: String,
+        quantity: u32,
+    },
+}
+
+/// What a keeper purchase publishes on completion. `refusal` names why fewer
+/// units landed than asked: `"coins"`, `"stock"`, `"space"`, a name that
+/// resolves to no keeper or item, or the failure of the machine.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct KeeperBuyReceipt {
+    pub bought: u32,
+    pub held: u32,
+    pub refusal: Option<String>,
+}
+
+impl KeeperBuyReceipt {
+    /// A purchase that bought nothing.
+    pub fn refused(reason: impl Into<String>) -> Self {
+        Self {
+            bought: 0,
+            held: 0,
+            refusal: Some(reason.into()),
+        }
+    }
+
+    pub(crate) fn from_machine(receipt: &crate::acquire::buy::BuyReceipt) -> Self {
+        Self {
+            bought: receipt.bought,
+            held: u32::try_from(receipt.held).unwrap_or(0),
+            refusal: receipt.refusal.map(|refusal| {
+                match refusal {
+                    PurchaseRefusal::Coins => "coins",
+                    PurchaseRefusal::Stock => "stock",
+                    PurchaseRefusal::Space => "space",
+                }
+                .to_owned()
+            }),
+        }
+    }
+}
+
+/// Whether `row` is an NPC that answers to `keeper` and opens a shop.
+fn is_keeper(row: &api::game_data::NpcNameRow, keeper: &str) -> bool {
+    let named = row
+        .display
+        .as_deref()
+        .is_some_and(|display| display.eq_ignore_ascii_case(keeper))
+        || row.config.eq_ignore_ascii_case(keeper);
+    named && row.ops.iter().any(|op| op.eq_ignore_ascii_case("Trade"))
+}
+
+/// A keeper purchase with its names resolved to content ids.
+#[derive(Debug, Clone)]
+pub(crate) struct KeeperPlan {
+    /// Every `Trade` NPC type that answers to the keeper name: a display name
+    /// such as `Shop keeper` names a different type in each town.
+    npc_ids: Box<[i32]>,
+    npc_name: Arc<str>,
+    item_id: i32,
+    item_name: Arc<str>,
+    quantity: u32,
+}
+
+impl KeeperPlan {
+    pub(crate) fn resolve(
+        data: &api::game_data::SelectedGameData,
+        keeper: &str,
+        item_name: &str,
+        quantity: u32,
+    ) -> Result<Self, &'static str> {
+        if quantity == 0 {
+            return Err("buy quantity must be positive");
+        }
+        let item = data
+            .resolve_item_name(item_name)
+            .ok_or("no item has that name")?;
+        i32::try_from(quantity).map_err(|_| "buy quantity is too large")?;
+        let npc_ids: Box<[i32]> = data
+            .npc_names()
+            .into_iter()
+            .flat_map(|facts| &facts.rows)
+            .filter(|row| is_keeper(row, keeper))
+            .map(|row| row.id)
+            .collect();
+        if npc_ids.is_empty() {
+            return Err("no shopkeeper has that name");
+        }
+        Ok(Self {
+            npc_ids,
+            npc_name: Arc::from(keeper),
+            item_id: item.id,
+            item_name: Arc::from(item_name),
+            quantity,
+        })
+    }
+
+    /// The keeper type to approach: among the matching types in `scene`
+    /// (type and tile of each visible NPC), the one closest to `here`. With
+    /// none in scene, the first match, so the machine fails cleanly.
+    pub(crate) fn scene_npc_id(
+        &self,
+        here: Option<api::WorldTile>,
+        scene: impl IntoIterator<Item = (Option<usize>, api::WorldTile)>,
+    ) -> i32 {
+        let mut best: Option<(i32, i32)> = None;
+        for (kind, tile) in scene {
+            let Some(id) = kind.and_then(|kind| i32::try_from(kind).ok()) else {
+                continue;
+            };
+            if !self.npc_ids.contains(&id) {
+                continue;
+            }
+            let away = here.map_or(0, |here| api::query::chebyshev_to(here, tile));
+            if best.is_none_or(|(_, nearest)| away < nearest) {
+                best = Some((id, away));
+            }
+        }
+        best.map_or(self.npc_ids[0], |(id, _)| id)
+    }
+
+    /// The machine request for `quantity` more units on top of `held`, for
+    /// the keeper type `npc_id`. `None` when `held + quantity` overflows.
+    pub(crate) fn request(
+        &self,
+        held: i32,
+        npc_id: i32,
+    ) -> Option<crate::acquire::buy::BuyRequest> {
+        Some(crate::acquire::buy::BuyRequest {
+            npc_id,
+            npc_name: Arc::clone(&self.npc_name),
+            item_id: self.item_id,
+            item_name: Arc::clone(&self.item_name),
+            qty: held.checked_add(i32::try_from(self.quantity).ok()?)?,
+            restock: None,
+        })
+    }
+
+    pub(crate) fn item_id(&self) -> i32 {
+        self.item_id
     }
 }
 
@@ -250,3 +405,7 @@ impl BuyMachine {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "native_shop_tests.rs"]
+mod tests;

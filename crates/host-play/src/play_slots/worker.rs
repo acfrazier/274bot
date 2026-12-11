@@ -59,6 +59,7 @@ pub(super) struct SlotThreadArgs {
     pub(super) slot_queue: SharedLoginQueue,
     pub(super) slot_statuses: Arc<Mutex<Vec<SlotStatus>>>,
     pub(super) slot_scripts: ScriptWall,
+    pub(super) slot_teams: Arc<script::team::TeamHub>,
     #[cfg(all(
         feature = "scenario-luau",
         any(feature = "live-harness", feature = "test-support")
@@ -125,6 +126,7 @@ fn retire_slot_worker(
     username: &str,
     worker_outcome: std::thread::Result<()>,
 ) {
+    crate::script_team::retire(&args.slot_teams, &args.arm, username);
     #[cfg(feature = "js")]
     if args.slot_channels.tracks() {
         crate::script_runtime::deliver_channel_events(
@@ -328,6 +330,9 @@ fn prepare_slot_client(args: &SlotThreadArgs, username: &str) -> Option<Client> 
 
 pub(super) fn sync_offline_title_state(args: &SlotThreadArgs, username: &str) {
     super::session::sync_script_login(&args.arm, &args.slot_scripts, username);
+    if !crate::script_runtime::script_active(&args.slot_scripts, username) {
+        crate::script_team::retire(&args.slot_teams, &args.arm, username);
+    }
     super::session::apply_offline_logout_reset(SessionWork {
         name: username,
         arm: &args.arm,

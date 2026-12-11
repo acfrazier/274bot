@@ -119,6 +119,7 @@ where
         cache: inputs.cache,
         obj_names_arc: inputs.obj_names_arc,
         service_arm: inputs.service_arm,
+        teams: inputs.teams,
         statuses: inputs.statuses,
         cure_poison,
         #[cfg(all(
@@ -147,6 +148,16 @@ where
             update.apply(run_policy);
         }
         run_policy.observe_script_wait(pass.script_wait, frame.tick);
+    }
+    if let (Some(teams), Some(arm)) = (frame.teams, frame.service_arm) {
+        crate::script_team::sync(
+            teams,
+            arm,
+            frame.name,
+            pass.run_state.map(|state| (state, pass.run_generation)),
+            !frame.up || frame.hold || frame.guardian_hold,
+            &mut pass.interact,
+        );
     }
     #[cfg(feature = "js")]
     if let Some(channels) = channels {
@@ -229,6 +240,8 @@ fn observe_locked_slot(
     let consumed_tick = observe_script_slot(frame, driver, snapshot, &mut slot, pass);
     #[cfg(not(feature = "memory-profile"))]
     observe_script_slot(frame, driver, snapshot, &mut slot, pass);
+    pass.run_state = Some(slot.state());
+    pass.run_generation = slot.runtime_generation();
     #[cfg(feature = "memory-profile")]
     if consumed_tick {
         crate::work_oracle_profile::consume_latest(frame.name, frame.tick);

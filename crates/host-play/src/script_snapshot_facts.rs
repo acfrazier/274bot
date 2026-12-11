@@ -209,6 +209,7 @@ pub(super) fn build_native_facts<'a>(
         seat_page: None,
         taking_damage: snapshot.map(GameSnapshot::taking_damage),
         guardian_active_event: input.guardian_active_event,
+        team: input.team,
     }
 }
 

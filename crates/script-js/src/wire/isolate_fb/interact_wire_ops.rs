@@ -84,6 +84,7 @@ fn decode_walk_req(row: &Interact<'_>) -> Result<script::interact::InteractReq, 
         track_door_crossing: row.track_door_crossing(),
         avoid: decoded_avoid(row),
         cross: decoded_cross_names(row),
+        allow_danger_zones: false,
     })
 }
 
@@ -105,6 +106,7 @@ fn decode_walk_near_req(row: &Interact<'_>) -> Result<script::interact::Interact
         track_door_crossing: row.track_door_crossing(),
         avoid: decoded_avoid(row),
         cross: decoded_cross_names(row),
+        allow_danger_zones: false,
     })
 }
 

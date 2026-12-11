@@ -10,7 +10,8 @@
 # The convert.rs split into convert/ modules adds a per-file header and imports.
 # The format guard refuses a string for a numeric conversion (ADR 0023 item 26), and the format guard and each binding that takes every argument cap the argument count at N_v.
 # The guarded iterators of ipairs and utf8.codes refuse a string for the numeric argument that the native iterator would convert (ADR 0023 item 26).
+# InteractReq::Walk and WalkNear carry allow_danger_zones; both walk rows send false until the option is bound.
 mean_binding_lines = 4
-convert_lines = 1873
+convert_lines = 1875
 prelude_lines = 844
 scenario_prelude_extra_lines = 57

@@ -776,6 +776,7 @@ fn record_walk_request(bot: &mut NavBot, walk: &WalkDraft) {
     bot.native_walk_blocked = None;
     bot.walk_outcome_detail = None;
     bot.requested_route = Some(walk.key);
+    bot.requested_danger_zones = false;
     bot.route_loc_id = walk.loc_id;
     bot.route_arrival = walk.arrival;
     bot.route_loc_geometry = walk.loc_geometry;

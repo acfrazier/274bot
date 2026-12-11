@@ -120,6 +120,9 @@ struct WalkRequestArgs {
     track_door_crossing: bool,
     avoid: Vec<script::interact::InspectAvoidWire>,
     cross: Vec<String>,
+    /// A Luau walk's own request to cross every danger zone, still under the
+    /// admission's survivability bound.
+    allow_danger_zones: bool,
 }
 
 /// Parameters for queueing one route-inspection query.

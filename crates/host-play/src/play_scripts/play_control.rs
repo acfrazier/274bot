@@ -34,6 +34,7 @@ impl Play {
     pub fn script_native_stop(&self, name: &str, target: api::selected::RunKey) -> bool {
         let stopped = stop_script_slot(
             &self.scripting.scripts,
+            &self.scripting.teams,
             &self.nav.navs,
             &self.statuses,
             name,
@@ -95,6 +96,7 @@ impl Play {
         post_script_stop(&self.scripting.scripts, name);
         match stop_script_slot(
             &self.scripting.scripts,
+            &self.scripting.teams,
             &self.nav.navs,
             &self.statuses,
             name,
@@ -122,6 +124,7 @@ impl Play {
         post_script_stop_if(&self.scripting.scripts, name, identity, generation);
         let stopped = stop_script_slot(
             &self.scripting.scripts,
+            &self.scripting.teams,
             &self.nav.navs,
             &self.statuses,
             name,

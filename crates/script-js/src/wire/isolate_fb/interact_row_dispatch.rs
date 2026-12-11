@@ -16,7 +16,8 @@ pub(super) fn interact_row_family_fields<'a, 'b>(
         InteractReq::GatherRun { .. }
         | InteractReq::GatherStop { .. }
         | InteractReq::CombatFight { .. }
-        | InteractReq::CombatStop { .. } => unreachable!("gather/combat families are Luau-only"),
+        | InteractReq::CombatStop { .. }
+        | InteractReq::Team(_) => unreachable!("gather/combat/team families are Luau-only"),
         InteractReq::CastNpc { .. } => {
             unreachable!("cast-npc starts must use typed seat starts")
         }

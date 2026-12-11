@@ -61,10 +61,12 @@ fn decode_shop_start_args(args: SeatArgs<'_>) -> Result<SeatStartArgs, String> {
         return Err("Shop start carries mismatched typed arguments".into());
     }
     if let Some(shop) = args.shop() {
-        return Ok(SeatStartArgs::Shop(script::native_shop::ShopBuyByIdArgs {
-            item_id: shop.item_id(),
-            quantity: shop.quantity(),
-        }));
+        return Ok(SeatStartArgs::Shop(
+            script::native_shop::ShopSeatArgs::ById(script::native_shop::ShopBuyByIdArgs {
+                item_id: shop.item_id(),
+                quantity: shop.quantity(),
+            }),
+        ));
     }
     Ok(SeatStartArgs::Empty)
 }

@@ -5,6 +5,7 @@ use api::hostlog::{Category, Level};
 use api::snapshot::{GameSnapshot, WorldTile};
 use client::config::Cache;
 use nav_planner::router::FindOptions;
+use nav_planner::zones::ZoneExempt;
 use std::sync::Arc;
 
 /// The held-item request a `Held` dispatch names: the item's name and action,
@@ -35,11 +36,19 @@ pub(super) struct PuzzleMoveArgs {
     pub(super) generation: u64,
 }
 
-/// The options and danger decision of a compat walk or route inspection: its
-/// teleport, wilderness and bank-fetch flags and its named `crossZones`.
+/// The options and danger decision of a walk or route inspection: its
+/// teleport, wilderness, bank-fetch and danger-zone flags and its named
+/// `crossZones`. The danger-zone flag is the wire's blanket request (a
+/// non-empty `opts.zones`); the decision it reaches is the same
+/// [`DangerLevel::decide`](crate::DangerLevel::decide) as every other walk's.
 fn compat_options(
     context: &InteractContext<'_>,
-    (allow_teleports, allow_wilderness, allow_bank_fetch): (bool, bool, bool),
+    (allow_teleports, allow_wilderness, allow_bank_fetch, allow_danger_zones): (
+        bool,
+        bool,
+        bool,
+        bool,
+    ),
     cross: &[String],
 ) -> (FindOptions, crate::walk_permissions::DangerDecision) {
     super::super::walk_permissions::compiled_options(
@@ -49,6 +58,11 @@ fn compat_options(
             allow_teleports,
             allow_wilderness,
             allow_bank_fetch,
+            zones: if allow_danger_zones {
+                ZoneExempt::all()
+            } else {
+                ZoneExempt::NONE
+            },
             ..FindOptions::default()
         },
         super::super::walk_permissions::named_crossings(context.world.as_deref(), cross),
@@ -76,6 +90,7 @@ pub(super) fn dispatch_walk_request(
             args.allow_teleports,
             args.allow_wilderness,
             args.allow_bank_fetch,
+            args.allow_danger_zones,
         ),
         &args.cross,
     );
@@ -150,6 +165,7 @@ pub(super) fn dispatch_walk_request(
     };
     if queued {
         if let Some(bot) = navs.lock().expect("navs mutex poisoned").get_mut(name) {
+            bot.requested_danger_zones = args.allow_danger_zones;
             bot.arm_door_crossing(args.request_id, args.track_door_crossing);
             if let Some(prereq_allow) = prereq_allow {
                 bot.retain_compat_walk(
@@ -198,6 +214,7 @@ pub(super) fn dispatch_inspect_route(context: &InteractContext<'_>, mut args: In
             args.allow_teleports,
             args.allow_wilderness,
             args.allow_bank_fetch,
+            false,
         ),
         &args.cross,
     );

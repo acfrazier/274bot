@@ -60,6 +60,7 @@ pub(super) fn dispatch_single_interact_req(
             track_door_crossing,
             avoid,
             cross,
+            allow_danger_zones,
         } => dispatch_walk_request(
             context,
             owner_slot,
@@ -77,6 +78,7 @@ pub(super) fn dispatch_single_interact_req(
                 track_door_crossing,
                 avoid,
                 cross,
+                allow_danger_zones,
             },
         ),
         InteractReq::WalkNear {
@@ -94,6 +96,7 @@ pub(super) fn dispatch_single_interact_req(
             track_door_crossing,
             avoid,
             cross,
+            allow_danger_zones,
         } => dispatch_walk_request(
             context,
             owner_slot,
@@ -111,6 +114,7 @@ pub(super) fn dispatch_single_interact_req(
                 track_door_crossing,
                 avoid,
                 cross,
+                allow_danger_zones,
             },
         ),
         InteractReq::AbortWalk { request_id } => {
@@ -466,6 +470,7 @@ fn dispatch_settings_req(
         | InteractReq::CombatFight { .. }
         | InteractReq::CombatStop { .. }
         | InteractReq::CastNpc { .. }
+        | InteractReq::Team(_)
         | InteractReq::ProgressRead { .. } => false,
         InteractReq::Mouse { .. }
         | InteractReq::KeyGesture { .. }

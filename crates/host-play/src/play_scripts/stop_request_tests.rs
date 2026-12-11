@@ -184,10 +184,11 @@ fn stop_requests_reach_every_run_while_its_slot_thread_holds_the_slot() {
                 "{name}: the live run gets the request with no slot lock"
             );
         }
+        let teams = script::team::TeamHub::default();
         for name in &names {
             assert!(
                 matches!(
-                    stop_script_slot(&wall, &navs, &statuses, name, |_| true),
+                    stop_script_slot(&wall, &teams, &navs, &statuses, name, |_| true),
                     Ok(true)
                 ),
                 "{name}: the Stop takes the slot after the tick ended"

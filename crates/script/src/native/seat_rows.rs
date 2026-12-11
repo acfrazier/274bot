@@ -377,8 +377,8 @@ pub enum SeatStartArgs {
     Bank(crate::bank::request::BankSeatArgs),
     /// Decoded native spell cast on one exact NPC.
     CastNpc(crate::combat::CastNpcRequest),
-    /// Decoded typed Shop.buyById arguments.
-    Shop(crate::native_shop::ShopBuyByIdArgs),
+    /// Decoded typed Shop seat arguments: `Shop.buyById` or a keeper purchase.
+    Shop(crate::native_shop::ShopSeatArgs),
 }
 
 /// One decoded decision answer.

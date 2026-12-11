@@ -164,6 +164,13 @@ struct PagePost {
     force_banks: bool,
 }
 
+/// The slot's team as its current run reads it.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn team_view(frame: &ObserveFrame<'_>, slot: &SlotScript) -> Option<script::team::TeamSnapshot> {
+    let generation = slot.runtime_generation();
+    crate::script_team::snapshot(frame.teams, frame.service_arm, frame.name, generation)
+}
+
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(super) fn post_surface_page(
     frame: &ObserveFrame<'_>,
@@ -235,6 +242,7 @@ pub(super) fn post_surface_page(
                 crossed: crossing.crossed,
             },
         );
+    let team = team_view(frame, slot);
     let accepted = with_script_snapshot_input_shorts(
         SnapshotShortsInput {
             tick: frame.tick,
@@ -262,6 +270,7 @@ pub(super) fn post_surface_page(
             precomputed_flood: packed.flood.as_deref(),
             reach_stamp: packed.stamp,
             guardian_active_event: Some(frame.guardian_active_event.unwrap_or("")),
+            team: team.as_ref(),
         },
         |input, native| post_surface_input(slot, frame, delivery, post, input, &mut Some(native)),
     );

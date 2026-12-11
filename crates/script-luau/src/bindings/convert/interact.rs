@@ -63,6 +63,7 @@ pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq,
                 track_door_crossing: false,
                 avoid: Vec::new(),
                 cross: Vec::new(),
+                allow_danger_zones: false,
             })
         }
         WalkShape::Near => {
@@ -83,6 +84,7 @@ pub(crate) fn walk_request(args: &Args, shape: WalkShape) -> Result<InteractReq,
                 track_door_crossing: false,
                 avoid: Vec::new(),
                 cross: Vec::new(),
+                allow_danger_zones: false,
             })
         }
     }
