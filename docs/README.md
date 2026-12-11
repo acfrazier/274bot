@@ -55,6 +55,7 @@ headings to jump to the part you need.
 | Change navigation generation or the V21 pack format | [Baked reachability contract](dev/baked-reachability.md) |
 | Change where the bot stands to use a loc, NPC or ground item | [Reach rules](dev/reach.md) |
 | Change the Quester guide format or step handlers | [Quest paths for contributors](dev/quest-paths.md) |
+| Train an RL policy against the Gym, export weights, or run policies in pure Rust | [RL Gym and policy inference](dev/rl-gym.md) |
 | Learn the terms the code uses | [CONTEXT.md](../CONTEXT.md) |
 | Read the Rust API for reading and acting | [Reference pages in `docs/api`](api/README.md) |
 | Run end-to-end tests | [Live tests](dev/build-from-source.md#live-tests) |
