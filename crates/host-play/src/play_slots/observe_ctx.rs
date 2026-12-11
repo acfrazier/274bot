@@ -425,8 +425,22 @@ impl<'a> SlotObserveCtx<'a> {
             .map(|bot| bot.walk_outcome_seq)
     }
 
+    pub(super) fn neural_combat_running(&self) -> bool {
+        #[cfg(feature = "neural-combat")]
+        {
+            self.args.slot_neural.hub.is_running(self.username)
+        }
+        #[cfg(not(feature = "neural-combat"))]
+        {
+            false
+        }
+    }
+
     pub(super) fn slot_requires_tick(&self, busy: SlotTickBusy) -> bool {
         let name = self.username;
+        if self.neural_combat_running() {
+            return true;
+        }
         busy.is_busy()
             || self
                 .args

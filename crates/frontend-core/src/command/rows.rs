@@ -38,7 +38,7 @@ const ROUTED_MOVEMENT: &[ProcessCapability] = &[
 impl OperatorCommand {
     /// Every row once (parameterized rows with a representative value), for
     /// exhaustive checks.
-    pub const ALL: [OperatorCommand; 104] = [
+    pub const ALL: [OperatorCommand; 107] = [
         Self::Load,
         Self::Remove,
         Self::Login,
@@ -128,6 +128,9 @@ impl OperatorCommand {
         Self::SetDangerLevel(DangerLevel::Never),
         Self::SetSessionLog(true),
         Self::SetPvpStartFights(true),
+        Self::SetTreatVaultProfilesAsFriendly(true),
+        Self::AddExtraFriendlyName,
+        Self::RemoveExtraFriendlyName,
         Self::SetLuauRuntime(true),
         Self::SetMapBakeChoice(MapBakeChoice::Ask),
         Self::OpenMapDemand,
@@ -203,6 +206,9 @@ impl OperatorCommand {
             | Self::SetDangerLevel(_)
             | Self::SetSessionLog(_)
             | Self::SetPvpStartFights(_)
+            | Self::SetTreatVaultProfilesAsFriendly(_)
+            | Self::AddExtraFriendlyName
+            | Self::RemoveExtraFriendlyName
             | Self::SetLuauRuntime(_)
             | Self::SetMapBakeChoice(_)
             | Self::OpenMapDemand

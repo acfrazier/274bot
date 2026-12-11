@@ -5,8 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api::interact::Driver;
-use api::prot::Send as ProtSend;
 use api::snapshot::GameSnapshot;
 use client::client::client::SessionExitReason;
 use client::client::Client;
@@ -14,6 +12,7 @@ use client::dash3d::client_entity::ClientEntity;
 use client::io::PacketObserver;
 use host::{Pump, SlotInput};
 
+pub use super::action::{queue_no_timeout, refresh_watchdog_timestamps};
 use super::LockstepGymError;
 
 /// Exact ISAAC wire-byte observer delegating host lineage accounting to [`SlotInput`].
@@ -95,28 +94,6 @@ pub fn bind_lockstep_observer(
     let dyn_obs: Arc<dyn PacketObserver> = wire_observer.clone();
     client.out.set_observer(Some(dyn_obs));
     wire_observer
-}
-
-/// Refresh `Client::last_response` and `Client::last_outbound` so `SERVER_TIMEOUT` (15 s) and
-/// wall-clock 1 s keepalive injection never trigger during PPO/learner pauses.
-pub fn refresh_watchdog_timestamps(client: &mut Client) {
-    let now = Instant::now();
-    client.last_response = Some(now);
-    client.last_outbound = now;
-}
-
-/// Queue `ClientProt::NO_TIMEOUT` (opcode `181`, 0 body, 0 `USER_EVENT` budget) into `client.out`.
-///
-/// Emitted at the start of every tick's outbound batch so `NetworkPlayer.decodeIn()` always
-/// consumes it before the 5-`USER_EVENT` loop cap, guaranteeing `>= 1` wire byte on noop ticks and
-/// refreshing `player.lastResponse = World.currentTick` against Lost City's 100-tick idle kick.
-pub fn queue_no_timeout(client: &mut Client) -> Result<(), LockstepGymError> {
-    refresh_watchdog_timestamps(client);
-    client.out.finish_packet();
-    Driver::send_packet(client, &ProtSend::no_timeout())
-        .map_err(|err| LockstepGymError::Packet(err.to_string()))?;
-    client.out.finish_packet();
-    Ok(())
 }
 
 /// Finalize `client.out`, verify observed ISAAC wire bytes, write them to `client.stream`, and

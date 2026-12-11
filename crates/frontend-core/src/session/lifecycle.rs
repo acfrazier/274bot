@@ -153,6 +153,7 @@ impl<Io> OperatorSession<Io> {
         if let Some(preferences) = self.walk_globals_store.as_ref() {
             play.set_walk_globals_store(preferences.clone());
         }
+        play.set_vault_profile_names(vault.profiles().map(|p| p.username.as_str()));
         play.statuses_into(&mut self.statuses);
         self.public_worlds = play
             .server_profile()
@@ -326,5 +327,41 @@ impl<Io> OperatorSession<Io> {
             .as_ref()
             .map(|play| play.take_wire_refusals(name))
             .unwrap_or_default()
+    }
+
+    /// Start pure-Rust neural combat on `account`'s live slot.
+    #[cfg(feature = "neural-combat")]
+    pub fn start_neural_combat_slot(
+        &self,
+        account: &str,
+        config: host_play::neural_combat::NeuralCombatConfig,
+    ) -> Result<(), String> {
+        let Some(play) = self.play.as_ref() else {
+            return Err("no active Play session".to_owned());
+        };
+        play.start_neural_combat_slot(account, config)
+            .map_err(|err| err.to_string())
+    }
+
+    /// Stop `account`'s active pure-Rust neural combat session.
+    #[cfg(feature = "neural-combat")]
+    pub fn stop_neural_combat_slot(
+        &self,
+        account: &str,
+    ) -> Option<host_play::neural_combat::NeuralCombatStopReason> {
+        self.play
+            .as_ref()
+            .and_then(|play| play.stop_neural_combat_slot(account))
+    }
+
+    /// Read `account`'s current neural combat slot status.
+    #[cfg(feature = "neural-combat")]
+    pub fn neural_combat_slot_status(
+        &self,
+        account: &str,
+    ) -> Option<host_play::neural_combat::NeuralCombatSlotStatus> {
+        self.play
+            .as_ref()
+            .and_then(|play| play.neural_combat_slot_status(account))
     }
 }

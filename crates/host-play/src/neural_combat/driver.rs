@@ -1,0 +1,273 @@
+//! Per-bot pure-Rust `NeuralCombatDriver` owning only a `1 KB` recurrent [`GruState`] (`[f32; 256]`)
+//! and pre-allocated [`GruScratch`] over a shared [`NeuralPolicyHandle`].
+
+use std::sync::Arc;
+
+use api::snapshot::GameSnapshot;
+use client::client::Client;
+use nav_planner::world::NavWorld;
+use script::combat::CombatTables;
+use script::neural_combat::{NeuralCombatConfig, NeuralCombatStopReason};
+
+use crate::friendly::FriendlySet;
+use crate::lockstep_gym::{
+    compute_action_mask_with_friendly, decode_and_dispatch_action, encode_obs2196,
+    snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport, ActionSampling, GruScratch,
+    GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
+};
+
+use super::{NeuralCombatError, NeuralPolicyCache, NeuralPolicyHandle};
+
+/// Outcome of one per-tick [`NeuralCombatDriver::step`] evaluation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NeuralCombatStepOutcome {
+    /// Policy evaluated `Obs2196` and dispatched `action` into the live `Client`.
+    Stepped {
+        /// 1-based tick count dispatched by this driver since start/reset.
+        tick: u32,
+        /// Selected 5-head `MultiDiscrete([18, 5, 7, 5, 16])` action.
+        action: GymAction,
+        /// Critic scalar state-value estimate $V(s_t)$.
+        value: f32,
+        /// Outbound `USER_EVENT` dispatch summary.
+        report: ActionDispatchReport,
+    },
+    /// Session reached a terminal stop condition and emitted no game actions.
+    Stopped(NeuralCombatStopReason),
+}
+
+/// Per-slot recurrent neural combat driver (`0` steady-state heap allocations per tick).
+pub struct NeuralCombatDriver {
+    handle: NeuralPolicyHandle,
+    config: NeuralCombatConfig,
+    state: GruState,
+    scratch: GruScratch,
+    cooldowns: SlotCooldowns,
+    world: Option<Arc<NavWorld>>,
+    ticks_elapsed: u32,
+    target_npc_seen_alive: bool,
+    target_npc_low_hp_seen: bool,
+    stopped: Option<NeuralCombatStopReason>,
+    last_action: Option<GymAction>,
+    last_value: Option<f32>,
+}
+
+impl NeuralCombatDriver {
+    /// Construct a driver over an already-loaded [`NeuralPolicyHandle`] with zeroed hidden state.
+    pub fn new(handle: NeuralPolicyHandle, config: NeuralCombatConfig) -> Self {
+        let state = handle.policy().new_state();
+        let scratch = handle.policy().new_scratch();
+        Self {
+            handle,
+            config,
+            state,
+            scratch,
+            cooldowns: SlotCooldowns::default(),
+            world: None,
+            ticks_elapsed: 0,
+            target_npc_seen_alive: false,
+            target_npc_low_hp_seen: false,
+            stopped: None,
+            last_action: None,
+            last_value: None,
+        }
+    }
+
+    /// Load (or reuse cached) `config.policy_path` from `cache` and construct a fresh driver.
+    pub fn from_cache(
+        cache: &NeuralPolicyCache,
+        config: NeuralCombatConfig,
+    ) -> Result<Self, NeuralCombatError> {
+        let handle = cache.load_file(&config.policy_path)?;
+        Ok(Self::new(handle, config))
+    }
+
+    /// Attach an optional [`NavWorld`] for exact Wilderness level lookup and `a_move == 17` retreat steps.
+    pub fn with_nav_world(mut self, world: Option<Arc<NavWorld>>) -> Self {
+        self.world = world;
+        self
+    }
+
+    /// Reset the GRU hidden state `h_t = 0`, cooldown tracker, and stop latches in place (`0` allocs).
+    pub fn reset(&mut self) {
+        self.state.reset();
+        self.cooldowns = SlotCooldowns::default();
+        self.ticks_elapsed = 0;
+        self.target_npc_seen_alive = false;
+        self.target_npc_low_hp_seen = false;
+        self.stopped = None;
+        self.last_action = None;
+        self.last_value = None;
+    }
+
+    /// Explicitly stop this driver (`ExplicitStop` unless an earlier stop reason already latched).
+    pub fn stop(&mut self) -> NeuralCombatStopReason {
+        *self
+            .stopped
+            .get_or_insert(NeuralCombatStopReason::ExplicitStop)
+    }
+
+    /// Borrow the shared [`NeuralPolicyHandle`].
+    pub const fn policy_handle(&self) -> &NeuralPolicyHandle {
+        &self.handle
+    }
+
+    /// Current recurrent GRU hidden state vector $h_t$.
+    pub fn hidden_state(&self) -> &[f32] {
+        self.state.as_slice()
+    }
+
+    /// Active session configuration.
+    pub const fn config(&self) -> &NeuralCombatConfig {
+        &self.config
+    }
+
+    /// Number of ticks dispatched since start or last [`Self::reset`].
+    pub const fn ticks_elapsed(&self) -> u32 {
+        self.ticks_elapsed
+    }
+
+    /// Terminal stop reason if this session has finished.
+    pub const fn stop_reason(&self) -> Option<NeuralCombatStopReason> {
+        self.stopped
+    }
+
+    /// Most recently dispatched 5-head action.
+    pub const fn last_action(&self) -> Option<GymAction> {
+        self.last_action
+    }
+
+    /// Most recent critic value estimate $V(s_t)$.
+    pub const fn last_value(&self) -> Option<f32> {
+        self.last_value
+    }
+
+    /// Evaluate one 600ms game tick: check stop conditions, encode [` crate::lockstep_gym::Obs2196`]
+    /// and 51-bit legality mask (with [`FriendlySet`] hard lockout), run `GruPolicy::eval_and_sample`,
+    /// and dispatch the 5-head joint action into `client` (`0` steady-state heap allocations).
+    pub fn step(
+        &mut self,
+        client: &mut Client,
+        snapshot: &GameSnapshot,
+        tables: &CombatTables,
+        friendly: Option<&FriendlySet>,
+        rng: &mut Xorshift64,
+    ) -> Result<NeuralCombatStepOutcome, NeuralCombatError> {
+        if let Some(reason) = self.evaluate_stop_conditions(snapshot) {
+            self.stopped = Some(reason);
+            return Ok(NeuralCombatStepOutcome::Stopped(reason));
+        }
+        self.advance_cooldowns_for_tick(snapshot, tables);
+        let wild = snapshot_wilderness_level(self.world.as_deref(), snapshot);
+        let obs = encode_obs2196(ObsEncodeInput {
+            snapshot,
+            client,
+            tables,
+            cooldowns: &self.cooldowns,
+            wilderness_level: wild,
+            friendly,
+        });
+        let mask =
+            compute_action_mask_with_friendly(snapshot, tables, &self.cooldowns, wild, friendly);
+        let sampling = ActionSampling::from_config(self.config.stochastic, self.config.temperature);
+        let (eval, action) = self.handle.policy().eval_and_sample(
+            &obs,
+            &mask,
+            (&mut self.state, &mut self.scratch),
+            (sampling, rng),
+        );
+        let report = decode_and_dispatch_action(
+            action,
+            ActionDispatchCtx {
+                client,
+                snapshot,
+                tables,
+                cooldowns: &mut self.cooldowns,
+                wilderness_level: wild,
+                world: self.world.as_deref(),
+                retreat_anchor: None,
+                friendly,
+            },
+        )?;
+        self.ticks_elapsed = self.ticks_elapsed.saturating_add(1);
+        self.last_action = Some(action);
+        self.last_value = Some(eval.value);
+        Ok(NeuralCombatStepOutcome::Stepped {
+            tick: self.ticks_elapsed,
+            action,
+            value: eval.value,
+            report,
+        })
+    }
+
+    fn advance_cooldowns_for_tick(&mut self, snapshot: &GameSnapshot, tables: &CombatTables) {
+        if self.ticks_elapsed == 0 {
+            self.cooldowns.last_anim_serial = snapshot
+                .local_player()
+                .and_then(|lp| lp.animation_update)
+                .map(|anim| anim.serial);
+        } else {
+            self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(1);
+            self.cooldowns.observe_post_tick(snapshot, tables);
+        }
+    }
+
+    fn evaluate_stop_conditions(
+        &mut self,
+        snapshot: &GameSnapshot,
+    ) -> Option<NeuralCombatStopReason> {
+        if let Some(reason) = self.stopped {
+            return Some(reason);
+        }
+        if !snapshot.ingame() {
+            return Some(NeuralCombatStopReason::LoggedOut);
+        }
+        if local_player_dead(snapshot) {
+            return Some(NeuralCombatStopReason::PlayerDead);
+        }
+        if let Some(target_npc_id) = self.config.stop_on_npc_dead {
+            if self.observe_target_npc_dead(snapshot, target_npc_id) {
+                return Some(NeuralCombatStopReason::TargetNpcDead);
+            }
+        }
+        if self
+            .config
+            .max_ticks
+            .is_some_and(|max| self.ticks_elapsed >= max)
+        {
+            return Some(NeuralCombatStopReason::MaxTicksReached);
+        }
+        None
+    }
+
+    fn observe_target_npc_dead(&mut self, snapshot: &GameSnapshot, target_npc_id: i32) -> bool {
+        let Ok(want_type) = usize::try_from(target_npc_id) else {
+            return false;
+        };
+        let mut any_present = false;
+        for npc in snapshot.npcs() {
+            if npc.r#type != Some(want_type) {
+                continue;
+            }
+            any_present = true;
+            if npc.total_health > 0 && npc.health <= 0 {
+                return true;
+            }
+            self.target_npc_seen_alive = true;
+            if npc.total_health > 0 && npc.health.saturating_mul(4) <= npc.total_health {
+                self.target_npc_low_hp_seen = true;
+            }
+        }
+        !any_present
+            && snapshot.scene_state() == 2
+            && self.target_npc_seen_alive
+            && self.target_npc_low_hp_seen
+    }
+}
+
+fn local_player_dead(snapshot: &GameSnapshot) -> bool {
+    let Some(hp) = snapshot.stats().iter().find(|s| s.index == 3) else {
+        return false;
+    };
+    hp.base > 0 && hp.effective <= 0
+}

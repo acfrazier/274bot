@@ -20,7 +20,7 @@ script-luau = { path = "../script-luau", optional = true }
 # The live harness's scenario runner (ruling D2(a)); only with `live-harness`.
 scenario = { path = "../scenario", default-features = false, optional = true }
 parking_lot = "0.12"
-serde = "1.0.219"
+serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 thiserror = "2.0.20"
 vault = { path = "../vault" }
@@ -44,6 +44,7 @@ default = ["js", "luau"]
 js = ["host-play/js", "dep:script-js", "canvas-raster"]
 # Luau paints through the native canvas, so a front end with `luau` and without `js` draws script paint.
 luau = ["host-play/luau", "dep:script-luau", "canvas-raster"]
+neural-combat = ["host-play/neural-combat", "script/neural-combat"]
 scenario-luau = ["luau", "host-play/scenario-luau", "dep:scenario"]
 # Test-only lifecycle and capacity fixture seams; enabled from dev-dependencies,
 # never production builds.

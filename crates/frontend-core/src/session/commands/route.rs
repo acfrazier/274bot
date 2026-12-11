@@ -147,12 +147,28 @@ fn classify_preferences(command: OperatorCommand) -> Option<CommandRoute> {
         }
         OperatorCommand::SetDangerLevel(level) => Some(CommandRoute::Pref(PrefRow::Danger(level))),
         OperatorCommand::SetSessionLog(on) => Some(CommandRoute::Pref(PrefRow::SessionLog(on))),
-        OperatorCommand::SetPvpStartFights(on) => {
-            Some(CommandRoute::Pref(PrefRow::PvpStartFights(on)))
-        }
         OperatorCommand::SetLuauRuntime(on) => Some(CommandRoute::Pref(PrefRow::LuauRuntime(on))),
         OperatorCommand::SetMapBakeChoice(choice) => {
             Some(CommandRoute::Pref(PrefRow::MapBake(choice)))
+        }
+        _ => classify_combat_preferences(command),
+    }
+}
+
+fn classify_combat_preferences(command: OperatorCommand) -> Option<CommandRoute> {
+    use crate::session::prefs::PrefRow;
+    match command {
+        OperatorCommand::SetPvpStartFights(on) => {
+            Some(CommandRoute::Pref(PrefRow::PvpStartFights(on)))
+        }
+        OperatorCommand::SetTreatVaultProfilesAsFriendly(on) => {
+            Some(CommandRoute::Pref(PrefRow::TreatVaultFriendly(on)))
+        }
+        OperatorCommand::AddExtraFriendlyName => {
+            Some(CommandRoute::Pref(PrefRow::AddExtraFriendly))
+        }
+        OperatorCommand::RemoveExtraFriendlyName => {
+            Some(CommandRoute::Pref(PrefRow::RemoveExtraFriendly))
         }
         _ => None,
     }

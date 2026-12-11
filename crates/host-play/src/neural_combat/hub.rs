@@ -1,0 +1,271 @@
+//! Shared [`NeuralCombatHub`] coordinating per-slot [`NeuralCombatDriver`] sessions across
+//! [`crate::Play`] worker threads with one shared [`NeuralPolicyCache`] and cached
+//! [`FriendlySet`] snapshots (`0` steady-state heap allocations per tick).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use api::game_data::SelectedGameData;
+use api::host_log;
+use api::hostlog::{Category, Level};
+use api::local_state::StoreVersion;
+use api::snapshot::GameSnapshot;
+use client::client::Client;
+use nav_planner::world::NavWorld;
+use script::combat::CombatTables;
+use script::native::ActionError;
+use script::neural_combat::{NeuralCombatConfig, NeuralCombatStopReason};
+use script::team::TeamHub;
+
+use crate::friendly::{FriendlyRegistry, FriendlySet};
+use crate::local_state::Preferences;
+use crate::lockstep_gym::{GymAction, Xorshift64};
+
+use super::{NeuralCombatDriver, NeuralCombatError, NeuralCombatStepOutcome, NeuralPolicyCache};
+
+/// Read-only status projection of a slot's neural combat session.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NeuralCombatSlotStatus {
+    /// True while the session is actively stepping on each server tick.
+    pub running: bool,
+    /// Number of game ticks dispatched so far.
+    pub ticks_elapsed: u32,
+    /// Most recent 5-head action dispatched.
+    pub last_action: Option<GymAction>,
+    /// Most recent critic value estimate $V(s_t)$.
+    pub last_value: Option<f32>,
+    /// Terminal stop reason once finished (`None` while running).
+    pub stop_reason: Option<NeuralCombatStopReason>,
+    /// Loaded checkpoint format tag (`"RLG2"` or `"RLG1"`).
+    pub policy_format: &'static str,
+}
+
+struct CachedFriendly {
+    stamp: (u64, Option<StoreVersion>, u64),
+    set: FriendlySet,
+}
+
+struct SlotSession {
+    driver: NeuralCombatDriver,
+    rng: Xorshift64,
+    cached_friendly: Option<CachedFriendly>,
+}
+
+impl SlotSession {
+    fn status(&self) -> NeuralCombatSlotStatus {
+        NeuralCombatSlotStatus {
+            running: self.driver.stop_reason().is_none(),
+            ticks_elapsed: self.driver.ticks_elapsed(),
+            last_action: self.driver.last_action(),
+            last_value: self.driver.last_value(),
+            stop_reason: self.driver.stop_reason(),
+            policy_format: self.driver.policy_handle().policy().format_tag(),
+        }
+    }
+
+    fn refresh_friendly<'a>(
+        cached: &'a mut Option<CachedFriendly>,
+        account: &str,
+        registry: &FriendlyRegistry,
+        preferences: Option<&Preferences>,
+        teams: &TeamHub,
+    ) -> &'a FriendlySet {
+        let pref_ver = preferences
+            .and_then(|prefs| prefs.snapshot().ok())
+            .map(|snap| snap.version());
+        let stamp = (registry.generation(), pref_ver, teams.generation());
+        let needs_rebuild = cached.as_ref().is_none_or(|c| c.stamp != stamp);
+        if needs_rebuild {
+            let team_members = teams.roster_members(account).unwrap_or_default();
+            let store_cfg = preferences.and_then(|prefs| prefs.friendly_targets().ok());
+            let set = registry.build_set(store_cfg.as_ref(), &team_members);
+            *cached = Some(CachedFriendly { stamp, set });
+        }
+        &cached.as_ref().expect("friendly cache populated").set
+    }
+}
+
+/// Collaborators borrowed by a slot worker thread when stepping its neural combat driver.
+pub(crate) struct NeuralSlotTickEnv<'a> {
+    pub(crate) account: &'a str,
+    pub(crate) client: &'a mut Client,
+    pub(crate) snapshot: &'a GameSnapshot,
+    pub(crate) game_data: Option<&'a Arc<SelectedGameData>>,
+    pub(crate) registry: &'a FriendlyRegistry,
+    pub(crate) preferences: Option<&'a Preferences>,
+    pub(crate) teams: &'a TeamHub,
+}
+
+/// Shared coordinator owned by [`crate::Play`] for active neural combat slot sessions.
+#[derive(Default)]
+pub struct NeuralCombatHub {
+    cache: NeuralPolicyCache,
+    sessions: Mutex<HashMap<String, SlotSession>>,
+    tables: OnceLock<Arc<CombatTables>>,
+}
+
+impl NeuralCombatHub {
+    /// Borrow the shared [`NeuralPolicyCache`] across all slots of this `Play`.
+    pub const fn policy_cache(&self) -> &NeuralPolicyCache {
+        &self.cache
+    }
+
+    fn tables(&self, selected: &Arc<SelectedGameData>) -> Result<&CombatTables, ActionError> {
+        if let Some(tables) = self.tables.get() {
+            return Ok(tables);
+        }
+        let built = CombatTables::build(Arc::clone(selected))?;
+        Ok(self.tables.get_or_init(|| built))
+    }
+
+    /// Start (or restart with a freshly zeroed GRU hidden state) neural combat on `account`.
+    pub fn start_slot(
+        &self,
+        account: &str,
+        config: NeuralCombatConfig,
+        world: Option<Arc<NavWorld>>,
+    ) -> Result<(), NeuralCombatError> {
+        let seed = config.seed;
+        let driver = NeuralCombatDriver::from_cache(&self.cache, config)?.with_nav_world(world);
+        let session = SlotSession {
+            driver,
+            rng: Xorshift64::from_seed(seed),
+            cached_friendly: None,
+        };
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .insert(account.to_owned(), session);
+        Ok(())
+    }
+
+    /// Explicitly stop `account`'s neural combat session (`None` if no session was registered).
+    pub fn stop_slot(&self, account: &str) -> Option<NeuralCombatStopReason> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        sessions
+            .get_mut(account)
+            .map(|session| session.driver.stop())
+    }
+
+    /// Remove `account`'s neural combat session when a slot worker retires.
+    pub fn remove_slot(&self, account: &str) {
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .remove(account);
+    }
+
+    /// Query `account`'s latest neural combat session status.
+    pub fn slot_status(&self, account: &str) -> Option<NeuralCombatSlotStatus> {
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .get(account)
+            .map(SlotSession::status)
+    }
+
+    /// Fast check whether `account` currently runs an active (unstopped) neural combat session.
+    pub fn is_running(&self, account: &str) -> bool {
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .get(account)
+            .is_some_and(|session| session.driver.stop_reason().is_none())
+    }
+
+    /// Notify `account`'s active session that the client disconnected/logged out.
+    pub(crate) fn notify_session_exit(
+        &self,
+        account: &str,
+        snapshot: &GameSnapshot,
+        client: &mut Client,
+        game_data: Option<&Arc<SelectedGameData>>,
+    ) {
+        let Some(selected) = game_data else {
+            return;
+        };
+        let Ok(tables) = self.tables(selected) else {
+            return;
+        };
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        let Some(session) = sessions.get_mut(account) else {
+            return;
+        };
+        if session.driver.stop_reason().is_none() {
+            let _ = session
+                .driver
+                .step(client, snapshot, tables, None, &mut session.rng);
+        }
+    }
+
+    /// Step `account`'s active neural combat session on a `PLAYER_INFO` game-tick edge.
+    pub(crate) fn step_slot_tick(&self, env: NeuralSlotTickEnv<'_>) -> bool {
+        let Some(selected) = env.game_data else {
+            return false;
+        };
+        let tables = match self.tables(selected) {
+            Ok(tables) => tables,
+            Err(err) => {
+                self.stop_slot(env.account);
+                host_log!(
+                    Category::Lifecycle,
+                    Level::Warn,
+                    slot = env.account,
+                    "neural combat stopped: combat tables unavailable: {err}"
+                );
+                return false;
+            }
+        };
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        let Some(session) = sessions.get_mut(env.account) else {
+            return false;
+        };
+        if session.driver.stop_reason().is_some() {
+            return false;
+        }
+        let friendly = SlotSession::refresh_friendly(
+            &mut session.cached_friendly,
+            env.account,
+            env.registry,
+            env.preferences,
+            env.teams,
+        );
+        match session.driver.step(
+            env.client,
+            env.snapshot,
+            tables,
+            Some(friendly),
+            &mut session.rng,
+        ) {
+            Ok(NeuralCombatStepOutcome::Stepped { .. }) => true,
+            Ok(NeuralCombatStepOutcome::Stopped(reason)) => {
+                host_log!(
+                    Category::Lifecycle,
+                    Level::Info,
+                    slot = env.account,
+                    "neural combat finished reason={reason:?}"
+                );
+                false
+            }
+            Err(err) => {
+                let _ = session.driver.stop();
+                host_log!(
+                    Category::Lifecycle,
+                    Level::Warn,
+                    slot = env.account,
+                    "neural combat stopped on error: {err}"
+                );
+                false
+            }
+        }
+    }
+}

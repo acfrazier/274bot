@@ -1,10 +1,13 @@
 //! Flat `2,196`-byte observation encoder (`[f32; 268]` + `[i32; 281]`, zero heap allocations)
 //! over [`api::snapshot::GameSnapshot`], [`client::client::Client`], and [`SlotCooldowns`].
 
-use api::snapshot::GameSnapshot;
+use api::snapshot::{GameSnapshot, WorldTile};
 use client::client::Client;
+use nav_planner::world::NavWorld;
 use script::combat::CombatTables;
 use sha2::{Digest, Sha256};
+
+use crate::friendly::FriendlySet;
 
 use super::action::SlotCooldowns;
 use super::action_items::{stat_base, stat_effective, varp_value};
@@ -37,6 +40,8 @@ pub struct ObsEncodeInput<'a> {
     pub cooldowns: &'a SlotCooldowns,
     /// Wilderness level at the ego tile (`0` outside Wilderness).
     pub wilderness_level: i32,
+    /// Optional friend-or-foe hard lockout set.
+    pub friendly: Option<&'a FriendlySet>,
 }
 
 /// Fixed-layout `2,196`-byte observation buffer (`[f32; 268]` + `[i32; 281]` in canonical LE bytes).
@@ -266,4 +271,21 @@ fn ego_fresh_splat_damage(snapshot: &GameSnapshot) -> i32 {
         .filter(|m| m.value > 0 && m.cycle > hitmarks.loop_cycle)
         .map(|m| m.value)
         .sum()
+}
+
+/// Compute the Wilderness level (`0` outside Wilderness) at `snapshot.tile()`, consulting `world`
+/// when available and falling back to mainland level-0 Wilderness coordinates otherwise.
+pub fn snapshot_wilderness_level(world: Option<&NavWorld>, snapshot: &GameSnapshot) -> i32 {
+    let Some((x, z, level)) = snapshot.tile() else {
+        return 0;
+    };
+    let tile = WorldTile::new(x, z, level);
+    if let Some(nav) = world {
+        return nav.wilderness_rules().level(tile);
+    }
+    if level == 0 && (2944..=3391).contains(&x) && (3520..=3967).contains(&z) {
+        ((z - 3520) / 8) + 1
+    } else {
+        0
+    }
 }

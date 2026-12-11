@@ -483,6 +483,15 @@ pub(crate) struct PendingSettings {
     pub(crate) load_order: bool,
     pub(crate) luau_runtime: bool,
     pub(crate) luau_notice: bool,
+    pub(crate) friendly_targets: bool,
+}
+
+/// Staged settings-popup mutation for `friendly_targets`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FriendlySettingsRequest {
+    TreatVault(bool),
+    AddExtra(String),
+    RemoveExtra(String),
 }
 
 pub(crate) enum ZoneScroll {
@@ -640,6 +649,12 @@ pub struct TuiApp {
     pub pvp_start_fights: frontend_core::PvpSettingView,
     /// The popup set the row; the session submits this value (`SetPvpStartFights`).
     pub pvp_start_fights_request: Option<bool>,
+    /// Shared friend-or-foe combat target lockout config.
+    pub friendly_targets: frontend_core::FriendlyTargetConfig,
+    /// Draft buffer for typing a new external friendly player name in the popup.
+    pub friendly_edit_buf: String,
+    /// Queued friend-or-foe mutation from the settings popup.
+    pub friendly_request: Option<FriendlySettingsRequest>,
     /// Durable experimental Luau preference and first-run acknowledgement.
     pub luau_setting: frontend_core::luau_prefs::LuauSettingView,
     /// The TUI's saved look: colour theme and simple-layout choice.

@@ -31,7 +31,7 @@ const LUAU_SETTINGS: [Setting; 2] = [
 ];
 
 /// Number of rows in the settings popup.
-const ROWS: usize = 21;
+const ROWS: usize = 23;
 
 /// The saved settings a popup row changes (the core shows their pending
 /// and failed state beside the row).
@@ -61,6 +61,8 @@ const ROW_SETTINGS: [Option<&'static [Setting]>; ROWS] = [
     Some(&[Setting::PvpStartFights]),
     Some(&LUAU_SETTINGS),
     Some(&[Setting::ViewportResidency]),
+    Some(&[Setting::FriendlyTargets]),
+    Some(&[Setting::FriendlyTargets]),
 ];
 
 /// The saved settings a popup row changes.
@@ -329,7 +331,40 @@ fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; ROWS] {
                 .label(),
         ]
         .concat(),
+        format!(
+            "{}{}: {}",
+            marks[21],
+            frontend_core::TREAT_VAULT_FRIENDLY_LABEL,
+            pane.friendly_targets
+                .as_deref()
+                .is_none_or(|cfg| cfg.treat_vault_profiles_as_friendly())
+        ),
+        format_extra_friendly_row(marks[22], pane),
     ]
+}
+
+fn format_extra_friendly_row(mark: &str, pane: &SettingsPane<'_>) -> String {
+    if pane.state.friendly_editing {
+        let typed = pane.friendly_edit_buf.as_deref().map_or("", String::as_str);
+        return format!(
+            "{mark}{}: {typed}▍ [Enter: add · Esc: cancel]",
+            frontend_core::EXTRA_FRIENDLY_LABEL
+        );
+    }
+    let list = pane
+        .friendly_targets
+        .as_deref()
+        .map(|cfg| cfg.extra_friendly_names())
+        .unwrap_or(&[]);
+    let summary = if list.is_empty() {
+        "none".to_owned()
+    } else {
+        list.join(", ")
+    };
+    format!(
+        "{mark}{}: {summary} [Enter: add · Backspace: remove last]",
+        frontend_core::EXTRA_FRIENDLY_LABEL
+    )
 }
 
 /// What follows each row while its setting is pending or failed: pieces
@@ -378,6 +413,8 @@ fn row_headers<'a>(
         Some((combat_note, note_style)),
         Some((frontend_core::luau_prefs::HELP, note_style)),
         Some(("3D viewport and world residency across slots", note_style)),
+        Some((frontend_core::TREAT_VAULT_FRIENDLY_NOTE, note_style)),
+        Some((frontend_core::EXTRA_FRIENDLY_NOTE, note_style)),
     ]
 }
 

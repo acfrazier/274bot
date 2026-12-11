@@ -10,6 +10,7 @@ publish = false
 test-hooks = ["api/test-hooks", "api/test-support", "serde_json/preserve_order"]
 canvas-raster = ["dep:tiny-skia", "dep:ab_glyph"]
 path-schema = ["dep:schemars", "api/path-schema"]
+neural-combat = []
 
 [dependencies]
 ab_glyph = { version = "0.2.32", optional = true }

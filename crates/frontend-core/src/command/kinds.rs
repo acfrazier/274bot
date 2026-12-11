@@ -247,6 +247,12 @@ pub enum OperatorCommand {
     /// Allow or forbid every script to start a fight with a player. Fighting back
     /// against a player is never affected.
     SetPvpStartFights(bool),
+    /// Toggle whether unlocked vault character names are hard-locked out as friendly targets.
+    SetTreatVaultProfilesAsFriendly(bool),
+    /// Add the staged external friendly player name to `friendly_targets.extra_friendly_names`.
+    AddExtraFriendlyName,
+    /// Remove the staged external friendly player name from `friendly_targets.extra_friendly_names`.
+    RemoveExtraFriendlyName,
     /// Enable or hide experimental Luau cards. The first enable requires the stored
     /// notice acknowledgement.
     SetLuauRuntime(bool),

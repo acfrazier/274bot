@@ -242,6 +242,8 @@ pub(super) struct PreferenceProjection {
     /// The `pvp` member (`pvp.start_fights`): a non-object member or a
     /// non-boolean value is a projection error, which readers treat as off.
     pub(super) pvp_globals: Result<PvpGlobals, Arc<str>>,
+    /// The `friendly_targets` member (`treat_vault_profiles_as_friendly`, `extra_friendly_names`).
+    pub(super) friendly_targets: Result<crate::friendly::FriendlyTargetConfig, Arc<str>>,
 }
 
 impl Default for PreferenceProjection {
@@ -250,6 +252,7 @@ impl Default for PreferenceProjection {
             document: Arc::default(),
             walk_globals: Ok(WalkGlobals::default()),
             pvp_globals: Ok(PvpGlobals::default()),
+            friendly_targets: Ok(crate::friendly::FriendlyTargetConfig::default()),
         }
     }
 }
@@ -263,11 +266,48 @@ pub(super) fn project_preferences(document: Map<String, Value>) -> PreferencePro
         Some(value) => project_pvp_globals(value).map_err(Arc::<str>::from),
         None => Ok(PvpGlobals::default()),
     };
+    let friendly_targets = match document.get(crate::friendly::FRIENDLY_TARGETS_KEY) {
+        Some(value) => project_friendly_targets(value).map_err(Arc::<str>::from),
+        None => Ok(crate::friendly::FriendlyTargetConfig::default()),
+    };
     PreferenceProjection {
         document: Arc::new(document),
         walk_globals,
         pvp_globals,
+        friendly_targets,
     }
+}
+
+fn project_friendly_targets(
+    value: &Value,
+) -> Result<crate::friendly::FriendlyTargetConfig, &'static str> {
+    let Some(obj) = value.as_object() else {
+        return Err("friendly_targets preferences must be an object");
+    };
+    let treat_vault = walk_boolean(
+        obj,
+        "treat_vault_profiles_as_friendly",
+        true,
+        "friendly_targets.treat_vault_profiles_as_friendly must be a boolean",
+    )?;
+    let extra = match obj.get("extra_friendly_names") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut raw = Vec::with_capacity(items.len());
+            for item in items {
+                let Some(name) = item.as_str() else {
+                    return Err("friendly_targets.extra_friendly_names entries must be strings");
+                };
+                raw.push(name);
+            }
+            raw
+        }
+        Some(_) => return Err("friendly_targets.extra_friendly_names must be an array"),
+    };
+    Ok(crate::friendly::FriendlyTargetConfig::new(
+        treat_vault,
+        extra,
+    ))
 }
 
 fn project_pvp_globals(value: &Value) -> Result<PvpGlobals, &'static str> {

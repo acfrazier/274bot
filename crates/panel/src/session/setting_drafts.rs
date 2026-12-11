@@ -34,6 +34,43 @@ impl Session {
         self.follow_pvp_start_fights();
     }
 
+    /// Toggle whether unlocked vault profiles are hard-locked out as friendly targets.
+    pub(crate) fn set_treat_vault_friendly(&mut self, on: bool) {
+        self.setting_drafts.treat_vault_friendly = Some(on);
+        if self
+            .submit(
+                frontend_core::OperatorCommand::SetTreatVaultProfilesAsFriendly(on),
+                frontend_core::Targets::Application,
+            )
+            .is_none()
+        {
+            self.setting_drafts.treat_vault_friendly = None;
+        }
+    }
+
+    /// Stage and submit an external friendly character name.
+    pub(crate) fn add_extra_friendly_name(&mut self, raw: String) {
+        self.core.stage_extra_friendly_name(raw);
+        if self
+            .submit(
+                frontend_core::OperatorCommand::AddExtraFriendlyName,
+                frontend_core::Targets::Application,
+            )
+            .is_some()
+        {
+            self.setting_drafts.friendly_name_edit.clear();
+        }
+    }
+
+    /// Stage and remove an external friendly character name.
+    pub(crate) fn remove_extra_friendly_name(&mut self, name: &str) {
+        self.core.stage_extra_friendly_name(name.to_owned());
+        let _ = self.submit(
+            frontend_core::OperatorCommand::RemoveExtraFriendlyName,
+            frontend_core::Targets::Application,
+        );
+    }
+
     /// Once per frame: settle the click's command in the shared view rule
     /// ([`frontend_core::PvpSettingView::follow`]), show a failure on the
     /// banner, and clear that line when a later save succeeds.
@@ -107,6 +144,9 @@ impl Session {
         }
         if !pending(core, Setting::SessionLog) {
             drafts.session_log = None;
+        }
+        if !pending(core, Setting::FriendlyTargets) {
+            drafts.treat_vault_friendly = None;
         }
         self.prune_pending_nav_members();
     }

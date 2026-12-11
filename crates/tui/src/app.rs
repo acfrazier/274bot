@@ -36,7 +36,7 @@ pub use interact_menu::{ActKind, GameAct, SceneAct, SceneRow};
 pub use look::Look;
 pub use scene::HEADLESS_VIEWPORT_BANNER;
 pub use types::{
-    AppAction, ChatData, ErrorNeed, MapCatalogueStatus, MapMode, Refusal, SettingFeedback, TuiApp,
-    WalkSendMode, WalkSendRow, WalkSendState,
+    AppAction, ChatData, ErrorNeed, FriendlySettingsRequest, MapCatalogueStatus, MapMode, Refusal,
+    SettingFeedback, TuiApp, WalkSendMode, WalkSendRow, WalkSendState,
 };
 pub(crate) use types::{PendingSettings, ZoneScroll};

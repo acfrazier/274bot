@@ -139,6 +139,8 @@ impl Play {
             .lock()
             .expect("wire_refusals mutex poisoned")
             .remove(name);
+        #[cfg(feature = "neural-combat")]
+        self.scripting.neural_combat.remove_slot(name);
         #[cfg(test)]
         if let Some(arm) = arm.as_ref() {
             arm.signal_stop_cleanup_for_test();
@@ -204,6 +206,8 @@ impl Play {
             .lock()
             .expect("wire_refusals mutex poisoned")
             .remove(name);
+        #[cfg(feature = "neural-combat")]
+        self.scripting.neural_combat.remove_slot(name);
         self.nav
             .navs
             .lock()
@@ -477,6 +481,8 @@ impl Play {
             slot_statuses: Arc::clone(&self.statuses),
             slot_scripts: Arc::clone(&self.scripting.scripts),
             slot_teams: Arc::clone(&self.scripting.teams),
+            #[cfg(feature = "neural-combat")]
+            slot_neural: self.neural_slot_data(),
             #[cfg(all(
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")
@@ -486,11 +492,7 @@ impl Play {
                 feature = "scenario-luau",
                 any(feature = "live-harness", feature = "test-support")
             ))]
-            file_data: FileSlotData {
-                selected: self.assets.game_data.clone(),
-                named_banks: Arc::clone(&self.assets.named_banks),
-                start_hold: Arc::clone(&self.scripting.script_start_hold),
-            },
+            file_data: self.file_slot_data(),
             #[cfg(feature = "js")]
             slot_channels: prep.slot_channels,
             slot_cheats: Arc::clone(&self.scripting.cheats),
@@ -509,6 +511,28 @@ impl Play {
             #[cfg(feature = "test-support")]
             post_host_frame: self.post_host_frame.clone(),
             slot_capacity: Arc::clone(&self.capacity),
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    fn neural_slot_data(&self) -> super::worker::NeuralSlotData {
+        super::worker::NeuralSlotData {
+            hub: Arc::clone(&self.scripting.neural_combat),
+            friendly: Arc::clone(&self.scripting.friendly),
+            preferences: self.nav.walk_globals_store.clone(),
+            game_data: self.assets.game_data.clone(),
+        }
+    }
+
+    #[cfg(all(
+        feature = "scenario-luau",
+        any(feature = "live-harness", feature = "test-support")
+    ))]
+    fn file_slot_data(&self) -> FileSlotData {
+        FileSlotData {
+            selected: self.assets.game_data.clone(),
+            named_banks: Arc::clone(&self.assets.named_banks),
+            start_hold: Arc::clone(&self.scripting.script_start_hold),
         }
     }
 

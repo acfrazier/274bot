@@ -426,6 +426,7 @@ fn obs2196_matches_exact_layout_and_canonicalizes_zero_and_oob_tiles() {
         tables: &tables,
         cooldowns: &cooldowns,
         wilderness_level: 3,
+        friendly: None,
     });
     let obs_b = encode_obs2196(ObsEncodeInput {
         snapshot: &snap,
@@ -433,6 +434,7 @@ fn obs2196_matches_exact_layout_and_canonicalizes_zero_and_oob_tiles() {
         tables: &tables,
         cooldowns: &cooldowns,
         wilderness_level: 3,
+        friendly: None,
     });
 
     assert_eq!(obs_a.as_bytes().len(), OBS_BYTE_LEN);
@@ -468,6 +470,7 @@ fn obs2196_matches_exact_layout_and_canonicalizes_zero_and_oob_tiles() {
         tables: &tables,
         cooldowns: &cooldowns,
         wilderness_level: 0,
+        friendly: None,
     });
     assert_eq!(edge_obs.i32_slice()[56], 0x0100_0000);
 }
@@ -513,6 +516,7 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
             wilderness_level: 3,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("noop dispatch");
@@ -532,6 +536,7 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
             wilderness_level: 3,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("drink conflict dispatch");
@@ -599,6 +604,7 @@ fn one_tick_staff_switch_and_pvp_magic_cast_respect_effective_weapon_and_budget(
         tables: &tables,
         cooldowns: &cooldowns,
         wilderness_level: 5,
+        friendly: None,
     });
     assert_eq!(obs.i32_slice()[0], ItemSemanticClass::MagicWeapon as i32);
     assert_eq!(obs.i32_slice()[3], ItemSemanticClass::Rune as i32);
@@ -685,6 +691,7 @@ fn dispatch_probe_action(
             wilderness_level: 5,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("dispatch probe action");

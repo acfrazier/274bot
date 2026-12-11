@@ -232,6 +232,15 @@ impl LocalStateService {
             projection.pvp_globals.clone()
         })
     }
+    pub(super) fn preferences_friendly_targets(
+        self: &Arc<Self>,
+        identity: &DomainIdentity,
+        freshness: Duration,
+    ) -> Result<crate::friendly::FriendlyTargetConfig, PreferenceError> {
+        self.preferences_projection(identity, freshness, |projection| {
+            projection.friendly_targets.clone()
+        })
+    }
     /// One worker-built projection of the cached preferences, read without
     /// waiting for storage; a cold or refused store is a typed error.
     fn preferences_projection<T>(

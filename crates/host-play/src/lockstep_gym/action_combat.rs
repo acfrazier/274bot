@@ -11,12 +11,13 @@ use script::combat::schedule::{InputEffect, OpKind};
 use script::combat::tables::StyleMask;
 
 use super::action::{
-    player_attackable, send_if_button, weapon_rate_for, ActionDispatchCtx, COMBAT_OP_CAST_COMBAT,
-    COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
+    player_attackable_with_friendly, send_if_button, weapon_rate_for, ActionDispatchCtx,
+    COMBAT_OP_CAST_COMBAT, COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE,
+    COMBAT_OP_RUB_GLORY,
 };
 use super::action_items::{
     available_escape_teleport, first_charged_glory, npc_is_attackable, sorted_nearby_npcs,
-    sorted_nearby_players,
+    sorted_nearby_players_with_friendly,
 };
 use super::action_spells::{best_pvp_combat_spell, best_pvp_freeze_spell};
 
@@ -64,11 +65,11 @@ fn dispatch_attack_player(
     budget: u8,
     effective_rhand: Option<i32>,
 ) -> u8 {
-    let players = sorted_nearby_players(ctx.snapshot);
+    let players = sorted_nearby_players_with_friendly(ctx.snapshot, ctx.friendly);
     let Some(target) = players.get(rank).copied() else {
         return 0;
     };
-    if !player_attackable(ctx.snapshot, target, ctx.wilderness_level) {
+    if !player_attackable_with_friendly(ctx.snapshot, target, ctx.wilderness_level, ctx.friendly) {
         return 0;
     }
     let Some(label) = attack_label(&target.actor.actions) else {
@@ -86,14 +87,12 @@ fn emit_player_attack_packets(
     budget: u8,
 ) -> u8 {
     if budget >= 2 && snapshot.attached() {
+        let op_idx = action_slot_of(&target.actor.actions, label).unwrap_or(2);
         client.out.finish_packet();
         let before = client.out.committed_packet_count();
         let mut inter = Interactions::new(snapshot, client);
         let sent = matches!(
-            inter.interact(
-                OpTarget::Player(target),
-                ActionSpec::Label(label.to_owned())
-            ),
+            inter.interact(OpTarget::Player(target), ActionSpec::Operation(op_idx)),
             SendResult::Sent { .. }
         );
         client.out.finish_packet();
@@ -134,14 +133,12 @@ fn emit_npc_attack_packets(
     budget: u8,
 ) -> u8 {
     if budget >= 2 && snapshot.attached() {
+        let op_idx = action_slot_of(&target.actions, "Attack").unwrap_or(2);
         client.out.finish_packet();
         let before = client.out.committed_packet_count();
         let mut inter = Interactions::new(snapshot, client);
         let sent = matches!(
-            inter.interact(
-                OpTarget::Npc(target),
-                ActionSpec::Label("Attack".to_owned())
-            ),
+            inter.interact(OpTarget::Npc(target), ActionSpec::Operation(op_idx)),
             SendResult::Sent { .. }
         );
         client.out.finish_packet();
@@ -158,16 +155,27 @@ fn emit_npc_attack_packets(
     )
 }
 
+fn action_slot_of(actions: &[Option<String>], want: &str) -> Option<i32> {
+    for (idx, entry) in actions.iter().enumerate() {
+        if let Some(label) = entry.as_deref() {
+            if label.eq_ignore_ascii_case(want) {
+                return i32::try_from(idx + 1).ok();
+            }
+        }
+    }
+    None
+}
+
 fn dispatch_pvp_spell(
     ctx: &mut ActionDispatchCtx<'_>,
     effective_rhand: Option<i32>,
     freeze: bool,
 ) -> u8 {
-    let players = sorted_nearby_players(ctx.snapshot);
+    let players = sorted_nearby_players_with_friendly(ctx.snapshot, ctx.friendly);
     let Some(&target) = players.first() else {
         return 0;
     };
-    if !player_attackable(ctx.snapshot, target, ctx.wilderness_level) {
+    if !player_attackable_with_friendly(ctx.snapshot, target, ctx.wilderness_level, ctx.friendly) {
         return 0;
     }
     let spell_com = if freeze {
@@ -225,7 +233,7 @@ fn dispatch_rub_glory(ctx: &mut ActionDispatchCtx<'_>) -> u8 {
     };
     let mut inter = Interactions::new(ctx.snapshot, ctx.client);
     let sent = matches!(
-        inter.interact(OpTarget::Item(item), ActionSpec::Label("Rub".to_owned())),
+        inter.interact(OpTarget::Item(item), ActionSpec::Operation(4)),
         SendResult::Sent { .. }
     ) || ProtSend::opheld4(item.def.id, item.slot, item.component_id)
         .and_then(|pkt| Driver::send_packet(ctx.client, &pkt))

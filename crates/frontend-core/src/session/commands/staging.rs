@@ -203,6 +203,12 @@ impl<Io> OperatorSession<Io> {
         self.commands.select_opens_slot = true;
     }
 
+    /// Stage an external friendly character name for [`OperatorCommand::AddExtraFriendlyName`]
+    /// or [`OperatorCommand::RemoveExtraFriendlyName`].
+    pub fn stage_extra_friendly_name(&mut self, name: impl Into<String>) {
+        self.commands.stage_extra_friendly_name(name.into());
+    }
+
     /// The name Load all prefers to select when nothing is selected (the
     /// surface's remembered last focus). A staged input of `Load`
     /// [`Targets::Everyone`].

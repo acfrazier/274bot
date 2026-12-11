@@ -342,6 +342,7 @@ fn kq_phase1_and_phase2_are_distinguishable_in_obs2196_and_outrank_worker_swarm(
         tables: &tables,
         cooldowns: &cd,
         wilderness_level: 0,
+        friendly: None,
     });
     let obs_p2 = encode_obs2196(ObsEncodeInput {
         snapshot: &snap_p2,
@@ -349,6 +350,7 @@ fn kq_phase1_and_phase2_are_distinguishable_in_obs2196_and_outrank_worker_swarm(
         tables: &tables,
         cooldowns: &cd,
         wilderness_level: 0,
+        friendly: None,
     });
     assert_eq!(obs_p1.as_bytes().len(), 2196);
     assert_ne!(obs_p1.sha256_hex(), obs_p2.sha256_hex());
@@ -417,6 +419,7 @@ fn pvm_one_tick_switches_consecutive_dmace_specs_and_boost_cure_potions_work() {
             wilderness_level: 0,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("dispatch dmace spec");
@@ -459,6 +462,7 @@ fn verify_worn_dmace_rearm_and_msb_switch(
             wilderness_level: 0,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("rearm dispatch");
@@ -477,6 +481,7 @@ fn verify_worn_dmace_rearm_and_msb_switch(
             wilderness_level: 0,
             world: None,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .expect("msb dispatch");

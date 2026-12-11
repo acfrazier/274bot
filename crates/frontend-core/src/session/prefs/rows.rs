@@ -27,7 +27,10 @@ fn pref_row_command(row: PrefRow) -> OperatorCommand {
         PrefRow::Nav(pref, on) => C::SetNavPreference(pref, on),
         PrefRow::Danger(level) => C::SetDangerLevel(level),
         PrefRow::SessionLog(on) => C::SetSessionLog(on),
-        PrefRow::PvpStartFights(on) => C::SetPvpStartFights(on),
+        PrefRow::PvpStartFights(_)
+        | PrefRow::TreatVaultFriendly(_)
+        | PrefRow::AddExtraFriendly
+        | PrefRow::RemoveExtraFriendly => combat_pref_row_command(row),
         PrefRow::LuauRuntime(on) => C::SetLuauRuntime(on),
         PrefRow::MapBake(choice) => C::SetMapBakeChoice(choice),
         PrefRow::QuesterPaths | PrefRow::ReloadQuesterPaths => quester_row_command(row),
@@ -54,6 +57,17 @@ fn quester_row_command(row: PrefRow) -> OperatorCommand {
         PrefRow::QuesterPaths => C::SetQuesterPaths,
         PrefRow::ReloadQuesterPaths => C::ReloadQuesterPaths,
         _ => unreachable!("only Quester Paths rows reach quester_row_command"),
+    }
+}
+
+fn combat_pref_row_command(row: PrefRow) -> OperatorCommand {
+    use OperatorCommand as C;
+    match row {
+        PrefRow::PvpStartFights(on) => C::SetPvpStartFights(on),
+        PrefRow::TreatVaultFriendly(on) => C::SetTreatVaultProfilesAsFriendly(on),
+        PrefRow::AddExtraFriendly => C::AddExtraFriendlyName,
+        PrefRow::RemoveExtraFriendly => C::RemoveExtraFriendlyName,
+        _ => unreachable!("only combat preference rows reach combat_pref_row_command"),
     }
 }
 
@@ -177,7 +191,10 @@ impl<Io> OperatorSession<Io> {
             PrefRow::Nav(preference, on) => self.set_nav_preference(request, preference, on),
             PrefRow::Danger(level) => self.set_danger_level(request, level),
             PrefRow::SessionLog(on) => self.set_session_log(request, on),
-            PrefRow::PvpStartFights(on) => self.set_pvp_start_fights(request, on),
+            PrefRow::PvpStartFights(_)
+            | PrefRow::TreatVaultFriendly(_)
+            | PrefRow::AddExtraFriendly
+            | PrefRow::RemoveExtraFriendly => self.apply_combat_pref_row(request, row),
             PrefRow::LuauRuntime(on) => self.set_luau_runtime(request, on),
             PrefRow::MapBake(choice) => self.set_map_bake_choice(request, choice),
             PrefRow::AcknowledgeNotice => self.acknowledge_notice(request, surface),
@@ -212,6 +229,16 @@ impl<Io> OperatorSession<Io> {
             PrefRow::QuesterPaths => self.set_quester_paths(request, surface),
             PrefRow::ReloadQuesterPaths => self.reload_quester_paths(request, surface),
             _ => unreachable!("only Quester Paths rows reach apply_quester_row"),
+        }
+    }
+
+    fn apply_combat_pref_row(&mut self, request: RequestId, row: PrefRow) -> Applied {
+        match row {
+            PrefRow::PvpStartFights(on) => self.set_pvp_start_fights(request, on),
+            PrefRow::TreatVaultFriendly(on) => self.set_treat_vault_friendly(request, on),
+            PrefRow::AddExtraFriendly => self.add_extra_friendly_name(request),
+            PrefRow::RemoveExtraFriendly => self.remove_extra_friendly_name(request),
+            _ => unreachable!("only combat preference rows reach apply_combat_pref_row"),
         }
     }
 

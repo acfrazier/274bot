@@ -51,6 +51,8 @@ pub(in crate::session) struct CommandDesk {
     /// The bound profile's game data the next Quester Paths row reloads
     /// with.
     pub(super) quester_game_data: Option<Arc<api::game_data::SelectedGameData>>,
+    /// External friendly player name staged for `AddExtraFriendlyName` / `RemoveExtraFriendlyName`.
+    pub(super) extra_friendly_name: Option<String>,
     /// The rows the next MarkAll marks (reused buffer).
     pub(super) mark_all: Vec<crate::selection::ProfileIdentity>,
     /// The reorder the next ReorderProfiles applies, and the list it came
@@ -246,6 +248,14 @@ impl CommandDesk {
         &mut self,
     ) -> Option<(crate::quester_paths::QuesterPathsView, bool)> {
         self.quester_paths.take()
+    }
+
+    pub(in crate::session) fn stage_extra_friendly_name(&mut self, name: String) {
+        self.extra_friendly_name = Some(name);
+    }
+
+    pub(in crate::session) fn take_extra_friendly_name(&mut self) -> Option<String> {
+        self.extra_friendly_name.take()
     }
 
     /// Settle every SaveLog whose write finished.

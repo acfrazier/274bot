@@ -2,6 +2,8 @@
 //! combat cooldown schedule, and canonical rev-289 1-tick intra-tick serializer (`<= 5`
 //! `USER_EVENT`s + `NO_TIMEOUT`).
 
+use std::time::Instant;
+
 use api::game_data::{ExtraDelay, SpecialEffect};
 use api::interact::{ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::prot::Send as ProtSend;
@@ -13,17 +15,18 @@ use script::combat::schedule::{reached, InputEffect, OpKind, Schedule};
 use script::combat::tables::{FoodFact, PrayerRole, StyleMask};
 use script::combat::CombatTables;
 
+use crate::friendly::FriendlySet;
+
 use super::action_combat::{dispatch_combat_or_escape, dispatch_movement};
 use super::action_items::{
     best_melee_switch, best_ranged_switch, best_standard_food, first_combo_food,
     first_cure_or_boost_potion, first_prayer_potion, select_inventory_spec_switch, varp_value,
     worn_obj_at_slot,
 };
-pub use super::action_mask::compute_action_mask;
-pub(crate) use super::action_mask::player_attackable;
+pub(crate) use super::action_mask::player_attackable_with_friendly;
 use super::action_mask::{active_protect_varp, best_offensive_prayer};
+pub use super::action_mask::{compute_action_mask, compute_action_mask_with_friendly};
 use super::action_spells::best_magic_switch;
-use super::observer::queue_no_timeout;
 use super::LockstepGymError;
 
 /// Multi-discrete v3 head cardinalities `[a_move, a_consume, a_pray, a_equip, a_combat]`.
@@ -352,6 +355,26 @@ pub struct ActionDispatchCtx<'a> {
     pub world: Option<&'a NavWorld>,
     /// Optional retreat anchor override (defaults to Wilderness ditch `z = 3519`).
     pub retreat_anchor: Option<WorldTile>,
+    /// Optional friend-or-foe hard lockout set.
+    pub friendly: Option<&'a FriendlySet>,
+}
+
+/// Refresh `Client::last_response` and `Client::last_outbound` so `SERVER_TIMEOUT` (15 s) and
+/// wall-clock 1 s keepalive injection never trigger during policy pauses.
+pub fn refresh_watchdog_timestamps(client: &mut Client) {
+    let now = Instant::now();
+    client.last_response = Some(now);
+    client.last_outbound = now;
+}
+
+/// Queue `ClientProt::NO_TIMEOUT` (0 body, 0 `USER_EVENT` budget) into `client.out`.
+pub fn queue_no_timeout(client: &mut Client) -> Result<(), LockstepGymError> {
+    refresh_watchdog_timestamps(client);
+    client.out.finish_packet();
+    Driver::send_packet(client, &ProtSend::no_timeout())
+        .map_err(|err| LockstepGymError::Packet(err.to_string()))?;
+    client.out.finish_packet();
+    Ok(())
 }
 
 /// Emit `ClientProt::NO_TIMEOUT` followed by `action` in canonical rev-289 1-tick order:

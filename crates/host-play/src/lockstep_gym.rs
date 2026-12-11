@@ -11,25 +11,33 @@ mod action_combat;
 mod action_items;
 mod action_mask;
 mod action_spells;
+#[cfg(any(feature = "live-harness", test))]
 mod driver;
 mod gru_policy;
+#[cfg(any(feature = "live-harness", test))]
 mod login;
 mod mlp_policy;
 mod obs;
 mod obs_actors;
 mod obs_supplies;
+#[cfg(any(feature = "live-harness", test))]
 mod observer;
 mod policy_eval;
+#[cfg(any(feature = "live-harness", test))]
 mod reward;
+#[cfg(any(feature = "live-harness", test))]
 mod rpc;
+mod top_refs;
 
 pub use action::{
-    compute_action_mask, decode_and_dispatch_action, ActionDispatchCtx, ActionDispatchReport,
+    compute_action_mask, compute_action_mask_with_friendly, decode_and_dispatch_action,
+    queue_no_timeout, refresh_watchdog_timestamps, ActionDispatchCtx, ActionDispatchReport,
     GymAction, SlotCooldowns, ACTION_HEAD_SIZES, ACTION_MASK_LEN, COMBAT_OP_CAST_COMBAT,
     COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
     MAX_USER_EVENTS_PER_TICK,
 };
 pub use action_items::ItemSemanticClass;
+#[cfg(any(feature = "live-harness", test))]
 pub use driver::{
     LockstepGymEnv, LockstepSlot, LockstepSlotConfig, ResetBatch, SlotObservation, StepBatch,
 };
@@ -45,16 +53,23 @@ pub use mlp_policy::{
     MLP_ILLEGAL_LOGIT, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM, MLP_LAYERNORM_EPS,
     MLP_MAX_HIDDEN_DIM, MLP_WALK_GRID_LEN, RLP1_MAGIC, RLP_HEADER_LEN, RLP_MAGIC, RLP_VERSION,
 };
-pub use obs::{encode_obs2196, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN, OBS_I32_LEN};
+pub use obs::{
+    encode_obs2196, snapshot_wilderness_level, Obs2196, ObsEncodeInput, OBS_BYTE_LEN, OBS_F32_LEN,
+    OBS_I32_LEN,
+};
+#[cfg(any(feature = "live-harness", test))]
 pub use observer::{
     bind_lockstep_observer, flush_outbound_wire, poll_client_until_logged_out,
-    poll_client_until_synced, poll_network, queue_no_timeout, scrub_client_for_reset,
-    LockstepWireObserver, SyncTarget,
+    poll_client_until_synced, poll_network, scrub_client_for_reset, LockstepWireObserver,
+    SyncTarget,
 };
+pub use policy_eval::{ActionSampling, Xorshift64};
+#[cfg(any(feature = "live-harness", test))]
 pub use reward::{
     compute_escape_reward, compute_zero_sum_pvp_rewards, EscapeOutcome, EscapeRewardConfig,
     EscapeStepMetrics, PvpRewardOutcome, PvpStepMetrics, ZeroSumPvpRewardConfig,
 };
+#[cfg(any(feature = "live-harness", test))]
 pub use rpc::{
     out_bytes_for_slot, ArenaNpcInfo, InspectReply, LockstepRpcClient, ResetReply, StepReply,
     TracedStepReply, WaitLoginReply,
@@ -137,6 +152,8 @@ pub enum LockstepGymError {
     },
 }
 
+#[cfg(test)]
+mod friendly_tests;
 #[cfg(test)]
 mod pvm_tests;
 #[cfg(test)]

@@ -108,6 +108,7 @@ fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &
         load_order: pending(S::ProfileOrder),
         luau_runtime: pending(S::LuauRuntime),
         luau_notice: pending(S::Notice(frontend_core::OperatorNotice::ExperimentalLuau)),
+        friendly_targets: pending(S::FriendlyTargets),
     });
 }
 
@@ -419,6 +420,31 @@ impl TuiSession {
             OperatorCommand::SetViewportResidency(residency),
             Targets::Application,
         ) {
+            app.error = Some(format!("settings: {error}"));
+        }
+        self.project_setting_feedback(app);
+    }
+
+    pub(super) fn project_friendly_targets(&mut self, app: &mut TuiApp) {
+        use crate::app::FriendlySettingsRequest as Req;
+        let Some(req) = app.friendly_request.take() else {
+            return;
+        };
+        if !self.persist_ui {
+            return;
+        }
+        let cmd = match req {
+            Req::TreatVault(on) => OperatorCommand::SetTreatVaultProfilesAsFriendly(on),
+            Req::AddExtra(name) => {
+                self.core.stage_extra_friendly_name(name);
+                OperatorCommand::AddExtraFriendlyName
+            }
+            Req::RemoveExtra(name) => {
+                self.core.stage_extra_friendly_name(name);
+                OperatorCommand::RemoveExtraFriendlyName
+            }
+        };
+        if let Err(error) = self.submit_with(app, cmd, Targets::Application) {
             app.error = Some(format!("settings: {error}"));
         }
         self.project_setting_feedback(app);

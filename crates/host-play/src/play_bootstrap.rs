@@ -477,6 +477,9 @@ fn scripting_state() -> PlayScripting {
     PlayScripting {
         scripts: Arc::new(Mutex::new(HashMap::new())),
         teams: Arc::new(script::team::TeamHub::default()),
+        friendly: Arc::new(crate::friendly::FriendlyRegistry::default()),
+        #[cfg(feature = "neural-combat")]
+        neural_combat: Arc::new(crate::neural_combat::NeuralCombatHub::default()),
         script_start_hold: Arc::new(Mutex::new(std::sync::Weak::new())),
         #[cfg(feature = "js")]
         channels: super::script_channels::ChannelBroker::default(),
