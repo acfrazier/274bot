@@ -1,5 +1,5 @@
 //! Pure-Rust `Neural Alice vs. Neural Bob` Live Wilderness PvP Duel Runner
-//! against a local rev-289 server (standard 600ms real-time ticks, `RLP1`/`RLG1`, `0` Python, `0` `unsafe`).
+//! against a local rev-289 server (standard 600ms real-time ticks, `RLP1`/`RLP2`/`RLG1`/`RLG2`, `0` Python, `0` `unsafe`).
 
 #[path = "neural_wildy_duel_support/cli.rs"]
 mod cli;

@@ -351,7 +351,7 @@ fn poll_slot_ready(slot: &mut LiveDuelSlot, tables: &CombatTables) -> bool {
     false
 }
 
-/// Encode `(Obs2196, mask[47])` for Alice and Bob with scenario-appropriate legality masking.
+/// Encode `(Obs2196, mask[51])` for Alice and Bob with scenario-appropriate legality masking.
 pub fn observe_pair_for_scenario(
     alice: &LiveDuelSlot,
     bob: &LiveDuelSlot,
@@ -476,10 +476,8 @@ pub fn provision_and_stage_duel(
         world,
     };
     let open_shot = GymAction {
-        move_op: 0,
-        consume_op: 0,
-        pray_op: 0,
         combat_op: 1,
+        ..GymAction::NOOP
     };
     dispatch_pair_actions(alice, bob, [GymAction::NOOP, open_shot], env0)?;
     wait_both_next_tick(alice, bob, tables)?;

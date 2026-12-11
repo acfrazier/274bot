@@ -44,15 +44,16 @@ fn make_gru_probe_obs(overheads: [bool; 3]) -> Obs2196 {
 }
 
 #[test]
-fn rejects_malformed_rlg1_headers_lengths_hidden_dims_and_non_finite_weights() {
-    assert_eq!(expected_gru_param_count(256), 695_408);
+fn rejects_malformed_rlg_headers_lengths_hidden_dims_and_non_finite_weights() {
+    assert_eq!(expected_gru_param_count(256), 696_436);
+    assert_eq!(expected_v1_gru_param_count(256), 695_408);
     assert!(matches!(
         GruPolicy::from_bytes(&[0u8; 11]),
         Err(PolicyError::TooShort { got: 11, min: 12 })
     ));
 
     let mut bad_magic = build_synthetic_rlg_bytes(4, deterministic_gru_weight);
-    bad_magic[0..4].copy_from_slice(b"RLP1");
+    bad_magic[0..4].copy_from_slice(b"RLP2");
     assert!(matches!(
         GruPolicy::from_bytes(&bad_magic),
         Err(PolicyError::BadMagic { .. })
@@ -165,11 +166,17 @@ fn gru_rzn_gate_equations_and_noop_fallback_match_analytical_reference() {
             move_op: 3,
             consume_op: 0,
             pray_op: 0,
+            equip_op: 0,
             combat_op: 0,
         }
     );
     assert_eq!(eval.logits[0], MLP_ILLEGAL_LOGIT);
-    assert!(eval.effective_mask[18] && eval.effective_mask[23] && eval.effective_mask[30]);
+    assert!(
+        eval.effective_mask[18]
+            && eval.effective_mask[23]
+            && eval.effective_mask[30]
+            && eval.effective_mask[35]
+    );
 }
 
 fn sigmoid_ref(x: f32) -> f32 {
@@ -244,13 +251,37 @@ fn sanitize_pvp_duel_mask_clears_pvm_escape_and_active_protection_prayers() {
         sanitize_pvp_duel_mask(&obs, &mut mask);
         for (idx, &allowed) in mask.iter().enumerate() {
             let expected_masked =
-                (35..41).contains(&idx) || (44..47).contains(&idx) || blocked_pray_bit == Some(idx);
+                (40..46).contains(&idx) || (48..51).contains(&idx) || blocked_pray_bit == Some(idx);
             assert_eq!(
                 allowed, !expected_masked,
                 "mismatch at mask[{idx}] for overheads={overheads:?}"
             );
         }
     }
+}
+
+#[test]
+fn legacy_rlg1_47_logit_checkpoint_loads_and_evaluates_zero_alloc() {
+    let count = expected_v1_gru_param_count(8);
+    let mut raw = Vec::with_capacity(RLG_HEADER_LEN + count * 4);
+    raw.extend_from_slice(&RLG1_MAGIC);
+    raw.extend_from_slice(&RLG_VERSION.to_le_bytes());
+    raw.extend_from_slice(&8u32.to_le_bytes());
+    for idx in 0..count {
+        raw.extend_from_slice(&deterministic_gru_weight(idx).to_le_bytes());
+    }
+    let policy = GruPolicy::from_bytes(&raw).expect("decode legacy RLG1");
+    assert_eq!(policy.action_dim(), 47);
+    assert_eq!(policy.format_tag(), "RLG1");
+    assert_eq!(policy.to_bytes(), raw);
+    let obs = make_gru_probe_obs([false, false, true]);
+    let mut mask = [true; ACTION_MASK_LEN];
+    sanitize_pvp_duel_mask(&obs, &mut mask);
+    let mut state = policy.new_state();
+    let mut scratch = policy.new_scratch();
+    let eval = policy.eval(&obs, &mask, &mut state, &mut scratch);
+    assert_eq!(eval.action_dim, 47);
+    assert!(eval.greedy_action.equip_op < 5 && eval.greedy_action.combat_op < 16);
 }
 
 #[test]

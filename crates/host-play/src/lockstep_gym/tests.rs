@@ -9,8 +9,8 @@ use std::time::Duration;
 use api::obj_names::ItemDefView;
 use api::selected::ClientRevision;
 use api::snapshot::{
-    ActorKind, ActorTargetView, ActorView, GameSnapshot, HitmarkView, HitmarksView,
-    ItemActionFamily, ItemContainer, ItemView, LocalPlayerView, NpcView, PlayerView,
+    ActorKind, ActorTargetView, ActorView, AnimationUpdateView, GameSnapshot, HitmarkView,
+    HitmarksView, ItemActionFamily, ItemContainer, ItemView, LocalPlayerView, NpcView, PlayerView,
     ProjectileView, SceneView, SideTabView, StatView, VarpView, WidgetKind, WidgetRoot, WidgetView,
     WorldStateView, WorldTile,
 };
@@ -474,10 +474,16 @@ fn obs2196_matches_exact_layout_and_canonicalizes_zero_and_oob_tiles() {
 
 #[test]
 fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
-    assert!(GymAction::new(18, 0, 0, 0).is_err());
-    assert!(GymAction::new(0, 5, 0, 0).is_err());
-    assert!(GymAction::new(0, 0, 7, 0).is_err());
-    assert!(GymAction::new(0, 0, 0, 17).is_err());
+    assert!(GymAction::new(18, 0, 0, 0, 0).is_err());
+    assert!(GymAction::new(0, 5, 0, 0, 0).is_err());
+    assert!(GymAction::new(0, 0, 7, 0, 0).is_err());
+    assert!(GymAction::new(0, 0, 0, 5, 0).is_err());
+    assert!(GymAction::new(0, 0, 0, 0, 16).is_err());
+    assert!(GymAction::from_slice(&[0, 0, 0, 0]).is_err());
+    assert_eq!(
+        GymAction::from_legacy_v2(2, 1, 3, 13).expect("legacy spec switch"),
+        GymAction::new(2, 1, 3, 4, 0).expect("v3 spec switch")
+    );
 
     let Some(tables) = build_r289_tables() else {
         return;
@@ -490,14 +496,12 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
 
     let mask_wild3 = compute_action_mask(&snap, &tables, &cooldowns, 3);
     assert_eq!(mask_wild3.len(), ACTION_MASK_LEN);
-    assert!(mask_wild3[0]);
-    assert!(mask_wild3[18 + 1]);
-    assert!(mask_wild3[18 + 2]);
-    assert!(mask_wild3[18 + 3]);
+    assert_eq!(ACTION_MASK_LEN, 51);
+    assert!(mask_wild3[0] && mask_wild3[19] && mask_wild3[20] && mask_wild3[21]);
+    assert!(mask_wild3[30] && mask_wild3[34] && mask_wild3[35] && mask_wild3[36]);
 
     let mask_wild35 = compute_action_mask(&snap, &tables, &cooldowns, 35);
-    assert!(!mask_wild35[18 + 5 + 7 + 14]);
-    assert!(!mask_wild35[18 + 5 + 7 + 15]);
+    assert!(!mask_wild35[35 + 13] && !mask_wild35[35 + 14]);
 
     let noop_report = decode_and_dispatch_action(
         GymAction::NOOP,
@@ -517,7 +521,7 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
     assert_eq!(observer.take_pending_bytes(), 1);
     client.out.pos = 0;
 
-    let drink_conflict = GymAction::new(1, 3, 0, 5).expect("valid indices");
+    let drink_conflict = GymAction::new(1, 3, 0, 0, 5).expect("valid indices");
     let drink_report = decode_and_dispatch_action(
         drink_conflict,
         ActionDispatchCtx {
@@ -538,6 +542,156 @@ fn action_validation_mask_and_noop_keepalive_enforce_rev289_budget() {
     assert!(client
         .last_response
         .is_some_and(|t| t.elapsed() < Duration::from_secs(1)));
+}
+
+fn seed_tribrid_magic_snapshot(tables: &CombatTables) -> GameSnapshot {
+    let mut snap = seed_combat_snapshot(tables);
+    let stats: Vec<StatView> = (0..7)
+        .map(|idx| StatView {
+            index: idx,
+            name: api::snapshot::stat_name(idx as usize).to_owned(),
+            effective: if idx == 6 { 82 } else { 75 },
+            base: if idx == 6 { 82 } else { 75 },
+            xp: 2_500_000,
+            used: true,
+        })
+        .collect();
+    snap.seed_stats(stats);
+    snap.seed_varps(vec![
+        VarpView {
+            index: 300,
+            value: 1000,
+        },
+        VarpView {
+            index: 301,
+            value: 0,
+        },
+    ]);
+    snap.seed_inventory(
+        vec![
+            make_item(1381, "Staff of air", 0, 1, "Wield"),
+            make_item(565, "Blood rune", 1, 10, "Use"),
+            make_item(554, "Fire rune", 2, 70, "Use"),
+            make_item(561, "Nature rune", 3, 10, "Use"),
+            make_item(555, "Water rune", 4, 50, "Use"),
+            make_item(557, "Earth rune", 5, 50, "Use"),
+            make_item(1215, "Dragon dagger", 6, 1, "Wield"),
+        ],
+        28,
+    );
+    snap
+}
+
+#[test]
+fn one_tick_staff_switch_and_pvp_magic_cast_respect_effective_weapon_and_budget() {
+    let Some(tables) = build_r289_tables() else {
+        return;
+    };
+    let mut snap = seed_tribrid_magic_snapshot(&tables);
+    let mut client = build_offline_r289_client();
+    let slot_input = SlotInput::new();
+    let observer = bind_lockstep_observer(&mut client, &slot_input);
+    let mut cooldowns = SlotCooldowns::default();
+
+    let obs = encode_obs2196(ObsEncodeInput {
+        snapshot: &snap,
+        client: &client,
+        tables: &tables,
+        cooldowns: &cooldowns,
+        wilderness_level: 5,
+    });
+    assert_eq!(obs.i32_slice()[0], ItemSemanticClass::MagicWeapon as i32);
+    assert_eq!(obs.i32_slice()[3], ItemSemanticClass::Rune as i32);
+
+    let mask = compute_action_mask(&snap, &tables, &cooldowns, 5);
+    assert!(mask[33] && mask[46] && mask[47]);
+
+    let refused_rep = dispatch_probe_action(
+        GymAction::new(0, 0, 0, 0, 11).expect("cast without staff switch"),
+        &mut client,
+        &snap,
+        &tables,
+        &mut cooldowns,
+        &observer,
+    );
+    assert_eq!(refused_rep.0.switch_sent, 0);
+    assert!(!refused_rep.0.terminal_op_sent);
+
+    let (wave_rep, wave_bytes) = dispatch_probe_action(
+        GymAction::new(0, 0, 1, 3, 11).expect("1-tick staff + pray + Fire Wave"),
+        &mut client,
+        &snap,
+        &tables,
+        &mut cooldowns,
+        &observer,
+    );
+    assert_eq!(wave_rep.switch_sent, 1);
+    assert!(wave_rep.pray_sent && wave_rep.terminal_op_sent);
+    assert_eq!(wave_rep.user_events_emitted, 3);
+    assert!(wave_bytes > 10);
+
+    let (dds_rep, _) = dispatch_probe_action(
+        GymAction::new(5, 0, 0, 4, 1).expect("1-tick DDS spec + attack"),
+        &mut client,
+        &snap,
+        &tables,
+        &mut cooldowns,
+        &observer,
+    );
+    assert_eq!(dds_rep.switch_sent, 2);
+    assert!(dds_rep.terminal_op_sent && dds_rep.user_events_emitted <= MAX_USER_EVENTS_PER_TICK);
+    verify_special_and_magic_swing_cooldowns(&mut snap, &tables);
+}
+
+fn verify_special_and_magic_swing_cooldowns(snap: &mut GameSnapshot, tables: &CombatTables) {
+    let mut lp = snap.local_player().expect("seeded local player").clone();
+    lp.animation_update = Some(AnimationUpdateView {
+        serial: 1,
+        sequence: 1062,
+    });
+    snap.seed_local_player(lp.clone());
+    let mut cd = SlotCooldowns {
+        episode_tick: 1,
+        ..SlotCooldowns::default()
+    };
+    cd.observe_post_tick(snap, tables);
+    assert_eq!(cd.attack_rem(), 4);
+
+    lp.animation_update = Some(AnimationUpdateView {
+        serial: 2,
+        sequence: 710,
+    });
+    snap.seed_local_player(lp);
+    cd.episode_tick = 2;
+    cd.observe_post_tick(snap, tables);
+    assert_eq!(cd.attack_rem(), 5);
+}
+
+fn dispatch_probe_action(
+    action: GymAction,
+    client: &mut Client,
+    snap: &GameSnapshot,
+    tables: &CombatTables,
+    cooldowns: &mut SlotCooldowns,
+    observer: &LockstepWireObserver,
+) -> (ActionDispatchReport, u64) {
+    let rep = decode_and_dispatch_action(
+        action,
+        ActionDispatchCtx {
+            client,
+            snapshot: snap,
+            tables,
+            cooldowns,
+            wilderness_level: 5,
+            world: None,
+            retreat_anchor: None,
+        },
+    )
+    .expect("dispatch probe action");
+    client.out.finish_packet();
+    let bytes = observer.take_pending_bytes();
+    client.out.pos = 0;
+    (rep, bytes)
 }
 
 #[test]
