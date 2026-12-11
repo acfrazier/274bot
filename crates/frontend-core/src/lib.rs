@@ -30,6 +30,7 @@ pub mod fleet;
 pub mod fleet_plan;
 pub mod frame_watch;
 pub mod frames;
+pub mod friendly_prefs;
 pub mod group_walk;
 pub mod launch;
 #[cfg(feature = "live-harness")]
@@ -96,6 +97,12 @@ pub use fleet::{
     FOCUSED_CARD_LABEL, NOT_LOADED, OWN_CARD_LABEL,
 };
 pub use fleet_plan::{FleetAction, FleetPlan, FleetResult, PlanScope, ResultCounts};
+pub use friendly_prefs::{
+    friendly_target_config, load_friendly_target_config, normalize_config_name, FriendlyNameError,
+    FriendlyTargetConfig, EXTRA_FRIENDLY_LABEL, EXTRA_FRIENDLY_NOTE, FRIENDLY_TARGETS_KEY,
+    MAX_EXTRA_FRIENDLY_NAMES, MAX_FRIENDLY_NAME_CHARS, TREAT_VAULT_FRIENDLY_LABEL,
+    TREAT_VAULT_FRIENDLY_NOTE,
+};
 pub use group_walk::{MarkedWalk, WalkInputs};
 pub use map_bake::{
     load_map_bake_choice, MapBakeChoice, MapBakeGate, MapBakePrompt, MAP_BAKE_TITLE,
@@ -146,6 +153,11 @@ pub use tui_prefs::{
     TUI_SIMPLE_MODE_KEY, TUI_THEME_KEY,
 };
 
+#[cfg(feature = "neural-combat")]
+pub use host_play::neural_combat::{
+    NeuralCombatArgs, NeuralCombatConfig, NeuralCombatError, NeuralCombatSlotStatus,
+    NeuralCombatStopReason,
+};
 pub use host_play::OpRef;
 pub use selection::{
     marked_startable, profile_id_at, profile_id_for_name, stop_marked, BulkSkip, MarkedSelection,

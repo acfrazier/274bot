@@ -180,7 +180,7 @@ impl PanelWriteFailure<'_> {
 /// submitted; dropped once the core no longer holds a write for the setting
 /// pending, whichever way it ended, so the control then shows the saved
 /// value ([`Session::settle_setting_drafts`]).
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct SettingDrafts {
     pub(crate) capture: Option<bool>,
     pub(crate) sidecar_50: Option<bool>,
@@ -189,6 +189,8 @@ pub(crate) struct SettingDrafts {
     pub(crate) map_bake: Option<MapBakeChoice>,
     pub(crate) viewport_residency: Option<frontend_core::ViewportResidency>,
     pub(crate) session_log: Option<bool>,
+    pub(crate) treat_vault_friendly: Option<bool>,
+    pub(crate) friendly_name_edit: String,
 }
 
 /// The saved setting a shared Nav member belongs to.

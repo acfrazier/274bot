@@ -6,12 +6,14 @@ use api::spell_requirements::RIGHT_HAND_SLOT;
 use script::combat::tables::PrayerRole;
 use script::combat::{attack_label, CombatTables};
 
+use crate::friendly::FriendlySet;
+
 use super::action::{SlotCooldowns, ACTION_MASK_LEN};
 use super::action_items::{
     available_escape_teleport, best_melee_switch, best_ranged_switch, best_spec_switch,
     best_standard_food, first_charged_glory, first_combo_food, first_cure_or_boost_potion,
-    first_prayer_potion, npc_is_attackable, sorted_nearby_npcs, sorted_nearby_players, stat_base,
-    stat_effective, varp_value, worn_obj_at_slot,
+    first_prayer_potion, npc_is_attackable, sorted_nearby_npcs,
+    sorted_nearby_players_with_friendly, stat_base, stat_effective, varp_value, worn_obj_at_slot,
 };
 use super::action_spells::{
     any_pvp_combat_spell_ready, any_pvp_freeze_spell_ready, best_magic_switch,
@@ -23,6 +25,17 @@ pub fn compute_action_mask(
     tables: &CombatTables,
     cooldowns: &SlotCooldowns,
     wilderness_level: i32,
+) -> [bool; ACTION_MASK_LEN] {
+    compute_action_mask_with_friendly(snapshot, tables, cooldowns, wilderness_level, None)
+}
+
+/// Compute the 51-boolean legality mask with optional [`FriendlySet`] hard PvP target lockout.
+pub fn compute_action_mask_with_friendly(
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+    cooldowns: &SlotCooldowns,
+    wilderness_level: i32,
+    friendly: Option<&FriendlySet>,
 ) -> [bool; ACTION_MASK_LEN] {
     let mut mask = [false; ACTION_MASK_LEN];
     mask[0] = true;
@@ -40,14 +53,16 @@ pub fn compute_action_mask(
     fill_consume_mask(&mut mask[18..23], snapshot, tables, cooldowns, locked);
     fill_pray_mask(&mut mask[23..30], snapshot, tables);
     fill_equip_mask(&mut mask[30..35], snapshot, tables, locked);
-    fill_combat_mask(
-        &mut mask[35..51],
-        snapshot,
-        tables,
-        cooldowns,
-        wilderness_level,
-        locked,
-    );
+    if !locked {
+        fill_combat_mask(
+            &mut mask[35..51],
+            snapshot,
+            tables,
+            cooldowns,
+            wilderness_level,
+            friendly,
+        );
+    }
     mask
 }
 
@@ -112,14 +127,11 @@ fn fill_combat_mask(
     tables: &CombatTables,
     cooldowns: &SlotCooldowns,
     wilderness_level: i32,
-    locked: bool,
+    friendly: Option<&FriendlySet>,
 ) {
-    if locked {
-        return;
-    }
-    let players = sorted_nearby_players(snapshot);
+    let players = sorted_nearby_players_with_friendly(snapshot, friendly);
     for (idx, p) in players.iter().enumerate() {
-        slice[1 + idx] = player_attackable(snapshot, p, wilderness_level);
+        slice[1 + idx] = player_attackable_with_friendly(snapshot, p, wilderness_level, friendly);
     }
     let npcs = sorted_nearby_npcs(snapshot, tables);
     for (idx, n) in npcs.iter().enumerate() {
@@ -127,7 +139,7 @@ fn fill_combat_mask(
     }
     let rank0_ok = players
         .first()
-        .is_some_and(|p| player_attackable(snapshot, p, wilderness_level));
+        .is_some_and(|p| player_attackable_with_friendly(snapshot, p, wilderness_level, friendly));
     slice[11] = rank0_ok && any_pvp_combat_spell_ready(snapshot, tables);
     slice[12] = rank0_ok && any_pvp_freeze_spell_ready(snapshot, tables);
     slice[13] = wilderness_level <= 20 && available_escape_teleport(snapshot, tables).is_some();
@@ -146,6 +158,18 @@ fn spec_switch_ready(snapshot: &GameSnapshot, tables: &CombatTables) -> bool {
         && worn_obj_at_slot(snapshot, RIGHT_HAND_SLOT)
             .and_then(|id| tables.selected().special_weapon(id))
             .is_some_and(|sp| sa_energy >= i32::from(sp.energy))
+}
+
+pub(crate) fn player_attackable_with_friendly(
+    snapshot: &GameSnapshot,
+    target: &PlayerView,
+    wilderness_level: i32,
+    friendly: Option<&FriendlySet>,
+) -> bool {
+    if friendly.is_some_and(|set| set.contains_player(target)) {
+        return false;
+    }
+    player_attackable(snapshot, target, wilderness_level)
 }
 
 pub(crate) fn player_attackable(

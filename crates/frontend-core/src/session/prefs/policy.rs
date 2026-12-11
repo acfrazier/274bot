@@ -80,6 +80,14 @@ impl<Io> OperatorSession<Io> {
         crate::pvp_prefs::pvp_start_fights(&preferences).ok()
     }
 
+    /// The saved friend-or-foe combat target lockout config; defaults to
+    /// `treat_vault_profiles_as_friendly = true` when unbound or cold.
+    pub fn friendly_target_config(&self) -> crate::friendly_prefs::FriendlyTargetConfig {
+        self.preferences()
+            .map(|prefs| crate::friendly_prefs::load_friendly_target_config(&prefs))
+            .unwrap_or_default()
+    }
+
     /// The saved map-bake choice; `None` without a bound preferences
     /// document.
     pub fn map_bake_preference(&self) -> Option<MapBakeChoice> {
@@ -348,6 +356,60 @@ impl<Io> OperatorSession<Io> {
         match crate::pvp_prefs::write_pvp_start_fights(&preferences, on) {
             Ok(write) => self.after_write(request, setting, write, "start fights with players"),
             Err(error) => self.refused(setting, not_accepted("start fights with players", &error)),
+        }
+    }
+
+    pub(super) fn set_treat_vault_friendly(&mut self, request: RequestId, on: bool) -> Applied {
+        let setting = Setting::FriendlyTargets;
+        let Some(preferences) = self.preferences() else {
+            return self.refused(setting, no_store());
+        };
+        match crate::friendly_prefs::write_treat_vault_profiles_as_friendly(&preferences, on) {
+            Ok(write) => self.after_write(request, setting, write, "friendly target lockout"),
+            Err(error) => self.refused(setting, not_accepted("friendly target lockout", &error)),
+        }
+    }
+
+    pub(super) fn add_extra_friendly_name(&mut self, request: RequestId) -> Applied {
+        let setting = Setting::FriendlyTargets;
+        let Some(raw) = self.commands.take_extra_friendly_name() else {
+            return self.refused(setting, super::not_staged("extra friendly player"));
+        };
+        let Some(preferences) = self.preferences() else {
+            return self.refused(setting, no_store());
+        };
+        let mut cfg = crate::friendly_prefs::load_friendly_target_config(&preferences);
+        if let Err(err) = cfg.add_extra_friendly_name(&raw) {
+            return self.refused(
+                setting,
+                Applied::Rejected(Rejection::NotApplicable, Some(err.to_string())),
+            );
+        }
+        match crate::friendly_prefs::write_extra_friendly_names(
+            &preferences,
+            cfg.extra_friendly_names(),
+        ) {
+            Ok(write) => self.after_write(request, setting, write, "friendly target lockout"),
+            Err(error) => self.refused(setting, not_accepted("friendly target lockout", &error)),
+        }
+    }
+
+    pub(super) fn remove_extra_friendly_name(&mut self, request: RequestId) -> Applied {
+        let setting = Setting::FriendlyTargets;
+        let Some(raw) = self.commands.take_extra_friendly_name() else {
+            return self.refused(setting, super::not_staged("extra friendly player"));
+        };
+        let Some(preferences) = self.preferences() else {
+            return self.refused(setting, no_store());
+        };
+        let mut cfg = crate::friendly_prefs::load_friendly_target_config(&preferences);
+        let _ = cfg.remove_extra_friendly_name(&raw);
+        match crate::friendly_prefs::write_extra_friendly_names(
+            &preferences,
+            cfg.extra_friendly_names(),
+        ) {
+            Ok(write) => self.after_write(request, setting, write, "friendly target lockout"),
+            Err(error) => self.refused(setting, not_accepted("friendly target lockout", &error)),
         }
     }
 

@@ -508,6 +508,7 @@ fn dispatch_one_active_slot(
             wilderness_level: wild,
             world: env.world_ref,
             retreat_anchor: env.retreat_anchor,
+            friendly: None,
         },
     )?;
     let flushed = observer::flush_outbound_wire(&mut slot.client, &slot.wire_observer)?;
@@ -682,6 +683,7 @@ fn build_slot_observation(
         tables,
         cooldowns: &slot.cooldowns,
         wilderness_level: wild,
+        friendly: None,
     });
     let action_mask = compute_action_mask(&slot.snapshot, tables, &slot.cooldowns, wild);
     let tile = slot

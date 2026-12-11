@@ -206,6 +206,15 @@ impl Preferences {
             .preferences_pvp_globals(&self.shared.identity, PREFERENCES_FRESHNESS)
     }
 
+    /// The worker-projected, cached friend-or-foe combat target lockout config.
+    pub fn friendly_targets(
+        &self,
+    ) -> Result<crate::friendly::FriendlyTargetConfig, PreferenceError> {
+        self.shared
+            .service
+            .preferences_friendly_targets(&self.shared.identity, PREFERENCES_FRESHNESS)
+    }
+
     /// One top-level preference; `None` when it is absent or the store
     /// cannot be read.
     pub fn value(&self, key: &str) -> Option<Value> {

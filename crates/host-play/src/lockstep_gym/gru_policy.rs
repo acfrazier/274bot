@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::action::ACTION_MASK_LEN;
+use super::action::{GymAction, ACTION_MASK_LEN};
 use super::mlp_policy::{
     encode_obs_features, finalize_policy_eval, parse_policy_header, write_f32_slice,
     write_layernorm, write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval,
@@ -17,6 +17,7 @@ use super::mlp_policy::{
     MLP_MAX_HIDDEN_DIM, RLP_HEADER_LEN, RLP_VERSION,
 };
 use super::obs::Obs2196;
+use super::policy_eval::{ActionSampling, Xorshift64};
 
 /// 4-byte file header magic for 5-head `RLG2` (`51`-logit) recurrent GRU policy checkpoints.
 pub const RLG_MAGIC: [u8; 4] = *b"RLG2";
@@ -396,6 +397,20 @@ impl GruPolicy {
             .forward(&state.h, &mut scratch.head_h, &mut critic_out);
 
         finalize_policy_eval(raw_logits, mask, self.action_dim, critic_out[0])
+    }
+
+    /// Evaluate one recurrent GRU tick and select an action via `Greedy` argmax or
+    /// temperature-scaled `Stochastic` categorical sampling (`0` heap allocations).
+    pub fn eval_and_sample(
+        &self,
+        obs: &Obs2196,
+        mask: &[bool; ACTION_MASK_LEN],
+        agent: (&mut GruState, &mut GruScratch),
+        sampler: (ActionSampling, &mut Xorshift64),
+    ) -> (PolicyEval, GymAction) {
+        let eval = self.eval(obs, mask, agent.0, agent.1);
+        let action = eval.select_with_sampling(sampler.0, sampler.1);
+        (eval, action)
     }
 }
 

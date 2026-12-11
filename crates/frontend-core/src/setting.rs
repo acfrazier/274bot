@@ -36,6 +36,8 @@ pub enum Setting {
     SessionLog,
     /// Whether combat may start fights with players.
     PvpStartFights,
+    /// Friend-or-foe combat target lockout (`friendly_targets`).
+    FriendlyTargets,
     /// Whether experimental Luau files may load or start.
     LuauRuntime,
     /// The remembered map-bake warning choice.
@@ -50,7 +52,7 @@ pub enum Setting {
 
 impl Setting {
     /// Every setting identity, for bounded failure expiry reporting.
-    pub(crate) const ALL: [Self; 24] = [
+    pub(crate) const ALL: [Self; 25] = [
         Self::Draw(DrawSwitch::CaptureInput),
         Self::Draw(DrawSwitch::SidecarFullRate),
         Self::Draw(DrawSwitch::FocusedFullRate),
@@ -67,6 +69,7 @@ impl Setting {
         Self::DangerRouting,
         Self::SessionLog,
         Self::PvpStartFights,
+        Self::FriendlyTargets,
         Self::LuauRuntime,
         Self::MapBake,
         Self::QuesterPaths,
@@ -84,13 +87,22 @@ impl Setting {
             Self::Nav(preference) => preference.setting_identity(),
             Self::DangerRouting => "danger routing",
             Self::SessionLog => "session file setting",
-            Self::PvpStartFights => "start fights with players",
+            Self::PvpStartFights | Self::FriendlyTargets => combat_setting_identity(self),
             Self::LuauRuntime => "experimental Luau runtime",
             Self::MapBake => "map bake choice",
             Self::QuesterPaths => "Quest Paths settings",
             Self::Notice(notice) => notice_identity(notice),
             Self::ProfileOrder => "profile order",
         }
+    }
+}
+
+/// Stable identity for a PvP or friend-or-foe combat setting.
+const fn combat_setting_identity(setting: Setting) -> &'static str {
+    match setting {
+        Setting::PvpStartFights => "start fights with players",
+        Setting::FriendlyTargets => "friendly target lockout",
+        _ => unreachable!(),
     }
 }
 

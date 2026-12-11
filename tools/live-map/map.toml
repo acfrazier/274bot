@@ -263,6 +263,7 @@ globs = [
   "crates/host-play/tests/sherlock_e2e_live.rs",
   "crates/host-play/tests/gatherer_e2e_live.rs",
   "crates/host-play/tests/combat_wilderness_e2e_live.rs",
+  "crates/host-play/tests/lockstep_gym_live.rs",
   "crates/frontend-core/src/**",
   "crates/panel/src/**",
   "crates/panel/assets/**",
@@ -362,6 +363,9 @@ globs = [
   # Profile and map-cache diagnostics do not start gameplay slots.
   "crates/host-play/examples/map_footprint.rs",
   "crates/host-play/examples/profile_check.rs",
+  "crates/host-play/examples/lockstep_gym_server.rs",
+  "crates/host-play/examples/neural_wildy_duel.rs",
+  "crates/host-play/examples/neural_wildy_duel_support/**",
   # Offline audit, toolchain and vendor dependency metadata. Full CI still
   # checks these inputs; they do not select a gameplay route.
   ".cargo/audit.toml",
@@ -890,7 +894,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/live/mod.rs", "crates/frontend-core/src/slot_view.rs", "crates/tui/src/app.rs", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/script_shape.rs", "crates/tui/src/status.rs", "crates/tui/src/vector/**"]
+globs = ["crates/frontend-core/src/live/mod.rs", "crates/frontend-core/src/slot_view.rs", "crates/tui/src/app.rs", "crates/tui/src/app/**", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/input/**", "crates/tui/src/script_shape.rs", "crates/tui/src/status.rs", "crates/tui/src/vector/**"]
 cells = [
   "tui.live-jive-kq|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p tui --bin tui-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_jive_kq_four|--locked -p tui --lib",
 ]
@@ -1772,13 +1776,30 @@ cells = [
   "host.api-pvp-request-opt-in|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact api_combat_live_tests::pvp::live_pvp_the_request_opt_in_starts_a_wilderness_fight_with_the_attack_op --nocapture --test-threads=1",
 ]
 
-# The `pvp.start_fights` preference: the process service projects it, the shared
-# command writes it (one audit line, a refusal logs one line), and the panel and
-# TUI show the same row.
+# The `pvp.start_fights` and `friendly_targets` preferences: the process service
+# projects them, the shared commands write them, and the panel and TUI show the
+# same rows.
 [[cover]]
-globs = ["crates/frontend-core/src/command.rs", "crates/frontend-core/src/pvp_prefs.rs", "crates/frontend-core/src/session/prefs.rs", "crates/host-play/src/local_state.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/frontend.rs", "crates/tui/src/settings.rs", "crates/tui/src/shell.rs"]
+globs = ["crates/frontend-core/src/command.rs", "crates/frontend-core/src/command/**", "crates/frontend-core/src/friendly_prefs.rs", "crates/frontend-core/src/pvp_prefs.rs", "crates/frontend-core/src/session/prefs.rs", "crates/frontend-core/src/setting.rs", "crates/host-play/src/local_state.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/frontend.rs", "crates/host-play/src/local_state/service.rs", "crates/tui/src/settings.rs", "crates/tui/src/settings/**", "crates/tui/src/shell.rs"]
 cells = [
   "host.api-pvp-global-opt-in|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact api_combat_live_tests::pvp::live_pvp_the_global_setting_starts_the_same_fight_for_a_script_without_pvp --nocapture --test-threads=1",
+]
+
+# Lockstep R289 RL-Gym bridge, pure-Rust `neural_combat` GRU runtime, and
+# Wilderness friend-or-foe action-mask lockout (`FriendlySet`).
+[[cover]]
+globs = [
+  "crates/host-play/src/friendly.rs",
+  "crates/host-play/src/lockstep_gym.rs",
+  "crates/host-play/src/lockstep_gym/**",
+  "crates/host-play/src/neural_combat.rs",
+  "crates/host-play/src/neural_combat/**",
+  "crates/host-play/tests/lockstep_gym_live.rs",
+  "crates/script/Cargo.toml",
+  "crates/script/src/neural_combat.rs",
+]
+cells = [
+  "host.lockstep-gym-live|LIVE=1 BOT_CPU=1 BOT_NAV_BUILD=skip LOCKSTEP_ENGINE_DIR=${LOCKSTEP_ENGINE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test lockstep_gym_live -- --ignored --exact lockstep_gym_live_determinism_and_throughput --nocapture --test-threads=1",
 ]
 
 [[cover]]

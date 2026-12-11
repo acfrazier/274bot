@@ -97,6 +97,9 @@ impl TuiApp {
         if !(self.pending.all || self.pending.viewport_residency || self.viewport_residency_dirty) {
             self.viewport_residency = frontend_core::load_viewport_residency(preferences);
         }
+        if !(self.pending.all || self.pending.friendly_targets || self.friendly_request.is_some()) {
+            self.friendly_targets = frontend_core::load_friendly_target_config(preferences);
+        }
         self.look.follow(
             frontend_core::load_tui_theme(preferences),
             frontend_core::load_tui_simple_mode(preferences),

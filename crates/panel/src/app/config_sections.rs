@@ -240,6 +240,47 @@ fn pvp_start_fights_row(ui: &Ui, session: &mut Session) {
     ui.text_wrapped(frontend_core::START_FIGHTS_NOTE);
 }
 
+fn friendly_targets_section(ui: &Ui, session: &mut Session) {
+    let cfg = session.core.friendly_target_config();
+    let mut treat_vault = session
+        .setting_drafts
+        .treat_vault_friendly
+        .unwrap_or_else(|| cfg.treat_vault_profiles_as_friendly());
+    if ui.checkbox(frontend_core::TREAT_VAULT_FRIENDLY_LABEL, &mut treat_vault) {
+        session.set_treat_vault_friendly(treat_vault);
+    }
+    ui.set_item_tooltip(frontend_core::TREAT_VAULT_FRIENDLY_NOTE);
+    ui.text_wrapped(frontend_core::TREAT_VAULT_FRIENDLY_NOTE);
+    friendly_extra_names_ui(ui, session, cfg.extra_friendly_names());
+    setting_feedback_line(ui, session, Setting::FriendlyTargets);
+}
+
+fn friendly_extra_names_ui(ui: &Ui, session: &mut Session, names: &[String]) {
+    ui.text(frontend_core::EXTRA_FRIENDLY_LABEL);
+    let submitted = ui
+        .input_text(
+            "##extra-friendly-name",
+            &mut session.setting_drafts.friendly_name_edit,
+        )
+        .hint("character name")
+        .enter_returns_true(true)
+        .build();
+    ui.same_line();
+    if ui.button("Add##extra-friendly") || submitted {
+        let draft = session.setting_drafts.friendly_name_edit.trim().to_owned();
+        if !draft.is_empty() {
+            session.add_extra_friendly_name(draft);
+        }
+    }
+    for name in names {
+        let label = format!("× {name}##rm-friendly-{name}");
+        if ui.small_button(&label) {
+            session.remove_extra_friendly_name(name);
+            break;
+        }
+    }
+}
+
 fn global_capture_section(ui: &Ui, session: &mut Session) {
     let on = session.draw_shown(DrawSwitch::CaptureInput);
     let mut cur = on;
@@ -376,6 +417,7 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
     global_capture_section(ui, session);
     crate::log_pane::session_log_row(ui, session);
     pvp_start_fights_row(ui, session);
+    friendly_targets_section(ui, session);
     luau_setting_row(ui, session);
     viewport_residency_row(ui, session);
     cadence_rows(ui, session);

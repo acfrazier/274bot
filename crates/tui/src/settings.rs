@@ -68,7 +68,8 @@ pub struct SettingsState {
     /// 9=prerequisite dialogue, 10=quest start, 11=manual-walk pause,
     /// 12=map bake, 13=memory, 14=folder gate, 15=paths folder, 16=reload
     /// paths, 17=cure poison, 18=start fights with players, 19=Luau runtime,
-    /// 20=viewport residency.
+    /// 20=viewport residency, 21=treat vault profiles as friendly,
+    /// 22=extra friendly players.
     pub row: usize,
     /// Selected per-event policy row.
     pub random_event_index: usize,
@@ -76,10 +77,12 @@ pub struct SettingsState {
     pub folder_editing: bool,
     /// Text changed during this folder edit and needs persistence when closed.
     pub folder_changed: bool,
+    /// Extra friendly player text input is active on row 22.
+    pub friendly_editing: bool,
     /// A process-owned shared-preferences save has not settled yet.
     pub preferences_pending: bool,
     /// Hit targets from the last drawn viewport, including wrapped rows.
-    pub row_areas: [Rect; 21],
+    pub row_areas: [Rect; 23],
     /// The row whose own lines [`Self::detail_scroll`] scrolls.
     pub detail_row: usize,
     /// Lines of the selected setting scrolled out above the viewport when
@@ -145,6 +148,12 @@ pub enum SettingsKey {
     PauseScriptOnManualWalkAbort,
     /// The global PvP setting changed; the value is what the row now shows.
     PvpStartFights(bool),
+    /// The vault-profile friendly lockout toggled.
+    TreatVaultFriendly(bool),
+    /// Commit the typed extra friendly player name.
+    AddExtraFriendly,
+    /// Remove the last extra friendly player name.
+    RemoveLastExtraFriendly,
     /// A prompt for the experimental Luau runtime setting.
     LuauPrompt(frontend_core::luau_prefs::LuauPrompt),
     /// A confirmed change to the experimental Luau runtime setting.
@@ -175,6 +184,8 @@ pub struct SettingsPane<'a> {
     pub state: &'a mut SettingsState,
     pub pause_script_on_manual_walk_abort: Option<&'a mut bool>,
     pub pvp_start_fights: Option<&'a mut frontend_core::PvpSettingView>,
+    pub friendly_targets: Option<&'a mut frontend_core::FriendlyTargetConfig>,
+    pub friendly_edit_buf: Option<&'a mut String>,
     pub luau_setting: Option<&'a mut frontend_core::luau_prefs::LuauSettingView>,
     pub viewport_residency: Option<&'a mut frontend_core::ViewportResidency>,
     pub script_scope_notice_ack: Option<&'a mut bool>,
@@ -213,6 +224,8 @@ impl<'a> SettingsPane<'a> {
             preferences_refused: None,
             pause_script_on_manual_walk_abort: None,
             pvp_start_fights: None,
+            friendly_targets: None,
+            friendly_edit_buf: None,
             luau_setting: None,
             viewport_residency: None,
             script_scope_notice_ack: None,
@@ -237,6 +250,17 @@ impl<'a> SettingsPane<'a> {
     /// Bind the global "Start fights with players" setting to its row.
     pub fn pvp_start_fights(mut self, value: &'a mut frontend_core::PvpSettingView) -> Self {
         self.pvp_start_fights = Some(value);
+        self
+    }
+
+    /// Bind the shared friend-or-foe combat target lockout config and edit buffer.
+    pub fn friendly_targets(
+        mut self,
+        config: &'a mut frontend_core::FriendlyTargetConfig,
+        edit_buf: &'a mut String,
+    ) -> Self {
+        self.friendly_targets = Some(config);
+        self.friendly_edit_buf = Some(edit_buf);
         self
     }
     /// Bind the experimental Luau runtime setting.
@@ -270,6 +294,9 @@ impl<'a> SettingsPane<'a> {
         if self.state.folder_editing {
             return self.folder_key(key);
         }
+        if self.state.friendly_editing {
+            return self.friendly_key(key);
+        }
         if let Some(result) = self.notice_key(key.code) {
             return result;
         }
@@ -302,7 +329,12 @@ impl<'a> SettingsPane<'a> {
                 Some(self.scroll_notices(key.code == KeyCode::PageUp))
             }
             KeyCode::Enter => Some(self.activate()),
-            KeyCode::Char(' ') if self.state.row == 16 => Some(SettingsKey::Consumed),
+            KeyCode::Backspace | KeyCode::Delete if self.state.row == 22 => {
+                Some(self.remove_last_friendly())
+            }
+            KeyCode::Char(' ') if self.state.row == 16 || self.state.row == 22 => {
+                Some(SettingsKey::Consumed)
+            }
             KeyCode::Char(' ') => Some(self.activate()),
             KeyCode::Esc => {
                 self.state.open = false;
@@ -325,7 +357,7 @@ impl<'a> SettingsPane<'a> {
         {
             self.state.detail_scroll += 1;
         } else {
-            self.state.row = (self.state.row + 1).min(20);
+            self.state.row = (self.state.row + 1).min(22);
             self.reset_detail();
         }
         SettingsKey::Consumed
@@ -400,8 +432,61 @@ impl<'a> SettingsPane<'a> {
             11..=12 => self.activate_shared_row(),
             13 | 17 => self.activate_survival_edit(),
             14..=16 => self.activate_quester_row(),
-            18..=20 => self.activate_optional_row(),
+            18..=22 => self.activate_optional_row(),
             _ => SettingsKey::Consumed,
+        }
+    }
+
+    fn friendly_key(&mut self, key: KeyEvent) -> SettingsKey {
+        match key.code {
+            KeyCode::Enter => {
+                self.state.friendly_editing = false;
+                let has_text = self
+                    .friendly_edit_buf
+                    .as_deref()
+                    .is_some_and(|buf| !buf.trim().is_empty());
+                if has_text {
+                    SettingsKey::AddExtraFriendly
+                } else {
+                    SettingsKey::Consumed
+                }
+            }
+            KeyCode::Esc => {
+                self.state.friendly_editing = false;
+                if let Some(buf) = self.friendly_edit_buf.as_deref_mut() {
+                    buf.clear();
+                }
+                SettingsKey::Consumed
+            }
+            KeyCode::Backspace => {
+                if let Some(buf) = self.friendly_edit_buf.as_deref_mut() {
+                    let _ = buf.pop();
+                }
+                SettingsKey::Consumed
+            }
+            KeyCode::Char(ch)
+                if !key.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
+            {
+                if let Some(buf) = self.friendly_edit_buf.as_deref_mut() {
+                    buf.push(ch);
+                }
+                SettingsKey::Consumed
+            }
+            _ => SettingsKey::Consumed,
+        }
+    }
+
+    fn remove_last_friendly(&mut self) -> SettingsKey {
+        let has_any = self
+            .friendly_targets
+            .as_deref()
+            .is_some_and(|cfg| !cfg.extra_friendly_names().is_empty());
+        if has_any {
+            SettingsKey::RemoveLastExtraFriendly
+        } else {
+            SettingsKey::Consumed
         }
     }
 }

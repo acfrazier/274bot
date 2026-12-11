@@ -125,6 +125,9 @@ impl<Io> OperatorSession<Io> {
         }
         self.order_reconciled_at = Some(self.profiles_generation);
         self.sort_members_by_order();
+        if let (Some(vault), Some(play)) = (self.vault.as_ref(), self.play.as_ref()) {
+            play.set_vault_profile_names(vault.profiles().map(|p| p.username.as_str()));
+        }
     }
 
     /// After profile writes settle: a held deletion may be durable now, so

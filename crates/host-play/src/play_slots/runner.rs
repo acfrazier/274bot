@@ -173,7 +173,8 @@ impl<'a> SlotFrameRunner<'a> {
         flags.manual = self.manual_fight_takeover(name, status, &flags, frame_input);
         let facts = self.step_manual_guard_and_nav_facts(c, name, &flags, drain.packet_delta);
         frame_input.host_move_owned =
-            project_slot_frame_host_move_owned(facts.script_state, facts.nav_owned);
+            project_slot_frame_host_move_owned(facts.script_state, facts.nav_owned)
+                || self.ctx.neural_combat_running();
         #[cfg(feature = "memory-profile")]
         crate::memory::client_frame(c, name, flags.hold, facts.script_state);
         let gathered = GatheredFrame {
@@ -302,7 +303,7 @@ impl<'a> SlotFrameRunner<'a> {
         let nav_snapshot_ref = &mut self.nav_snapshot;
         #[cfg(not(feature = "test-support"))]
         let nav_snapshot_ref = &self.nav_snapshot;
-        let observation = self.ctx.run_observe(
+        let mut observation = self.ctx.run_observe(
             c,
             nav_snapshot_ref,
             &pass_input,
@@ -324,6 +325,8 @@ impl<'a> SlotFrameRunner<'a> {
             observation.exclusive,
             gathered.facts.tick_edge,
         );
+        observation.exclusive |=
+            self.step_neural_combat_frame(c, &gathered.flags, gathered.facts.tick_edge);
         #[cfg(feature = "test-support")]
         let nav_snapshot_ref = &mut self.nav_snapshot;
         #[cfg(not(feature = "test-support"))]
@@ -580,6 +583,48 @@ impl<'a> SlotFrameRunner<'a> {
     fn run_post_frame_observers(&self, c: &mut Client, name: &str) {
         if let Some(observer) = &self.ctx.args.post_host_frame {
             observer(c, name);
+        }
+    }
+
+    fn step_neural_combat_frame(
+        &self,
+        c: &mut Client,
+        flags: &FrameFlags,
+        tick_edge: bool,
+    ) -> bool {
+        #[cfg(feature = "neural-combat")]
+        {
+            let args = self.ctx.args;
+            let neural = &args.slot_neural;
+            let name = self.ctx.username;
+            if !c.ingame {
+                neural.hub.notify_session_exit(
+                    name,
+                    &self.nav_snapshot,
+                    c,
+                    neural.game_data.as_ref(),
+                );
+                return false;
+            }
+            if !tick_edge || flags.hold || flags.guardian_hold {
+                return false;
+            }
+            neural
+                .hub
+                .step_slot_tick(crate::neural_combat::NeuralSlotTickEnv {
+                    account: name,
+                    client: c,
+                    snapshot: &self.nav_snapshot,
+                    game_data: neural.game_data.as_ref(),
+                    registry: &neural.friendly,
+                    preferences: neural.preferences.as_ref(),
+                    teams: &args.slot_teams,
+                })
+        }
+        #[cfg(not(feature = "neural-combat"))]
+        {
+            let _ = (c, flags, tick_edge);
+            false
         }
     }
 

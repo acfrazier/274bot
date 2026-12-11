@@ -110,6 +110,11 @@ impl<Io> OperatorSession<Io> {
     ) {
         let view = WalkGlobalsView::read(preferences);
         self.set_walk_globals(view.globals());
+        if let Some(play) = self.play.as_ref() {
+            play.set_friendly_target_config(crate::friendly_prefs::load_friendly_target_config(
+                preferences,
+            ));
+        }
         let pause = crate::nav_prefs::nav_preference(
             preferences,
             NavPreference::PauseScriptOnManualWalkAbort,

@@ -89,6 +89,11 @@ pub(crate) struct PlayScripting {
     pub(crate) scripts: ScriptWall,
     /// The one team hub every slot of this `Play` rendezvous through.
     pub(crate) teams: Arc<script::team::TeamHub>,
+    /// Shared friend-or-foe registry combining vault profiles and external friendly names.
+    pub(crate) friendly: Arc<crate::friendly::FriendlyRegistry>,
+    /// Feature-flagged pure-Rust recurrent GRU combat hub across slots.
+    #[cfg(feature = "neural-combat")]
+    pub(crate) neural_combat: Arc<crate::neural_combat::NeuralCombatHub>,
     /// Shared by operator and slot-thread starts; the copy scope owns its token.
     pub(crate) script_start_hold: Arc<Mutex<std::sync::Weak<String>>>,
     /// Same-process, same-world BroadcastChannel broker for paired parties.

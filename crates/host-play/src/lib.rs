@@ -12,16 +12,20 @@ pub mod engine_speed;
 pub mod evidence_writer;
 pub mod external_loader;
 pub mod fd_limit;
+pub mod friendly;
 pub mod live_gate;
 pub mod live_ports;
 pub mod live_start;
 pub mod local_state;
+#[cfg(any(feature = "neural-combat", feature = "live-harness", test))]
 pub mod lockstep_gym;
 pub mod login_readiness;
 pub mod map_bind;
 pub mod map_cache;
 mod map_producer;
 pub mod nav_assets;
+#[cfg(feature = "neural-combat")]
+pub mod neural_combat;
 pub mod paired_core;
 pub mod passphrase;
 pub mod profile;
@@ -81,6 +85,10 @@ mod walk_permissions;
 mod walk_plan;
 #[cfg(feature = "memory-profile")]
 pub(crate) mod work_oracle_profile;
+pub use friendly::{
+    canonical_friendly_key, normalize_config_name, FriendlyNameError, FriendlySet,
+    FriendlyTargetConfig, FRIENDLY_TARGETS_KEY, MAX_EXTRA_FRIENDLY_NAMES, MAX_FRIENDLY_NAME_CHARS,
+};
 pub use map_bind::{
     bake_shipped_map_bundle, load_navpois, map_demand_manager, map_profile_descriptor, map_ready,
     map_ready_catalogue, map_ready_images, open_map_demand, open_map_ready_terrain,
@@ -441,6 +449,9 @@ impl Play {
     /// and publish handshake-time settings to an already-running slot.
     pub fn remember_profile(&mut self, profile: Profile) {
         self.harness.quest_pairs.remember(&profile.username);
+        self.scripting
+            .friendly
+            .remember_vault_profile(&profile.username);
         if let Some(arm) = self.slots.arms.get(&profile.username) {
             sync_profile_arm(arm, &profile);
         }

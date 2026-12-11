@@ -93,8 +93,27 @@ impl SettingsPane<'_> {
             18 => self.activate_pvp_row(),
             19 => self.activate_luau_row(),
             20 => self.activate_viewport_residency_row(),
+            21 => self.activate_treat_vault_friendly_row(),
+            22 => self.activate_extra_friendly_row(),
             _ => SettingsKey::Consumed,
         }
+    }
+
+    fn activate_treat_vault_friendly_row(&mut self) -> SettingsKey {
+        let Some(cfg) = self.friendly_targets.as_deref_mut() else {
+            return SettingsKey::Consumed;
+        };
+        let next = !cfg.treat_vault_profiles_as_friendly();
+        cfg.set_treat_vault_profiles_as_friendly(next);
+        SettingsKey::TreatVaultFriendly(next)
+    }
+
+    fn activate_extra_friendly_row(&mut self) -> SettingsKey {
+        if self.friendly_edit_buf.is_none() {
+            return SettingsKey::Consumed;
+        }
+        self.state.friendly_editing = true;
+        SettingsKey::Consumed
     }
 
     fn activate_viewport_residency_row(&mut self) -> SettingsKey {

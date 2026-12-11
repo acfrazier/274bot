@@ -372,6 +372,7 @@ pub fn observe_pair_for_scenario(
         tables,
         cooldowns: &alice.cooldowns,
         wilderness_level: w_a,
+        friendly: None,
     });
     let mut mask_a = compute_action_mask(&alice.snapshot, tables, &alice.cooldowns, w_a);
     let obs_b = encode_obs2196(ObsEncodeInput {
@@ -380,6 +381,7 @@ pub fn observe_pair_for_scenario(
         tables,
         cooldowns: &bob.cooldowns,
         wilderness_level: w_b,
+        friendly: None,
     });
     let mut mask_b = compute_action_mask(&bob.snapshot, tables, &bob.cooldowns, w_b);
     match scenario {
@@ -435,6 +437,7 @@ fn dispatch_one(
             wilderness_level: wild,
             world: env.world,
             retreat_anchor: None,
+            friendly: None,
         },
     )
     .map_err(|e| e.to_string())?;
@@ -776,16 +779,5 @@ pub fn varp_of(snapshot: &GameSnapshot, index: i32) -> i32 {
 }
 
 fn wilderness_level(world: Option<&NavWorld>, snapshot: &GameSnapshot) -> i32 {
-    let Some((x, z, level)) = snapshot.tile() else {
-        return 0;
-    };
-    let tile = WorldTile::new(x, z, level);
-    if let Some(nav) = world {
-        return nav.wilderness_rules().level(tile);
-    }
-    if level == 0 && (2944..=3391).contains(&x) && (3520..=3967).contains(&z) {
-        ((z - 3520) / 8) + 1
-    } else {
-        0
-    }
+    host_play::lockstep_gym::snapshot_wilderness_level(world, snapshot)
 }

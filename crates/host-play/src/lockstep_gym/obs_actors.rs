@@ -10,9 +10,10 @@ use client::dash3d::client_entity::ClientEntity;
 use script::combat::tables::StyleMask;
 use script::combat::CombatTables;
 
-use super::action::player_attackable;
+use super::action::player_attackable_with_friendly;
 use super::action_items::{
-    cheb_dist, npc_is_attackable, sorted_nearby_npcs, sorted_nearby_players,
+    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs,
+    sorted_nearby_players_with_friendly,
 };
 use super::obs::ObsEncodeInput;
 
@@ -26,7 +27,7 @@ pub(crate) fn encode_nearby_players(out: &mut [f32], input: ObsEncodeInput<'_>) 
         .snapshot
         .local_player()
         .map_or(3, |lp| lp.player.combat_level);
-    let players = sorted_nearby_players(input.snapshot);
+    let players = sorted_nearby_players_with_friendly(input.snapshot, input.friendly);
 
     for (rank, p) in players.iter().enumerate() {
         let base = rank * 16;
@@ -53,7 +54,8 @@ fn encode_one_player(
                 index: me,
             })
     });
-    let attackable = player_attackable(input.snapshot, p, input.wilderness_level);
+    let attackable =
+        player_attackable_with_friendly(input.snapshot, p, input.wilderness_level, input.friendly);
     let (body_tier_norm, fresh_splat) =
         remote_player_client_facts(input.client, input.tables, p.index);
 
@@ -239,16 +241,16 @@ pub(crate) fn encode_projectiles(
         .hitmarks()
         .map_or(client.loop_cycle, |hm| hm.loop_cycle);
 
-    let mut projs: Vec<&ProjectileView> = snapshot
-        .projectiles()
-        .iter()
-        .filter(|p| p.level == here.level)
-        .collect();
-    projs.sort_by_key(|p| {
-        let incoming = self_target.is_some() && p.target == self_target;
-        (!incoming, p.t2, p.spotanim)
-    });
-    projs.truncate(4);
+    let projs: super::top_refs::TopRefs<'_, ProjectileView, 4> = select_top_refs(
+        snapshot
+            .projectiles()
+            .iter()
+            .filter(|p| p.level == here.level),
+        |p| {
+            let incoming = self_target.is_some() && p.target == self_target;
+            (!incoming, p.t2, p.spotanim)
+        },
+    );
 
     for (rank, proj) in projs.iter().enumerate() {
         let base = rank * 6;

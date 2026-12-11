@@ -224,6 +224,8 @@ struct HubState {
     teams: HashMap<Vec<String>, Team>,
     /// Account to the key of the team it belongs to.
     home: HashMap<String, Vec<String>>,
+    /// Monotonic counter bumped whenever team membership changes.
+    generation: u64,
 }
 
 /// Shared by every slot of one `Play`.
@@ -368,6 +370,7 @@ impl HubState {
         let Some(key) = self.home.remove(account) else {
             return;
         };
+        self.generation = self.generation.wrapping_add(1);
         let Some(team) = self.teams.get_mut(&key) else {
             return;
         };
@@ -410,6 +413,7 @@ impl HubState {
         });
         team.states[index] = state;
         self.home.insert(account.to_owned(), key);
+        self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
 
@@ -525,6 +529,20 @@ impl TeamHub {
     /// Teams still held. Zero once every member of every team is absent.
     pub fn team_count(&self) -> usize {
         self.lock().teams.len()
+    }
+
+    /// Monotonic counter bumped whenever any account joins or leaves a team.
+    pub fn generation(&self) -> u64 {
+        self.lock().generation
+    }
+
+    /// Normalized roster names of `account`'s active team (`None` when `account` is not in a team).
+    pub fn roster_members(&self, account: &str) -> Option<Vec<String>> {
+        let norm = account.trim().to_lowercase();
+        let hub = self.lock();
+        let key = hub.home.get(&norm)?;
+        let team = hub.teams.get(key)?;
+        Some(team.names.clone())
     }
 }
 

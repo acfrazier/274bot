@@ -3,12 +3,15 @@
 
 use api::game_data::{SpecialWeaponFact, TeleportSpell};
 use api::selected::Truth;
-use api::snapshot::{
-    ActorKind, ActorTargetView, GameSnapshot, ItemView, NpcView, PlayerView, WorldTile,
-};
+use api::snapshot::{GameSnapshot, ItemView};
 use api::spell_requirements::{stands_in, RIGHT_HAND_SLOT};
 use script::combat::tables::{FoodFact, PotionKind, StyleMask};
 use script::combat::CombatTables;
+
+pub(crate) use super::top_refs::{
+    cheb_dist, npc_is_attackable, select_top_refs, sorted_nearby_npcs,
+    sorted_nearby_players_with_friendly,
+};
 
 /// Discrete semantic item class written into `obs_i32[0..28]` (`0..=15`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -515,81 +518,4 @@ pub(crate) fn worn_obj_at_slot(snapshot: &GameSnapshot, wear_slot: i32) -> Optio
                 None
             }
         })
-}
-
-/// Chebyshev distance between two world tiles on the horizontal plane.
-pub(crate) fn cheb_dist(a: WorldTile, b: WorldTile) -> i32 {
-    (a.x - b.x).abs().max((a.z - b.z).abs())
-}
-
-/// Nearest 4 remote players sorted deterministically by `(cheb_dist, player.index)`.
-pub(crate) fn sorted_nearby_players(snapshot: &GameSnapshot) -> Vec<&PlayerView> {
-    let here = snapshot
-        .tile()
-        .map_or(WorldTile::new(0, 0, 0), |(x, z, l)| WorldTile::new(x, z, l));
-    let mut players: Vec<&PlayerView> = snapshot
-        .players()
-        .iter()
-        .filter(|p| p.network.level == here.level)
-        .collect();
-    players.sort_by_key(|p| (cheb_dist(here, p.network), p.index));
-    players.truncate(4);
-    players
-}
-
-/// Top 6 nearby NPCs sorted deterministically by boss/threat priority:
-/// `(!attackable, !(size >= 4), !targeting_me, footprint_cheb_dist, npc.index)`.
-pub(crate) fn sorted_nearby_npcs<'a>(
-    snapshot: &'a GameSnapshot,
-    tables: &CombatTables,
-) -> Vec<&'a NpcView> {
-    let here = snapshot
-        .tile()
-        .map_or(WorldTile::new(0, 0, 0), |(x, z, l)| WorldTile::new(x, z, l));
-    let self_target = snapshot.local_player().map(|lp| ActorTargetView {
-        kind: ActorKind::Player,
-        index: lp.player.index,
-    });
-    let mut npcs: Vec<&NpcView> = snapshot
-        .npcs()
-        .iter()
-        .filter(|n| n.network.level == here.level)
-        .collect();
-    npcs.sort_by_key(|n| npc_threat_key(n, here, self_target, tables));
-    npcs.truncate(6);
-    npcs
-}
-
-fn npc_threat_key(
-    npc: &NpcView,
-    here: WorldTile,
-    self_target: Option<ActorTargetView>,
-    tables: &CombatTables,
-) -> (bool, bool, bool, i32, usize) {
-    let attackable = npc_is_attackable(npc, tables);
-    let is_boss = npc.size >= 4;
-    let targeting_me = self_target.is_some() && npc.target == self_target;
-    let dist = npc_footprint_cheb_dist(here, npc.network, npc.size);
-    (!attackable, !is_boss, !targeting_me, dist, npc.index)
-}
-
-fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {
-    let span = size.max(1) - 1;
-    let nearest_x = here.x.clamp(sw.x, sw.x + span);
-    let nearest_z = here.z.clamp(sw.z, sw.z + span);
-    (here.x - nearest_x).abs().max((here.z - nearest_z).abs())
-}
-
-/// True when `npc` exposes an `"Attack"` action in either its live snapshot actions or `CombatTables`.
-pub(crate) fn npc_is_attackable(npc: &NpcView, tables: &CombatTables) -> bool {
-    let action_attack = npc
-        .actions
-        .iter()
-        .flatten()
-        .any(|a| a.eq_ignore_ascii_case("Attack"));
-    action_attack
-        || npc
-            .r#type
-            .and_then(|t| i32::try_from(t).ok())
-            .is_some_and(|id| tables.npc_attackable(id))
 }

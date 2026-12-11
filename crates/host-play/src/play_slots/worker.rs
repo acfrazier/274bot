@@ -43,6 +43,14 @@ pub(super) struct FileSlotData {
     pub(super) start_hold: Arc<Mutex<std::sync::Weak<String>>>,
 }
 
+#[cfg(feature = "neural-combat")]
+pub(super) struct NeuralSlotData {
+    pub(super) hub: Arc<crate::neural_combat::NeuralCombatHub>,
+    pub(super) friendly: Arc<crate::friendly::FriendlyRegistry>,
+    pub(super) preferences: Option<crate::local_state::Preferences>,
+    pub(super) game_data: Option<Arc<api::game_data::SelectedGameData>>,
+}
+
 /// Handles and configuration moved into a spawned slot thread.
 pub(super) struct SlotThreadArgs {
     pub(super) connection: PlayConnection,
@@ -60,6 +68,8 @@ pub(super) struct SlotThreadArgs {
     pub(super) slot_statuses: Arc<Mutex<Vec<SlotStatus>>>,
     pub(super) slot_scripts: ScriptWall,
     pub(super) slot_teams: Arc<script::team::TeamHub>,
+    #[cfg(feature = "neural-combat")]
+    pub(super) slot_neural: NeuralSlotData,
     #[cfg(all(
         feature = "scenario-luau",
         any(feature = "live-harness", feature = "test-support")

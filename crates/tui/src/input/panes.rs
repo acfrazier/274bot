@@ -204,6 +204,7 @@ impl TuiApp {
         )
         .pause_script_on_manual_walk_abort(&mut self.pause_script_on_manual_walk_abort)
         .pvp_start_fights(&mut self.pvp_start_fights)
+        .friendly_targets(&mut self.friendly_targets, &mut self.friendly_edit_buf)
         .luau_setting(&mut self.luau_setting)
         .viewport_residency(&mut self.viewport_residency)
         .script_scope_notice_ack(&mut self.script_scope_notice_ack)
@@ -394,10 +395,10 @@ fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
             app.viewport_residency_dirty = true;
             AppAction::None
         }
-        SettingsKey::PvpStartFights(on) => {
-            app.pvp_start_fights_request = Some(on);
-            AppAction::None
-        }
+        SettingsKey::PvpStartFights(_)
+        | SettingsKey::TreatVaultFriendly(_)
+        | SettingsKey::AddExtraFriendly
+        | SettingsKey::RemoveLastExtraFriendly => settings_combat_outcome(app, outcome),
         SettingsKey::Luau(action) => AppAction::Luau(action),
         SettingsKey::LuauPrompt(prompt) => {
             app.confirm(ConfirmKind::Luau(prompt));
@@ -411,4 +412,26 @@ fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
         SettingsKey::Consumed | SettingsKey::Ignored => AppAction::None,
         _ => AppAction::None,
     }
+}
+
+fn settings_combat_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
+    match outcome {
+        SettingsKey::PvpStartFights(on) => {
+            app.pvp_start_fights_request = Some(on);
+        }
+        SettingsKey::TreatVaultFriendly(on) => {
+            app.friendly_request = Some(crate::app::FriendlySettingsRequest::TreatVault(on));
+        }
+        SettingsKey::AddExtraFriendly => {
+            let name = std::mem::take(&mut app.friendly_edit_buf);
+            app.friendly_request = Some(crate::app::FriendlySettingsRequest::AddExtra(name));
+        }
+        SettingsKey::RemoveLastExtraFriendly => {
+            if let Some(last) = app.friendly_targets.extra_friendly_names().last().cloned() {
+                app.friendly_request = Some(crate::app::FriendlySettingsRequest::RemoveExtra(last));
+            }
+        }
+        _ => {}
+    }
+    AppAction::None
 }
