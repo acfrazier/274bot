@@ -1,454 +1,165 @@
 {
-  "$schema": "../path.schema.json",
-  "schema": 3,
-  "id": "horror",
-  "display_name": "Horror from the Deep",
-  "required": [
-    "agility-35"
-  ],
-  "tested_stats": null,
-  "partner": null,
-  "quest": {
-    "members": true,
-    "quest_points": 2,
-    "requirements": [
-      {
-        "id": "agility-35",
-        "kind": {
-          "Skill": {
-            "skill": "agility",
-            "level": 35
-          }
-        },
-        "at": "start",
-        "source": "content/scripts/quests/quest_horror/scripts/horror_journal.rs2:3-7"
-      }
+  "$schema":"../path.schema.json",
+  "schema":3,
+  "id":"horror",
+  "display_name":"Horror from the Deep",
+  "required":["agility-35"],
+  "tested_stats":null,
+  "partner":null,
+  "quest":{
+    "members":true,
+    "quest_points":2,
+    "requirements":[
+      {"id":"agility-35","kind":{"Skill":{"skill":"agility","level":35}},"at":"start","source":"content/scripts/quests/quest_horror/scripts/horror_journal.rs2:3-7"}
     ],
-    "items": [],
-    "acquire": {},
-    "bank": "nearest",
-    "coin_float": 0,
-    "loadouts": {},
-    "areas": {
-      "barbarian_outpost_yard": {
-        "boxes": [[2546, 3560, 2555, 3573, 0], [2546, 3556, 2549, 3573, 0]],
-        "source": "content/maps/m39_55.jm2:5393,5395,5650: the yard between the outpost gate (barbariangater/barbariangatel 2545,3569-3570, east walls) and the north end of the obstacle pipe 2552,3559. Walk floods on the 289 navflags from 2552,3561 and 2552,3570 reach 122 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from the agility course"
-      },
-      "barbarian_agility_course": {
-        "boxes": [[2529, 3542, 2552, 3555, 0], [2550, 3543, 2553, 3559, 0], [2528, 3551, 2545, 3556, 0]],
-        "source": "content/maps/m39_55.jm2:5650,6149: the fenced course south of the obstacle pipe 2552,3559, where Gunnjorn spawns at 2540,3548. A walk flood on the 289 navflags from 2539,3551 reaches 266 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from barbarian_outpost_yard"
-      }
+    "items":[],
+    "acquire":{},
+    "bank":"nearest",
+    "coin_float":0,
+    "loadouts":{},
+    "areas":{
+      "barbarian_outpost_yard":{"boxes":[[2546,3560,2555,3573,0],[2546,3556,2549,3573,0]],"source":"content/maps/m39_55.jm2:5393,5395,5650: the yard between the outpost gate (barbariangater/barbariangatel 2545,3569-3570, east walls) and the north end of the obstacle pipe 2552,3559. Walk floods on the 289 navflags from 2552,3561 and 2552,3570 reach 122 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from the agility course"},
+      "barbarian_agility_course":{"boxes":[[2529,3542,2552,3555,0],[2550,3543,2553,3559,0],[2528,3551,2545,3556,0]],"source":"content/maps/m39_55.jm2:5650,6149: the fenced course south of the obstacle pipe 2552,3559, where Gunnjorn spawns at 2540,3548. A walk flood on the 289 navflags from 2539,3551 reaches 266 tiles, all inside these boxes; no box tile is reachable by walking from the outpost exterior (2532,3541) or from barbarian_outpost_yard"}
     },
-    "tools": [
-      "obj:horror_key",
-      "obj:woodplank",
-      "obj:nails",
-      "obj:hammer", "obj:swamp_tar", "obj:molten_glass", "obj:tinderbox",
-      "obj:firerune", "obj:waterrune", "obj:earthrune", "obj:airrune", "obj:bronze_sword", "obj:bronze_arrow"
-    ],
-    "owns_inventory": true
+    "tools":["obj:horror_key","obj:woodplank","obj:nails","obj:hammer","obj:swamp_tar","obj:molten_glass","obj:tinderbox","obj:firerune","obj:waterrune","obj:earthrune","obj:airrune","obj:bronze_sword","obj:bronze_arrow"],
+    "owns_inventory":true
   },
-  "roles": [
-    {
-      "role": null,
-      "progress_binding": "journal:horror",
-      "progress": {
-        "colour": {
-          "not_started": "horror:0",
-          "in_progress": "horror:1",
-          "complete": "horror:10"
-        },
-        "rules": [
-          {"stage":"horror:4","all":["i must search this place"],"any":[],"not":[],"varp":4},
-          {"stage":"horror:2","all":["lighthouse lamp"],"any":[],"not":[],"varp":2},
-          {"stage":"horror:2","all":["i have relit the lighthouse torch"],"any":[],"not":["i managed to repair"],"varp":2},
-          {"stage":"horror:1","all":["larrissa is very worried about her boyfriend jossik"],"any":[],"not":[],"varp":1}
-        ],
-        "flags": [],
-        "monotonic": false
-      },
-      "prelude": [],
-      "sequences": [
-        {
-          "stage": "horror:0",
-          "required": [],
-          "terminal": false,
-          "recovery_entry": null,
-          "steps": [
-            {
-              "id": "start",
-              "kind": "talk",
-              "version": 1,
-              "max_attempts": 16,
-              "stop": "basalt-causeway-attempts-exhausted",
-              "hazard": {
-                "of": "none",
-                "plus": 10,
-                "source": "content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:32 (~damage_self(~random_range(1, 10)) after a slip)"
-              },
-              "args": {
-                "npc": "horror_girlfriend_prequest",
-                "anchor": {
-                  "tile": [
-                    2508,
-                    3635,
-                    0
-                  ],
-                  "source": "content/maps/m39_56.jm2:5550; pack/npc.pack:1337"
-                },
-                "leash": 8,
-                "prefer": [
-                  "With what?",
-                  "But how can I help?",
-                  "Okay, I'll help!",
-                  "I'll see what I can do"
-                ]
-              },
-              "skip_if": {
-                "Any": []
-              },
-              "settle": {
-                "Fact": {
-                  "kind": "quest_colour",
-                  "version": 1,
-                  "args": {
-                    "quest": "horror",
-                    "is": "in_progress"
-                  }
-                }
-              },
-              "comment": "content/scripts/quests/quest_horror/scripts/horror_girlfriend.rs2:49-53,81-93,107-119; maps/m39_56.jm2:5550. The walk crosses the basalt causeway north: the jump from 2522,3600 rolls stat_random(agility, 5, 255) (basalt_rocks.rs2:3,20-35; engine/src/engine/script/handlers/PlayerOps.ts:591-600), 92 of 256 at the quest's Agility 35, and a slip sweeps the player back to 2521,3595 as a server relocation with 1-10 damage. 16 attempts leave a chance of 0.64^16 < 0.1% that all slip, against the runner's default cap of 5 relocations (10.8%).",
-              "advances": true
-            }
-          ]
-        },
-        {
-          "stage": "horror:1",
-          "required": [],
-          "terminal": false,
-          "recovery_entry": null,
-          "steps": [
-            {
-              "id": "enter-outpost-gate",
-              "kind": "interact",
-              "version": 1,
-              "args": {
-                "target": {
-                  "loc": "barbariangater",
-                  "tile": [
-                    2545,
-                    3569,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5393"
-                },
-                "op": "Open",
-                "anchor": {
-                  "tile": [
-                    2544,
-                    3569,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5393 (west of the gate's east wall)"
-                },
-                "radius": 1
-              },
-              "skip_if": {
-                "Any": [
-                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } },
-                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
-                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } }
-                ]
-              },
-              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
-              "comment": "Gunnjorn stands inside the agility course (content/maps/m39_55.jm2:6149), reached only through the outpost gate and the obstacle pipe; the nav pack bakes neither. The gate teleports the player across (content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:7-12) unless %barcrawl is short of ^barcrawl_complete (2, content/scripts/quests/quest_barcrawl/configs/quest_barcrawl.constant:3) and a barbguard1 stands within 5 tiles (outpost_gate.rs2:2-6); both guards spawn beside the gate (content/maps/m39_55.jm2:6150-6151, 2544,3567 and 2544,3571). So the account needs Alfred Grimhand's Barcrawl complete before this step.",
-              "advances": false
-            },
-            {
-              "id": "squeeze-into-course",
-              "kind": "interact",
-              "version": 1,
-              "args": {
-                "target": {
-                  "loc": "barbarian_obstacle_pipe",
-                  "tile": [
-                    2552,
-                    3559,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5650"
-                },
-                "op": "Squeeze-through",
-                "anchor": {
-                  "tile": [
-                    2552,
-                    3561,
-                    0
-                  ],
-                  "source": "content/scripts/skill_agility/scripts/barbarian_course.rs2:130 (the north start tile, pipe + 2 z)"
-                },
-                "radius": 1
-              },
-              "skip_if": {
-                "Any": [
-                  { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } },
-                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } }
-                ]
-              },
-              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } },
-              "comment": "content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the north the pipe needs Agility 35 (the quest's own requirement) and exact-moves the player from 2552,3561 three tiles south to 2552,3558; a busy pipe only says so and this step retries.",
-              "advances": false
-            },
-            {
-              "id": "gunnjorn-key",
-              "kind": "talk",
-              "version": 1,
-              "max_attempts": 16,
-              "stop": "basalt-causeway-attempts-exhausted",
-              "hazard": {
-                "of": "none",
-                "plus": 10,
-                "source": "content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:49 (~damage_self(~random_range(1, 10)) after a southbound slip)"
-              },
-              "args": {
-                "npc": "gunnjorn",
-                "anchor": {
-                  "tile": [
-                    2540,
-                    3548,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:6149; pack/npc.pack:608"
-                },
-                "leash": 8,
-                "prefer": []
-              },
-              "skip_if": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "horror_key"
-                  }
-                }
-              },
-              "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "horror_key"
-                  }
-                }
-              },
-              "comment": "content/scripts/areas/area_barbarian_outpost/scripts/gunnjorn.rs2:1-27; content/maps/m39_55.jm2:6149.",
-              "advances": false
-            },
-            {
-              "id": "squeeze-out-of-course",
-              "kind": "interact",
-              "version": 1,
-              "args": {
-                "target": {
-                  "loc": "barbarian_obstacle_pipe",
-                  "tile": [
-                    2552,
-                    3559,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5650"
-                },
-                "op": "Squeeze-through",
-                "anchor": {
-                  "tile": [
-                    2552,
-                    3558,
-                    0
-                  ],
-                  "source": "content/scripts/skill_agility/scripts/barbarian_course.rs2:133-135 (the south start tile, pipe - 1 z)"
-                },
-                "radius": 1
-              },
-              "skip_if": {
-                "Any": [
-                  { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } } },
-                  { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_agility_course" } } } }
-                ]
-              },
-              "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } },
-              "comment": "content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the south the pipe has no level check and exact-moves the player from 2552,3558 three tiles north to 2552,3561, back into the yard.",
-              "advances": false
-            },
-            {
-              "id": "leave-outpost-gate",
-              "kind": "interact",
-              "version": 1,
-              "args": {
-                "target": {
-                  "loc": "barbariangater",
-                  "tile": [
-                    2545,
-                    3569,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5393"
-                },
-                "op": "Open",
-                "anchor": {
-                  "tile": [
-                    2546,
-                    3569,
-                    0
-                  ],
-                  "source": "content/maps/m39_55.jm2:5393 (east of the gate's east wall)"
-                },
-                "radius": 1
-              },
-              "skip_if": {
-                "Any": [
-                  { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "horror_key" } } } },
-                  { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } } }
-                ]
-              },
-              "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "barbarian_outpost_yard" } } } },
-              "comment": "content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:1-12: from the east the gate teleports the player onto its own tile 2545,3569, west of its east wall; the same barcrawl-or-no-guard check as entering applies.",
-              "advances": false
-            },
-            {
-              "id": "repair-bridge-left",
-              "kind": "use_on",
-              "version": 1,
-              "max_attempts": 16,
-              "stop": "basalt-causeway-attempts-exhausted",
-              "hazard": {
-                "of": "none",
-                "plus": 10,
-                "source": "content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:32 (~damage_self(~random_range(1, 10)) after a slip)"
-              },
-              "args": {
-                "item": "woodplank",
-                "target": {
-                  "loc": "horror_broken_bridge_left_spot"
-                },
-                "radius": 4
-              },
-              "skip_if": {
-                "Not": {
-                  "Fact": {
-                    "kind": "item_count_at_least",
-                    "version": 1,
-                    "args": {
-                      "obj": "woodplank",
-                      "qty": 2
-                    }
-                  }
-                }
-              },
-              "settle": {
-                "Not": {
-                  "Fact": {
-                    "kind": "item_count_at_least",
-                    "version": 1,
-                    "args": {
-                      "obj": "woodplank",
-                      "qty": 2
-                    }
-                  }
-                }
-              },
-              "comment": "content/scripts/quests/quest_horror/scripts/quest_horror.rs2:110-137; content/maps/m40_56.jm2:4102,4882; engine/src/engine/GameMap.ts:263-266. The walk from Gunnjorn crosses the basalt causeway north; its slip budget is the start step's (basalt_rocks.rs2:20-35).",
-              "advances": false
-            },
-            {"id":"cross-east","kind":"interact","version":1,"advances":false,
-             "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:63-108; content/maps/m40_56.jm2:4102,4882.",
-             "args":{"target":{"loc":"horror_broken_bridge_left_spot","tile":[2596,3608,0],"source":"content/maps/m40_56.jm2:4102,4882; engine/src/engine/GameMap.ts:263-266"},"op":"Cross","radius":4},
-             "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2599,3608,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2599,3608,0],"radius":0}}}},
-            {"id":"repair-bridge-right","kind":"use_on","version":1,"advances":false,
-             "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:139-166; content/maps/m40_56.jm2:4108,4889.",
-             "args":{"item":"woodplank","target":{"loc":"horror_broken_bridge_right_spot"},"anchor":{"tile":[2598,3608,0],"source":"content/maps/m40_56.jm2:4108,4889; engine/src/engine/GameMap.ts:263-266"},"radius":4},
-             "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"woodplank"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"woodplank"}}}}},
-            {"id":"cross-west","kind":"interact","version":1,"advances":false,
-             "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:63-95; content/maps/m40_56.jm2:4108,4889.",
-             "args":{"target":{"loc":"horror_broken_bridge_right_spot","tile":[2598,3608,0],"source":"content/maps/m40_56.jm2:4108,4889; engine/src/engine/GameMap.ts:263-266"},"op":"Cross","radius":4},
-             "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2595,3608,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2595,3608,0],"radius":0}}}},
-            {"id":"unlock-lighthouse","kind":"use_on","version":1,"advances":false,
-             "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:50-60; content/maps/m39_56.jm2:5133.",
-             "args":{"item":"horror_key","target":{"loc":"horror_lighthouse_doorway"},"anchor":{"tile":[2509,3636,0],"source":"content/maps/m39_56.jm2:5133"},"radius":4},
-             "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}}},
-            {"id":"enter-lighthouse","kind":"interact","version":1,"advances":true,
-             "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:22-29; content/maps/m39_56.jm2:5133.",
-             "args":{"target":{"loc":"horror_lighthouse_doorway","tile":[2509,3636,0],"source":"content/maps/m39_56.jm2:5133"},"op":"Walk-through","radius":4},
-             "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"horror","any":["horror:2"]}}}}
-          ]
-        },
-        {"stage":"horror:2","required":[],"terminal":false,"recovery_entry":null,"steps":[
-          {"id":"climb-lighthouse-base","kind":"interact","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:186-188; content/maps/m38_71.jm2:5104.",
-           "args":{"target":{"loc":"horror_lighthouse_spiralstairs_base","tile":[2442,4600,0],"source":"content/maps/m38_71.jm2:5104"},"op":"Climb-up","radius":4},
-           "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}}},
-          {"id":"climb-lighthouse-middle","kind":"interact","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:200-203; content/maps/m38_71.jm2:5380.",
-           "args":{"target":{"loc":"horror_lighthouse_spiralstairs_middle","tile":[2442,4600,1],"source":"content/maps/m38_71.jm2:5380"},"op":"Climb-up","radius":4},
-           "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}}},
-          {"id":"tar-lamp","kind":"use_on","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:260-268; content/maps/m38_71.jm2:5509.",
-           "args":{"item":"swamp_tar","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"swamp_tar"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"swamp_tar"}}}}},
-          {"id":"glass-lamp","kind":"use_on","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:270-278; content/maps/m38_71.jm2:5509.",
-           "args":{"item":"molten_glass","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"molten_glass"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"molten_glass"}}}}},
-          {"id":"light-lamp","kind":"use_on","version":1,"advances":true,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:245-258,283-287; content/maps/m38_71.jm2:5509.",
-           "args":{"item":"tinderbox","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
-           "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"horror","any":["horror:4"]}}}}
-        ]},
-        {"stage":"horror:4","required":[],"terminal":false,"recovery_entry":null,"steps":[
-          {"id":"descend-lighthouse-top","kind":"interact","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:209-212,283-287; content/maps/m39_56.jm2:5480.",
-           "args":{"target":{"loc":"horror_lighthouse_spiralstairs_top","tile":[2506,3641,2],"source":"content/maps/m39_56.jm2:5480"},"op":"Climb-down","radius":4},
-           "skip_if":{"Not":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}}},
-          {"id":"descend-lighthouse-middle","kind":"interact","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:205-207; content/maps/m38_71.jm2:5380.",
-           "args":{"target":{"loc":"horror_lighthouse_spiralstairs_middle","tile":[2442,4600,1],"source":"content/maps/m38_71.jm2:5380"},"op":"Climb-down","radius":4},
-           "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}}},
-          {"id":"descend-iron-ladder","kind":"interact","version":1,"advances":false,
-           "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:168-178; content/maps/m38_71.jm2:5137.",
-           "args":{"target":{"loc":"horror_ladder_top","tile":[2445,4604,0],"source":"content/maps/m38_71.jm2:5137"},"op":"Climb","radius":4},
-           "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2518,4618,1],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2518,4618,1],"radius":0}}}},
-          {"id":"wall-fire","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:329-348; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"firerune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"firerune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a fire rune","There is no space to put a fire rune"]}}}},
-          {"id":"wall-water","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:350-363; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"waterrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"waterrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a water rune","There is no space to put a water rune"]}}}},
-          {"id":"wall-earth","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:365-378; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"earthrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"earthrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an earth rune","There is no space to put an earth rune"]}}}},
-          {"id":"wall-air","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:380-393; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"airrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"airrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an air rune","There is no space to put an air rune"]}}}},
-          {"id":"wall-sword","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:395-409; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"bronze_sword","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"bronze_sword"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a sword","There is no space to put a weapon"]}}}},
-          {"id":"wall-arrow","kind":"use_on","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:411-424; content/maps/m39_72.jm2:2481.",
-           "args":{"item":"bronze_arrow","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
-           "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"bronze_arrow"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an arrow","There is no space to put an arrow"]}}}},
-          {"id":"open-wall","kind":"interact","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:308-321; content/maps/m39_72.jm2:2501.",
-           "args":{"target":{"loc":"horror_far_right_door","tile":[2516,4627,1],"source":"content/maps/m39_72.jm2:2501"},"op":"Open","radius":4},
-           "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2516,4627,1],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2516,4627,1],"radius":0}}}},
-          {"id":"descend-to-jossik","kind":"interact","version":1,"advances":false,"comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:471-473; content/maps/m39_72.jm2:2484.",
-           "args":{"target":{"loc":"horror_ladder_top2","tile":[2515,4630,1],"source":"content/maps/m39_72.jm2:2484"},"op":"Climb","radius":4},
-           "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2515,4632,0],"radius":0}}}}
-        ]},
-        {
-          "stage": "horror:10",
-          "required": [],
-          "terminal": true,
-          "recovery_entry": null,
-          "steps": []
-        }
-      ]
-    }
-  ]
+  "roles":[{
+    "role":null,
+    "progress_binding":"journal:horror",
+    "progress":{"colour":{"not_started":"horror:0","in_progress":"horror:1","complete":"horror:10"},"rules":[{"stage":"horror:4","all":["i must search this place"],"any":[],"not":[],"varp":4},{"stage":"horror:2","all":["lighthouse lamp"],"any":[],"not":[],"varp":2},{"stage":"horror:2","all":["i have relit the lighthouse torch"],"any":[],"not":["i managed to repair"],"varp":2},{"stage":"horror:1","all":["larrissa is very worried about her boyfriend jossik"],"any":[],"not":[],"varp":1}],"flags":[],"monotonic":false},
+    "prelude":[],
+    "sequences":[
+      {"stage":"horror:0","required":[],"terminal":false,"recovery_entry":null,
+       "steps":[
+         {"id":"start","kind":"talk","version":1,"max_attempts":16,"stop":"basalt-causeway-attempts-exhausted","advances":true,
+          "comment":"content/scripts/quests/quest_horror/scripts/horror_girlfriend.rs2:49-53,81-93,107-119; maps/m39_56.jm2:5550. The walk crosses the basalt causeway north: the jump from 2522,3600 rolls stat_random(agility, 5, 255) (basalt_rocks.rs2:3,20-35; engine/src/engine/script/handlers/PlayerOps.ts:591-600), 92 of 256 at the quest's Agility 35, and a slip sweeps the player back to 2521,3595 as a server relocation with 1-10 damage. 16 attempts leave a chance of 0.64^16 < 0.1% that all slip, against the runner's default cap of 5 relocations (10.8%).",
+          "args":{"npc":"horror_girlfriend_prequest","anchor":{"tile":[2508,3635,0],"source":"content/maps/m39_56.jm2:5550; pack/npc.pack:1337"},"leash":8,"prefer":["With what?","But how can I help?","Okay, I'll help!","I'll see what I can do"]},
+          "hazard":{"of":"none","plus":10,"source":"content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:32 (~damage_self(~random_range(1, 10)) after a slip)"},"skip_if":{"Any":[]},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"horror","is":"in_progress"}}}}
+       ]},
+      {"stage":"horror:1","required":[],"terminal":false,"recovery_entry":null,
+       "steps":[
+         {"id":"withdraw-bridge-kit","kind":"bank","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:110-166 and horror_girlfriend.rs2:101-104: each bridge half takes one plank, four nails and a hammer (planks are also on the ground at maps/m39_55.jm2 near 2552,3574). Both halves must be fixed before the lighthouse door opens (quest_horror.rs2:22).",
+          "args":{"op":"withdraw","at":"nearest","partial_ok":true,"items":[{"obj":"woodplank","qty":2},{"obj":"nails","qty":8},{"obj":"hammer","qty":1}]},
+          "skip_if":{"Any":[{"All":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":2}}},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"nails","qty":8}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"hammer"}}}]},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}]},"settle":{"All":[]}},
+         {"id":"enter-outpost-gate","kind":"interact","version":1,"advances":false,
+          "comment":"Gunnjorn stands inside the agility course (content/maps/m39_55.jm2:6149), reached only through the outpost gate and the obstacle pipe; the nav pack bakes neither. The gate teleports the player across (content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:7-12) unless %barcrawl is short of ^barcrawl_complete (2, content/scripts/quests/quest_barcrawl/configs/quest_barcrawl.constant:3) and a barbguard1 stands within 5 tiles (outpost_gate.rs2:2-6); both guards spawn beside the gate (content/maps/m39_55.jm2:6150-6151, 2544,3567 and 2544,3571). So the account needs Alfred Grimhand's Barcrawl complete before this step.",
+          "args":{"target":{"loc":"barbariangater","tile":[2545,3569,0],"source":"content/maps/m39_55.jm2:5393"},"op":"Open","anchor":{"tile":[2544,3569,0],"source":"content/maps/m39_55.jm2:5393 (west of the gate's east wall)"},"radius":1},
+          "skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_outpost_yard"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_agility_course"}}}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_outpost_yard"}}}},
+         {"id":"squeeze-into-course","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the north the pipe needs Agility 35 (the quest's own requirement) and exact-moves the player from 2552,3561 three tiles south to 2552,3558; a busy pipe only says so and this step retries.",
+          "args":{"target":{"loc":"barbarian_obstacle_pipe","tile":[2552,3559,0],"source":"content/maps/m39_55.jm2:5650"},"op":"Squeeze-through","anchor":{"tile":[2552,3561,0],"source":"content/scripts/skill_agility/scripts/barbarian_course.rs2:130 (the north start tile, pipe + 2 z)"},"radius":1},
+          "skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_agility_course"}}}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_agility_course"}}}},
+         {"id":"gunnjorn-key","kind":"talk","version":1,"max_attempts":16,"stop":"basalt-causeway-attempts-exhausted","advances":false,
+          "comment":"content/scripts/areas/area_barbarian_outpost/scripts/gunnjorn.rs2:1-27; content/maps/m39_55.jm2:6149.",
+          "args":{"npc":"gunnjorn","anchor":{"tile":[2540,3548,0],"source":"content/maps/m39_55.jm2:6149; pack/npc.pack:608"},"leash":8,"prefer":[]},
+          "hazard":{"of":"none","plus":10,"source":"content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:49 (~damage_self(~random_range(1, 10)) after a southbound slip)"},"skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}},
+         {"id":"squeeze-out-of-course","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/skill_agility/scripts/barbarian_course.rs2:125-147: from the south the pipe has no level check and exact-moves the player from 2552,3558 three tiles north to 2552,3561, back into the yard.",
+          "args":{"target":{"loc":"barbarian_obstacle_pipe","tile":[2552,3559,0],"source":"content/maps/m39_55.jm2:5650"},"op":"Squeeze-through","anchor":{"tile":[2552,3558,0],"source":"content/scripts/skill_agility/scripts/barbarian_course.rs2:133-135 (the south start tile, pipe - 1 z)"},"radius":1},
+          "skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}},{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_agility_course"}}}}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_outpost_yard"}}}},
+         {"id":"leave-outpost-gate","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/areas/area_barbarian_outpost/scripts/outpost_gate.rs2:1-12: from the east the gate teleports the player onto its own tile 2545,3569, west of its east wall; the same barcrawl-or-no-guard check as entering applies.",
+          "args":{"target":{"loc":"barbariangater","tile":[2545,3569,0],"source":"content/maps/m39_55.jm2:5393"},"op":"Open","anchor":{"tile":[2546,3569,0],"source":"content/maps/m39_55.jm2:5393 (east of the gate's east wall)"},"radius":1},
+          "skip_if":{"Any":[{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}},{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_outpost_yard"}}}}]},"settle":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"barbarian_outpost_yard"}}}}},
+         {"id":"repair-bridge-left","kind":"use_on","version":1,"max_attempts":16,"stop":"basalt-causeway-attempts-exhausted","advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:110-137; content/maps/m40_56.jm2:4102,4882; engine/src/engine/GameMap.ts:263-266. The walk from Gunnjorn crosses the basalt causeway north; its slip budget is the start step's (basalt_rocks.rs2:20-35).",
+          "args":{"item":"woodplank","target":{"loc":"horror_broken_bridge_left_spot"},"radius":4,"anchor":{"tile":[2595,3608,0],"source":"content/maps/m40_56.jm2:4102,4882 (west bank, one tile west of horror_broken_bridge_left_spot)"}},
+          "hazard":{"of":"none","plus":10,"source":"content/scripts/quests/quest_horror/scripts/basalt_rocks.rs2:32 (~damage_self(~random_range(1, 10)) after a slip)"},"skip_if":{"Not":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":2}}}},"settle":{"Not":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"woodplank","qty":2}}}}},
+         {"id":"cross-east","kind":"interact","version":1,"advances":false,"max_attempts":16,"stop":"bridge-jump-attempts-exhausted",
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:63-108; content/maps/m40_56.jm2:4102,4882.",
+          "args":{"target":{"loc":"horror_broken_bridge_left_spot","tile":[2596,3608,0],"source":"content/maps/m40_56.jm2:4102,4882; engine/src/engine/GameMap.ts:263-266"},"op":"Cross","radius":4,"anchor":{"tile":[2595,3608,0],"source":"content/maps/m40_56.jm2:4102,4882 (west bank; quest_horror.rs2:63-108 force-moves the player onto the spot tile)"}},
+          "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2599,3608,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2599,3608,0],"radius":0}}},"hazard":{"of":"none","plus":5,"source":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:92-100 (~damage_self(~random_range(1, 5)) after a failed agility roll; the dive still lands two tiles east)"}},
+         {"id":"repair-bridge-right","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:139-166; content/maps/m40_56.jm2:4108,4889.",
+          "args":{"item":"woodplank","target":{"loc":"horror_broken_bridge_right_spot"},"anchor":{"tile":[2598,3608,0],"source":"content/maps/m40_56.jm2:4108,4889; engine/src/engine/GameMap.ts:263-266"},"radius":4},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"woodplank"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"woodplank"}}}}},
+         {"id":"cross-west","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:63-95; content/maps/m40_56.jm2:4108,4889.",
+          "args":{"target":{"loc":"horror_broken_bridge_right_spot","tile":[2598,3608,0],"source":"content/maps/m40_56.jm2:4108,4889; engine/src/engine/GameMap.ts:263-266"},"op":"Cross","radius":4,"anchor":{"tile":[2599,3608,0],"source":"content/maps/m40_56.jm2:4108,4889 (east bank, one tile east of horror_broken_bridge_right_spot)"}},
+          "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2595,3608,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2595,3608,0],"radius":0}}}},
+         {"id":"unlock-lighthouse","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:50-60; content/maps/m39_56.jm2:5133.",
+          "args":{"item":"horror_key","target":{"loc":"horror_lighthouse_doorway"},"anchor":{"tile":[2509,3636,0],"source":"content/maps/m39_56.jm2:5133"},"radius":4},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"horror_key"}}}}},
+         {"id":"enter-lighthouse","kind":"interact","version":1,"advances":true,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:22-29; content/maps/m39_56.jm2:5133.",
+          "args":{"target":{"loc":"horror_lighthouse_doorway","tile":[2509,3636,0],"source":"content/maps/m39_56.jm2:5133"},"op":"Walk-through","radius":4},
+          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"horror","any":["horror:2"]}}}}
+       ]},
+      {"stage":"horror:2","required":[],"terminal":false,"recovery_entry":null,
+       "steps":[
+         {"id":"climb-lighthouse-base","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:186-188; content/maps/m38_71.jm2:5104.",
+          "args":{"target":{"loc":"horror_lighthouse_spiralstairs_base","tile":[2442,4600,0],"source":"content/maps/m38_71.jm2:5104"},"op":"Climb-up","radius":4},
+          "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}}},
+         {"id":"climb-lighthouse-middle","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:200-203; content/maps/m38_71.jm2:5380.",
+          "args":{"target":{"loc":"horror_lighthouse_spiralstairs_middle","tile":[2442,4600,1],"source":"content/maps/m38_71.jm2:5380"},"op":"Climb-up","radius":4},
+          "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}}},
+         {"id":"tar-lamp","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:260-268; content/maps/m38_71.jm2:5509.",
+          "args":{"item":"swamp_tar","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"swamp_tar"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"swamp_tar"}}}}},
+         {"id":"glass-lamp","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:270-278; content/maps/m38_71.jm2:5509.",
+          "args":{"item":"molten_glass","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"molten_glass"}}}},"settle":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"molten_glass"}}}}},
+         {"id":"light-lamp","kind":"use_on","version":1,"advances":true,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:245-258,283-287; content/maps/m38_71.jm2:5509.",
+          "args":{"item":"tinderbox","target":{"loc":"horror_lighthouse_cog_broken"},"anchor":{"tile":[2443,4599,2],"source":"content/maps/m38_71.jm2:5509"},"radius":4},
+          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"horror","any":["horror:4"]}}}}
+       ]},
+      {"stage":"horror:4","required":[],"terminal":false,"recovery_entry":null,
+       "steps":[
+         {"id":"descend-lighthouse-top","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:209-212,283-287; content/maps/m39_56.jm2:5480.",
+          "args":{"target":{"loc":"horror_lighthouse_spiralstairs_top","tile":[2506,3641,2],"source":"content/maps/m39_56.jm2:5480"},"op":"Climb-down","radius":4},
+          "skip_if":{"Not":{"Fact":{"kind":"on_level","version":1,"args":{"level":2}}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":1}}}},
+         {"id":"descend-lighthouse-middle","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:205-207; content/maps/m38_71.jm2:5380.",
+          "args":{"target":{"loc":"horror_lighthouse_spiralstairs_middle","tile":[2442,4600,1],"source":"content/maps/m38_71.jm2:5380"},"op":"Climb-down","radius":4},
+          "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}},"settle":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}}},
+         {"id":"descend-iron-ladder","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:168-178; content/maps/m38_71.jm2:5137.",
+          "args":{"target":{"loc":"horror_ladder_top","tile":[2445,4604,0],"source":"content/maps/m38_71.jm2:5137"},"op":"Climb","radius":4},
+          "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2518,4618,1],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2518,4618,1],"radius":0}}}},
+         {"id":"wall-fire","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:329-348; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"firerune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"firerune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a fire rune","There is no space to put a fire rune"]}}}},
+         {"id":"wall-water","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:350-363; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"waterrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"waterrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a water rune","There is no space to put a water rune"]}}}},
+         {"id":"wall-earth","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:365-378; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"earthrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"earthrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an earth rune","There is no space to put an earth rune"]}}}},
+         {"id":"wall-air","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:380-393; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"airrune","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"airrune"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an air rune","There is no space to put an air rune"]}}}},
+         {"id":"wall-sword","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:395-409; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"bronze_sword","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"bronze_sword"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place a sword","There is no space to put a weapon"]}}}},
+         {"id":"wall-arrow","kind":"use_on","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:411-424; content/maps/m39_72.jm2:2481.",
+          "args":{"item":"bronze_arrow","target":{"loc":"horror_mid_right_door"},"anchor":{"tile":[2515,4627,1],"source":"content/maps/m39_72.jm2:2481"},"radius":4,"dialogue":{"prefer":["Yes"],"strict":true}},
+          "skip_if":{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"bronze_arrow"}}}},"settle":{"Fact":{"kind":"message","version":1,"args":{"any":["You place an arrow","There is no space to put an arrow"]}}}},
+         {"id":"open-wall","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:308-321; content/maps/m39_72.jm2:2501.",
+          "args":{"target":{"loc":"horror_far_right_door","tile":[2516,4627,1],"source":"content/maps/m39_72.jm2:2501"},"op":"Open","radius":4},
+          "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2516,4627,1],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2516,4627,1],"radius":0}}}},
+         {"id":"descend-to-jossik","kind":"interact","version":1,"advances":false,
+          "comment":"content/scripts/quests/quest_horror/scripts/quest_horror.rs2:471-473; content/maps/m39_72.jm2:2484.",
+          "args":{"target":{"loc":"horror_ladder_top2","tile":[2515,4630,1],"source":"content/maps/m39_72.jm2:2484"},"op":"Climb","radius":4},
+          "skip_if":{"Fact":{"kind":"on_level","version":1,"args":{"level":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2515,4632,0],"radius":0}}}}
+       ]},
+      {"stage":"horror:10","required":[],"terminal":true,"recovery_entry":null,
+       "steps":[]}
+    ]
+  }]
 }
