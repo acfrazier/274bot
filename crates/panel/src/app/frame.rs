@@ -11,16 +11,13 @@ fn frame_pumps(
 ) -> bool {
     let exit = frame_pumps_inner(state, terminal_failure);
     let now = Instant::now();
-    let deadline = state.record.next_ui_deadline(now);
+    let deadline = earliest_deadline(
+        state.record.next_ui_deadline(now),
+        state.session.next_error_expiry_deadline(),
+    );
     #[cfg(feature = "memory-profile")]
     let deadline = match state.memory.as_ref() {
-        Some(run) => {
-            let benchmark_due = run.next_poll_deadline(now);
-            Some(match deadline {
-                Some(due) => due.min(benchmark_due),
-                None => benchmark_due,
-            })
-        }
+        Some(run) => earliest_deadline(deadline, Some(run.next_poll_deadline(now))),
         None => deadline,
     };
     state
@@ -29,6 +26,13 @@ fn frame_pumps(
         .expect("shot_state lock is never poisoned")
         .set_ui_work_deadline(deadline);
     exit
+}
+
+fn earliest_deadline(first: Option<Instant>, second: Option<Instant>) -> Option<Instant> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 fn frame_pumps_inner(
@@ -298,7 +302,15 @@ fn compute_ui_pacing(state: &PanelState, startup_active: bool) -> window::UiPaci
     if state.memory.is_some() {
         return window::UiPacing::VSync;
     }
-    slot_ui_pacing(&state.session)
+    let pacing = slot_ui_pacing(&state.session);
+    if state.session.background_ui_work_pending() {
+        return match pacing {
+            window::UiPacing::VSync => window::UiPacing::VSync,
+            window::UiPacing::Idle => window::UiPacing::Watch { fps: 2.0 },
+            window::UiPacing::Watch { fps } => window::UiPacing::Watch { fps: fps.max(2.0) },
+        };
+    }
+    pacing
 }
 
 fn slot_ui_pacing(session: &Session) -> window::UiPacing {

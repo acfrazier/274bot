@@ -21,7 +21,8 @@ use super::frame::poll_pending_capture;
 use super::gpu::{AppWindow, Gpu, PendingGpu, GPU_INIT_POLL};
 use super::gpu_state::release_renderer;
 use super::pacing::{
-    request_redraw_after_present, resolve_redraw_step, PacingInput, PresentFollowup, UiPacing,
+    note_interactive_event, request_redraw_after_present, resolve_redraw_step,
+    should_park_frame_watch, FifoSpinGuard, PacingInput, PresentFollowup, UiPacing,
     INTERACTION_SETTLE,
 };
 use super::shot_state::ShotState;
@@ -121,6 +122,7 @@ where
     shots: Arc<Mutex<ShotState>>,
     last_wake: Instant,
     interaction_until: Option<Instant>,
+    fifo_guard: FifoSpinGuard,
     occluded: bool,
     #[cfg(feature = "render-diagnostics")]
     diagnostics: WindowDiagnostics,
@@ -151,6 +153,7 @@ where
             shots,
             last_wake: now,
             interaction_until: Some(now + INTERACTION_SETTLE),
+            fifo_guard: FifoSpinGuard::default(),
             occluded: false,
             #[cfg(feature = "render-diagnostics")]
             diagnostics: WindowDiagnostics::new(),
@@ -217,6 +220,7 @@ where
         };
         match result {
             Ok(window) => {
+                self.fifo_guard.reset();
                 window.window.request_redraw();
                 self.window = Some(window);
             }
@@ -266,13 +270,8 @@ where
         if current_os_window_id(&self.window, &self.pending) != Some(window_id) {
             return;
         }
-        if let WindowEvent::Occluded(occluded) = &event {
-            self.occluded = *occluded;
-        }
-        if event_wakes_ui(&event) {
-            self.interaction_until = Some(Instant::now() + INTERACTION_SETTLE);
-            self.request_redraw_if_windowed();
-        }
+        crate::frame_watch::beat();
+        self.note_window_wake_event(&event);
         if !self.handle_platform_event(event_loop, window_id, &event) {
             return;
         }
@@ -299,17 +298,11 @@ where
         }
         let readback_pending = self.pump_capture_state();
         let (capture_queued, ui_due, ui_pacing) = self.shot_pacing_state();
-        let (surface_fifo_presented, monitor_fps) =
-            self.window.as_ref().map_or((false, 60.0), |window| {
-                (
-                    !self.occluded && window.surface_fifo_presented(),
-                    window.monitor_refresh_fps(),
-                )
-            });
+        let (surface_fifo_blocking, monitor_fps) = self.surface_pacing_metrics();
         let plan = resolve_redraw_step(PacingInput {
             mode: self.cfg.redraw,
             ui_pacing,
-            surface_fifo_presented,
+            surface_fifo_presented: surface_fifo_blocking,
             occluded: self.occluded,
             monitor_fps,
             interaction_active: self.interaction_active(pump_now),
@@ -323,6 +316,7 @@ where
         if plan.request_redraw {
             self.request_redraw_if_windowed();
         }
+        update_frame_watch(plan.control_flow, pump_now);
         event_loop.set_control_flow(plan.control_flow);
     }
 }
@@ -358,7 +352,6 @@ where
 
     fn handle_redraw_request(&mut self, event_loop: &ActiveEventLoop) {
         let mut need_recreate = false;
-        let interaction_active = self.interaction_active(Instant::now());
         if let Some(window) = self.window.as_mut() {
             #[cfg(feature = "render-diagnostics")]
             let render = window.render(
@@ -369,23 +362,19 @@ where
             );
             #[cfg(not(feature = "render-diagnostics"))]
             let render = window.render(&mut self.ui_frame, &self.cfg.docking, self.shots.as_ref());
-            let ui_pacing = self
-                .shots
-                .lock()
-                .expect("shots lock is never poisoned")
-                .ui_pacing;
-            let followup = PresentFollowup {
-                mode: self.cfg.redraw,
-                ui_pacing,
-                interaction_active,
-                surface_fifo_presented: !self.occluded && window.surface_fifo_presented(),
-            };
             match render {
                 Ok(true) => event_loop.exit(),
-                Ok(false) if request_redraw_after_present(followup) => {
-                    window.window.request_redraw();
+                Ok(false) => {
+                    let present_now = Instant::now();
+                    let fifo_presented = !self.occluded && window.surface_fifo_presented();
+                    let monitor_fps = window.monitor_refresh_fps();
+                    self.last_wake = present_now;
+                    self.fifo_guard
+                        .observe_present(present_now, monitor_fps, fifo_presented);
+                    if self.should_chain_present_redraw(present_now, fifo_presented) {
+                        self.request_redraw_if_windowed();
+                    }
                 }
-                Ok(false) => {}
                 Err(e) => {
                     #[cfg(feature = "render-diagnostics")]
                     self.diagnostics.error(error_kind(&e));
@@ -463,10 +452,63 @@ where
         self.interaction_until.is_some_and(|until| now < until)
     }
 
+    fn surface_pacing_metrics(&self) -> (bool, f32) {
+        self.window.as_ref().map_or((false, 60.0), |window| {
+            let fifo_presented = !self.occluded && window.surface_fifo_presented();
+            (
+                self.fifo_guard.blocks_on_vsync(fifo_presented),
+                window.monitor_refresh_fps(),
+            )
+        })
+    }
+
+    fn note_window_wake_event(&mut self, event: &WindowEvent) {
+        if let WindowEvent::Occluded(occluded) = event {
+            self.occluded = *occluded;
+        }
+        if matches!(
+            event,
+            WindowEvent::Occluded(false) | WindowEvent::Focused(true) | WindowEvent::Resized(_)
+        ) {
+            self.fifo_guard.reset();
+        }
+        if event_wakes_ui(event) {
+            let (surface_fifo_blocking, _) = self.surface_pacing_metrics();
+            let (until, immediate_redraw) =
+                note_interactive_event(self.cfg.redraw, surface_fifo_blocking, Instant::now());
+            self.interaction_until = Some(until);
+            if immediate_redraw {
+                self.request_redraw_if_windowed();
+            }
+        }
+    }
+
+    fn should_chain_present_redraw(&self, now: Instant, fifo_presented: bool) -> bool {
+        let ui_pacing = self
+            .shots
+            .lock()
+            .expect("shots lock is never poisoned")
+            .ui_pacing;
+        request_redraw_after_present(PresentFollowup {
+            mode: self.cfg.redraw,
+            ui_pacing,
+            interaction_active: self.interaction_active(now),
+            surface_fifo_presented: self.fifo_guard.blocks_on_vsync(fifo_presented),
+        })
+    }
+
     fn request_redraw_if_windowed(&self) {
         if let Some(window) = &self.window {
             window.window.request_redraw();
         }
+    }
+}
+
+fn update_frame_watch(control_flow: ControlFlow, now: Instant) {
+    if should_park_frame_watch(control_flow, now) {
+        crate::frame_watch::park();
+    } else {
+        crate::frame_watch::beat();
     }
 }
 

@@ -4,3 +4,7 @@
 pub(crate) fn beat() {
     frontend_core::frame_watch::beat("panel");
 }
+
+pub(crate) fn park() {
+    frontend_core::frame_watch::park("panel");
+}

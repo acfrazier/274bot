@@ -523,7 +523,6 @@ globs = [
   "crates/frontend-core/src/bulk.rs",
   "crates/frontend-core/src/driver.rs",
   "crates/frontend-core/src/error_expiry.rs",
-  "crates/frontend-core/src/frame_watch.rs",
   "crates/frontend-core/src/luau_prefs.rs",
   "crates/frontend-core/src/marked.rs",
   "crates/frontend-core/src/profile_draft.rs",
@@ -909,7 +908,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/scripts/**", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/bin_tests.rs"]
+globs = ["crates/frontend-core/src/quester_paths.rs", "crates/frontend-core/src/scripts/**", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/bin_tests.rs"]
 cells = [
   "panel.manual-start-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_gatherer_skill_sync_restart_through_panel_fleet_action --nocapture --test-threads=1",
 ]
@@ -954,7 +953,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/src/window/**", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "vendor/fr-client-rust/crates/client/Cargo.toml", "vendor/fr-client-rust/crates/client/src/render/**", "vendor/fr-client-rust/crates/client/src/client/client.rs", "vendor/fr-client-rust/crates/client/src/client/actor_289.rs"]
+globs = ["crates/frontend-core/src/frame_watch.rs", "crates/panel/src/frame_watch.rs", "crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/src/window/**", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "vendor/fr-client-rust/crates/client/Cargo.toml", "vendor/fr-client-rust/crates/client/src/render/**", "vendor/fr-client-rust/crates/client/src/client/client.rs", "vendor/fr-client-rust/crates/client/src/client/actor_289.rs"]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib"
 ]

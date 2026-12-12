@@ -338,22 +338,16 @@ through finalization; its final timing sample occurs after memory observation.
 
 #### Production render limits (0.3.0)
 
-`RENDER_HEAD_CAP = 128` is the launch admission ceiling. The M3-qualified
-supported head count is `q = 10`; larger launches are not resource-qualified.
-`RENDER_GRANT_TTL = 100 ms` expires only unconsumed GPU grants.
-`RENDER_SCENE_QUANTUM = 1000 ms` reports consumed overruns without reclaiming
-active work. `RETAINED_PRESENT_CAP = 50` bounds retained presentation resources.
-These defaults apply without enabling diagnostic or test features. Explicit
-`configure_calibration`, `configure_calibration_limits`, `M3_*` and `T44_*`
-diagnostic/test inputs remain pre-init overrides, not production prerequisites.
+`RENDER_HEAD_CAP = 128` is the launch admission ceiling, and
+`RETAINED_PRESENT_CAP = 50` bounds retained presentation resources. These
+defaults apply without enabling diagnostic or test features. Explicit `T44_*`
+test-fixture inputs remain pre-init overrides, not production prerequisites.
 
 Capture, journal proofs and headed recording each use one bounded production
 path. Capture metadata defaults to 64 MiB. Capture, journal and recording
 readbacks default to 10 seconds; journal queues hold up to 256 records and
 recording finalization defaults to 30 seconds. Direct setters and optional
-harness environment inputs can override these default limits. Explicit pre-init
-calibration status is used only for harness configuration, never to select a
-capture or recording path.
+harness environment inputs can override these default limits.
 
 `RenderBudgetLimits::default()` supplies these simultaneous-live byte ceilings;
 replacement admission includes old and new allocations together:
@@ -395,16 +389,14 @@ Production installs a real thread-bound budget scope for shared GPU context
 initialization and drawing-slot work. Diagnostic and test builds may override
 the process defaults before initialization; the budget implementation is identical.
 Growing scene, model, nav, sprite and GPU storage reserves its byte charge before allocation,
-including old-plus-new replacement peaks and nested payloads. GPU heads share
-one process-owned scene vertex buffer, brightness uniform and scene bind group.
-Only scene submission accesses them, inside the consumed lease and GPU scene
-lock. The last GPU head releases the buffer, uniform and budget charge.
-The focused GPU head owns separate nav vertices and a target. Nav composites
-at `finish`, not into the clean retained scene. Host GPU heads also share the
-process-owned CPU capture mesh. Its guard returns before the scene lease ends.
-Transient world sprites are removed on success, resource refusal and unwind.
-Render-backed ground and dynamic sprite storage is released on draw-off;
-simulation ground stamps and persistent placements remain.
+including old-plus-new replacement peaks and nested payloads. GPU heads share one process-owned scene vertex buffer, brightness uniform and
+scene bind group. Only scene submission accesses them under the GPU scene lock.
+The last GPU head releases the buffer, uniform and budget charge. The focused
+GPU head owns separate nav vertices and a target. Nav composites at `finish`,
+not into the clean retained scene. Transient world sprites are removed on
+success, resource refusal and unwind. Render-backed ground and dynamic sprite
+storage is released on draw-off; simulation ground stamps and persistent
+placements remain.
 
 The content census hashes its own harness and the concrete-crowd fixture.
 Each resource row records its compiled element alignment and numeric byte ceiling.

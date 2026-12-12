@@ -565,7 +565,7 @@ impl QuesterPathsController {
     }
 
     pub fn is_running(&self) -> bool {
-        self.reload.is_running()
+        self.reload.is_running() || self.reload.pending.is_some() || self.settled_reload.is_some()
     }
 
     pub fn notice(&self) -> Option<&Result<Arc<str>, Arc<str>>> {

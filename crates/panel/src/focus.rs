@@ -126,17 +126,17 @@ pub fn world_wanted_for_slot(f: &Focus, name: &str) -> bool {
     }
 }
 
-/// Whether this slot owns the renderer's focused reservation priority.
-///
-/// Cadence is deliberately irrelevant: a sidecar or live full-rate request
-/// must not make another drawing slot the focused head.
+/// Whether this slot is currently both drawing and selected as the focused
+/// slot (single-bot view or the focused rail/Grid slot).
 pub fn render_focused_for(f: &Focus, name: &str) -> bool {
     draw_for_slot(f, name) && f.focused.as_deref() == Some(name)
 }
 
 /// Whether this slot runs at the 50 fps frame cadence instead of the
 /// 1 fps watch cadence. Capture does **not** raise fps. Focused 50 fps
-/// is the Game pane only; sidecar-50 is every drawing rail/grid member.
+/// applies to the focused slot (single-bot view or the focused Grid/rail
+/// slot); other-slots 50 fps (`sidecar_50`) applies to every unfocused
+/// drawing rail/Grid member.
 pub fn full_rate_for(f: &Focus, name: &str) -> bool {
     if !draw_for_slot(f, name) {
         return false;

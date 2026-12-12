@@ -15,11 +15,81 @@ pub(crate) const INTERACTION_SETTLE: Duration = Duration::from_millis(200);
 pub enum UiPacing {
     /// No active bots or background work: sleep until an OS event or deadline.
     Idle,
-    /// Low-CPU periodic refresh (`fps >= 1.0`) for watch-only or headless bots.
+    /// Low-CPU periodic refresh (`fps >= 1.0`) for watch-only or background work.
     Watch { fps: f32 },
     /// Full-rate animation locked to display VSync (or monitor refresh).
     #[default]
     VSync,
+}
+
+/// Detects non-blocking `PresentMode::Fifo` swapchains (e.g. `vblank_mode=0`,
+/// software rasterizers, or minimized surfaces that omit `Occluded`) and
+/// demotes them to timed monitor-refresh `WaitUntil` pacing after two
+/// consecutive sub-quarter-refresh presents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct FifoSpinGuard {
+    last_present_at: Option<Instant>,
+    fast_streak: u8,
+    demoted: bool,
+}
+
+impl FifoSpinGuard {
+    pub(super) fn observe_present(&mut self, now: Instant, monitor_fps: f32, fifo_presented: bool) {
+        if !fifo_presented {
+            self.last_present_at = None;
+            self.fast_streak = 0;
+            return;
+        }
+        let refresh = Duration::from_secs_f32(1.0f32 / monitor_fps.clamp(30.0, 240.0));
+        let min_blocking = refresh / 4;
+        if let Some(previous) = self.last_present_at {
+            if now.saturating_duration_since(previous) < min_blocking {
+                self.fast_streak = self.fast_streak.saturating_add(1);
+                if self.fast_streak >= 2 {
+                    self.demoted = true;
+                }
+            } else {
+                self.fast_streak = 0;
+            }
+        }
+        self.last_present_at = Some(now);
+    }
+
+    pub(super) const fn blocks_on_vsync(&self, surface_fifo_presented: bool) -> bool {
+        surface_fifo_presented && !self.demoted
+    }
+
+    pub(super) fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Extend the post-input responsive window for an interactive `WindowEvent`,
+/// coalescing non-blocking (`Mailbox` / demoted `Fifo`) redraws to the next
+/// refresh deadline instead of firing a redraw on every high-rate pointer move.
+pub(super) fn note_interactive_event(
+    mode: RedrawMode,
+    surface_fifo_blocking: bool,
+    now: Instant,
+) -> (Instant, bool) {
+    let until = now + INTERACTION_SETTLE;
+    let immediate_redraw = match mode {
+        RedrawMode::Wait => true,
+        RedrawMode::VSync => surface_fifo_blocking,
+        RedrawMode::Poll | RedrawMode::WaitUntil { .. } => false,
+    };
+    (until, immediate_redraw)
+}
+
+/// Whether `about_to_wait` is parking long enough that the debug 5 s frame
+/// watchdog should pause until the next OS wake or frame.
+pub(super) fn should_park_frame_watch(control_flow: ControlFlow, now: Instant) -> bool {
+    let long_sleep = frontend_core::frame_watch::FRAME_STALL / 2;
+    match control_flow {
+        ControlFlow::Wait => true,
+        ControlFlow::WaitUntil(wake) => wake.saturating_duration_since(now) >= long_sleep,
+        ControlFlow::Poll => false,
+    }
 }
 
 /// Inputs to one `about_to_wait` redraw control-flow decision.
