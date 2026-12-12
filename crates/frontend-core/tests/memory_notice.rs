@@ -7,7 +7,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use frontend_core::{HeadlessSurface, OperatorCommand, OperatorSession, Targets};
-use host_play::{InstancePermit, PlayOptions};
+use host_play::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 /// Hang guard for every wait in this test, never a pass condition and never a
@@ -108,7 +108,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
             },
         })
         .unwrap();
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_bypass_asset_startup(true);
     session.start_for_test(vault, play);
     let mut surface = HeadlessSurface::new();

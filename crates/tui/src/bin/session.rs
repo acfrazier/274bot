@@ -8,12 +8,11 @@ use frontend_core::scripts::LoadoutForm;
 impl TuiSession {
     pub(super) fn with_local_state(
         launcher: frontend_core::launch::ProfileLauncher,
-        permit: frontend_core::launch::InstancePermit,
         service: Arc<frontend_core::launch::LocalStateService>,
     ) -> Self {
         #[cfg(test)]
         frontend_core::test_support::IsolatedStores::ensure_thread();
-        let mut core = OperatorSession::open(permit);
+        let mut core = OperatorSession::open();
         core.bind_local_state(Arc::clone(&service));
         Self::with_core(launcher, core, service)
     }

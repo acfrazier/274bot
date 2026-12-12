@@ -51,8 +51,8 @@ pub use dear_imgui_rs::{
 #[cfg(any(feature = "js", feature = "luau"))]
 pub use dear_imgui_rs::{TableColumnFlags, TableFlags};
 pub use frontend_core::launch::{
-    InstancePermit, Passphrase, PreparationCompletion, PreparationJob, ProfilePreparation,
-    ProgressStage, ProgressUnit, ProgressView, ValidationJob, ValidationPending,
+    Passphrase, PreparationCompletion, PreparationJob, ProfilePreparation, ProgressStage,
+    ProgressUnit, ProgressView, ValidationJob, ValidationPending,
 };
 pub use frontend_core::lock_order::Mutex;
 pub use frontend_core::process::debug_enabled;

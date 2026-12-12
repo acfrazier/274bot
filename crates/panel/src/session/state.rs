@@ -365,21 +365,17 @@ pub enum SessionStartupError {
 }
 
 impl Session {
-    /// Empty session for tests. Product startup uses [`Self::with_instance`].
+    /// Empty session for tests. Product startup uses [`Self::with_local_state`].
     #[cfg(test)]
     pub fn new() -> Self {
-        Self::with_instance(frontend_core::launch::InstancePermit::skip())
-            .expect("isolated saved data is readable")
+        Self::open().expect("isolated saved data is readable")
     }
 
-    /// Product startup passes the exclusive root permit before loading saved
-    /// state. Isolated library tests can pass `InstancePermit::skip()`.
-    pub fn with_instance(
-        instance: frontend_core::launch::InstancePermit,
-    ) -> Result<Self, SessionStartupError> {
+    /// Open a session against the current bot home's state root.
+    pub fn open() -> Result<Self, SessionStartupError> {
         #[cfg(test)]
         frontend_core::test_support::IsolatedStores::ensure_thread();
-        let mut core = OperatorSession::open(instance);
+        let mut core = OperatorSession::open();
         let state_root = frontend_core::launch::StateRoot::new(
             frontend_core::scripts::paths::bot_home().join(".274bot"),
         );
@@ -393,13 +389,12 @@ impl Session {
     /// Product composition passes the same service and state root used for
     /// startup selection into the session and its eventual Play.
     pub(crate) fn with_local_state(
-        instance: frontend_core::launch::InstancePermit,
         state_root: frontend_core::launch::StateRoot,
         service: Arc<frontend_core::launch::LocalStateService>,
     ) -> Result<Self, SessionStartupError> {
         #[cfg(test)]
         frontend_core::test_support::IsolatedStores::ensure_thread();
-        let mut core = OperatorSession::open(instance);
+        let mut core = OperatorSession::open();
         core.bind_local_state(Arc::clone(&service));
         Self::with_core(core, state_root, service)
     }

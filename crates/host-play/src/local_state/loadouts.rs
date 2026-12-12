@@ -236,7 +236,6 @@ fn damaged() -> SqlFailure {
 #[derive(Serialize)]
 struct GearRef<'a> {
     worn: &'a BTreeMap<String, String>,
-    unassigned: &'a [String],
     #[serde(serialize_with = "serialize_carry")]
     carry: &'a [CarryEntry],
 }
@@ -244,7 +243,8 @@ struct GearRef<'a> {
 #[serde(deny_unknown_fields)]
 struct Gear {
     worn: BTreeMap<String, String>,
-    unassigned: Vec<String>,
+    #[serde(default, rename = "unassigned")]
+    _unassigned: [serde::de::IgnoredAny; 0],
     #[serde(deserialize_with = "deserialize_carry")]
     carry: Vec<CarryEntry>,
 }
@@ -345,11 +345,7 @@ fn validate_rows(rows: &[Loadout]) -> Result<(), ErrorCode> {
             .worn
             .keys()
             .any(|slot| !api::loadout::is_worn_slot(slot))
-            || row
-                .worn
-                .values()
-                .chain(row.unassigned.iter())
-                .any(|item| item.trim().is_empty())
+            || row.worn.values().any(|item| item.trim().is_empty())
             || row
                 .carry
                 .iter()
@@ -502,7 +498,6 @@ fn write_rows(
             &mut writer,
             &GearRef {
                 worn: &row.worn,
-                unassigned: &row.unassigned,
                 carry: &row.carry,
             },
         )

@@ -351,7 +351,7 @@ impl TuiSession {
 
     #[cfg(test)]
     fn test_session(launcher: frontend_core::launch::ProfileLauncher) -> Self {
-        let session = Self::with_launcher(launcher, frontend_core::launch::InstancePermit::skip());
+        let session = Self::with_launcher(launcher);
         #[cfg(feature = "js")]
         session
             .core
@@ -364,15 +364,12 @@ impl TuiSession {
     }
 
     #[cfg(test)]
-    fn with_launcher(
-        launcher: frontend_core::launch::ProfileLauncher,
-        permit: frontend_core::launch::InstancePermit,
-    ) -> Self {
+    fn with_launcher(launcher: frontend_core::launch::ProfileLauncher) -> Self {
         frontend_core::test_support::IsolatedStores::ensure_thread();
         let root = frontend_core::launch::StateRoot::new(
             frontend_core::scripts::paths::bot_home().join(".274bot"),
         );
-        let mut core = OperatorSession::open(permit);
+        let mut core = OperatorSession::open();
         let service = core.open_process_state(root, frontend_core::prefs::StateFrontend::Tui);
         Self::with_core(launcher, core, service)
     }

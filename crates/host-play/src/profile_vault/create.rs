@@ -64,7 +64,7 @@ pub enum ResetOutcome {
 
 /// Remove the confirmed vault and retire its settings without reusing uids.
 pub fn reset(service: &LocalStateService, target: &VaultTarget) -> Result<ResetOutcome, JoinError> {
-    let digest = vault::digest_for_reset(target.path())?;
+    let digest = vault::current_digest(target.path())?;
     let _guard = service
         .lock_profile_vault(target.server())
         .map_err(|e| JoinError::sql(JoinPhase::Reset, e))?;

@@ -32,7 +32,6 @@ use frontend_core::command::DrawSwitch;
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{Models, OperatorSession};
 use host_play::local_state::{LocalStateService, PreferencePatch, StateRoot, Update};
-use host_play::InstancePermit;
 
 struct Counting;
 
@@ -262,7 +261,7 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
     PEAK.store(baseline, Ordering::SeqCst);
 
     let service = LocalStateService::open_process(root);
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.bind_local_state(Arc::clone(&service));
     let _ = session.adopt_operator_preferences();

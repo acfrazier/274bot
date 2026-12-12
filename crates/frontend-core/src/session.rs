@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::identity::SessionKey;
-use host_play::{InstancePermit, Play, SlotStatus};
+use host_play::{Play, SlotStatus};
 use vault::{Profile, Vault};
 
 use crate::capacity::{CapacityNotice, RenderPolicyLabel};
@@ -192,8 +192,6 @@ pub struct OperatorSession<Io> {
     /// What [`Self::project_startup_error`] last put on a front end's message.
     shown_startup_error: Option<String>,
     initial_preference_failure: Option<crate::prefs::PreferenceError>,
-    /// Process-lifetime exclusive root lock (unbound only in library tests).
-    _instance: InstancePermit,
     /// Shared host-capacity warning; both front ends read [`Self::capacity_notice`].
     capacity: Option<CapacityNotice>,
     capacity_kind: CapacityKind,

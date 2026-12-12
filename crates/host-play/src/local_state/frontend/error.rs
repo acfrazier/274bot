@@ -153,17 +153,6 @@ impl PreferenceError {
         matches!(self, Self::Unresolved { .. })
     }
 
-    /// Whether this store was refused for a pre-0.2.8 saved-data shape.
-    pub fn is_unsupported_saved_format(&self) -> bool {
-        matches!(
-            self.code(),
-            Some(ErrorCode::Failed {
-                domain: LocalStateDomain::Preferences,
-                reason: FailureReason::UnsupportedSavedFormat,
-            })
-        )
-    }
-
     /// Whether the preference document is still hydrating.
     pub fn is_not_ready(&self) -> bool {
         matches!(

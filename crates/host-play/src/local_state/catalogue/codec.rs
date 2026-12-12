@@ -32,31 +32,21 @@ pub(super) fn checked_root(text: &str) -> Result<PathBuf, &'static str> {
     Ok(path)
 }
 
-struct Count(usize);
-impl Write for Count {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0 = self.0.saturating_add(bytes.len());
-        if self.0 > MAX_CATALOGUE_FILE_BYTES {
-            return Err(io::Error::other("file references exceed 4194304 bytes"));
-        }
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
 pub(super) fn encode_files(rows: &[FileCardReference]) -> Result<Vec<u8>, String> {
     if rows.len() > MAX_CATALOGUE_FILE_ROWS {
         return Err(format!(
             "file references exceed {MAX_CATALOGUE_FILE_ROWS} rows"
         ));
     }
-    serde_json::to_writer(Count(0), rows).map_err(|error| error.to_string())?;
-    let bytes = rows
+    let bytes: usize = rows
         .iter()
         .map(|row| 8 + row.name.len() + row.path.len())
         .sum();
+    if bytes > MAX_CATALOGUE_FILE_BYTES {
+        return Err(format!(
+            "file references exceed {MAX_CATALOGUE_FILE_BYTES} bytes"
+        ));
+    }
     let mut body = Vec::with_capacity(bytes);
     for row in rows {
         body.extend_from_slice(&(row.name.len() as u32).to_be_bytes());

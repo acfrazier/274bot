@@ -15,7 +15,6 @@ use super::frontend::PreferencePatch;
 use super::knowledge;
 use super::operator_settings::{OperatorJob, OperatorState};
 use super::profiles;
-use super::root_use::RootUse;
 use super::servers;
 use super::sql::{self, Frontend};
 #[cfg(any(test, feature = "test-support"))]
@@ -75,7 +74,6 @@ pub(crate) struct Truncate {
 #[derive(Default)]
 pub(crate) struct DbSeed {
     pub(super) frontend: Frontend,
-    pub(super) root_use: Option<RootUse>,
 }
 
 #[derive(Default)]
@@ -379,6 +377,7 @@ pub(crate) struct Retry {
 impl Retry {
     /// Schedule the next attempt after `now`: 1 ms, doubling, at most 50 ms.
     pub(super) fn delay(&mut self, now: Instant) {
+        self.first.get_or_insert(now);
         self.backoff = if self.backoff.is_zero() {
             RETRY_FIRST
         } else {

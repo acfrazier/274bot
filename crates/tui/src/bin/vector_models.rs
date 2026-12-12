@@ -7,7 +7,6 @@ pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
     let VectorModelsSelection {
         cache_dir,
         unpack_dir,
-        _permit,
         _launcher,
     } = vector_models_selection(args)?;
     if let Err(reason) = crate::vector::model::boot_local_snapshot(&cache_dir, &unpack_dir) {
@@ -24,13 +23,11 @@ pub(super) fn run_vector_models(args: &Args) -> Result<(), String> {
     play_demo(args, crate::vector::DemoShow::models(catalog.loaded)?)
 }
 
-/// The operator profile's cache and unpack directories, with the instance
-/// permit and the launcher (which holds the local state service) that keep
-/// the instance lock until the demo finishes.
+/// The operator profile's cache and unpack directories, with the launcher
+/// that keeps the local state service alive until the demo finishes.
 struct VectorModelsSelection {
     cache_dir: PathBuf,
     unpack_dir: PathBuf,
-    _permit: frontend_core::launch::InstancePermit,
     _launcher: frontend_core::launch::ProfileLauncher,
 }
 
@@ -38,9 +35,11 @@ fn vector_models_selection(args: &Args) -> Result<VectorModelsSelection, String>
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
-    let permit =
-        frontend_core::launch::acquire_instance_for(&root).map_err(|error| error.to_string())?;
-    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Tui);
+    frontend_core::launch::check_state_root_format(&root).map_err(|error| error.to_string())?;
+    let service = frontend_core::launch::LocalStateService::open_process_with(
+        root.clone(),
+        frontend_core::prefs::StateFrontend::Tui,
+    );
     wait_for_server_roster(&service).map_err(|error| error.to_string())?;
     let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
     launcher
@@ -56,7 +55,6 @@ fn vector_models_selection(args: &Args) -> Result<VectorModelsSelection, String>
     Ok(VectorModelsSelection {
         cache_dir: selection.cache_dir().to_path_buf(),
         unpack_dir: selection.unpack_dir().to_path_buf(),
-        _permit: permit,
         _launcher: launcher,
     })
 }

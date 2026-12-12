@@ -19,7 +19,7 @@ use super::store::{DbSeed, FileState, Retry, State, WriteIntent, WriterPhase};
 use super::writer::Shared;
 #[cfg(any(test, feature = "test-support"))]
 use super::ReadStall;
-use super::{Frontend, RequestState, RootUse, StateRoot, SHUTDOWN_TIMEOUT};
+use super::{Frontend, RequestState, StateRoot, SHUTDOWN_TIMEOUT};
 
 /// The process service: the port plus the host-only bounded waits. Cheap
 /// to share as `Arc`; dropping the last handle drains and joins the writer.
@@ -125,18 +125,12 @@ impl LocalStateService {
     /// The frontend's `Play` adopts the same service, so one process has one
     /// writer for these files.
     pub fn open_process(root: StateRoot) -> Arc<Self> {
-        Self::open_process_with(root, Frontend::Headless, None)
+        Self::open_process_with(root, Frontend::Headless)
     }
-    /// [`Self::open_process`] with `frontend`'s maintenance commands. Product
-    /// roots must pass their startup permit's `root_use` so the service shares
-    /// the locked descriptor; `None` takes a shared lease instead.
-    pub fn open_process_with(
-        root: StateRoot,
-        frontend: Frontend,
-        root_use: Option<RootUse>,
-    ) -> Arc<Self> {
+    /// [`Self::open_process`] with `frontend`'s maintenance commands.
+    pub fn open_process_with(root: StateRoot, frontend: Frontend) -> Arc<Self> {
         let state = State {
-            db_seed: Some(DbSeed { frontend, root_use }),
+            db_seed: Some(DbSeed { frontend }),
             ..State::default()
         };
         Self::open_with_state(

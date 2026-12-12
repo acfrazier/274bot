@@ -21,9 +21,9 @@ use std::time::Instant;
 use api::identity::{RequestId, Settlement};
 use api::local_state::{
     AccountKey, ContentScope, DomainEdit, DomainIdentity, DomainLease, DurableReceipt, ErrorCode,
-    FailureReason, LoadoutEdit, LoadoutOp, LocalStateDomain, LocalStatePort, StoreVersion,
-    SubmitReceipt, ValidationReason, MAX_PREF_EDIT_BYTES, MAX_PREF_EDIT_CHANGES,
-    MAX_PREF_KEY_CHARS, MAX_PREF_VALUE_BYTES,
+    LoadoutEdit, LoadoutOp, LocalStateDomain, LocalStatePort, StoreVersion, SubmitReceipt,
+    ValidationReason, MAX_PREF_EDIT_BYTES, MAX_PREF_EDIT_CHANGES, MAX_PREF_KEY_CHARS,
+    MAX_PREF_VALUE_BYTES,
 };
 #[cfg(any(test, feature = "test-support"))]
 use api::local_state::{PreferenceChange, PreferencesEdit};

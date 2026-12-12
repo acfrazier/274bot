@@ -61,7 +61,6 @@ pub use host::{RandomClaim, RandomStatus};
 mod debug_replies;
 #[cfg(test)]
 mod gatherer_recovery_live;
-mod instance_lock;
 mod play_bootstrap;
 mod play_fight;
 mod play_login;
@@ -121,7 +120,6 @@ mod play_state;
 pub mod scenario_luau;
 use host::{FrameBuf, SlotInput};
 pub use host::{ManualMoveIntent, MouseOwner};
-pub use instance_lock::{resolve_instance_permit, resolve_instance_permit_for, InstancePermit};
 use nav_planner::world::NavWorld;
 use play_bootstrap::PlayConnection;
 pub use play_bootstrap::{

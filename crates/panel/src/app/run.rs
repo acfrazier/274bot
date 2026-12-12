@@ -80,12 +80,10 @@ fn offline_fixture_paths(
 fn init_panel_running(
     args: &mut PanelArgs,
     shot_state: Arc<Mutex<crate::window::ShotState>>,
-    permit: InstancePermit,
     root: frontend_core::launch::StateRoot,
     service: Arc<frontend_core::launch::LocalStateService>,
 ) -> Result<(PanelState, StartupPreparation), window::PanelError> {
-    let session =
-        Session::with_local_state(permit, root, service).map_err(panel_startup_failure)?;
+    let session = Session::with_local_state(root, service).map_err(panel_startup_failure)?;
     let mut state = PanelState::with_session(session, shot_state);
     apply_session_overrides(&mut state, args);
     let fixture_mode = if args.run_prepared {
@@ -189,19 +187,19 @@ fn memory_boot(state: &PanelState, boot: Option<Boot>) -> Option<Boot> {
     }
 }
 
-const STATE_ROOT_LOCK_WINDOW_TITLE: &str = "Another 274bot is running";
+const STATE_ROOT_REFUSAL_WINDOW_TITLE: &str = "Cannot open 274bot state";
 
-const STATE_ROOT_LOCK_EXIT_LABEL: &str = "Exit";
+const STATE_ROOT_REFUSAL_EXIT_LABEL: &str = "Exit";
 
 #[derive(Debug)]
-struct StateRootLockPresentation {
+struct StateRootRefusalPresentation {
     title: &'static str,
     message: String,
     exit_label: &'static str,
 }
 
-fn show_state_root_lock_refusal(
-    presentation: StateRootLockPresentation,
+fn show_state_root_refusal(
+    presentation: StateRootRefusalPresentation,
 ) -> Result<(), window::PanelError> {
     let cfg = window::PanelConfig {
         window_title: presentation.title.to_owned(),
@@ -220,13 +218,13 @@ fn show_state_root_lock_refusal(
         |_, _, _, _| {},
         |_| {},
         shots,
-        move |ui, _gpu| lock_refusal_frame(ui, &presentation),
+        move |ui, _gpu| refusal_frame(ui, &presentation),
     )
 }
 
-/// One frame of the state-root lock refusal: the message window with its
+/// One frame of the state-root format refusal: the message window with its
 /// Exit button. Returns whether the window closed or Exit was pressed.
-fn lock_refusal_frame(ui: &Ui, presentation: &StateRootLockPresentation) -> bool {
+fn refusal_frame(ui: &Ui, presentation: &StateRootRefusalPresentation) -> bool {
     let mut open = true;
     let mut exit_requested = false;
     ui.window(presentation.title)
@@ -283,15 +281,15 @@ fn wait_for_server_roster(
     }
 }
 
-/// Start the panel. Refuses an occupied root before opening saved state. `args.mode` picks the
-/// interactive panel, `--live`, `--smoke` or `--qualify`; `--prepare-fixture` is offline-only.
+/// Start the panel. Validates the state root format before opening saved state. `args.mode` picks
+/// the interactive panel, `--live`, `--smoke` or `--qualify`; `--prepare-fixture` is offline-only.
 pub fn run_panel(args: PanelArgs) -> Result<(), window::PanelError> {
-    run_panel_with_refusal(args, show_state_root_lock_refusal)
+    run_panel_with_refusal(args, show_state_root_refusal)
 }
 
 fn run_panel_with_refusal(
     args: PanelArgs,
-    present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
+    present_refusal: impl FnOnce(StateRootRefusalPresentation) -> Result<(), window::PanelError>,
 ) -> Result<(), window::PanelError> {
     let Some(config) = args.mode.qualify_config().cloned() else {
         return run_panel_inner(args, present_refusal, None);
@@ -325,7 +323,7 @@ pub fn run_panel_calibrated(args: PanelArgs, redraw: RedrawMode) -> Result<(), w
             "render calibration process is not configured".into(),
         ));
     }
-    run_panel_inner(args, show_state_root_lock_refusal, Some(redraw))
+    run_panel_inner(args, show_state_root_refusal, Some(redraw))
 }
 
 fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -336,7 +334,7 @@ fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
 
 fn run_panel_inner(
     mut args: PanelArgs,
-    present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
+    present_refusal: impl FnOnce(StateRootRefusalPresentation) -> Result<(), window::PanelError>,
     redraw_override: Option<RedrawMode>,
 ) -> Result<(), window::PanelError> {
     let non_interactive = !matches!(args.mode, RunMode::Interactive);
@@ -346,18 +344,21 @@ fn run_panel_inner(
             .ok()
             .flatten()
             .is_some();
-    let (root, permit) = acquire_state_root(non_interactive, present_refusal)?;
     if let Some(scenario) = args.mode.prepare_fixture_name() {
         return run_offline_prepare_fixture(&args, scenario).map_err(|e| {
             eprintln!("FAIL: {e}");
             exit_after_work_shutdown(1);
         });
     }
-    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Panel);
+    let root = validate_state_root(non_interactive, present_refusal)?;
+    let service = frontend_core::launch::LocalStateService::open_process_with(
+        root.clone(),
+        frontend_core::prefs::StateFrontend::Panel,
+    );
     wait_for_server_roster(&service)
         .map_err(|error| window::PanelError::StartupFailure(error.to_string()))?;
     let shot_state = new_shot_state();
-    let ready = init_panel_running(&mut args, Arc::clone(&shot_state), permit, root, service)?;
+    let ready = init_panel_running(&mut args, Arc::clone(&shot_state), root, service)?;
     let running = Rc::new(RefCell::new(ready));
     run_window(&args, running, shot_state, redraw_override)
 }
@@ -447,39 +448,29 @@ fn frame_pump(
     }
 }
 
-/// The state root and its instance permit: the root under the bot home,
-/// refused (with the interactive refusal window) when already locked.
-fn acquire_state_root(
+/// Validate the state root under the bot home without writing or locking any file.
+fn validate_state_root(
     non_interactive: bool,
-    present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
-) -> Result<(frontend_core::launch::StateRoot, InstancePermit), window::PanelError> {
+    present_refusal: impl FnOnce(StateRootRefusalPresentation) -> Result<(), window::PanelError>,
+) -> Result<frontend_core::launch::StateRoot, window::PanelError> {
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
-    let permit = match frontend_core::launch::acquire_instance_for(&root) {
-        Ok(permit) => permit,
-        Err(error) => {
-            if !non_interactive {
-                let presentation = StateRootLockPresentation {
-                    title: match &error {
-                        frontend_core::launch::StateRootLockError::InUse { .. } => {
-                            STATE_ROOT_LOCK_WINDOW_TITLE
-                        }
-                        frontend_core::launch::StateRootLockError::Io { .. } => {
-                            "Cannot lock 274bot state"
-                        }
-                    },
-                    message: error.to_string(),
-                    exit_label: STATE_ROOT_LOCK_EXIT_LABEL,
-                };
-                if let Err(presentation_error) = present_refusal(presentation) {
-                    api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup refusal could not be shown: {presentation_error}");
-                }
+    if let Err(error) = frontend_core::launch::check_state_root_format(&root) {
+        let message = error.to_string();
+        if !non_interactive {
+            let presentation = StateRootRefusalPresentation {
+                title: STATE_ROOT_REFUSAL_WINDOW_TITLE,
+                message: message.clone(),
+                exit_label: STATE_ROOT_REFUSAL_EXIT_LABEL,
+            };
+            if let Err(presentation_error) = present_refusal(presentation) {
+                api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "panel startup refusal could not be shown: {presentation_error}");
             }
-            return Err(window::PanelError::StateRootLock(error));
         }
-    };
-    Ok((root, permit))
+        return Err(window::PanelError::StartupFailure(message));
+    }
+    Ok(root)
 }
 
 /// Drive the startup phases after the first frame; on a startup failure,

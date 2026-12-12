@@ -54,9 +54,6 @@ pub(crate) fn compile_kit(
         .resolve(&qualified)
         .ok_or_else(|| CompileError::code("unknown-loadout"))?
         .row();
-    if !row.unassigned.is_empty() {
-        return Err(CompileError::code("unsupported-combat-loadout-items"));
-    }
     let (worn, two_hander, shield) = compile_worn(row, cx)?;
     if two_hander && shield {
         return Err(CompileError::code("two-handed-kit-with-shield"));

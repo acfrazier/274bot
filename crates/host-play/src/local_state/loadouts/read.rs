@@ -113,7 +113,6 @@ fn read_loadout_rows(conn: &Connection, name: &str) -> Result<Vec<Loadout>, SqlF
         rows.push(Loadout {
             name: row_name,
             worn: gear.worn,
-            unassigned: gear.unassigned,
             carry: gear.carry,
         });
     }

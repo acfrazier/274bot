@@ -105,9 +105,11 @@ fn open_launch_session(args: &Args, mode: &RunMode, memory: bool) -> Result<TuiS
     let root = frontend_core::launch::StateRoot::new(
         frontend_core::scripts::paths::bot_home().join(".274bot"),
     );
-    let permit =
-        frontend_core::launch::acquire_instance_for(&root).map_err(|error| error.to_string())?;
-    let service = permit.open_local_state(&root, frontend_core::prefs::StateFrontend::Tui);
+    frontend_core::launch::check_state_root_format(&root).map_err(|error| error.to_string())?;
+    let service = frontend_core::launch::LocalStateService::open_process_with(
+        root.clone(),
+        frontend_core::prefs::StateFrontend::Tui,
+    );
     wait_for_server_roster(&service).map_err(|error| error.to_string())?;
     let mut launcher = configure_launcher(args, root)?;
     launcher.bind_local_state(Arc::clone(&service));
@@ -118,7 +120,7 @@ fn open_launch_session(args: &Args, mode: &RunMode, memory: bool) -> Result<TuiS
         .bind_with(None)
         .map_err(|error| error.to_string())?;
     check_world(args, &launcher)?;
-    let mut session = TuiSession::with_local_state(launcher, permit, service);
+    let mut session = TuiSession::with_local_state(launcher, service);
     session.auto_world = args.world;
     require_bot_ready(&session)?;
     Ok(session)

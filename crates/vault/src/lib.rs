@@ -51,8 +51,8 @@ pub use secret::Secret;
 #[cfg(any(test, feature = "test-support"))]
 pub use storage::test_hooks;
 pub use storage::{
-    create_new, current_digest, digest_for_reset, file_digest, read_file, remove_checked,
-    replace_checked, sync_directory, FileDigest, MAX_VAULT_FILE_BYTES,
+    create_new, current_digest, file_digest, read_file, remove_checked, replace_checked,
+    sync_directory, FileDigest, MAX_VAULT_FILE_BYTES,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use vault::FixtureWriter;

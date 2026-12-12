@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 use frontend_core::command::OperatorCommand;
-use frontend_core::launch::{InstancePermit, PlayConfig};
+use frontend_core::launch::PlayConfig;
 use frontend_core::scripts::{CompiledCardId, ScriptChoice};
 use frontend_core::test_support::IsolatedStores;
 use frontend_core::{FleetAction, FleetCard, HeadlessDriver, MarkOp, Targets};
@@ -171,7 +171,7 @@ fn driver(label: &str) -> FleetDriver {
             .expect("profile");
     }
     drop(vault);
-    let mut d = HeadlessDriver::open(&dir.join("state"), InstancePermit::skip());
+    let mut d = HeadlessDriver::open(&dir.join("state"));
     let preferences = d.session().preferences().expect("driver preferences");
     preferences.reload().expect("read initial preferences");
     d.poll();

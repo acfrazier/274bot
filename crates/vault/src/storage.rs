@@ -4,7 +4,7 @@ use std::path::Path;
 
 use sha2::{Digest as _, Sha256};
 
-use crate::format::{refuse_old_version, VaultError};
+use crate::format::VaultError;
 use crate::private_file::{create_private_file, write_private_file_checked};
 
 /// Upper bound on the vault file read into memory. A real vault is tens of
@@ -32,18 +32,6 @@ pub fn read_file(path: &Path) -> Result<(Vec<u8>, FileDigest), VaultError> {
 pub fn current_digest(path: &Path) -> Result<Option<FileDigest>, VaultError> {
     match read_vault_file(path) {
         Ok(bytes) => Ok(Some(file_digest(&bytes))),
-        Err(VaultError::NotFound(_)) => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-/// Fingerprint a vault for a confirmed reset, refusing a pre-0.3.0 format.
-pub fn digest_for_reset(path: &Path) -> Result<Option<FileDigest>, VaultError> {
-    match read_file(path) {
-        Ok((bytes, digest)) => {
-            refuse_old_version(&bytes)?;
-            Ok(Some(digest))
-        }
         Err(VaultError::NotFound(_)) => Ok(None),
         Err(error) => Err(error),
     }

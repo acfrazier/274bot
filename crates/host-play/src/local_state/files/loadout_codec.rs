@@ -44,7 +44,6 @@ pub(in crate::local_state) fn row_bytes(row: &Loadout) -> Result<usize, serde_js
     serde_json::to_writer(&mut count, &row.name)?;
     worn_bytes(row, &mut count)?;
     carry_bytes(row, &mut count)?;
-    unassigned_bytes(row, &mut count)?;
     Ok(count.0)
 }
 
@@ -90,18 +89,6 @@ fn carry_bytes(row: &Loadout, count: &mut Count) -> Result<(), serde_json::Error
                 entry.qty.ilog10() as usize + 1
             };
         serde_json::to_writer(&mut *count, &entry.item)?;
-    }
-    Ok(())
-}
-
-fn unassigned_bytes(row: &Loadout, count: &mut Count) -> Result<(), serde_json::Error> {
-    if row.unassigned.is_empty() {
-        return Ok(());
-    }
-    count.0 += b",\n    \"unassigned\": [\n    ]".len();
-    for (index, item) in row.unassigned.iter().enumerate() {
-        count.0 += usize::from(index != 0) + b"\n      ".len();
-        serde_json::to_writer(&mut *count, item)?;
     }
     Ok(())
 }

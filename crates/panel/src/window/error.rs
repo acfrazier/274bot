@@ -29,8 +29,6 @@ pub enum PanelError {
     MemoryRunFailure(String),
     #[error("startup failed: {0}")]
     StartupFailure(String),
-    #[error("startup failed: {0}")]
-    StateRootLock(#[from] frontend_core::launch::StateRootLockError),
     #[error("window creation failed: {0}")]
     WindowCreation(#[source] winit::error::OsError),
     #[error("WGPU surface creation failed: {0}; {help}", help = GRAPHICS_HELP)]
@@ -61,7 +59,6 @@ pub enum PanelError {
 pub(super) fn error_kind(error: &PanelError) -> &'static str {
     match error {
         PanelError::ServerProfile(_)
-        | PanelError::StateRootLock(_)
         | PanelError::StartupFailure(_)
         | PanelError::EventLoop(_)
         | PanelError::LiveHarnessFailure(_)
@@ -80,7 +77,6 @@ pub(super) fn error_kind(error: &PanelError) -> &'static str {
 fn startup_error_kind(error: &PanelError) -> &'static str {
     match error {
         PanelError::ServerProfile(_) => "server_profile",
-        PanelError::StateRootLock(_) => "state_root_lock",
         PanelError::StartupFailure(_) => "startup",
         PanelError::EventLoop(_) => "event_loop",
         PanelError::LiveHarnessFailure(_) => "live_harness",

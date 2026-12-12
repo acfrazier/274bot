@@ -1,11 +1,10 @@
 //! Operator loadouts persisted by the process local-state service.
 //!
-//! Wire shape is `{ name, worn: {slot: name}, carry: [{item, qty}], unassigned? }`.
-//! Legacy `{ worn: [name], carry: [name] }` files are read without guessing
-//! slots or dropping items. `optionsFrom: 'loadouts'` fills setting combos
-//! from [`LoadoutsStore::names`]. The neutral values (`Loadout`,
-//! `CarryEntry`, the worn-slot table) live in `api::loadout`; this module
-//! keeps the frontends' form editor and the behaviour helpers.
+//! Wire shape is `{ name, worn: {slot: name}, carry: [{item, qty}] }`.
+//! `optionsFrom: 'loadouts'` fills setting combos from [`LoadoutsStore::names`].
+//! The neutral values (`Loadout`, `CarryEntry`, the worn-slot table) live in
+//! `api::loadout`; this module keeps the frontends' form editor and the
+//! behaviour helpers.
 //!
 //! The form reads and writes nothing itself: it loads from and saves
 //! through a [`LoadoutsBacking`], which the composition root binds to the
@@ -415,29 +414,24 @@ pub fn unique_loadout_name(existing: &[Loadout], base: &str) -> String {
 }
 
 /// Copy observed equipment into worn slots. Supplies are left unchanged.
-/// Unknown slot identity is retained as unassigned gear.
 pub fn copy_equipment_preserving_supplies(
     loadout: &mut Loadout,
     items: &[(String, i32)],
     data: Option<&api::game_data::SelectedGameData>,
 ) {
     let mut worn = BTreeMap::new();
-    let mut unassigned = Vec::new();
     for (name, id) in items {
         let trimmed = name.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let slot = observed_slot(data, *id, trimmed);
-        match slot {
-            Some(slot) if !worn.contains_key(slot) => {
+        if let Some(slot) = observed_slot(data, *id, trimmed) {
+            if !worn.contains_key(slot) {
                 worn.insert(slot.to_string(), trimmed.to_string());
             }
-            _ => unassigned.push(trimmed.to_string()),
         }
     }
     loadout.worn = worn;
-    loadout.unassigned = unassigned;
 }
 
 /// The worn slot of an observed item: the slot of its id when the facts know

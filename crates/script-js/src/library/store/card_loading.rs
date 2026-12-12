@@ -31,7 +31,6 @@ impl JsLibrary {
         let root = canonical_catalog_root(root)?;
         let expected = match self.references.saved_root() {
             Ok(component) => Some(component.version),
-            Err(CatalogueReferenceError::LegacySourceRefused { .. }) => None,
             Err(error) => return Err(format!("rs2b0t-path: {error}")),
         };
         self.references

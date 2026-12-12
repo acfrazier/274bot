@@ -8,7 +8,7 @@ use frontend_core::test_support::{
     empty_play, session::with_settings_bag, FixtureProfile, IsolatedStores, VaultFixture,
 };
 use frontend_core::OperatorSession;
-use host_play::{InstancePermit, PlayOptions, Transport};
+use host_play::{PlayOptions, Transport};
 use vault::CompiledSettingsRecord;
 
 struct Counting;
@@ -161,7 +161,7 @@ fn warm_quester_script_section_shares_its_zone_text_without_allocating() {
         mainland: false,
     });
     play.bind_script_test_data(data);
-    let mut core = OperatorSession::<()>::new(InstancePermit::SkipLock);
+    let mut core = OperatorSession::<()>::new();
     core.set_spawn_workers(false);
     vault.start_session(&mut core, play);
     let mut scripts = new_scripts(directory);

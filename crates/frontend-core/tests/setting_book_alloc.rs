@@ -16,7 +16,6 @@ use frontend_core::{
     Models, NavPreference, OperatorNotice, OperatorSession, Setting, SettingStatus, Targets,
 };
 use host_play::local_state::{LocalStateService, StateRoot};
-use host_play::InstancePermit;
 
 struct Counting;
 
@@ -128,7 +127,7 @@ const SETTINGS: [Setting; 8] = [
 fn ready_session(label: &str) -> (OperatorSession<()>, Arc<LocalStateService>) {
     let dir = scratch(label);
     let service = LocalStateService::open_process(StateRoot::new(dir.join("state")));
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.bind_local_state(Arc::clone(&service));
     let _ = session.adopt_operator_preferences();

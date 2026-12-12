@@ -50,14 +50,16 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBeha
 use serde_json::{Map, Value};
 
 use super::files::{self, ContentDigest, StateRoot};
-use super::root_use::RootUse;
 
 mod codec;
 mod connection;
+mod root_check;
 mod save;
 
 pub(super) use codec::*;
 pub(super) use connection::*;
+pub(super) use root_check::*;
+pub use root_check::{check_state_root_format, StateRootFormatError};
 
 /// The database's application ID (`PRAGMA application_id`): ASCII `274S`.
 /// A database with another non-zero ID is foreign and refused.
@@ -297,12 +299,11 @@ pub(crate) struct Seams {
     pub(crate) after_commit: Option<ConnectionProbe>,
 }
 
-/// The writer thread's database: its connection (opened on first use), the
-/// process epoch drawn once, and the root-use lease.
+/// The writer thread's database: its connection (opened on first use) and the
+/// process epoch drawn once.
 pub(super) struct Db {
     pub(super) root: StateRoot,
     pub(super) frontend: Frontend,
-    root_use: Option<RootUse>,
     pub(super) conn: Option<Connection>,
     pub(super) epoch: Option<u64>,
     pub(super) data_version: Option<i64>,
@@ -311,11 +312,10 @@ pub(super) struct Db {
 }
 
 impl Db {
-    pub(super) fn new(root: StateRoot, frontend: Frontend, root_use: Option<RootUse>) -> Self {
+    pub(super) fn new(root: StateRoot, frontend: Frontend) -> Self {
         Self {
             root,
             frontend,
-            root_use,
             conn: None,
             epoch: None,
             data_version: None,
@@ -367,7 +367,10 @@ impl Db {
         if self.conn.is_some() && self.epoch.is_some() {
             return Ok(());
         }
-        let guard = self.startup_guard()?;
+        let mut check = refuse_loose_root(&self.root);
+        self.after_failure(&mut check);
+        check?;
+        let guard = self.guard()?;
         let mut result = self.open_shared(&guard);
         self.after_failure(&mut result);
         result
@@ -457,31 +460,6 @@ impl Db {
             self.conn = None;
             self.data_version = None;
         }
-    }
-
-    pub(super) fn ensure_root_use(&mut self) -> Result<(), SqlFailure> {
-        if self.root_use.is_some() {
-            return Ok(());
-        }
-        match RootUse::shared(&self.root) {
-            Ok(Some(lease)) => {
-                self.root_use = Some(lease);
-                Ok(())
-            }
-            Ok(None) => Err(SqlFailure::Wait(WaitCause::Maintenance)),
-            Err(error) => Err(SqlFailure::refused(
-                FailureReason::Io,
-                format!(
-                    "Preferences refused at {:?}: the root-use lock could not be taken: {error}",
-                    self.root.instance_lock_file().display().to_string()
-                ),
-            )),
-        }
-    }
-
-    fn startup_guard(&mut self) -> Result<files::WriteLock, SqlFailure> {
-        self.ensure_root_use()?;
-        self.guard()
     }
 
     pub(super) fn guard(&self) -> Result<files::WriteLock, SqlFailure> {

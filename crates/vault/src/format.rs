@@ -49,9 +49,6 @@ pub enum VaultError {
     NotFound(PathBuf),
     #[error("wrong passphrase")]
     WrongPassphrase,
-    /// A recognized vault format older than the SQLite migration release.
-    #[error("vault format predates 0.3.0; open it with 0.3.0 before upgrading")]
-    LegacyFormat,
     #[error("invalid compiled settings envelope")]
     InvalidCompiledSettingsEnvelope,
     #[error("invalid compiled settings schema version")]
@@ -195,22 +192,10 @@ pub fn check_new_passphrase(passphrase: &str) -> Result<(), VaultError> {
     }
 }
 
-pub(crate) fn refuse_old_version(bytes: &[u8]) -> Result<(), VaultError> {
-    if bytes.starts_with(MAGIC)
-        && bytes
-            .get(MAGIC.len())
-            .is_some_and(|version| *version < SEALED_FORMAT_VERSION)
-    {
-        Err(VaultError::LegacyFormat)
-    } else {
-        Ok(())
-    }
-}
-
 /// Authenticate a vault file image with `passphrase`. Any non-empty
 /// passphrase that decrypts the file is accepted, including one of only
-/// whitespace: releases through 0.1.9.1 created vaults under that rule, and
-/// the new-vault trim check must never lock them out.
+/// whitespace, so existing vaults are never locked out by the new-vault trim
+/// rule.
 pub fn authenticate(bytes: &[u8], passphrase: &str) -> Result<(VaultKey, Opened), VaultError> {
     if passphrase.is_empty() {
         return Err(VaultError::EmptyPassphrase);
@@ -355,7 +340,6 @@ fn parse(blob: &[u8]) -> Result<Parsed<'_>, VaultError> {
         return Err(VaultError::Corrupt("bad magic".into()));
     }
     let version = blob[MAGIC.len()];
-    refuse_old_version(blob)?;
     if version != SEALED_FORMAT_VERSION {
         return Err(VaultError::Corrupt("unsupported format version".into()));
     }

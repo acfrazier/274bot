@@ -235,7 +235,6 @@ pub fn window(ui: &Ui, session: &mut Session) {
             ui.spacing();
             ui.text("Equipment");
             draw_equipment(ui, session);
-            unassigned_block(ui, session);
             ui.spacing();
             ui.text("Supplies");
             draw_supplies(ui, session);
@@ -321,29 +320,6 @@ fn name_field(ui: &Ui, session: &mut Session) {
         submit_row(
             session,
             OperatorCommand::EditLoadoutDraft(LoadoutField::Name),
-            Targets::Application,
-        );
-    }
-}
-
-/// The unassigned legacy gear list and its clear button.
-fn unassigned_block(ui: &Ui, session: &mut Session) {
-    let mut clear_unassigned = false;
-    if let Some(draft) = session.loadouts.draft() {
-        if !draft.unassigned.is_empty() {
-            ui.spacing();
-            ui.text("Unassigned legacy gear");
-            ui.text_wrapped(draft.unassigned.join(", "));
-            clear_unassigned = ui.button("Clear unassigned");
-        }
-    }
-    if clear_unassigned {
-        if let Some(draft) = session.loadouts.draft_mut() {
-            draft.unassigned.clear();
-        }
-        submit_row(
-            session,
-            OperatorCommand::EditLoadoutDraft(LoadoutField::Unassigned),
             Targets::Application,
         );
     }

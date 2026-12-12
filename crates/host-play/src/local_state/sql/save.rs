@@ -46,7 +46,6 @@ impl Db {
         B: FnOnce() -> bool,
     {
         let epoch = self.epoch.ok_or_else(closed)?;
-        self.ensure_root_use()?;
         let guard = self.guard()?;
         let mut result = (|| {
             if self.conn.is_none() {

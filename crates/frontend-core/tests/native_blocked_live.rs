@@ -14,7 +14,7 @@ use frontend_core::{
     fleet_row_matches, HeadlessSurface, OperatorCommand, OperatorSession, Targets,
 };
 use host::Pump;
-use host_play::{InstancePermit, ProfileOptions, SharedClientTemplate};
+use host_play::{ProfileOptions, SharedClientTemplate};
 use scenario::{Proof, RunnerStatus, ScenarioRunner, Step, StepKind, Wait};
 use serde_json::json;
 use vault::{Profile, ProfileSettings, RasterMode};
@@ -273,7 +273,7 @@ fn gatherer_parked_status_is_shared_and_controllable() {
     )
     .unwrap();
     state.lock().unwrap().runner.set_obj_names(play.obj_names());
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.declare_headless_render();
     session.start_for_test(vault, play);
     let mut surface = HeadlessSurface::new();

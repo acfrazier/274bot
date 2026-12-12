@@ -45,13 +45,7 @@ impl StateRoot {
         &self.0
     }
 
-    /// `<root>/loadouts.json`: the one operator loadouts file.
-    pub fn loadouts_file(&self) -> PathBuf {
-        self.0.join("loadouts.json")
-    }
-
-    /// `<root>/panel-ui.json`: the one operator preferences file the panel
-    /// and the TUI share.
+    /// `<root>/panel-ui.json`: base path for the preferences write-guard lockfile.
     pub fn preferences_file(&self) -> PathBuf {
         self.0.join("panel-ui.json")
     }
@@ -61,41 +55,10 @@ impl StateRoot {
         self.0.join("state")
     }
 
-    /// `<root>/state/state.sqlite3`: the one state database of this root
-    /// (T5.3: the operator preferences). SQLite keeps its `-wal` and
-    /// `-shm` files beside it.
+    /// `<root>/state/state.sqlite3`: the one state database of this root.
+    /// SQLite keeps its `-wal` and `-shm` files beside it.
     pub fn database_file(&self) -> PathBuf {
         self.state_dir().join("state.sqlite3")
-    }
-
-    /// `<root>/instance.lock`: the exclusive product-startup and
-    /// maintenance lock. Library contention tests can hold shared leases.
-    pub fn instance_lock_file(&self) -> PathBuf {
-        self.0.join("instance.lock")
-    }
-
-    /// `<root>/bank-hints/<profile>/<account>.json`: the legacy source for
-    /// the account's one-time bank-hint import.
-    pub fn bank_hint_file(&self, profile: &str, account: &str) -> PathBuf {
-        self.0
-            .join("bank-hints")
-            .join(profile)
-            .join(format!("{account}.json"))
-    }
-
-    /// `<root>/script-runtime-settings/<profile>/<account>/<revision>-<content>.json`.
-    pub fn script_runtime_settings_file(
-        &self,
-        profile: &str,
-        account: &str,
-        revision: i32,
-        content: &str,
-    ) -> PathBuf {
-        self.0
-            .join("script-runtime-settings")
-            .join(profile)
-            .join(account)
-            .join(format!("{revision}-{content}.json"))
     }
 }
 

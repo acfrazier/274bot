@@ -240,7 +240,7 @@ pub(crate) fn protected_item_ids(
     }
     for loadout in loadouts.list() {
         let row = loadout.row();
-        for name in row.worn.values().chain(row.unassigned.iter()) {
+        for name in row.worn.values() {
             if let Some(item) = selected.resolve_item_name(name) {
                 push_unique_id(&mut ids, item.id);
             }

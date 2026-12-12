@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use host_play::{InstancePermit, Play};
+use host_play::Play;
 use vault::Vault;
 
 use super::tutorial;
@@ -13,12 +13,17 @@ use super::OperatorSession;
 use super::{session_books, session_maps};
 use crate::capacity::RenderPolicyLabel;
 
-impl<Io> OperatorSession<Io> {
-    /// A session that retains the product startup's exclusive root permit.
-    pub fn open(permit: crate::launch::InstancePermit) -> Self {
-        Self::new(permit.into_host())
+impl<Io> Default for OperatorSession<Io> {
+    fn default() -> Self {
+        Self::new()
     }
-    pub fn new(instance: InstancePermit) -> Self {
+}
+
+impl<Io> OperatorSession<Io> {
+    pub fn open() -> Self {
+        Self::new()
+    }
+    pub fn new() -> Self {
         crate::log::global();
         let books = session_books();
         let maps = session_maps();
@@ -81,7 +86,6 @@ impl<Io> OperatorSession<Io> {
             startup_error: None,
             shown_startup_error: None,
             initial_preference_failure: None,
-            _instance: instance,
             capacity: None,
             capacity_kind: CapacityKind::Clear,
             surface_capacity_render: RenderPolicyLabel::OnlySelected,
