@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::action::{GymAction, ACTION_MASK_LEN};
 use super::mlp_policy::{
-    encode_obs_features, finalize_policy_eval, parse_policy_header, write_f32_slice,
+    encode_obs_features, finalize_policy_eval, parse_policy_header, tanh_f32, write_f32_slice,
     write_layernorm, write_linear, FloatCursor, LayerNorm1d, LinearLayer, PolicyError, PolicyEval,
     LEGACY_V1_ACTION_MASK_LEN, MLP_INPUT_DIM, MLP_ITEM_CLASSES, MLP_ITEM_EMB_DIM,
     MLP_MAX_HIDDEN_DIM, RLP_HEADER_LEN, RLP_VERSION,
@@ -183,8 +183,8 @@ struct GruCell {
 impl GruCell {
     fn read(cursor: &mut FloatCursor<'_>, hidden_dim: usize) -> Result<Self, PolicyError> {
         let gate_dim = 3 * hidden_dim;
-        let weight_ih = cursor.read_vec(gate_dim * hidden_dim)?;
-        let weight_hh = cursor.read_vec(gate_dim * hidden_dim)?;
+        let weight_ih = cursor.read_weight(hidden_dim, gate_dim)?;
+        let weight_hh = cursor.read_weight(hidden_dim, gate_dim)?;
         let bias_ih = cursor.read_vec(gate_dim)?;
         let bias_hh = cursor.read_vec(gate_dim)?;
         Ok(Self {
@@ -205,20 +205,24 @@ impl GruCell {
     }
 
     fn write(&self, out: &mut Vec<u8>) {
-        write_f32_slice(out, &self.ih.weight);
-        write_f32_slice(out, &self.hh.weight);
+        self.ih.write_weight(out);
+        self.hh.write_weight(out);
         write_f32_slice(out, &self.ih.bias);
         write_f32_slice(out, &self.hh.bias);
     }
 
     fn step(&self, x: &[f32], h: &mut [f32], gi: &mut [f32], gh: &mut [f32]) {
-        let dim = self.hidden_dim;
         self.ih.forward(x, gi);
         self.hh.forward(h, gh);
+        self.update(h, gi, gh);
+    }
+
+    fn update(&self, h: &mut [f32], gi: &[f32], gh: &[f32]) {
+        let dim = self.hidden_dim;
         for (idx, h_slot) in h.iter_mut().enumerate().take(dim) {
             let r = sigmoid_f32(gi[idx] + gh[idx]);
             let z = sigmoid_f32(gi[dim + idx] + gh[dim + idx]);
-            let n = (gi[2 * dim + idx] + r * gh[2 * dim + idx]).tanh();
+            let n = tanh_f32(gi[2 * dim + idx] + r * gh[2 * dim + idx]);
             *h_slot = (1.0 - z) * n + z * (*h_slot);
         }
     }
@@ -372,6 +376,23 @@ impl GruPolicy {
         state: &mut GruState,
         scratch: &mut GruScratch,
     ) -> PolicyEval {
+        let mut eval = self.eval_actor(obs, mask, state, scratch);
+        self.critic.forward(
+            &state.h,
+            &mut scratch.head_h,
+            std::slice::from_mut(&mut eval.value),
+        );
+        eval
+    }
+
+    /// Advance one tick without computing the critic. `PolicyEval::value` is zero.
+    pub fn eval_actor(
+        &self,
+        obs: &Obs2196,
+        mask: &[bool; ACTION_MASK_LEN],
+        state: &mut GruState,
+        scratch: &mut GruScratch,
+    ) -> PolicyEval {
         state.ensure_dim(self.hidden_dim);
         scratch.ensure_dim(self.hidden_dim);
         encode_obs_features(obs, &self.item_emb, &mut scratch.feat);
@@ -392,11 +413,93 @@ impl GruPolicy {
             &mut raw_logits[..self.action_dim],
         );
 
-        let mut critic_out = [0.0f32; 1];
-        self.critic
-            .forward(&state.h, &mut scratch.head_h, &mut critic_out);
+        finalize_policy_eval(raw_logits, mask, self.action_dim, 0.0)
+    }
 
-        finalize_policy_eval(raw_logits, mask, self.action_dim, critic_out[0])
+    /// Advance independent actors sharing this policy. Each output is equivalent to
+    /// [`Self::eval_actor`] for the corresponding observation, mask, and state.
+    /// Pre-size states and scratch with [`Self::new_state`] and [`Self::new_scratch`].
+    ///
+    /// # Panics
+    /// Panics if the five slices have different lengths.
+    pub fn eval_actor_batch(
+        &self,
+        obs: &[Obs2196],
+        masks: &[[bool; ACTION_MASK_LEN]],
+        states: &mut [GruState],
+        scratch: &mut [GruScratch],
+        out: &mut [PolicyEval],
+    ) {
+        let n = obs.len();
+        assert_eq!(masks.len(), n);
+        assert_eq!(states.len(), n);
+        assert_eq!(scratch.len(), n);
+        assert_eq!(out.len(), n);
+        let (groups, tail) = scratch.as_chunks_mut::<4>();
+        let (hidden, rest) = states.as_chunks_mut::<4>();
+        for (group, (work, h)) in groups.iter_mut().zip(hidden).enumerate() {
+            let base = group * 4;
+            self.advance_four(&obs[base..base + 4], h, work);
+            let mut inputs = h.iter();
+            self.actor.fc0.forward_four(work.each_mut().map(|s| {
+                (
+                    inputs.next().expect("four states").as_slice(),
+                    &mut s.head_h[..],
+                )
+            }));
+            for (i, s) in work.iter_mut().enumerate() {
+                self.actor.ln0.forward_in_place_tanh(&mut s.head_h);
+                let mut raw = [0.0; ACTION_MASK_LEN];
+                self.actor
+                    .out
+                    .forward(&s.head_h, &mut raw[..self.action_dim]);
+                out[base + i] = finalize_policy_eval(raw, &masks[base + i], self.action_dim, 0.0);
+            }
+        }
+        let offset = n - tail.len();
+        for (i, s) in tail.iter_mut().enumerate() {
+            let j = offset + i;
+            out[j] = self.eval_actor(&obs[j], &masks[j], &mut rest[i], s);
+        }
+    }
+
+    fn advance_four(&self, obs: &[Obs2196], h: &mut [GruState; 4], work: &mut [GruScratch; 4]) {
+        for i in 0..4 {
+            h[i].ensure_dim(self.hidden_dim);
+            work[i].ensure_dim(self.hidden_dim);
+            encode_obs_features(&obs[i], &self.item_emb, &mut work[i].feat);
+        }
+        self.enc_fc
+            .forward_four(work.each_mut().map(|s| (&s.feat[..], &mut s.enc_h[..])));
+        for s in &mut *work {
+            self.enc_ln.forward_in_place_tanh(&mut s.enc_h);
+        }
+        self.gru
+            .ih
+            .forward_four(work.each_mut().map(|s| (&s.enc_h[..], &mut s.gi[..])));
+        let mut inputs = h.iter();
+        self.gru.hh.forward_four(work.each_mut().map(|s| {
+            (
+                inputs.next().expect("four states").as_slice(),
+                &mut s.gh[..],
+            )
+        }));
+        for (state, s) in h.iter_mut().zip(&*work) {
+            self.gru.update(&mut state.h, &s.gi, &s.gh);
+        }
+    }
+
+    /// Sample as in [`Self::eval_and_sample`] without evaluating the critic.
+    pub fn eval_actor_and_sample(
+        &self,
+        obs: &Obs2196,
+        mask: &[bool; ACTION_MASK_LEN],
+        agent: (&mut GruState, &mut GruScratch),
+        sampler: (ActionSampling, &mut Xorshift64),
+    ) -> (PolicyEval, GymAction) {
+        let eval = self.eval_actor(obs, mask, agent.0, agent.1);
+        let action = eval.select_with_sampling(sampler.0, sampler.1);
+        (eval, action)
     }
 
     /// Evaluate one recurrent GRU tick and select an action via `Greedy` argmax or
@@ -415,7 +518,7 @@ impl GruPolicy {
 }
 
 fn sigmoid_f32(val: f32) -> f32 {
-    1.0 / (1.0 + (-val).exp())
+    0.5 + 0.5 * tanh_f32(0.5 * val)
 }
 
 #[cfg(test)]
