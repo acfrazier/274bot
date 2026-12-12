@@ -1,6 +1,6 @@
 //! The process-wide structured log: one bounded ring per slot plus a process
-//! ring, secret redaction on the way in, and the incremental refresh that
-//! brings a [`super::LogView`] up to date.
+//! ring, and the incremental refresh that brings a [`super::LogView`] up to
+//! date.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -89,7 +89,7 @@ impl LogStore {
         }
     }
 
-    /// Store one line: redact secrets, flatten control characters, cap the
+    /// Store one line: flatten control characters, cap the
     /// length, stamp wall time, order and (when the record has none) the
     /// slot's current game tick, then forward it to the session file when
     /// one is open. Never blocks on I/O.
@@ -332,19 +332,14 @@ fn merge_all_rings(view: &mut LogView, inner: &Inner, after: u64) {
     view.merge = merge;
 }
 
-/// Redact secrets, flatten newlines/tabs to spaces and cap the length.
+/// Flatten newlines/tabs to spaces and cap the length.
 fn clean_message(message: &str) -> Box<str> {
-    let redacted = api::hostlog::redact(message);
-    let current = &*redacted;
-    let needs_flatten = current.contains(['\n', '\r', '\t']);
-    if !needs_flatten && current.len() <= MESSAGE_CAP {
-        return match redacted {
-            std::borrow::Cow::Owned(s) => s.into_boxed_str(),
-            std::borrow::Cow::Borrowed(s) => s.into(),
-        };
+    let needs_flatten = message.contains(['\n', '\r', '\t']);
+    if !needs_flatten && message.len() <= MESSAGE_CAP {
+        return message.into();
     }
-    let mut out = String::with_capacity(current.len().min(MESSAGE_CAP));
-    for ch in current.chars() {
+    let mut out = String::with_capacity(message.len().min(MESSAGE_CAP));
+    for ch in message.chars() {
         let ch = if matches!(ch, '\n' | '\r' | '\t') {
             ' '
         } else {

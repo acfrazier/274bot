@@ -8,7 +8,6 @@ use crate::session::OperatorSession;
 use super::parse::{ImportError, ImportFailure};
 use super::preview::{plan_import, ConflictPolicy, ImportChoices, ImportPlan};
 use super::read::read_profile_file;
-use super::redact::shown;
 
 #[cfg(feature = "js")]
 /// Where the import flow is.
@@ -87,9 +86,9 @@ impl ProfileImport {
         self.error.as_deref()
     }
 
-    /// Keep `message` as the refusal, redacted like every shown line.
+    /// Keep `message` as the refusal.
     pub(crate) fn refuse(&mut self, message: String) {
-        self.error = Some(shown(message));
+        self.error = Some(message);
     }
 
     pub fn policy(&self) -> ConflictPolicy {

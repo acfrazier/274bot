@@ -15,8 +15,8 @@ use crate::session::{ArmMirror, StagedProfileWrite};
 use super::flow::ProfileImport;
 use super::parse::{ImportError, ImportFailure};
 use super::preview::{plan_import, AccountStatus, ImportPlan};
-use super::redact::{shown, Skipped};
 use super::run::{change_summary, delete_export_file, ImportRun, ImportWrite, RunEntry};
+use super::skipped::Skipped;
 use super::{StagedImportAccount, LABEL, PLAINTEXT_WARNING};
 
 impl ProfileImport {
@@ -234,7 +234,7 @@ impl ProfileImport {
                     );
                 }
             }
-            Err(reason) => entry.refused = Some(shown(reason.to_owned())),
+            Err(reason) => entry.refused = Some(reason.to_owned()),
         }
     }
 
@@ -245,18 +245,18 @@ impl ProfileImport {
         self.error = None;
     }
 
-    /// The report text (while writes settle and after), every line redacted.
+    /// The report text (while writes settle and after).
     pub fn report_lines<Io>(&self, core: &OperatorSession<Io>) -> Vec<String> {
         let Some((path, run)) = self.run.as_ref() else {
             return Vec::new();
         };
         let mut out = run.lines(core);
         match &self.deleted {
-            Some(deleted) => out.push(shown(format!("Deleted {}.", deleted.display()))),
+            Some(deleted) => out.push(format!("Deleted {}.", deleted.display())),
             None => {
-                out.push(shown(PLAINTEXT_WARNING.into()));
+                out.push(PLAINTEXT_WARNING.into());
                 if run.succeeded(core) && path.exists() {
-                    out.push(shown(format!("You can delete {} now.", path.display())));
+                    out.push(format!("You can delete {} now.", path.display()));
                 }
             }
         }

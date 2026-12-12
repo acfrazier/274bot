@@ -42,8 +42,8 @@ pub use supervisor::RECORD_MAX_WIDTH;
 
 pub(crate) use frames::RECORD_LABEL;
 
-/// Send a recorder diagnostic through the host log's category, level,
-/// session sink, and redaction.
+/// Send a recorder diagnostic through the host log's category, level and
+/// session sink.
 pub(crate) fn log_diagnostic(level: api::hostlog::Level, message: impl std::fmt::Display) {
     api::host_log!(api::hostlog::Category::Lifecycle, level, "{message}");
 }

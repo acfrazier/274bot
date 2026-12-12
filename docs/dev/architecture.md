@@ -1140,7 +1140,7 @@ retained by a consumer.
 | `profile_saves.rs` | operation-owned form-save records and structured write failures | a form save is registered under its write's operation id and the session is the only place it lives: `saves_in_flight` while unwritten, `take_settled_saves` once the write settled it; `WriteFailure` names the operation, profile and edit that failed |
 | `profile_form.rs` | profile edit form feedback shared by the panel form and the TUI settings popup | keeps only the form generation and the notice; `saving(core)` tells a front end the form's save is unsettled, so leaving it asks first |
 | `surface.rs` | front-end slot adapter | `SlotSurface`, `HeadlessSurface` |
-| `log.rs` | structured operator log | per-slot and process rings (500 each), redaction, filtered `LogView`, Save log… |
+| `log.rs` | structured operator log | per-slot and process rings (500 each), filtered `LogView`, Save log… |
 | `log_file.rs` | per-session log file | shared off-by-default preference, background writer, size rotation, session pruning |
 | `scripts/mod.rs` | script coordination | card library and catalog fill, per-profile assignment and pending Browse, parameter bags (legacy claim, typed edits pushed live once durable), Start / Start all / Stop all, Start settlement (assignment on Ready), notices |
 | `scripts/native.rs`, `scripts/parameter_edit.rs` | native card schema, settings and typed parameter edits | presentation and fenced controls |

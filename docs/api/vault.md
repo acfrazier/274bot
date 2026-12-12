@@ -306,23 +306,9 @@ profile the import writes logs one line (profile, create or overwrite,
 operation id, old → new). The log line says only whether the password was set
 or changed.
 
-No password from the export is shown in what the import writes out. When a
-file is previewed, every non-empty password in it is registered for log
-redaction (`api::hostlog::register_secret`), including the passwords of
-accounts the import skips (already in the vault, listed twice, unusable)
-and of a preview you never confirm. Every line of the preview and the
-report, every skipped item and its reason, and every refusal is redacted
-(`api::hostlog::redact`) when it is built, so a password that turns up in
-another field (a tab, the tab list, the active tab, a stored setting's name
-or value, a clue duel partner, another account's name) shows as `***`
-there. The panel and the TUI show copies of those lines, and every log
-message is redacted the same way. A log line's account column is not: it
-always names the account the line is about (the slot), so an account whose
-name equals some password shows that name there, in the panel's and the
-TUI's log views, in copied log lines and in the session log file. The data
-written to the vault is the file's, unchanged: a clue duel partner equal to
-some password is saved as it is. Like the vault's own passwords, a
-registered password stays registered until the process exits.
+The import never prints a password: the preview, the report and the log line
+say only whether a password was set or changed. The data written to the vault
+is the file's, unchanged.
 
 An account counts as imported only when the import's own write of it is
 saved. The report says "not confirmed" for a write that a later save of the
@@ -339,7 +325,7 @@ the JSON syntax before it builds any value tree, and zeroes every string
 value of that tree when it is dropped. It does not reach object keys, a
 value that a repeated key in the same object replaced, serde_json's own
 scratch buffer for strings with escapes, a buffer the read had to grow
-because the file grew meanwhile, or the log-redaction list described below.
+because the file grew meanwhile.
 
 The importer keeps owning data behind private fields. Catalog adapters use
 `CatalogCard::new` and its accessors. Consumers read skipped items through
@@ -371,8 +357,7 @@ This is best effort, not a promise that every copy is wiped. It does not
 reach the standard library's buffered `stdin` reader (which keeps its own copy
 of what it read from a pipe), the terminal driver's queue, copies already
 moved elsewhere (a login block handed to the network layer, the `Arc<str>` a
-slot keeps for reconnects, the log-redaction list of registered secrets that
-lives for the process), compiler moves and registers, or the PBKDF2/HMAC
+slot keeps for reconnects), compiler moves and registers, or the PBKDF2/HMAC
 working state inside those crates.
 
 ## State files beside the vault

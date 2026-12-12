@@ -282,10 +282,7 @@ impl ExportFile {
 
 /// Parse an rs2b0t profile export, with the checks of rs2b0t's
 /// `parseProfileFile`. No error quotes the file: entries are named by
-/// index, header values by their JSON type. A file that parses has every
-/// password registered for log redaction before it is returned, so no
-/// text built from it later (preview, report, log line) can show one,
-/// whichever account it came from and whichever field repeats it.
+/// index, header values by their JSON type.
 pub fn parse_profile_file(text: &str) -> Result<ExportFile, ImportError> {
     parse_profile_file_inner(text).map_err(ImportError::from)
 }
@@ -303,9 +300,6 @@ pub(crate) fn parse_profile_file_inner(text: &str) -> Result<ExportFile, ImportF
         .map(|(index, raw)| parse_account(index + 1, raw))
         .collect::<Result<Vec<_>, _>>()?;
     let storage = parse_storage(obj.get("storage"), &accounts)?;
-    for account in &accounts {
-        api::hostlog::register_secret(account.password.as_str());
-    }
     Ok(ExportFile {
         accounts,
         tabs,

@@ -819,6 +819,21 @@ globs = [
   "vendor/fr-client-rust/crates/client/src/lib.rs",
   "vendor/fr-client-rust/crates/client/src/sound/midi.rs",
   "vendor/fr-client-rust/crates/client/src/test_allocator.rs",
+  # Deleted the substring secret redactor (api::hostlog::redact). These files
+  # only lost its calls, redaction doc text, or (the importer) the redact
+  # module, now skipped.rs. No game action changes; the operator log and the
+  # import preview show the text as written.
+  "crates/api/src/process_condition/conditions.rs",
+  "crates/frontend-core/src/log/entry.rs",
+  "crates/frontend-core/src/log/store.rs",
+  "crates/frontend-core/src/rs2b0t_import/flow.rs",
+  "crates/frontend-core/src/rs2b0t_import/flow_confirm.rs",
+  "crates/frontend-core/src/rs2b0t_import/mapping.rs",
+  "crates/frontend-core/src/rs2b0t_import/parse.rs",
+  "crates/frontend-core/src/rs2b0t_import/preview.rs",
+  "crates/frontend-core/src/rs2b0t_import/redact.rs",
+  "crates/frontend-core/src/rs2b0t_import/run.rs",
+  "crates/frontend-core/src/rs2b0t_import/skipped.rs",
 ]
 
 exceptions = [

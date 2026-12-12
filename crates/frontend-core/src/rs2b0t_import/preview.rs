@@ -6,7 +6,7 @@ use vault::{Profile, ProfileSettings, Vault};
 
 use super::mapping::{credential_problem, map_account, CredentialProblem, ImportCatalog};
 use super::parse::{BoxStorage, ExportAccount, ExportFile};
-use super::redact::{shown, skipped, Skipped};
+use super::skipped::{skipped, Skipped};
 use super::{MAIN_TAB, PLAINTEXT_WARNING};
 
 /// What happens to an account that is already in the vault.
@@ -185,9 +185,7 @@ impl ImportPlan {
         self.accounts.iter().any(|a| a.row.is_some())
     }
 
-    /// The preview text, shared by the panel and the TUI. Each line is
-    /// redacted whole: an account's name, or parts joined into one line,
-    /// can spell a password no single part held.
+    /// The preview text, shared by the panel and the TUI.
     pub fn lines(&self) -> Vec<String> {
         let mut out = vec![
             format!(
@@ -238,7 +236,7 @@ impl ImportPlan {
         }
         out.push(String::new());
         out.push(PLAINTEXT_WARNING.into());
-        out.into_iter().map(shown).collect()
+        out
     }
 }
 

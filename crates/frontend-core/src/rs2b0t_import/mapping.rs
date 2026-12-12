@@ -10,7 +10,7 @@ use vault::{ProfileSettings, RasterMode, ScriptAssignment};
 
 use super::convert::convert_setting;
 use super::parse::{BoxStorage, ExportAccount};
-use super::redact::{shown, skipped, Skipped};
+use super::skipped::{skipped, Skipped};
 use super::MAX_PASSWORD_CHARS;
 
 /// Why the 289 client cannot log in with an account's credentials as the
@@ -216,7 +216,7 @@ impl Mapped {
     /// against the profile's settings `before` (an existing profile): per
     /// parameter, its new value against the current one; every other
     /// parameter of an imported card that stays; and, for a refused value,
-    /// the current value that stays. Every line is redacted as it is built.
+    /// the current value that stays.
     pub(crate) fn describe(mut self, before: Option<&ProfileSettings>) -> Described {
         let imported = self.take_imported(before);
         self.describe_refused(before);
@@ -229,10 +229,7 @@ impl Mapped {
     }
 
     fn take_imported(&mut self, before: Option<&ProfileSettings>) -> Vec<String> {
-        let mut imported: Vec<String> = std::mem::take(&mut self.imported)
-            .into_iter()
-            .map(shown)
-            .collect();
+        let mut imported: Vec<String> = std::mem::take(&mut self.imported);
         for param in &self.params {
             let mut line = format!(
                 "{} = {}",
@@ -251,7 +248,7 @@ impl Mapped {
                     }
                 }
             }
-            imported.push(shown(line));
+            imported.push(line);
         }
         imported
     }
@@ -267,7 +264,6 @@ impl Mapped {
                 "; the profile keeps its current value {}",
                 script::format_setting_value(old)
             );
-            skip.reason = shown(std::mem::take(&mut skip.reason));
         }
     }
 
@@ -287,10 +283,10 @@ impl Mapped {
             };
             for (key, value) in bag {
                 if !carried_by(&self.params, &self.refused, card, key) {
-                    kept.push(shown(format!(
+                    kept.push(format!(
                         "{script}.{key} = {} (not in the export)",
                         script::format_setting_value(value)
-                    )));
+                    ));
                 }
             }
         }

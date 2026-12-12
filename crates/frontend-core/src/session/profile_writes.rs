@@ -37,7 +37,6 @@ impl<Io> OperatorSession<Io> {
         self.ensure_writer();
         self.hold_durable(&profile.username)
             .ok_or_else(|| format!("{label}: vault locked"))?;
-        api::hostlog::register_secret(&profile.password);
         if let Some(vault) = self.vault_for_write() {
             vault.stage_upsert(profile.clone());
         }
@@ -96,7 +95,6 @@ impl<Io> OperatorSession<Io> {
             .ok_or_else(|| format!("{label}: vault locked"))?;
         self.hold_durable(old);
         self.cancel_profile_start(old);
-        api::hostlog::register_secret(&profile.password);
         if let Some(vault) = self.vault_for_write() {
             vault.stage_upsert(profile.clone());
             vault.stage_remove(old);
