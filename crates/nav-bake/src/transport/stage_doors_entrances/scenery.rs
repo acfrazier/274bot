@@ -3,24 +3,23 @@
 //! it performs, and the paired-teleport handler tails that justify it.
 use super::*;
 
-/// Prove the complete bounded scenery update used after scripted gate motion.
+/// Prove the complete bounded scenery update used after scripted gate motion
+/// and return the extra delay ticks it adds (`1` for a fence-gate tail ending
+/// in `p_delay`, `0` for the delay-free barbarian outpost gate loop).
 /// This accepts only the two observed zone-search origins and the full
 /// loc-change/loc-add loop; it does not certify arbitrary loc lookups or loops.
-pub(in super::super) fn scenery_tail(stmts: &[Stmt], src: &Sources) -> bool {
-    if !matches!(stmts.len(), 3 | 4) {
-        return false;
-    }
-    let [Stmt::Call(search, origin), Stmt::While(test, loop_body), ..] = stmts else {
-        return false;
+pub(in super::super) fn scenery_tail(stmts: &[Stmt], src: &Sources) -> Option<i32> {
+    let [Stmt::Call(search, origin), Stmt::While(test, loop_body), finalizers @ ..] = stmts else {
+        return None;
     };
-    if search != "loc_findallzone"
-        || !zone_search_origin(origin)
-        || !findnext_test(test)
-        || !certified_loop_body(loop_body, src)
-    {
-        return false;
+    if search != "loc_findallzone" || !zone_search_origin(origin) || !findnext_test(test) {
+        return None;
     }
-    scenery_finalizers(&stmts[2..])
+    if finalizers.is_empty() {
+        return certified_loop_body(loop_body, src, certified_outpost_category_body).then_some(0);
+    }
+    (certified_loop_body(loop_body, src, certified_category_body) && scenery_finalizers(finalizers))
+        .then_some(1)
 }
 
 fn zone_search_origin(origin: &[Expr]) -> bool {
@@ -39,7 +38,11 @@ fn findnext_test(test: &Expr) -> bool {
             && matches!(rhs.as_ref(), Expr::Word(value) if value == "true"))
 }
 
-fn certified_loop_body(loop_body: &[Stmt], src: &Sources) -> bool {
+fn certified_loop_body(
+    loop_body: &[Stmt],
+    src: &Sources,
+    certified_category_body: fn(&[Stmt], &Sources) -> bool,
+) -> bool {
     let [Stmt::If(arms, None)] = loop_body else {
         return false;
     };
@@ -76,6 +79,68 @@ fn certified_category_body(category_body: &[Stmt], src: &Sources) -> bool {
         return false;
     }
     certified_type_arms(type_arms, src)
+}
+
+/// The outpost gate's loop body: remember the leaf's tile and angle, delete
+/// it, re-place the open leaves when it is the right-hand leaf, and put the
+/// invisible wall back at the original tile and angle.
+fn certified_outpost_category_body(category_body: &[Stmt], src: &Sources) -> bool {
+    let [Stmt::Def(central, Some(loc_coord)), Stmt::Def(angle, Some(loc_angle)), Stmt::Call(delete, delete_args), Stmt::If(type_arms, None), Stmt::Call(restore, restore_args)] =
+        category_body
+    else {
+        return false;
+    };
+    central == "$central_coord"
+        && scenery_query(loc_coord, "loc_coord")
+        && angle == "$orig_angle"
+        && scenery_query(loc_angle, "loc_angle")
+        && delete == "loc_del"
+        && delete_args.as_slice() == [Expr::Num(3)]
+        && certified_open_leaves(type_arms, src)
+        && restore == "loc_add"
+        && matches!(
+            restore_args.as_slice(),
+            [Expr::Word(coord), Expr::Word(wall), Expr::Word(restored), Expr::Word(shape), Expr::Num(3)]
+                if coord == "$central_coord"
+                    && wall == "inviswall"
+                    && src.ids.contains_key(wall)
+                    && restored == "$orig_angle"
+                    && shape == "loc_shape"
+        )
+}
+
+fn certified_open_leaves(type_arms: &[(Expr, Vec<Stmt>)], src: &Sources) -> bool {
+    let [(type_test, additions)] = type_arms else {
+        return false;
+    };
+    if !matches!(type_test, Expr::Cmp(CmpOp::Eq, lhs, rhs)
+        if matches!(lhs.as_ref(), Expr::Word(name) if name == "loc_type")
+            && matches!(rhs.as_ref(), Expr::Word(name) if src.ids.contains_key(name)))
+    {
+        return false;
+    }
+    let [Stmt::Call(lower_add, lower_args), Stmt::Call(upper_add, upper_args)] =
+        additions.as_slice()
+    else {
+        return false;
+    };
+    lower_add == "loc_add"
+        && upper_add == "loc_add"
+        && open_leaf_add(lower_args, 0, src)
+        && open_leaf_add(upper_args, 1, src)
+}
+
+/// `loc_add(movecoord($central_coord, 1, 0, <dz>), <leaf>, <angle>, loc_shape, 3)`.
+fn open_leaf_add(args: &[Expr], dz: i32, src: &Sources) -> bool {
+    matches!(
+        args,
+        [Expr::Call(name, coord_args), Expr::Word(leaf), Expr::Num(angle), Expr::Word(shape), Expr::Num(3)]
+            if name == "movecoord"
+                && matches!(coord_args.as_slice(), [Expr::Word(base), Expr::Num(1), Expr::Num(0), Expr::Num(z)] if base == "$central_coord" && *z == dz)
+                && src.ids.contains_key(leaf)
+                && (0..=3).contains(angle)
+                && shape == "loc_shape"
+    )
 }
 
 fn certified_type_arms(type_arms: &[(Expr, Vec<Stmt>)], src: &Sources) -> bool {
@@ -131,7 +196,7 @@ fn scenery_loc_add(args: &[Expr], origin: &str, dx: i32, src: &Sources) -> bool 
 }
 
 fn contains_scenery_tail(body: &[Stmt], src: &Sources) -> bool {
-    (0..body.len()).any(|start| scenery_tail(&body[start..], src))
+    (0..body.len()).any(|start| scenery_tail(&body[start..], src).is_some())
 }
 
 fn contains_teleport(body: &[Stmt]) -> bool {

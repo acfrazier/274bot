@@ -785,3 +785,88 @@ fn grand_tree_stage_decides_the_way_out_of_the_stronghold() {
     let barred = grand_tree_state(Some((80, 80)), &establishable);
     assert!(matches!(search(&barred).route(), Err(RouteError::NoPath)));
 }
+
+/// One quest at a known stage; every other quest gate is unobserved.
+struct OneQuestStage {
+    quest: &'static str,
+    stage: i32,
+}
+
+impl EvidenceProvider for OneQuestStage {
+    fn observe_gate(
+        &self,
+        gate: &QuestGate,
+        _required_after: EvidenceStamp,
+    ) -> Option<Observation> {
+        let (QuestGate::Window(window) | QuestGate::WindowOrComplete(window)) = gate else {
+            return None;
+        };
+        if window.quest.0.as_ref() != self.quest {
+            return None;
+        }
+        Some(Observation {
+            truth: window.values.test(&api_read::selected::InclusiveRange {
+                min: Some(self.stage),
+                max: Some(self.stage),
+            }),
+            observed: Some(stamp()),
+        })
+    }
+}
+
+/// outpost_gate.rs2:1-16: the barbarian outpost gate (locs 2115/2116, category
+/// `outpost_gate`) turns a player away while the guard stands within five tiles
+/// and `%barcrawl` is below complete. The courtyard between this gate and the
+/// plain gate at x = 2551 has no other way out.
+#[test]
+#[ignore = "requires freshly baked real 289 NAV_PACK and its sidecars"]
+fn barbarian_outpost_gate_opens_only_once_the_barcrawl_is_complete() {
+    let from = tile(2548, 3569);
+    let monastery = tile(3058, 3484);
+    let state = |stage: Option<i32>| {
+        let base = WorldState {
+            inventory_ready: true,
+            equipment_ready: true,
+            stats: (0..=30).map(|id| (id, 30)).collect(),
+            combat_level: Some(60),
+            ..WorldState::empty().with_map_members(true)
+        };
+        match stage {
+            Some(stage) => base.with_quest_evidence(QuestEvidence::new(
+                Arc::new(OneQuestStage {
+                    quest: "barcrawl",
+                    stage,
+                }),
+                stamp(),
+            )),
+            None => base,
+        }
+    };
+    let search = |state: &WorldState| {
+        find_with(
+            &world().collision,
+            &world().graph,
+            from,
+            monastery,
+            FindOptions::default(),
+            state,
+        )
+    };
+
+    let done = search(&state(Some(2))).expect("a finished barcrawl leaves the outpost");
+    let loc_ids = used_loc_ids(&done);
+    assert!(
+        matches!(loc_ids.first(), Some(2115 | 2116)),
+        "the outpost gate is the first crossing: {loc_ids:?}"
+    );
+    for stage in [0, 1] {
+        assert!(
+            matches!(search(&state(Some(stage))), Err(RouteError::NoPath)),
+            "barcrawl stage {stage} must stay inside"
+        );
+    }
+    assert!(
+        matches!(search(&state(None)), Err(RouteError::NoPath)),
+        "an unobserved barcrawl is not proof of completion"
+    );
+}

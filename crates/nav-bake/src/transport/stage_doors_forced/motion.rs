@@ -46,16 +46,8 @@ impl Motion<'_> {
                 }
                 self.dialogue_close_allowed = true;
             }
-            if self.entrance.is_some()
-                && self.moved
-                && !self.value_query
-                && entrances::scenery_tail(&body[index..], self.base.src)
-            {
-                return if self.price(1).is_some() {
-                    End::Continue
-                } else {
-                    End::Refused
-                };
+            if let Some(end) = self.scenery_tail(&body[index..]) {
+                return end;
             }
             if self.entrance.is_some()
                 && self.moved
@@ -75,6 +67,18 @@ impl Motion<'_> {
             }
         }
         End::Continue
+    }
+
+    fn scenery_tail(&mut self, tail: &[Stmt]) -> Option<End> {
+        if self.entrance.is_none() || !self.moved || self.value_query {
+            return None;
+        }
+        let delay = entrances::scenery_tail(tail, self.base.src)?;
+        Some(if delay == 0 || self.price(delay).is_some() {
+            End::Continue
+        } else {
+            End::Refused
+        })
     }
 
     fn statement(&mut self, stmt: &Stmt, env: &mut Env) -> End {

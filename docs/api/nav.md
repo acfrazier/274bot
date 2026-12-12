@@ -527,6 +527,11 @@ Paired gate entrances can carry existing `QuestGate::Window` conditions for
 unambiguous selected quest signals. Each NPC-state alternative must prove the
 same crossing under those conditions. A post-motion scenery loop is accepted
 only by the narrow paired-gate proof; an unknown loop still rejects the edge.
+The proof covers two loop shapes: the shipyard fence-gate loop and the
+Barbarian Outpost gate loop (delete the leaf, re-place the open leaves, restore
+the invisible wall). The outpost gate (locs 2115 and 2116) crosses only with
+Alfred Grimhand's Barcrawl complete, because the guard within five tiles turns
+everyone else back.
 The shipyard password dialogue and the Varrock guard-search dialogue are not
 skipped. Their unproved trajectories stay impassable. A direct shipyard entry
 requires Grand Tree progress at least 80 and Monkey Madness progress above 1;
