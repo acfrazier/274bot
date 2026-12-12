@@ -247,12 +247,35 @@ impl PredicatePlan for HpBelow {
     }
 }
 
-pub(super) fn compile_prayer_points(
+pub(super) fn compile_prayer_points_at_least(
     arg: LevelArg,
     _cx: &CompileContext<'_>,
 ) -> Result<Arc<dyn PredicatePlan>, CompileError> {
-    Ok(Arc::new(SkillAtLeast {
-        skill: Arc::from("prayer"),
-        level: arg.level,
-    }))
+    Ok(Arc::new(PrayerPointsAtLeast { level: arg.level }))
 }
+
+struct PrayerPointsAtLeast {
+    level: i32,
+}
+
+impl PrayerPointsAtLeast {
+    fn check(&self, stats: &[api::snapshot::StatView]) -> Truth {
+        stats
+            .iter()
+            .find(|stat| stat.name.eq_ignore_ascii_case("prayer"))
+            .map_or(Truth::Unknown, |stat| truth(stat.effective >= self.level))
+    }
+}
+
+impl PredicatePlan for PrayerPointsAtLeast {
+    fn evaluate(&self, cx: &PredicateContext<'_, '_>) -> Truth {
+        cx.cx
+            .snapshot()
+            .stats()
+            .map_or(Truth::Unknown, |stats| self.check(stats.value))
+    }
+}
+
+#[cfg(test)]
+#[path = "predicate_player_tests.rs"]
+mod tests;
