@@ -3,7 +3,7 @@
 use script::hunt::InstantTaskClock;
 use std::cell::Cell;
 
-use super::host::{Host, SESSION_HELD, TAKEOVER_SEQ};
+use super::host::{Host, SESSION_HELD};
 
 /// The pause and reconnect-hold state the host's rows and clocks freeze under.
 #[derive(Clone, Copy)]
@@ -13,51 +13,24 @@ pub(super) struct Freeze {
 }
 
 impl Host {
-    pub(super) fn takeover_seq(&self) -> u64 {
-        self.walking_publication
-            .as_ref()
-            .map_or(0, |publication| {
-                publication
-                    .takeover
-                    .load(std::sync::atomic::Ordering::Acquire)
-            })
-            .max(TAKEOVER_SEQ.with(Cell::get))
-    }
-
-    pub(super) fn walking_baseline(&self) -> Option<u64> {
+    pub(super) fn has_live_walking(&self) -> bool {
         if SESSION_HELD.with(Cell::get) {
-            return None;
+            return false;
         }
-        let takeover = self.takeover_seq();
         self.rows
             .iter()
-            .filter(|row| row.walking_operation && !row.awaiting_seat_terminal)
-            .map(|row| row.intent_baseline)
-            .chain(
-                self.stepping
-                    .iter()
-                    .filter_map(|row| row.walking.then_some(row.baseline)),
-            )
-            .filter(|baseline| *baseline >= takeover)
-            .max()
+            .any(|row| row.walking_operation && !row.awaiting_seat_terminal)
+            || self.stepping.iter().any(|row| row.walking)
     }
 
     pub(super) fn publish_walking(&self) {
         let Some(publication) = &self.walking_publication else {
             return;
         };
-        if let Some(baseline) = self.walking_baseline() {
-            publication
-                .baseline
-                .store(baseline, std::sync::atomic::Ordering::Release);
-            publication
-                .live
-                .store(true, std::sync::atomic::Ordering::Release);
-        } else {
-            publication
-                .live
-                .store(false, std::sync::atomic::Ordering::Release);
-        }
+        publication.live.store(
+            self.has_live_walking(),
+            std::sync::atomic::Ordering::Release,
+        );
     }
 
     pub(super) fn fresh_clock(&self) -> InstantTaskClock {

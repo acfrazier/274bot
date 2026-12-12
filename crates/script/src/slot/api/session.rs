@@ -1,40 +1,9 @@
-//! API session lifecycle: manual-input takeover, the read-only live probe,
-//! reserved releases, terminal settlement, cancelled-work teardown and the
-//! session boundary / alignment / teardown hooks.
+//! API session lifecycle: the read-only live probe, reserved releases,
+//! terminal settlement, cancelled-work teardown and the session boundary /
+//! alignment / teardown hooks.
 use super::*;
 
 impl SlotScript {
-    /// Manual movement took over the slot: every live Gather or Combat
-    /// session learns it, and a pending CastNpc request settles false.
-    pub(in crate::slot) fn api_user_input(&mut self) {
-        self.cancel_api_combat(Cancel::UserInput);
-        let Some(seat) = self.api.as_mut() else {
-            return;
-        };
-        if let Some(token) = seat.cast_npc.token() {
-            seat.cast_npc.cancel(token);
-            if let Ok(id) = RequestId::isolate(token) {
-                complete_api_cast_npc(
-                    self.seat
-                        .as_deref_mut()
-                        .expect("CastNpc request is admitted"),
-                    seat,
-                    &mut self.pending_logs,
-                    id,
-                    false,
-                );
-            }
-        }
-        match &mut seat.gather {
-            GatherSeat::Idle => {}
-            GatherSeat::AwaitingAdmission { user_input, .. }
-            | GatherSeat::Preparing { user_input, .. } => *user_input = true,
-            GatherSeat::Running { .. } => {
-                self.signal_api_gather(|script| script.user_input());
-            }
-        }
-    }
-
     /// Read-only receipt seam for the ignored public Script API live cells.
     #[cfg(feature = "test-hooks")]
     #[doc(hidden)]
@@ -61,6 +30,13 @@ impl SlotScript {
             "paint_hidden": self.journal_paint_hidden(Instant::now()),
             "gather": gather,
         })
+    }
+
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub fn api_live_stop_gather(&mut self, token: u64) {
+        self.stop_api_gather(token);
+        self.settle_api_seat_terminals();
     }
 
     pub(in crate::slot) fn consume_api_release(&mut self, request: &crate::interact::InteractReq) {

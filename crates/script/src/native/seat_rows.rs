@@ -542,7 +542,6 @@ pub enum SeatMachineEventKind {
     Done,
     Failed,
     Aborted(api::script_contract::AbortReason),
-    ManualWalk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

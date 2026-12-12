@@ -157,7 +157,6 @@ impl SeatClient {
             native,
             token: id,
             intent_baseline: self.walk_intent_baseline,
-            manual_takeover_seq: self.manual_takeover_seq,
         };
         let outcome = observation.outcome();
         self.walk.observe_outcome(outcome);

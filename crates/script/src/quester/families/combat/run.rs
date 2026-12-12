@@ -89,10 +89,6 @@ impl CombatRun {
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
-        if self.manual_takeover_watch.interrupted(&cx.tick.cx) {
-            self.action = None;
-            return Some(Poll::Ready(Err(ActionError::UserInput)));
-        }
         if matches!(self.phase, Phase::FinishWait | Phase::FinishDialogue)
             && !self.spend_finish_tick_budget(cx.tick.cx.evidence().tick)
         {

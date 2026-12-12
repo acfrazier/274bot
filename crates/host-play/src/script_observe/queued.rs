@@ -133,18 +133,6 @@ pub(super) fn dispatch_queued_interacts(
         ..Default::default()
     };
     for queued in interact {
-        if queued.req.is_automatic_walk()
-            && frame
-                .navs
-                .lock()
-                .expect("navs mutex poisoned")
-                .get(frame.name)
-                .is_some_and(|bot| {
-                    !bot.walking_decision_is_current(queued.observed_walk_outcome_seq)
-                })
-        {
-            continue;
-        }
         let req = queued.req;
         #[cfg(all(
             feature = "scenario-luau",

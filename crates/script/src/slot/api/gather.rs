@@ -140,7 +140,6 @@ impl SlotScript {
             selected,
             banks,
             retained,
-            user_input,
         } = &seat.gather
         else {
             return;
@@ -156,11 +155,7 @@ impl SlotScript {
             nav: None,
         }) {
             Ok(job) => {
-                seat.gather = GatherSeat::Preparing {
-                    token: *token,
-                    job,
-                    user_input: *user_input,
-                };
+                seat.gather = GatherSeat::Preparing { token: *token, job };
             }
             Err(compiled::PrepareRunError::Full) => {}
             Err(compiled::PrepareRunError::Other(error)) => {
@@ -172,22 +167,15 @@ impl SlotScript {
         }
     }
 
-    /// Install one finished preparation as a running gather. Returns
-    /// `(installed, user_input)`: when `installed`, the caller republishes the
-    /// seat and replays `user_input` on the card before the first native tick.
-    pub(in crate::slot) fn tick_api_gather_join(&mut self, seat: &mut ApiSeat) -> (bool, bool) {
+    /// Install one finished preparation as a running gather.
+    pub(in crate::slot) fn tick_api_gather_join(&mut self, seat: &mut ApiSeat) -> bool {
         if !matches!(
             &seat.gather,
             GatherSeat::Preparing { job, .. } if job.is_finished()
         ) {
-            return (false, false);
+            return false;
         }
-        let GatherSeat::Preparing {
-            token,
-            job,
-            user_input,
-        } = std::mem::take(&mut seat.gather)
-        else {
+        let GatherSeat::Preparing { token, job } = std::mem::take(&mut seat.gather) else {
             unreachable!()
         };
         match job.join() {
@@ -202,12 +190,12 @@ impl SlotScript {
                     token,
                     run: Box::new(run),
                 };
-                (true, user_input)
+                true
             }
             Err(error) => {
                 seat.page = None;
                 seat.terminal = Some(gather_refused(token, refusal(error)));
-                (false, false)
+                false
             }
         }
     }
@@ -356,11 +344,7 @@ impl SlotScript {
                     phase: GatherPhase::Preparing,
                     status: None,
                 }));
-                seat.gather = GatherSeat::Preparing {
-                    token,
-                    job,
-                    user_input: false,
-                };
+                seat.gather = GatherSeat::Preparing { token, job };
             }
             Err(compiled::PrepareRunError::Full) => {
                 self.control_generation = generation;
@@ -376,7 +360,6 @@ impl SlotScript {
                     selected,
                     banks,
                     retained,
-                    user_input: false,
                 };
             }
             Err(compiled::PrepareRunError::Other(error)) => {

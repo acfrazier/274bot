@@ -170,7 +170,6 @@ pub fn with_test_tick<R>(
             cure_poison: crate::survival::CurePoison::WhenNeeded,
             evidence,
             observed_walk_outcome_seq: 0,
-            observed_walk_cancel_reason: WalkCancelReason::None,
             snapshot,
             bank_preferences: frame.compiled().bank_preferences,
             shop_keepers: frame.compiled().shop_keepers,

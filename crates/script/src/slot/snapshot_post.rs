@@ -261,72 +261,13 @@ impl SlotScript {
         }
         false
     }
-    /// A live native ledger owner, including work that acts in place.
-    pub fn live_native_owner(&self) -> bool {
-        self.native_runtime
-            .ledger
-            .as_ref()
-            .and_then(|ledger| ledger.owner.as_ref())
-            .is_some_and(|owner| owner.live())
-    }
 
-    /// Live work a manual movement takes over: a walking operation, a live
-    /// native ledger owner, or a Gather or Combat API session.
-    pub fn manual_input_owner(&self) -> bool {
-        if self.api_session_takes_manual_input() {
-            return true;
-        }
-        self.live_walking_operation() || self.live_native_owner()
-    }
-
-    pub fn note_manual_walk_takeover(&mut self, intent_seq: u64, tick: u64) {
-        self.watchdog.stamp_gameplay(Instant::now());
-
-        if let Some(isolate) = &self.surface {
-            isolate.note_manual_walk_takeover(intent_seq);
-        }
-
-        self.api_user_input();
-        let Some(ledger) = self.native_runtime.ledger.as_mut() else {
-            return;
-        };
-        if let Some(action) = ledger.outbox.iter().find(|action| {
-            action.live() && matches!(action.effect, crate::native::HostEffect::Walk(_))
-        }) {
-            let request_id = action.request_id.get();
-            ledger.walk = Some(crate::native::WalkReceipt {
-                goal: None,
-                request_id,
-                evidence: api::quest_progress::EvidenceStamp {
-                    run: action.run(),
-                    tick,
-                    sequence: tick,
-                },
-                end: crate::native::WalkEnd::UserInput,
-                blocked: None,
-                detail: None,
-                refusal: None,
-                assessment: None,
-                prereq_allow: Default::default(),
-            });
-            ledger
-                .outbox
-                .retain(|action| action.request_id.get() != request_id);
-        }
-    }
-
-    /// Only observations update the walk stamp and its cancel reason. A
-    /// matching physical terminal retires its seat walk-release slot once;
-    /// guardian hold defers that edge.
-    pub fn observe_walk_outcome(
-        &mut self,
-        seq: u64,
-        cancel_reason: crate::native::WalkCancelReason,
-        terminal: Option<SeatWalkTerminal>,
-    ) -> bool {
+    /// Only observations update the walk stamp. A matching physical terminal
+    /// retires its seat walk-release slot once; guardian hold defers that edge.
+    pub fn observe_walk_outcome(&mut self, seq: u64, terminal: Option<SeatWalkTerminal>) -> bool {
         let changed = self.native_runtime.observed_walk_outcome.seq() != seq;
         self.native_runtime.observed_walk_outcome =
-            crate::native::ledger::ObservedWalkOutcome::new(seq, cancel_reason);
+            crate::native::ledger::ObservedWalkOutcome::new(seq);
         if changed {
             let id = match terminal {
                 Some(SeatWalkTerminal::Native(raw)) => native_walk_id(raw.get()),

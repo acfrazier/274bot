@@ -34,9 +34,7 @@ pub(super) fn drive_in_pass(
     snapshot: bool,
 ) -> Option<Outcome> {
     if row.rebaseline_on_resume {
-        if !SESSION_HELD.with(Cell::get)
-            && HOST.with(|host| host.borrow().takeover_seq()) <= row.intent_baseline
-        {
+        if !SESSION_HELD.with(Cell::get) {
             row.intent_baseline = observed_user_move_intent_seq();
         }
         row.rebaseline_on_resume = false;

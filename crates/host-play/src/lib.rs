@@ -62,8 +62,6 @@ mod debug_replies;
 #[cfg(test)]
 mod gatherer_recovery_live;
 mod instance_lock;
-#[cfg(any(test, feature = "live-probe"))]
-mod manual_click_live_probe;
 mod play_bootstrap;
 mod play_fight;
 mod play_login;
@@ -72,7 +70,7 @@ mod play_wires;
 mod resource_view;
 mod rss;
 mod scatter;
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support", feature = "live-probe"))]
 mod script_api_live_probe;
 #[cfg(feature = "js")]
 mod script_channels;
@@ -539,14 +537,6 @@ mod combat_proof;
 #[cfg(test)]
 #[path = "combat_live_proof_tests.rs"]
 mod combat_live_proof_tests;
-
-#[cfg(all(
-    test,
-    feature = "js",
-    feature = "live-harness",
-    feature = "test-support"
-))]
-mod manual_takeover_compat_live_tests;
 
 #[cfg(test)]
 #[path = "walk_guard_live_tests.rs"]

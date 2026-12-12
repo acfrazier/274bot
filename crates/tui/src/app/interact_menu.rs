@@ -283,12 +283,11 @@ impl TuiApp {
             .focused_detail()
             .and_then(|detail| detail.card())
             .map_or_else(|| "a script".to_owned(), |card| format!("script {card}"));
-        let pause = if self.pause_script_on_manual_walk_abort {
-            " and pauses the script"
+        if self.pause_script_on_manual_walk_abort {
+            format!("BOT {who} is running {run}: acting by hand cancels the script's walk and pauses the script.")
         } else {
-            ""
-        };
-        format!("BOT {who} is running {run}: acting by hand cancels the script's walk{pause}.")
+            format!("BOT {who} is running {run}: acting by hand leaves the script running.")
+        }
     }
 
     /// The prompt was agreed to: the bot is now under CONTROL, and the

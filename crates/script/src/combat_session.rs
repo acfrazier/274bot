@@ -444,10 +444,6 @@ impl Script for CombatSessionCard {
         }
     }
 
-    fn user_input(&mut self) {
-        self.cancel(InterruptCause::UserInput);
-    }
-
     fn prayer_cleanup(&self) -> RaisedPrayers {
         let mut owned = self.owned;
         if let Some(Fight::Combat(handle)) = self.fight.as_ref() {

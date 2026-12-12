@@ -1,8 +1,7 @@
 use super::*;
 
 impl NavBot {
-    /// A plain increment from 1. It never wraps in practice: see the 63-bit
-    /// lifetime note at `script::native::ledger::ObservedWalkOutcome`.
+    /// A plain increment from 1.
     fn bump_walk_outcome_seq(&mut self) {
         self.manual_walk_cancelled_detail = false;
         self.walk_outcome_seq += 1;
@@ -260,26 +259,6 @@ impl NavBot {
         self.walk_missing_carry.clear();
     }
 
-    pub(crate) fn walking_decision_is_current(&self, observed_seq: u64) -> bool {
-        observed_seq >= self.manual_takeover_watermark
-    }
-
-    /// The cancel reason a compiled card observes for the latest walk outcome.
-    /// A manual takeover always moves the sequence but publishes `UserInput`
-    /// only for a correlated request; its own outcome still becomes the
-    /// watermark, so the compiled side reads `UserInput` for it.
-    pub(crate) fn compiled_walk_cancel_reason(&self) -> script::native::WalkCancelReason {
-        let takeover_outcome = self.manual_takeover_watermark != 0
-            && self.walk_outcome_seq == self.manual_takeover_watermark;
-        if takeover_outcome
-            || self.walk_outcome_cancel_reason == script::native::WalkCancelReason::UserInput
-        {
-            script::native::WalkCancelReason::UserInput
-        } else {
-            script::native::WalkCancelReason::None
-        }
-    }
-
     /// Cancel active follow/work without sending anything over the human move.
     /// Route generation fences every late route and bank completion.
     pub(crate) fn cancel_for_manual_input(&mut self) {
@@ -351,7 +330,6 @@ impl NavBot {
             script::native::WalkEnd::UserInput,
         );
         self.bump_walk_outcome_seq();
-        self.manual_takeover_watermark = self.walk_outcome_seq;
         if let Some((request_id, to, radius, teleports, generation)) =
             identity.filter(|(request_id, ..)| *request_id != 0)
         {

@@ -1,4 +1,4 @@
-//! Foreground action context, takeover watches and wait leases.
+//! Foreground action context and wait leases.
 
 use super::*;
 
@@ -36,32 +36,10 @@ pub struct ActionContext<'a> {
     pub(crate) budget: &'a mut ledger::TickBudget,
     pub(crate) eligible: bool,
     pub(crate) observed_walk_outcome_seq: u64,
-    /// The host's cancel reason for `observed_walk_outcome_seq`.
-    pub(crate) observed_walk_cancel_reason: WalkCancelReason,
     /// Declared Path counts reserved from the active run's survival food.
     pub(crate) protected_items: Option<Arc<[crate::combat::FoodReserve]>>,
     /// Wilderness levels the host lends for this frame; `None` means no nav pack ("outside the wilderness").
     pub(crate) wilderness: Option<&'a dyn WildernessLevels>,
-}
-/// Track manual takeover outcomes relative to one native step's begin.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ManualTakeoverWatch {
-    pub(super) baseline: u64,
-}
-
-impl ManualTakeoverWatch {
-    /// Capture the latest observed walk outcome when the step begins.
-    pub fn begin(cx: &ActionContext<'_>) -> Self {
-        Self {
-            baseline: cx.observed_walk_outcome_seq,
-        }
-    }
-
-    /// Return true when a later outcome carries the `UserInput` reason.
-    pub fn interrupted(&self, cx: &ActionContext<'_>) -> bool {
-        cx.observed_walk_outcome_seq != self.baseline
-            && cx.observed_walk_cancel_reason == WalkCancelReason::UserInput
-    }
 }
 
 /// Revocable owner identity; no caller can mint a lease.

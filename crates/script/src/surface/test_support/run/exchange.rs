@@ -230,16 +230,4 @@ impl SurfaceExchange for StubSurfaceRun {
         record(&self.state, StubSurfaceOperation::LiveWalkingOperation);
         self.state.live_walking_operation.load(Ordering::Acquire)
     }
-
-    fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
-        record(
-            &self.state,
-            StubSurfaceOperation::NoteManualWalkTakeover {
-                user_move_intent_seq,
-            },
-        );
-        self.state
-            .manual_walk_intent_sequence
-            .store(user_move_intent_seq, Ordering::Release);
-    }
 }

@@ -169,8 +169,8 @@ impl<'a> SlotFrameRunner<'a> {
             manual: false,
         };
         self.holds_and_ready(&mut flags, status, &welcome_step);
-        let (mut frame_input, wires) = self.take_frame_input(name, status, &flags);
-        flags.manual = self.manual_fight_takeover(name, status, &flags, frame_input);
+        let (mut frame_input, wires, took_over) = self.take_frame_input(name, status, &flags);
+        flags.manual = self.manual_fight_takeover(status, &flags, frame_input, took_over);
         let facts = self.step_manual_guard_and_nav_facts(c, name, &flags, drain.packet_delta);
         frame_input.host_move_owned =
             project_slot_frame_host_move_owned(facts.script_state, facts.nav_owned)

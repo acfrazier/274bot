@@ -7,6 +7,7 @@ use super::*;
 /// by its caller, so slot ownership and restart identity remain observable.
 #[derive(Default)]
 pub struct StubSurfaceFactory {
+    kind: Option<SurfaceKind>,
     runs: Mutex<Vec<StubSurfaceHandle>>,
     next_spawn_errors: Mutex<VecDeque<String>>,
     spawn_attempts: AtomicUsize,
@@ -14,9 +15,17 @@ pub struct StubSurfaceFactory {
 }
 
 impl StubSurfaceFactory {
-    /// Create an empty stub factory.
+    /// Create an empty stub factory for `SurfaceKind::Js`.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Create an empty stub factory for `kind`.
+    pub fn for_kind(kind: SurfaceKind) -> Self {
+        Self {
+            kind: Some(kind),
+            ..Self::default()
+        }
     }
 
     /// Make the next spawn fail with `message`.
@@ -69,7 +78,7 @@ impl StubSurfaceFactory {
 
 impl SurfaceFactory for StubSurfaceFactory {
     fn kind(&self) -> SurfaceKind {
-        SurfaceKind::Js
+        self.kind.unwrap_or(SurfaceKind::Js)
     }
 
     fn spawn(

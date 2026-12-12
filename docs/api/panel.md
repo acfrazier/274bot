@@ -738,8 +738,9 @@ and bank fetch (all default off), the prerequisite grants **Allow dialogue steps
 and **Allow starting quests on walks** (both default on), plus **Danger routing**, a full-width drop-down
 (Never or Always; Always is the default; its tooltip is the shared `danger_routing_tooltip`, and
 Always shows the global-override warning under it) — **Pause script on
-manual movement** (default on; manual movement pauses any running rs2b0t
-script, or a built-in script with an active walk or native action), and debug
+manual movement** (default on; manual movement pauses any running script, and
+off passes manual input straight to the game client without touching running
+scripts), and debug
 paints / labels. A script allows danger zones for its
 own walks in its Script prefs Walk permissions; a single WalkTo walk is allowed
 with its own checkbox (below). WalkTo map holds **ask before baking terrain**.

@@ -343,6 +343,10 @@ pub trait SurfaceLifecycle {
 
     /// Pause script execution.
     fn pause(&self);
+    /// Pause script execution after manual movement cancelled its active walk.
+    fn pause_after_manual_move(&self) {
+        self.pause();
+    }
     /// Resume script execution.
     fn resume(&self);
     /// Queue one client frame and return its independently waitable receipt.
@@ -437,8 +441,6 @@ pub trait SurfaceExchange {
 
     /// Return whether a walking operation is active.
     fn live_walking_operation(&self) -> bool;
-    /// Record the sequence of a manual walk takeover.
-    fn note_manual_walk_takeover(&self, user_move_intent_seq: u64);
 }
 
 /// Paint, probe, log, random, metric, and compatibility-journal facts of one run.

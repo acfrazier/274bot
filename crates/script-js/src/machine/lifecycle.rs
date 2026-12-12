@@ -1,15 +1,11 @@
-//! Pause, hold, reset, walking takeover and release ops.
+//! Pause, hold, reset and release ops.
 
-use api::identity::RequestId;
 use script::interact::InteractReq;
-use script::native::seat_rows::SeatMachineEventKind;
 use std::cell::Cell;
 
-use super::api::row_index;
-use super::family::{Handle, Machine};
-use super::host::{Host, HOST, SESSION_HELD, TAKEOVER_SEQ};
+use super::family::Machine;
+use super::host::{HOST, SESSION_HELD};
 use super::host_walk::Freeze;
-use super::row::Row;
 use super::walking::user_move_intent_seq;
 
 pub(crate) fn on_pause() {
@@ -24,6 +20,14 @@ pub(crate) fn on_pause() {
     });
 }
 
+pub(crate) fn clear_walk_rebaseline() {
+    HOST.with(|host| {
+        for row in &mut host.borrow_mut().rows {
+            row.rebaseline_on_resume = false;
+        }
+    });
+}
+
 pub(crate) fn on_resume() {
     HOST.with(|host| {
         let mut host = host.borrow_mut();
@@ -33,72 +37,6 @@ pub(crate) fn on_resume() {
             held,
         });
     });
-}
-
-/// Record the queued intent before the host applies the corresponding pause.
-pub(crate) fn on_manual_walk_takeover(seq: u64) {
-    TAKEOVER_SEQ.with(|watermark| watermark.set(watermark.get().max(seq)));
-    HOST.with(|host| {
-        let mut host = host.borrow_mut();
-        let mut index = 0;
-        while index < host.rows.len() {
-            match claim_manual_walk(&mut host.rows[index], seq) {
-                Some(claim) => {
-                    let handle = claim.handle;
-                    release_manual_walk(&mut host, claim);
-                    index =
-                        row_index(&host, handle).expect("manual walking owner remains live") + 1;
-                }
-                None => index += 1,
-            }
-        }
-        host.publish_walking();
-    });
-}
-
-/// The manual walking event one takeover claims from a row.
-struct ManualWalkClaim {
-    handle: Handle,
-    id: Option<RequestId>,
-    native: bool,
-    admitted: bool,
-}
-
-/// Claim a takeover from `row` when it is a walking operation begun before `seq`; the first claim
-/// marks the row's manual walk event sent and its authority revoked.
-fn claim_manual_walk(row: &mut Row, seq: u64) -> Option<ManualWalkClaim> {
-    if !row.carries_walk_baseline || row.intent_baseline >= seq {
-        return None;
-    }
-    row.rebaseline_on_resume = false;
-    if !row.walking_operation || row.manual_walk_event_sent {
-        return None;
-    }
-    row.manual_walk_event_sent = true;
-    row.authority_revoked = true;
-    Some(ManualWalkClaim {
-        handle: row.handle,
-        id: RequestId::isolate(row.handle).ok(),
-        native: row.native_kind.is_some(),
-        admitted: row.admitted,
-    })
-}
-
-/// Settle a claimed manual walk: its seat or mirror terminal, its ops' lineage, its descendants.
-fn release_manual_walk(host: &mut Host, claim: ManualWalkClaim) {
-    if let Some(id) = claim.id {
-        for op in &mut host.ops {
-            if op.lineage.lineage == Some(id) || op.lineage.mirror_owner == Some(id) {
-                op.lineage.dropped = true;
-            }
-        }
-        if claim.native {
-            host.queue_machine_event(id, SeatMachineEventKind::ManualWalk, claim.admitted);
-        } else {
-            host.queue_mirror_revoke(id);
-        }
-    }
-    host.revoke_descendants(claim.handle, 0);
 }
 
 pub(crate) fn on_hold(held: bool) {
@@ -111,7 +49,6 @@ pub(crate) fn on_hold(held: bool) {
 
 pub(crate) fn on_reset() {
     SESSION_HELD.with(|flag| flag.set(false));
-    TAKEOVER_SEQ.with(|seq| seq.set(0));
     HOST.with(|host| host.borrow_mut().reset());
 }
 
@@ -133,6 +70,5 @@ pub(super) fn release_op(machine: &dyn Machine) -> Option<InteractReq> {
 
 pub(crate) fn on_stop() {
     SESSION_HELD.with(|flag| flag.set(false));
-    TAKEOVER_SEQ.with(|seq| seq.set(0));
     HOST.with(|host| host.borrow_mut().stop());
 }

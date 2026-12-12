@@ -125,8 +125,4 @@ impl SurfaceExchange for JsSurfaceRun {
     fn live_walking_operation(&self) -> bool {
         self.isolate.live_walking_operation()
     }
-
-    fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
-        self.isolate.note_manual_walk_takeover(user_move_intent_seq);
-    }
 }

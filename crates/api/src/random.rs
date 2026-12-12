@@ -343,7 +343,6 @@ pub enum FightCancel {
     CardFailed,
     /// Slot stop, logout or session replacement.
     SessionEnded,
-    ManualTakeover,
     /// The live policy changed from Fight to Flee.
     SettingChanged,
     /// Random-event handling went off.

@@ -722,11 +722,7 @@ fn deliver_slot_nav_outcomes(
                     }
                 })
         };
-        host_results_dirty |= slot.observe_walk_outcome(
-            bot.walk_outcome_seq,
-            bot.compiled_walk_cancel_reason(),
-            terminal_request,
-        );
+        host_results_dirty |= slot.observe_walk_outcome(bot.walk_outcome_seq, terminal_request);
     }
     host_results_dirty
 }

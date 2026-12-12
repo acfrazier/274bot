@@ -83,7 +83,6 @@ pub(super) struct WalkObservation<'a, 's, 'n> {
     pub(super) native: &'a NativeFactsInput<'n>,
     pub(super) token: RequestId,
     pub(super) intent_baseline: u64,
-    pub(super) manual_takeover_seq: u64,
 }
 
 impl Observation for WalkObservation<'_, '_, '_> {
@@ -110,7 +109,6 @@ impl Observation for WalkObservation<'_, '_, '_> {
 
     fn cancelled(&self) -> bool {
         self.input.user_move_intent_seq > self.intent_baseline
-            || self.manual_takeover_seq > self.intent_baseline
             || (self.native.walk_outcome_request_id == self.token.get()
                 && self.input.walk_outcome_cancel_reason == WalkCancelReason::UserInput)
     }

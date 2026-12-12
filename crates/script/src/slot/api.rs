@@ -17,11 +17,11 @@ mod progress;
 use progress::ProgressSeat;
 #[path = "cast_npc.rs"]
 mod cast_npc;
-use cast_npc::{complete_api_cast_npc, CastNpcSeat};
+use cast_npc::CastNpcSeat;
 
 #[path = "combat.rs"]
 mod combat;
-use combat::{Cancel, CombatSeat};
+use combat::CombatSeat;
 #[path = "api/compat_walk.rs"]
 mod compat_walk;
 #[path = "api/gather.rs"]
@@ -95,13 +95,10 @@ enum GatherSeat {
         selected: Arc<api::game_data::SelectedGameData>,
         banks: Arc<api::named_banks::NamedBankFacts>,
         retained: Arc<Mutex<RetainedMemory>>,
-        user_input: bool,
     },
     Preparing {
         token: u64,
         job: Preparation,
-        /// Manual movement took over before install.
-        user_input: bool,
     },
     Running {
         token: u64,
@@ -289,17 +286,6 @@ impl SlotScript {
         self.api.as_ref().is_some_and(|seat| seat.busy())
     }
 
-    /// A live Gather, Combat, or pending CastNpc request: work in the world
-    /// that manual input takes over. A quest progress read moves nothing and
-    /// is not included.
-    pub fn api_session_takes_manual_input(&self) -> bool {
-        self.api.as_ref().is_some_and(|seat| {
-            seat.gather.token().is_some()
-                || seat.combat.token().is_some()
-                || seat.cast_npc.token().is_some()
-        })
-    }
-
     pub(super) fn api_status(&self) -> Option<Arc<ScriptStatus>> {
         let seat = self.api.as_ref()?;
         seat.page
@@ -328,12 +314,8 @@ impl SlotScript {
         };
         seat.reap();
         self.tick_api_gather_admit(&mut seat);
-        let (installed, user_input) = self.tick_api_gather_join(&mut seat);
-        if installed {
+        if self.tick_api_gather_join(&mut seat) {
             self.api = Some(seat);
-            if user_input {
-                self.signal_api_gather(|script| script.user_input());
-            }
             return;
         }
         self.tick_api_combat(&mut seat, ctx);

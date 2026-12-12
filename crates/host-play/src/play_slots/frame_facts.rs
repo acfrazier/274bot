@@ -9,8 +9,8 @@ use host::should_emit_tick;
 
 use crate::play_login::SessionObservation;
 use crate::script_runtime::{
-    script_frame, script_slot, step_manual_walk_guard, take_manual_walk_ownership,
-    ManualGuardFrame, ManualTakeover,
+    script_frame, step_manual_walk_guard, take_manual_walk_ownership, ManualGuardFrame,
+    ManualTakeover,
 };
 use crate::{login_readiness, RandomStatus};
 
@@ -115,6 +115,7 @@ impl<'a> SlotFrameRunner<'a> {
     ) -> (
         super::frame::SlotFrameInput,
         std::collections::VecDeque<crate::play_wires::WireCmd>,
+        bool,
     ) {
         let (frame_input, wires) = take_slot_frame_input(
             &self.ctx.args.slot_input,
@@ -123,9 +124,14 @@ impl<'a> SlotFrameRunner<'a> {
             flags.hold,
             status,
         );
-        take_manual_walk_ownership(
+        #[cfg(feature = "neural-combat")]
+        let neural = Some(&*self.ctx.args.slot_neural.hub);
+        #[cfg(not(feature = "neural-combat"))]
+        let neural = None;
+        let took_over = take_manual_walk_ownership(
             &self.ctx.args.slot_scripts,
             &self.ctx.args.slot_navs,
+            neural,
             name,
             frame_input,
             ManualTakeover {
@@ -138,34 +144,27 @@ impl<'a> SlotFrameRunner<'a> {
                     .load(std::sync::atomic::Ordering::Relaxed),
             },
         );
-        (frame_input, wires)
+        (frame_input, wires, took_over)
     }
 
-    /// The Guardian's Fight child (design V11D 4.2, 4.4). A manual step is a
-    /// takeover: it revokes the child before anything dispatches, and the
-    /// Guardian's own escape answers the event after the manual lease.
-    /// Otherwise the child may act under the Guardian's hold and under no
-    /// other reason's.
+    /// Publish the Guardian's Fight child state for this frame. When
+    /// `pause_owner` paused the slot on manual movement, `slot.pause()` already
+    /// revoked the fight child (`FightCancel::Paused`).
     pub(super) fn manual_fight_takeover(
         &self,
-        name: &str,
         status: &RandomStatus,
         flags: &FrameFlags,
         frame_input: super::frame::SlotFrameInput,
+        took_over: bool,
     ) -> bool {
         let manual = frame_input.manual_move_count() > 0;
-        if let (true, Some(token)) = (manual, status.fight) {
-            if let Some(slot) = script_slot(&self.ctx.args.slot_scripts, name) {
-                if let Ok(mut slot) = slot.lock() {
-                    slot.guardian_revoke_token(token, api::random::FightCancel::ManualTakeover);
-                }
-            }
-        }
         self.ctx.args.arm.fight.publish(
-            status.fight.filter(|_| !manual && !flags.session_boundary),
+            status
+                .fight
+                .filter(|_| !took_over && !flags.session_boundary),
             flags.client_active
                 && !flags.session_boundary
-                && !manual
+                && !took_over
                 && self.ctx.args.arm.guardian_child_ready(flags.ready),
         );
         manual
@@ -257,7 +256,7 @@ impl<'a> SlotFrameRunner<'a> {
         if !crate::combat_proof::protect_from_melee_active(&self.nav_snapshot) {
             return false;
         }
-        match script_slot(&self.ctx.args.slot_scripts, name) {
+        match crate::script_slot(&self.ctx.args.slot_scripts, name) {
             Some(slot) => match slot.lock() {
                 Ok(mut slot) => {
                     let event = host::DetectedRandom {

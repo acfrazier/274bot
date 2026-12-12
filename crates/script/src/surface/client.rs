@@ -119,7 +119,6 @@ pub struct SeatClient {
     walk: WalkSlot,
     walk_generation: u64,
     walk_intent_baseline: u64,
-    manual_takeover_seq: u64,
     walk_request: Option<InteractReq>,
     starts: Vec<SeatStartInput>,
     cancels: Vec<SeatCancelDecoded>,
@@ -149,7 +148,6 @@ impl SeatClient {
             walk: WalkSlot::new(),
             walk_generation: 0,
             walk_intent_baseline: 0,
-            manual_takeover_seq: 0,
             walk_request: None,
             starts: Vec::new(),
             cancels: Vec::new(),
@@ -510,10 +508,6 @@ impl SeatClient {
     pub fn live_walking_operation(&self) -> bool {
         self.awaiting
             .is_some_and(|wait| matches!(wait, Awaited::Walk { id } if self.walk.pending(id.get())))
-    }
-
-    pub fn note_manual_walk_takeover(&mut self, sequence: u64) {
-        self.manual_takeover_seq = self.manual_takeover_seq.max(sequence);
     }
 
     pub fn await_next_tick(&mut self) -> Result<(), ClientError> {

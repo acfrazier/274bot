@@ -228,8 +228,6 @@ pub(crate) struct NavBot {
     pub(crate) manual_walk_cancelled_detail: bool,
     /// Every qualifying human gesture, including when no route exists.
     pub(crate) user_move_intent_seq: u64,
-    /// Requests based on an older outcome cannot reclaim movement ownership.
-    pub(crate) manual_takeover_watermark: u64,
     /// Navigator-named gate shorts of that published outcome: set only on a
     /// diagnosed `NoPath`, and cleared with the outcome, so the list never
     /// outlives its failure.

@@ -24,21 +24,6 @@ impl Host {
     }
     pub(super) fn finish_row(&mut self, row: &Row, outcome: Outcome, at: usize) {
         match &outcome {
-            Outcome::Done(_) if row.manual_walk_event_sent => {
-                self.remember_revoked(row);
-                if let Ok(id) = RequestId::isolate(row.handle) {
-                    if row.native_kind.is_some() {
-                        self.queue_machine_event(
-                            id,
-                            SeatMachineEventKind::ManualWalk,
-                            row.admitted,
-                        );
-                    } else {
-                        self.queue_mirror_revoke(id);
-                    }
-                }
-                self.revoke_descendants(row.handle, at);
-            }
             Outcome::Done(_) => {
                 if let Some(id) = RequestId::isolate(row.handle)
                     .ok()
