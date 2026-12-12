@@ -2,7 +2,7 @@
 
 use super::counts::looked;
 use super::messages::block_message;
-use super::require::DagCatalogs;
+use super::require::{DagCatalogs, DagOutcome};
 use super::*;
 
 /// Producer-side detail for status and incremental slot-fit decisions.
@@ -219,8 +219,9 @@ impl<'a> Planner<'a> {
     }
 }
 
-/// Most options one `require_any` call tries.
-pub const MAX_SUPPLY_OPTIONS: usize = 48;
+/// Most options one `require_any` call tries. It exceeds the number of
+/// ordinary foods in the selected content, so no real food is dropped.
+pub const MAX_SUPPLY_OPTIONS: usize = 64;
 
 /// One acceptable supply. `need` is its own final held target.
 #[derive(Debug, Clone)]
@@ -228,47 +229,95 @@ pub struct SupplyOption {
     pub need: Need,
 }
 
+/// What one group of supply options came to.
+enum Picked<'o> {
+    /// An option the pack, the bank or a plan can serve. The planned verdict
+    /// travels with it so the winner is not searched again.
+    Viable(&'o SupplyOption, Option<DagOutcome>),
+    /// Every option was refused; the most actionable refusal.
+    Refused(&'o SupplyOption, DagOutcome, u8),
+    Empty,
+}
+
 impl Planner<'_> {
     /// Requires the cheapest of `options`, by planned ticks then coins.
     pub fn require_any(&mut self, options: &[SupplyOption]) -> Result<(), ActionError> {
+        self.require_first_viable(&[options])
+    }
+
+    /// Requires the cheapest viable option of the first group that has one. A
+    /// later group is tried only when every earlier group was refused. When no
+    /// group is viable the most actionable refusal of all is recorded.
+    pub fn require_first_viable(&mut self, groups: &[&[SupplyOption]]) -> Result<(), ActionError> {
         let world = self.world;
         let Some(catalogs) = DagCatalogs::of(world) else {
-            return match options.first() {
+            return match groups.iter().find_map(|options| options.first()) {
                 Some(first) => self.require(&first.need),
                 None => Ok(()),
             };
         };
-        let mut best_plan: Option<(usize, u32, i64)> = None;
-        let mut best_refusal: Option<(usize, u8)> = None;
-        for (index, option) in options.iter().take(MAX_SUPPLY_OPTIONS).enumerate() {
+        let mut refusal: Option<(&SupplyOption, DagOutcome, u8)> = None;
+        for options in groups {
+            match self.pick_viable(options, world, &catalogs) {
+                Picked::Viable(option, planned) => {
+                    return self.require_planned(&option.need, planned);
+                }
+                Picked::Refused(option, outcome, rank) => {
+                    if refusal.as_ref().is_none_or(|(_, _, best)| rank > *best) {
+                        refusal = Some((option, outcome, rank));
+                    }
+                }
+                Picked::Empty => {}
+            }
+        }
+        match refusal {
+            Some((option, outcome, _)) => self.require_planned(&option.need, Some(outcome)),
+            None => Ok(()),
+        }
+    }
+
+    fn pick_viable<'o>(
+        &self,
+        options: &'o [SupplyOption],
+        world: WorldFacts<'_>,
+        catalogs: &DagCatalogs,
+    ) -> Picked<'o> {
+        let mut best_plan: Option<(&SupplyOption, dag::DagPlan)> = None;
+        let mut best_refusal: Option<(&SupplyOption, BlockReason, u8)> = None;
+        for option in options.iter().take(MAX_SUPPLY_OPTIONS) {
             let need = &option.need;
             if need.target <= 0 {
                 continue;
             }
-            match self.plan_dag_for(need.item, need, world, &catalogs) {
-                Ok(dag::DagVerdict::Satisfied | dag::DagVerdict::NeedsBankScan) => {
-                    return self.require(need);
+            match self.plan_dag_for(need.item, need, world, catalogs) {
+                Ok(verdict @ (dag::DagVerdict::Satisfied | dag::DagVerdict::NeedsBankScan)) => {
+                    return Picked::Viable(option, Some(Ok(verdict)));
                 }
                 Ok(dag::DagVerdict::Plan(plan)) => {
-                    let key = (plan.est_ticks, plan.coin_reserve);
-                    if best_plan.is_none_or(|(_, ticks, coins)| key < (ticks, coins)) {
-                        best_plan = Some((index, key.0, key.1));
+                    let wins = best_plan.as_ref().is_none_or(|(_, held)| {
+                        (plan.est_ticks, plan.coin_reserve) < (held.est_ticks, held.coin_reserve)
+                    });
+                    if wins {
+                        best_plan = Some((option, plan));
                     }
                 }
                 Err(reason) => {
                     let rank = refusal_rank(&reason);
-                    if best_refusal.is_none_or(|(_, best)| rank > best) {
-                        best_refusal = Some((index, rank));
+                    if best_refusal
+                        .as_ref()
+                        .is_none_or(|(_, _, best)| rank > *best)
+                    {
+                        best_refusal = Some((option, reason, rank));
                     }
                 }
             }
         }
-        match best_plan
-            .map(|(index, _, _)| index)
-            .or(best_refusal.map(|(index, _)| index))
-        {
-            Some(index) => self.require(&options[index].need),
-            None => Ok(()),
+        if let Some((option, plan)) = best_plan {
+            return Picked::Viable(option, Some(Ok(dag::DagVerdict::Plan(plan))));
+        }
+        match best_refusal {
+            Some((option, reason, rank)) => Picked::Refused(option, Err(reason), rank),
+            None => Picked::Empty,
         }
     }
 }

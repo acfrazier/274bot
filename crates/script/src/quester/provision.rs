@@ -283,6 +283,11 @@ impl Provisioner {
         self.supply_want.is_some()
     }
 
+    /// The survival need a supply fetch is in flight for, if any.
+    pub(super) fn survival_supply(&self) -> Option<crate::survival::math::SurvivalNeed> {
+        self.supply_want
+    }
+
     pub(super) fn set_food_plan(&mut self, plan: Option<Arc<dyn StepPlan>>) {
         let unchanged = match (&self.preparation.food_plan, &plan) {
             (Some(previous), Some(next)) => Arc::ptr_eq(previous, next),

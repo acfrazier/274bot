@@ -41,7 +41,7 @@ pub fn plan(
     }
     let mut planner = Planner::new(counts, world);
     for need in request.needs.iter() {
-        planner.require_with_purchase(need, &request.vendor, request.coins, world)?;
+        planner.require_with_purchase(need, &request.vendor, request.coins, world, None)?;
     }
     Ok(planner.verdict(request.deposit.as_ref()))
 }

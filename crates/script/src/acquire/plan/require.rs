@@ -63,8 +63,21 @@ impl DagCatalogs {
     }
 }
 
+/// A recipe-DAG verdict already computed for a need, so the planner installs
+/// it instead of searching the same need again.
+pub(super) type DagOutcome = Result<dag::DagVerdict, BlockReason>;
+
 impl Planner<'_> {
     pub fn require(&mut self, need: &Need) -> Result<(), ActionError> {
+        self.require_planned(need, None)
+    }
+
+    /// `require` with the recipe-DAG verdict of `need` already in hand.
+    pub(super) fn require_planned(
+        &mut self,
+        need: &Need,
+        planned: Option<DagOutcome>,
+    ) -> Result<(), ActionError> {
         let world = self.world;
         if need.sources.intersects(DAG_SOURCES) {
             let coin_sources = SourceSet(need.sources.0 & SourceSet::PACK.or(SourceSet::BANK).0);
@@ -75,9 +88,10 @@ impl Planner<'_> {
                     sources: coin_sources,
                 },
                 world,
+                planned,
             )
         } else {
-            self.require_with_purchase(need, &VendorChoice::None, CoinPolicy::None, world)
+            self.require_with_purchase(need, &VendorChoice::None, CoinPolicy::None, world, None)
         }
     }
 
@@ -87,6 +101,7 @@ impl Planner<'_> {
         vendor: &VendorChoice,
         coins: CoinPolicy,
         world: WorldFacts<'_>,
+        planned: Option<DagOutcome>,
     ) -> Result<(), ActionError> {
         let index = u8::try_from(self.next_index)
             .map_err(|_| ActionError::Unavailable(Arc::from("acquisition has too many needs")))?;
@@ -105,7 +120,7 @@ impl Planner<'_> {
             return Ok(());
         }
         if need.sources.intersects(DAG_SOURCES) {
-            return self.require_dag(settled, world);
+            return self.require_dag(settled, world, planned);
         }
         if need.sources.contains(SourceSet::SHOP) {
             let buying = Buying {
@@ -119,7 +134,12 @@ impl Planner<'_> {
         Ok(())
     }
 
-    fn require_dag(&mut self, s: Settled<'_>, world: WorldFacts<'_>) -> Result<(), ActionError> {
+    fn require_dag(
+        &mut self,
+        s: Settled<'_>,
+        world: WorldFacts<'_>,
+        planned: Option<DagOutcome>,
+    ) -> Result<(), ActionError> {
         if s.need.sources.contains(SourceSet::BANK)
             && self.counts.banked_origin() != Origin::Session
         {
@@ -130,7 +150,11 @@ impl Planner<'_> {
             self.require_unbought(s);
             return Ok(());
         };
-        match self.plan_dag_for(s.id, s.need, world, &catalogs) {
+        let verdict = match planned {
+            Some(verdict) => verdict,
+            None => self.plan_dag_for(s.id, s.need, world, &catalogs),
+        };
+        match verdict {
             Ok(dag::DagVerdict::Satisfied) => Ok(()),
             Ok(dag::DagVerdict::NeedsBankScan) => {
                 self.mark_scan(s.detail);

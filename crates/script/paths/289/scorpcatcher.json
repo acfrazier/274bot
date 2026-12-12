@@ -213,33 +213,21 @@
               "id": "buy-jailer-food", "kind": "buy", "version": 1, "advances": false,
               "args": { "shop": { "npc": "baker_merchant", "anchor": { "tile": [2654, 3311, 0], "source": "C:maps/m41_51.jm2:10991; C:pack/npc.pack:572" } }, "obj": "bread", "qty": 10, "est_gp": 126 },
               "comment": "C:scripts/areas/area_ardougne_east/configs/ardougne_east.inv:15-25; C:scripts/areas/area_ardougne_east/configs/ardougne_east.npc:410-414; C:scripts/shop/scripts/shop.rs2:58-68,131-147,182-187; C:scripts/skill_cooking/configs/cooking_inv/configs/dough/dough.obj:39-51. Ten bread costs 126 at full stock.",
-              "skip_if": { "Any": [{ "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "bread", "qty": 10 } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "bread", "qty": 10 } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "bread", "qty": 10 } } }
             },
             {
               "id": "equip-jailer-kit", "kind": "loadout", "version": 1, "advances": false,
               "args": { "loadout": "melee", "at": "nearest" },
               "comment": "C:scripts/areas/area_taverly/dungeon/configs/taverly_dungeon.npc:30-60: the Jailer is combat 47 with 47 hit points and Attack, Strength and Defence 40, so the unarmed, unarmoured fight the sweep ran (equipment empty, hp 2/40 by tick 2303) never finished. The Path wears its own melee kit, and lobster for the fight, from the bank, as demon.json does (owns_inventory: the generic provisioner draws no gear).",
-              "skip_if": { "Any": [{ "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "loadout_ready", "version": 1, "args": { "loadout": "melee" } } }
             },
             {
               "id": "withdraw-karamja-coins", "kind": "bank", "version": 1, "advances": false,
               "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "coins", "qty": 550 }], "partial_ok": true },
               "comment": "owns_inventory: the generic provisioner draws no coins (docs/api/script.md 'Automatic coin funding is not provided'). The Karamja trip costs the 30 gp boat fare out, the 432 gp Antipoison(3) and a 30 gp Customs Officer fare back, 492 gp, and each crossing charges held coins only; an account holding 462..491 gp would otherwise be stranded on the island. Held coins are topped up before sailing, never when the antipoison, a cage or the scorpion room already shows the purchase is behind us, and never when the bank is known to hold no coins.",
-              "skip_if": { "Any": [
-                { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 550 } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } },
-                { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } },
-                { "All": [{ "Fact": { "kind": "bank_known", "version": 1, "args": {} } }, { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins" } } } }] }
-              ] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 550 } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }, { "All": [{ "Fact": { "kind": "bank_known", "version": 1, "args": {} } }, { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins" } } } }] }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }] },
               "settle": { "All": [] }
             },
             {
@@ -249,45 +237,35 @@
                 "obj": "3doseantipoison", "qty": 1, "est_gp": 432
               },
               "comment": "The scorpion room is reached through the deep dungeon's poison spiders (289 maps/m44_153.jm2 NPC spawns at 2870,9799, 2871,9792 and 2876,9806; scripts/_unpack/225/all.npc:3476-3506, huntrange 1, poison_severity 27). Without antipoison that poison outlasts the carried food while the survival policy holds the player in place, and the death loses the worn rune kit. Jiminua's Jungle Store is the only 289 shop stocking antipoison (karamja.inv:50); Antipoison(3) costs 288 x 1.5 = 432 gp (scripts/skill_herblore/configs/brewing/potions.obj:617-621; karamja.npc:202).",
-              "skip_if": { "Any": [
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } },
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } },
-                { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }
-              ] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "2doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "1doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "4doseantipoison" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }] },
               "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "3doseantipoison" } } }
             },
             {
               "id": "get-jail-key", "kind": "combat", "version": 1, "advances": false,
               "args": { "target": { "npc": "jailer", "not_targeting_others": true, "pick": "nearest" }, "stand": { "tile": [2933, 9693, 0], "source": "C:maps/m45_151.jm2:8528; C:pack/npc.pack:202" }, "lost_radius": 20, "kill_budget_ticks": 500, "loadout": "melee", "tactic": { "kind": "open", "style": "melee", "engage_radius": 12, "auto_retaliate": true }, "loot": ["jail_key"], "until": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } } },
               "comment": "C:scripts/drop tables/scripts/jailer.rs2:1-10: the Jailer drops the key for 100 ticks. C:scripts/areas/area_taverly/dungeon/configs/taverly_dungeon.npc:30-60 defines the fight.",
-              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "jail_key" } } }
             },
             {
               "id": "unlock-velrak-cell", "kind": "use_on", "version": 1, "advances": false,
               "args": { "item": "jail_key", "target": { "loc": "dungeonjail" }, "anchor": { "tile": [2931, 9690, 0], "source": "C:maps/m45_151.jm2:6770; C:pack/loc.pack:2632" }, "radius": 2 },
               "comment": "C:scripts/areas/area_taverly/dungeon/scripts/jail_doors.rs2:1-5,21-35 uses the key to cross into the cell.",
-              "skip_if": { "Any": [{ "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }] },
+              "skip_if": { "Any": [{ "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "velrak_cell" } } }
             },
             {
               "id": "get-dusty-key", "kind": "talk", "version": 1, "advances": false,
               "args": { "npc": "velrak_the_explorer", "anchor": { "tile": [2931, 9685, 0], "source": "C:maps/m45_151.jm2:8523; C:pack/npc.pack:799" }, "leash": 8, "prefer": ["So... do you know anywhere good to explore?", "Yes please!"], "strict": true },
               "comment": "C:scripts/areas/area_taverly/dungeon/scripts/velrak_the_explorer.rs2:1-17 gives the dusty key after both choices.",
-              "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } },
+              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "dusty_key" } } }
             },
             {
               "id": "unlock-deep-dungeon", "kind": "use_on", "version": 1, "advances": false,
               "args": { "item": "dusty_key", "target": { "loc": "deepdungeondoor" }, "anchor": { "tile": [2924, 9803, 0], "source": "C:maps/m45_153.jm2:6707; C:pack/loc.pack:2624" }, "radius": 2 },
               "comment": "C:scripts/areas/area_taverly/dungeon/scripts/jail_doors.rs2:8-12,21-35 opens the gate with the dusty key.",
-              "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "deep_gate_landing" } } },
+              "skip_if": { "Any": [{ "Fact": { "kind": "in_area", "version": 1, "args": { "area": "deep_gate_landing" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }, { "Fact": { "kind": "in_combat", "version": 1, "args": {} } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }] },
               "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "deep_gate_landing" } } }
             },
             {
@@ -311,46 +289,7 @@
                 },
                 "radius": 5
               },
-              "skip_if": {
-                "Any": [
-                  {
-                    "Fact": {
-                      "kind": "has_item",
-                      "version": 1,
-                      "args": {
-                        "obj": "scorpioncagea"
-                      }
-                    }
-                  },
-                  {
-                    "Fact": {
-                      "kind": "has_item",
-                      "version": 1,
-                      "args": {
-                        "obj": "scorpioncageab"
-                      }
-                    }
-                  },
-                  {
-                    "Fact": {
-                      "kind": "has_item",
-                      "version": 1,
-                      "args": {
-                        "obj": "scorpioncageac"
-                      }
-                    }
-                  },
-                  {
-                    "Fact": {
-                      "kind": "has_item",
-                      "version": 1,
-                      "args": {
-                        "obj": "scorpioncagefull"
-                      }
-                    }
-                  }
-                ]
-              },
+              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagea" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageab" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncageac" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "scorpioncagefull" } } }, { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } }] },
               "settle": {
                 "Fact": {
                   "kind": "message",
@@ -470,7 +409,7 @@
                 "kill_budget_ticks": 400,
                 "until": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } }
               },
-              "comment": "The way out of the Karamja deep dungeon crosses the baby blue dragon, blue dragon, spider and skeleton spawns (content/maps/m45_153.jm2 NPC block: ids 52, 55, 61, 90) that retaliate on contact. W8 re-selected the Seer talk 16 times while engaged ('dialogue interrupted by combat (attempt 16 of 16)', 'I'm already under attack!'): a dialogue cannot start under attack. This step fights whoever attacks, then the talk resumes.",
+              "comment": "The way out of the Taverley dungeon crosses the baby blue dragon, blue dragon, spider and skeleton spawns (content/maps/m45_153.jm2 NPC block: ids 52, 55, 61, 90) that retaliate on contact. W8 re-selected the Seer talk 16 times while engaged ('dialogue interrupted by combat (attempt 16 of 16)', 'I'm already under attack!'): a dialogue cannot start under attack. This step fights whoever attacks, then the talk resumes. The sequence is authored so a CombatInterrupted talk re-reads from the top and reaches this step; every earlier step skips on evidence that the quest is past it (keys, cage, rooms).",
               "skip_if": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } },
               "settle": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } }
             },
@@ -510,7 +449,7 @@
               }
             }
           ],
-          "order": "ordered"
+          "order": "authored"
         },
         {
           "stage": "scorpcatcher:3",

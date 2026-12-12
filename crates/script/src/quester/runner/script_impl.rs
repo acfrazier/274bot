@@ -284,8 +284,11 @@ impl Quester {
             self.publish(tick.output);
             return Some(ScriptFlow::Continue);
         }
-        self.provisioner.want_survival_supply(None);
-        self.supply_fetched = None;
+        if self.provisioner.survival_supply_wanted() {
+            self.cancel_provisioner_for_survival();
+            self.provisioner.want_survival_supply(None);
+        }
+        self.supply_settled = None;
         if self.survival_deferred
             && self.step.is_none()
             && !self.provisioner.has_run()
