@@ -13,7 +13,7 @@ use frontend_core::{command::OperatorCommand, scripts::ScriptChoice, Targets};
 #[cfg(feature = "js")]
 use frontend_core::{
     launch::ProfileError,
-    scripts::{paths, CardSource, CatalogActionKind},
+    scripts::{paths, CardRuntime, CardSource, CatalogActionKind},
 };
 
 #[cfg(any(feature = "js", feature = "luau"))]
@@ -226,10 +226,19 @@ impl Session {
             );
         }
         #[cfg(feature = "js")]
-        if let Some((source, lookup)) = sel.loaded_card() {
+        if let Some((source, lookup)) = sel.loaded_card().filter(|_| !self.is_luau_card(&sel)) {
             self.scripts.stage_transpile_target(source, lookup);
             self.submit_script_command(OperatorCommand::PrepareScriptCard, Targets::Application);
         }
+    }
+
+    /// Whether `sel` picks a Luau card, shipped or imported: it has no JS
+    /// source to transpile.
+    #[cfg(feature = "js")]
+    fn is_luau_card(&self, sel: &ScriptChoice) -> bool {
+        self.scripts
+            .browse_card(sel)
+            .is_some_and(|card| card.kind() == CardRuntime::Luau)
     }
 
     /// Select a loaded card by its library lookup identity.
@@ -294,3 +303,7 @@ impl Session {
         self.script_dialog_search.clear();
     }
 }
+
+#[cfg(all(test, feature = "neural-combat"))]
+#[path = "session_catalog_tests.rs"]
+mod tests;

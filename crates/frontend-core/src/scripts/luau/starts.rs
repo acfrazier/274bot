@@ -81,6 +81,7 @@ impl Scripts {
         &mut self,
         core: &mut OperatorSession<Io>,
         profile: &str,
+        source: script::ScriptSource,
         lookup: &str,
         kind: StartKind,
         tallied: bool,
@@ -88,7 +89,7 @@ impl Scripts {
         if !self.luau.enabled() {
             self.restore_luau_from_preferences(core);
         }
-        self.import_gate(lookup)?;
+        self.import_gate(source, lookup)?;
         self.play_gate(core, profile)?;
         if let Some(()) = self.pending_demand_gate(profile, lookup, kind)? {
             return Ok(None);
@@ -98,10 +99,21 @@ impl Scripts {
         Ok(None)
     }
 
-    /// The file must be a known card, or still restoring with no refusal
-    /// of its own.
-    fn import_gate(&self, lookup: &str) -> Result<(), ScriptStartError> {
-        if self.luau.card(lookup).is_none() && !self.luau.restore_pending() {
+    /// The card must be known. An imported file may instead still be
+    /// restoring with no refusal of its own; a shipped script is compiled in
+    /// and never restores, so an unknown one is refused at once.
+    fn import_gate(
+        &self,
+        source: script::ScriptSource,
+        lookup: &str,
+    ) -> Result<(), ScriptStartError> {
+        let shipped = source == script::ScriptSource::Builtin;
+        if self.luau.card(lookup).is_none() && (shipped || !self.luau.restore_pending()) {
+            if shipped {
+                return Err(ScriptStartError::refused(
+                    LuauLibrary::unavailable_builtin_message(lookup),
+                ));
+            }
             if let Some(failure) = self
                 .luau
                 .last_refusal()
@@ -430,7 +442,7 @@ impl Scripts {
         core.start_script(
             &demand.profile,
             ScriptStart::luau(prepared.source.clone(), bag),
-            Some(identity),
+            Some(card.identity_key()),
         )?;
         #[cfg(feature = "js")]
         {

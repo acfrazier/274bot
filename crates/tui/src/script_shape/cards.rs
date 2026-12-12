@@ -157,8 +157,6 @@ impl BrowseCard {
 pub fn card_selection(card: &BrowseCard) -> Option<ScriptChoice> {
     if card.kind == CardRuntime::Compiled {
         CompiledCardId::lookup(card.identity()).map(ScriptChoice::compiled)
-    } else if card.kind == CardRuntime::Luau {
-        Some(ScriptChoice::luau(card.identity()))
     } else {
         Some(ScriptChoice::loaded(card.source, card.identity()))
     }

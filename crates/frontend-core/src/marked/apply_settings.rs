@@ -39,19 +39,7 @@ pub fn prepare_apply_settings_marked<'a, Io>(
         }
         #[cfg(any(feature = "js", feature = "luau"))]
         script::ScriptSel::Loaded(card_source, lookup) => {
-            let card = scripts
-                .browse_card(choice)
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?;
-            let name = if card.kind() == crate::scripts::CardRuntime::Luau {
-                lookup.as_str()
-            } else {
-                card.name()
-            }
-            .to_owned();
-            let path = card
-                .settings_path()
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?
-                .to_path_buf();
+            let (name, path) = loaded_card_target(scripts, choice, lookup, LABEL)?;
             scripts.prepare_settings_sync(
                 core,
                 source,
@@ -80,6 +68,31 @@ pub fn prepare_apply_settings_marked<'a, Io>(
     scripts
         .prepared_settings_sync()
         .ok_or_else(|| format!("{LABEL}: nothing prepared"))
+}
+
+/// The settings name and path of the loaded card `choice` picks: a JS card,
+/// an imported Luau file or a shipped Luau script, as the fleet lists them.
+#[cfg(any(feature = "js", feature = "luau"))]
+fn loaded_card_target(
+    scripts: &Scripts,
+    choice: &ScriptChoice,
+    lookup: &str,
+    label: &str,
+) -> Result<(String, std::path::PathBuf), String> {
+    let card = scripts
+        .browse_card(choice)
+        .ok_or_else(|| format!("{label}: unavailable: {lookup}"))?;
+    let name = if card.kind() == crate::scripts::CardRuntime::Luau {
+        lookup
+    } else {
+        card.name()
+    }
+    .to_owned();
+    let path = card
+        .settings_path()
+        .ok_or_else(|| format!("{label}: unavailable: {lookup}"))?
+        .to_path_buf();
+    Ok((name, path))
 }
 
 /// The refusal for a prepared scope with no marked bot to copy to: why every
@@ -112,9 +125,9 @@ pub fn prepare_apply_settings_shown<'a, Io>(
     core: &OperatorSession<Io>,
     scripts: &'a mut Scripts,
     source: &str,
-    card: &ScriptChoice,
+    choice: &ScriptChoice,
 ) -> Result<&'a SyncScope, String> {
-    let card = card.as_script();
+    let card = choice.as_script();
     const LABEL: &str = "Copy settings";
     scripts.clear_prepared_settings_sync();
     match card {
@@ -126,13 +139,9 @@ pub fn prepare_apply_settings_shown<'a, Io>(
                 None,
             )?;
         }
-        #[cfg(feature = "js")]
+        #[cfg(any(feature = "js", feature = "luau"))]
         script::ScriptSel::Loaded(card_source, lookup) => {
-            let (name, path) = scripts
-                .library()
-                .get(*card_source, lookup)
-                .map(|card| (card.name.clone(), card.path.clone()))
-                .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?;
+            let (name, path) = loaded_card_target(scripts, choice, lookup, LABEL)?;
             scripts.prepare_settings_sync(
                 core,
                 source,
@@ -141,7 +150,7 @@ pub fn prepare_apply_settings_shown<'a, Io>(
                 &path,
             );
         }
-        #[cfg(not(feature = "js"))]
+        #[cfg(not(any(feature = "js", feature = "luau")))]
         script::ScriptSel::Loaded(..) => {
             return Err(
                 script::surface::SurfaceError::NoFactory(script::surface::SurfaceKind::Js)

@@ -569,7 +569,7 @@ impl Scripts {
         if is_luau_identity(source, lookup) {
             #[cfg(feature = "luau")]
             {
-                return self.start_luau_file(core, profile, lookup, kind, tallied);
+                return self.start_luau_file(core, profile, source, lookup, kind, tallied);
             }
             #[cfg(not(feature = "luau"))]
             {

@@ -27,9 +27,15 @@ mod catalog {
     }
 
     fn session_with_alice(directory: &Path) -> OperatorSession<()> {
+        session_with(directory, &["alice"])
+    }
+
+    fn session_with(directory: &Path, names: &[&str]) -> OperatorSession<()> {
         let vault_path = directory.join("state/vault");
         let mut vault = VaultFixture::create(&vault_path, "test-passphrase-01");
-        vault.put(FixtureProfile::new("alice", "pw").uid(1));
+        for (uid, name) in (1..).zip(names) {
+            vault.put(FixtureProfile::new(name, "pw").uid(uid));
+        }
         let play = empty_play(&PlayOptions {
             host: "127.0.0.1".into(),
             transport: Transport::Tcp,
@@ -42,8 +48,29 @@ mod catalog {
         core.set_spawn_workers(false);
         core.bind_local_state(host_play::profile_vault::fixture_service(&vault_path));
         vault.start_session(&mut core, play);
-        core.fleet_mut().add("alice");
+        for name in names {
+            core.fleet_mut().add(name);
+        }
         core
+    }
+
+    fn assign(scripts: &mut Scripts, core: &mut OperatorSession<()>, profile: &str, id: u64) {
+        let subject = crate::command::Subject::Profile(core.profile_identity_or_synthetic(profile));
+        let result = scripts.dispatch_assignment_command(
+            core,
+            PendingAssignmentWrite {
+                request: api::identity::RequestId::from_raw(id).expect("nonzero request id"),
+                subject,
+                profile: profile.into(),
+                selection: queen(scripts),
+                catalog_root: None,
+                restart: false,
+            },
+        );
+        assert!(
+            matches!(result, AssignmentCommandResult::Operation(_)),
+            "assignment is written: {result:?}"
+        );
     }
 
     fn queen(scripts: &Scripts) -> ScriptChoice {
@@ -186,6 +213,88 @@ mod catalog {
             failures[0].1.contains("no slot: alice"),
             "the host, not the loader, refused: {failures:?}"
         );
+    }
+
+    /// A running card is fenced by the identity the host holds for it, and a
+    /// settings write or Sync looks the run up by the assignment's key: the
+    /// two must be the same string, or a live toggle never reaches the run.
+    #[test]
+    fn running_identity_is_the_settings_key_of_the_assigned_card() {
+        let stores = IsolatedStores::enter("builtin-luau-run-identity");
+        let mut core = session_with_alice(stores.dir());
+        let mut scripts = new_scripts(stores.dir());
+        assign(&mut scripts, &mut core, "alice", 1);
+
+        let assignment = Scripts::profile_assignment(&core, "alice").expect("assigned");
+        let card = scripts.luau.card(ID).expect("the shipped card is known");
+        assert_eq!(card.identity_key(), "builtin:kalphite_queen");
+        assert_eq!(card.identity_key(), assignment.key());
+    }
+
+    /// No-marks fleet Copy settings resolves the shipped card through the
+    /// shared Browse cards, as the marked copy does, and copies to the shown
+    /// bots already on it.
+    #[test]
+    fn copy_settings_to_all_shown_resolves_the_shipped_card() {
+        let stores = IsolatedStores::enter("builtin-luau-copy-shown");
+        let mut core = session_with(stores.dir(), &["alice", "bob"]);
+        let mut scripts = new_scripts(stores.dir());
+        assign(&mut scripts, &mut core, "alice", 1);
+        assign(&mut scripts, &mut core, "bob", 2);
+        scripts
+            .set_profile_setting(
+                &mut core,
+                "alice",
+                CardSource::Builtin,
+                SettingRef {
+                    name: ID,
+                    path: Path::new(ID),
+                    id: "finish",
+                },
+                json!(true),
+            )
+            .expect("typed setting accepted");
+
+        let mut shown = crate::selection::MarkedSelection::default();
+        shown.mark_all(
+            crate::selection::profile_rows(&core)
+                .into_iter()
+                .map(|(_, identity)| identity),
+        );
+        let choice = queen(&scripts);
+        let scope = crate::marked::prepare_apply_settings_shown(
+            &shown,
+            &core,
+            &mut scripts,
+            "alice",
+            &choice,
+        )
+        .expect("the shipped card resolves with nothing marked");
+        assert_eq!(scope.targets(), ["bob".to_owned()]);
+    }
+
+    /// A shipped script is compiled in and never restores from disk: a stale
+    /// id is refused as unavailable even while imports are still restoring,
+    /// and no file read is queued for it.
+    #[test]
+    fn stale_builtin_is_refused_while_imports_restore() {
+        let stores = IsolatedStores::enter("builtin-luau-stale-restoring");
+        let mut core = session_with_alice(stores.dir());
+        let mut scripts = new_scripts(stores.dir());
+        scripts
+            .luau
+            .restore(Some(&json!([stores.dir().join("pending.luau")])));
+        assert!(scripts.luau.restore_pending());
+
+        let stale = ScriptChoice::loaded(CardSource::Builtin, "retired_script");
+        let error = scripts
+            .start_selected(&mut core, "alice", Some(&stale), None)
+            .expect_err("an unknown built-in id is refused");
+        assert!(
+            error.to_string().contains("not available in this build"),
+            "{error}"
+        );
+        assert!(!scripts.luau_start_preparation_pending());
     }
 
     #[test]

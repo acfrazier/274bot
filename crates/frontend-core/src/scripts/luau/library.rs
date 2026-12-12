@@ -116,10 +116,15 @@ impl LuauLibrary {
     /// Why no card is known for `lookup`.
     pub(in crate::scripts) fn missing_message(lookup: &str) -> String {
         if Path::new(lookup).extension().is_none() {
-            format!("Built-in Luau script is not available in this build: {lookup}")
+            Self::unavailable_builtin_message(lookup)
         } else {
             format!("Luau script is not imported: {lookup}")
         }
+    }
+
+    /// The refusal for a shipped script this build does not offer.
+    pub(in crate::scripts) fn unavailable_builtin_message(id: &str) -> String {
+        format!("Built-in Luau script is not available in this build: {id}")
     }
 
     pub(in crate::scripts) fn last_refusal(&self) -> Option<&LuauLoadFailure> {
