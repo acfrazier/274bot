@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 mod loadout_codec;
 mod runtime_settings;
 pub(super) use loadout_codec::{
-    apply_loadout_edit, loadouts_fingerprint, row_bytes, RenameRefusal,
+    apply_loadout_edit, hash_json, loadouts_fingerprint, row_bytes, RenameRefusal,
 };
 pub(super) use runtime_settings::{
     decode_runtime_settings, object_without_duplicate_fields, script_runtime_settings_bytes,

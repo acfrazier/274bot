@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use api::loadout::{CarryEntry, Loadout};
+use api::loadout::Loadout;
 use rusqlite::params;
 use script::LoadoutsBacking;
 use serde_json::json;
@@ -253,25 +253,13 @@ fn prefs_a_and_b_concurrent(root: &StateRoot, service_a: &std::sync::Arc<LocalSt
     assert_eq!(*final_a, *final_b);
 }
 
-#[test]
-fn sqlite_031_loadout_rows_with_empty_and_nonempty_unassigned_hydrate() {
-    let dir = PrivateDir::new("loadout-031");
-    let root = StateRoot::new(dir.path().to_path_buf());
+const LOADOUT_031_JSON: &[u8] = br#"[{"name":"melee","worn":{"righthand":"Rune scimitar"},"carry":[{"item":"Lobster","qty":5}]},{"name":"mystery","worn":{"righthand":"Dragon scimitar","torso":"Rune platebody"},"carry":[{"item":"Shark","qty":1},{"item":"Prayer potion(4)","qty":2}],"unassigned":["Mystery cape"]}]"#;
+
+fn seed_031_loadout_db(root: &StateRoot, digest: &[u8; 32]) {
     let init = LocalStateService::open_process(root.clone());
     init.preferences().reload().expect("initialize schema");
     drop(init);
 
-    let expected = [
-        Loadout::new("melee")
-            .with_slot("righthand", "Rune scimitar")
-            .with_carry("Lobster", 5),
-        Loadout::new("mystery")
-            .with_slot("torso", "Rune platebody")
-            .with_slot("righthand", "Dragon scimitar")
-            .with_carry("Shark", 1)
-            .with_carry("Prayer potion(4)", 2),
-    ];
-    let (_, digest) = files::loadouts_fingerprint(&expected).expect("compute 0.3.1 loadout digest");
     let conn = rusqlite::Connection::open(root.database_file()).expect("open sqlite db");
     conn.execute(
         "INSERT INTO loadout_head (store,version,digest,unreadable,lossy) VALUES (?1,?2,?3,0,0)",
@@ -302,47 +290,54 @@ fn sqlite_031_loadout_rows_with_empty_and_nonempty_unassigned_hydrate() {
         )
         .expect("insert 0.3.1 loadout_row");
     }
-    drop(conn);
+}
+
+#[test]
+fn sqlite_031_loadout_rows_with_empty_and_nonempty_unassigned_hydrate() {
+    let dir = PrivateDir::new("loadout-031");
+    let root = StateRoot::new(dir.path().to_path_buf());
+    let expected = [
+        Loadout::new("melee")
+            .with_slot("righthand", "Rune scimitar")
+            .with_carry("Lobster", 5),
+        Loadout::new("mystery")
+            .with_slot("torso", "Rune platebody")
+            .with_slot("righthand", "Dragon scimitar")
+            .with_carry("Shark", 1)
+            .with_carry("Prayer potion(4)", 2),
+    ];
+    let digest_031 = files::digest(LOADOUT_031_JSON);
+    let (_, canonical_digest) =
+        files::loadouts_fingerprint(&expected).expect("compute canonical loadout digest");
+    assert_ne!(digest_031, canonical_digest);
+    seed_031_loadout_db(&root, &digest_031);
 
     let service = LocalStateService::open_process(root);
     let baseline = service
         .operator_loadouts()
         .load()
-        .expect("load 0.3.1 loadout rows");
-    assert_eq!(baseline.rows.len(), 2);
-    assert_eq!(baseline.rows[0].name, "melee");
+        .expect("load 0.3.1 loadout rows with 0.3.1 digest");
+    assert_eq!(baseline.rows, expected);
+}
+
+#[test]
+fn sqlite_031_loadout_rows_with_tampered_digest_fail_checksum() {
+    let dir = PrivateDir::new("loadout-031-tampered");
+    let root = StateRoot::new(dir.path().to_path_buf());
+    let mut tampered = files::digest(LOADOUT_031_JSON);
+    tampered[0] ^= 0xff;
+    seed_031_loadout_db(&root, &tampered);
+
+    let service = LocalStateService::open_process(root);
+    assert!(service.operator_loadouts().load().is_err());
     assert_eq!(
-        baseline.rows[0].worn.get("righthand").map(String::as_str),
-        Some("Rune scimitar")
-    );
-    assert_eq!(
-        baseline.rows[0].carry,
-        vec![CarryEntry {
-            item: "Lobster".to_string(),
-            qty: 5,
-        }]
-    );
-    assert_eq!(baseline.rows[1].name, "mystery");
-    assert_eq!(
-        baseline.rows[1].worn.get("torso").map(String::as_str),
-        Some("Rune platebody")
-    );
-    assert_eq!(
-        baseline.rows[1].worn.get("righthand").map(String::as_str),
-        Some("Dragon scimitar")
-    );
-    assert_eq!(
-        baseline.rows[1].carry,
-        vec![
-            CarryEntry {
-                item: "Shark".to_string(),
-                qty: 1,
-            },
-            CarryEntry {
-                item: "Prayer potion(4)".to_string(),
-                qty: 2,
-            },
-        ]
+        service
+            .loadout_snapshot(&api::local_state::LoadoutKey::OperatorPresets)
+            .expect_err("expected checksum refusal"),
+        api::local_state::ErrorCode::Failed {
+            domain: api::local_state::LocalStateDomain::LoadoutsReferences,
+            reason: api::local_state::FailureReason::Checksum,
+        }
     );
 }
 

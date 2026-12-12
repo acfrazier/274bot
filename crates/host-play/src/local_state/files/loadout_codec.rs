@@ -3,10 +3,10 @@
 
 use super::*;
 
-/// Count the public pretty form and hash compact canonical JSON without an expanded buffer.
-pub(in crate::local_state) fn loadouts_fingerprint(
-    rows: &[Loadout],
-) -> Result<(usize, ContentDigest), serde_json::Error> {
+/// Hash compact canonical JSON without an expanded buffer.
+pub(in crate::local_state) fn hash_json<T: Serialize + ?Sized>(
+    value: &T,
+) -> Result<ContentDigest, serde_json::Error> {
     struct Fingerprint {
         hash: Sha256,
     }
@@ -19,16 +19,23 @@ pub(in crate::local_state) fn loadouts_fingerprint(
             Ok(())
         }
     }
-    let written_len = rows.iter().try_fold(2usize, add_row_bytes)?;
     let mut fingerprint = Fingerprint {
         hash: Sha256::new(),
     };
     {
         let mut writer = io::BufWriter::with_capacity(64 * 1024, &mut fingerprint);
-        serde_json::to_writer(&mut writer, rows)?;
+        serde_json::to_writer(&mut writer, value)?;
         io::Write::flush(&mut writer).map_err(serde_json::Error::io)?;
     }
-    Ok((written_len, fingerprint.hash.finalize().into()))
+    Ok(fingerprint.hash.finalize().into())
+}
+
+/// Count the public pretty form and hash compact canonical JSON without an expanded buffer.
+pub(in crate::local_state) fn loadouts_fingerprint(
+    rows: &[Loadout],
+) -> Result<(usize, ContentDigest), serde_json::Error> {
+    let written_len = rows.iter().try_fold(2usize, add_row_bytes)?;
+    Ok((written_len, hash_json(rows)?))
 }
 
 fn add_row_bytes(bytes: usize, row: &Loadout) -> Result<usize, serde_json::Error> {
