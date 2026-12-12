@@ -42,3 +42,8 @@ pub use config::{DockingConfig, PanelConfig, RedrawMode, Theme};
 pub use error::PanelError;
 pub use gpu::Gpu;
 pub use shot_state::ShotState;
+
+#[cfg(test)]
+pub(crate) fn test_imgui_context() -> dear_imgui_rs::Context {
+    gpu_state::create_panel_imgui_context()
+}

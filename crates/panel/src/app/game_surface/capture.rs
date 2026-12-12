@@ -102,7 +102,11 @@ pub(super) fn capture_game_mouse(
     } else {
         None
     };
-    if image_hovered {
+    let input = slot
+        .and_then(|name| core.slot_io(name))
+        .map(|slot| Arc::clone(&slot.input));
+    let slot_enabled = input.as_ref().is_some_and(|inp| inp.enabled());
+    if image_hovered && slot_enabled {
         stream_capture(
             map_desk,
             ImageHover {
@@ -116,12 +120,9 @@ pub(super) fn capture_game_mouse(
         );
     }
 
-    let input = slot
-        .and_then(|name| core.slot_io(name))
-        .map(|slot| Arc::clone(&slot.input));
     let is_new_game_press = image_hovered
+        && slot_enabled
         && !pointer_in_paint
-        && input.is_some()
         && (buttons.left_down || buttons.right_down);
     let sender = if is_new_game_press {
         map_desk.duplicate_input_sender()
@@ -144,7 +145,7 @@ pub(super) fn capture_game_mouse(
         None => false,
     });
 
-    if capture_keys && image_hovered {
+    if capture_keys && image_hovered && slot_enabled {
         keyboard.capture_keys(ui, map_desk);
     }
 }

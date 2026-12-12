@@ -116,14 +116,18 @@ impl Session {
     pub(crate) fn apply_focus(&mut self, name: &str) {
         self.cancel_startup_focus();
         self.persist_last_focus(name);
-        let (old, capture) = {
+        let (old, capture, pane_open) = {
             let focus = self.focus.lock().expect("focus lock is never poisoned");
             if focus.focused.as_deref() == Some(name) {
+                let attach = focus.capture && focus.game_pane_open;
                 drop(focus);
+                if attach {
+                    self.ensure_capture_attached(name);
+                }
                 self.submit(OperatorCommand::Select, Targets::Profile(name));
                 return;
             }
-            (focus.focused.clone(), focus.capture)
+            (focus.focused.clone(), focus.capture, focus.game_pane_open)
         };
         self.debug_panel.clear_target_feedback();
         let mut focus = self.focus.lock().expect("focus lock is never poisoned");
@@ -135,9 +139,20 @@ impl Session {
         self.core.wake_slot(name);
         self.sync_render_focus();
         self.route_gen += 1;
-        self.transfer_capture(old, capture, name);
+        self.transfer_capture(old, capture && pane_open, name);
         self.submit(OperatorCommand::Select, Targets::Profile(name));
         self.mirror_profile_display(name);
+    }
+
+    pub(super) fn ensure_capture_attached(&mut self, name: &str) {
+        let needs_attach = self
+            .core
+            .slot_io(name)
+            .is_some_and(|slot| !slot.input.enabled() || !self.map_desk.input_connected());
+        if needs_attach {
+            self.capture_on(name);
+            self.core.wake_slot(name);
+        }
     }
 
     /// Persist the last focused bot for the next startup.

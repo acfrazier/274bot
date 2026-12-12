@@ -1,4 +1,5 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
@@ -101,8 +102,10 @@ impl ManualMoveIntent {
 
 pub(super) struct UserInput {
     rx: Option<Receiver<InputEv>>,
+    queued: VecDeque<InputEv>,
     keyboard_enabled: bool,
     release_pending: bool,
+    key_release_pending: bool,
     /// Keys this user channel applied. The release latch must not clear
     /// `key_held` bits set with `GameShell::apply_key` outside `SlotInput`.
     pub(super) held_keys: [bool; 128],
@@ -115,9 +118,32 @@ impl UserInput {
     /// the consumer runs. Buffered presses belong to the detached input.
     fn detach(&mut self) {
         self.release_pending = true;
+        self.key_release_pending = false;
+        self.queued.clear();
         if let Some(rx) = &self.rx {
             while rx.try_recv().is_ok() {}
         }
+    }
+
+    /// Keyboard focus detachment: release held user keys and drop buffered
+    /// key events without draining mouse click-through or touching mouse holds.
+    fn detach_keyboard(&mut self) {
+        self.key_release_pending = true;
+        self.queued.retain(|ev| !matches!(ev, InputEv::Key { .. }));
+        if let Some(rx) = &self.rx {
+            while let Ok(ev) = rx.try_recv() {
+                if !matches!(ev, InputEv::Key { .. }) {
+                    self.queued.push_back(ev);
+                }
+            }
+        }
+    }
+
+    fn next_ev(&mut self) -> Option<InputEv> {
+        if let Some(ev) = self.queued.pop_front() {
+            return Some(ev);
+        }
+        self.rx.as_ref()?.try_recv().ok()
     }
 
     fn note_key(&mut self, ch: i32, down: bool) {
@@ -143,6 +169,7 @@ impl UserInput {
 
 pub struct SlotInput {
     enabled: AtomicBool,
+    rx_generation: AtomicU64,
     /// 50 fps frame-cadence latch: the panel's sidecar-50 pref sets this
     /// so a draw-on wall/grid member stays on the 20 ms loop and paints
     /// every tick (host-side; the old `SlotLoop::full_rate` stub moved
@@ -169,13 +196,16 @@ impl SlotInput {
     pub fn new() -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
             enabled: AtomicBool::new(false),
+            rx_generation: AtomicU64::new(0),
             full_rate: AtomicBool::new(false),
             render_focused: AtomicBool::new(false),
             prefer_cpu: AtomicBool::new(false),
             rx: Mutex::new(UserInput {
                 rx: None,
+                queued: VecDeque::new(),
                 keyboard_enabled: true,
                 release_pending: false,
+                key_release_pending: false,
                 held_keys: [false; 128],
                 script_key: None,
                 user_key_down: 0,
@@ -191,6 +221,16 @@ impl SlotInput {
         Arc::clone(&self.authority)
     }
 
+    /// Monotonic generation of the active user input receiver attachment.
+    pub fn rx_generation(&self) -> u64 {
+        self.rx_generation.load(Ordering::Relaxed)
+    }
+
+    fn detach_user(&self, user: &mut UserInput) {
+        user.detach();
+        self.rx_generation.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn set_host_consume_allowed(&self, on: bool) {
         self.host_consume_allowed.store(on, Ordering::Release);
     }
@@ -200,7 +240,7 @@ impl SlotInput {
             .lock()
             .expect("user input queue lock is never poisoned");
         if !on || !self.enabled.load(Ordering::Relaxed) {
-            user.detach();
+            self.detach_user(&mut user);
         }
         self.enabled.store(on, Ordering::Relaxed);
     }
@@ -218,11 +258,7 @@ impl SlotInput {
             .lock()
             .expect("user input queue lock is never poisoned");
         if user.keyboard_enabled != on {
-            if on {
-                user.release_pending = true;
-            } else {
-                user.detach();
-            }
+            user.detach_keyboard();
             user.keyboard_enabled = on;
         }
     }
@@ -252,7 +288,7 @@ impl SlotInput {
             .rx
             .lock()
             .expect("user input queue lock is never poisoned");
-        user.detach();
+        self.detach_user(&mut user);
         user.rx = Some(rx);
     }
     pub fn disconnect_rx(&self) {
@@ -260,7 +296,7 @@ impl SlotInput {
             .rx
             .lock()
             .expect("user input queue lock is never poisoned");
-        user.detach();
+        self.detach_user(&mut user);
         user.rx = None;
     }
     pub fn drain(&self, shell: &mut GameShell) {
@@ -278,6 +314,31 @@ impl SlotInput {
         }
     }
 
+    fn apply_pending_releases(
+        shell: &mut GameShell,
+        user: &mut UserInput,
+        mouse: &mut MouseState,
+        discard: bool,
+    ) {
+        if user.release_pending {
+            user.release_held_keys(shell);
+            Self::release_user_mouse(shell, mouse);
+            if mouse.pending == MouseOwner::User {
+                shell.clear_unlatched_click();
+                mouse.pending = MouseOwner::None;
+            }
+            user.release_pending = false;
+            user.key_release_pending = false;
+        } else if user.key_release_pending {
+            user.release_held_keys(shell);
+            user.key_release_pending = false;
+        }
+        if discard && mouse.pending == MouseOwner::User {
+            shell.clear_unlatched_click();
+            mouse.pending = MouseOwner::None;
+        }
+    }
+
     fn apply_user(&self, shell: &mut GameShell, discard: bool) {
         let mut user = self
             .rx
@@ -287,26 +348,13 @@ impl SlotInput {
             .mouse
             .lock()
             .expect("user mouse state lock is never poisoned");
-        if user.release_pending {
-            user.release_held_keys(shell);
-            Self::release_user_mouse(shell, &mut mouse);
-            if mouse.pending == MouseOwner::User {
-                shell.clear_unlatched_click();
-                mouse.pending = MouseOwner::None;
-            }
-            user.release_pending = false;
-        }
+        Self::apply_pending_releases(shell, &mut user, &mut mouse, discard);
         let enabled = !discard && self.enabled.load(Ordering::Relaxed);
-        loop {
-            let ev = {
-                let Some(rx) = user.rx.as_ref() else {
-                    return;
-                };
-                match rx.try_recv() {
-                    Ok(ev) => ev,
-                    Err(_) => break,
-                }
-            };
+        while let Some(ev) = user.next_ev() {
+            if enabled && mouse.pending == MouseOwner::User && matches!(ev, InputEv::Down { .. }) {
+                user.queued.push_front(ev);
+                break;
+            }
             self.apply_input_ev(shell, &mut user, &mut mouse, enabled, ev);
         }
     }
@@ -351,3 +399,7 @@ impl SlotInput {
         self.apply_user(shell, true);
     }
 }
+
+#[cfg(test)]
+#[path = "input_tests.rs"]
+mod tests;

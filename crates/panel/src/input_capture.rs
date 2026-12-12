@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use dear_imgui_rs::{Io, Key, Ui};
+use dear_imgui_rs::{Io, ItemHoveredFlags, Key, Ui};
 use frontend_core::surface::{map_image_to_applet, InputEv, InputSender, SlotInput};
 use frontend_core::{GameInputEvent, MapDesk};
 use winit::keyboard::{Key as WinitKey, KeyLocation, NamedKey};
@@ -302,6 +302,18 @@ pub(crate) fn game_keyboard_available(ui: &Ui) -> bool {
     !focus_lost && !ui.io().want_capture_keyboard()
 }
 
+/// Hover predicate for a Game Image widget. Allows hover and click-through
+/// when another ImGui widget holds `ActiveId` or keyboard nav highlight is
+/// visible, while still blocking overlapping floating windows, open popups,
+/// and modals.
+pub(crate) fn game_image_hovered(ui: &Ui) -> bool {
+    ui.is_item_hovered_with_flags(
+        ItemHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM
+            | ItemHoveredFlags::ALLOW_WHEN_OVERLAPPED_BY_ITEM
+            | ItemHoveredFlags::NO_NAV_OVERRIDE,
+    )
+}
+
 impl KeyboardOwner {
     /// Every frame, before any Image-hover gate, pair physical ups for the
     /// still-attached slot. Detach releases are authoritative in SlotInput,
@@ -388,6 +400,7 @@ enum PressOrigin {
 struct GameMouseOwner {
     slot: String,
     input: Arc<SlotInput>,
+    rx_generation: u64,
     sender: InputSender,
 }
 
@@ -450,7 +463,7 @@ impl PaintMouseGate {
             let Some(owner) = owner.as_ref() else {
                 continue;
             };
-            if !slot_is_live(&owner.slot, &owner.input) {
+            if !Self::owner_is_live(owner, &mut slot_is_live) {
                 continue;
             }
             let already_released = cancelled[..index]
@@ -527,15 +540,15 @@ impl PaintMouseGate {
         }
     }
 
-    /// Release a game-owned press with an `Up` while its slot is still
-    /// live. Returns whether a game-owned press was held.
+    /// Release a game-owned press with an `Up` while its slot and receiver
+    /// generation are still live. Returns whether a game-owned press was held.
     fn release_game_press(
         map_desk: &mut MapDesk,
         origin: &mut Option<PressOrigin>,
         slot_is_live: &mut impl FnMut(&str, &Arc<SlotInput>) -> bool,
     ) -> bool {
         if let Some(PressOrigin::Game(owner)) = origin.take() {
-            if slot_is_live(&owner.slot, &owner.input) {
+            if Self::owner_is_live(&owner, slot_is_live) {
                 let _ = map_desk.stage_captured_input_to(&owner.sender, InputEv::Up);
             }
             return true;
@@ -562,9 +575,13 @@ impl PaintMouseGate {
         else {
             return PressOrigin::Unowned;
         };
+        if !target.input.enabled() {
+            return PressOrigin::Unowned;
+        }
         let owner = GameMouseOwner {
             slot: target.slot.to_owned(),
             input: Arc::clone(target.input),
+            rx_generation: target.input.rx_generation(),
             sender: sender.duplicate(),
         };
         let staged = map_desk.stage_captured_input_to(
@@ -582,14 +599,28 @@ impl PaintMouseGate {
         }
     }
 
+    fn owner_is_live(
+        owner: &GameMouseOwner,
+        slot_is_live: &mut impl FnMut(&str, &Arc<SlotInput>) -> bool,
+    ) -> bool {
+        owner.input.enabled()
+            && owner.input.rx_generation() == owner.rx_generation
+            && slot_is_live(&owner.slot, &owner.input)
+    }
+
     fn matches_target(owner: &GameMouseOwner, target: Option<MouseTarget<'_>>) -> bool {
         target.is_some_and(|target| {
-            owner.slot == target.slot && Arc::ptr_eq(&owner.input, target.input)
+            owner.slot == target.slot
+                && Arc::ptr_eq(&owner.input, target.input)
+                && target.input.enabled()
+                && owner.rx_generation == target.input.rx_generation()
         })
     }
 
     fn same_owner(left: &GameMouseOwner, right: &GameMouseOwner) -> bool {
-        left.slot == right.slot && Arc::ptr_eq(&left.input, &right.input)
+        left.slot == right.slot
+            && Arc::ptr_eq(&left.input, &right.input)
+            && left.rx_generation == right.rx_generation
     }
 }
 
@@ -665,3 +696,7 @@ pub fn stream_capture(
         let _ = map_desk.stage_game_input(GameInputEvent::Captured(InputEv::Key { down, ch }));
     }
 }
+
+#[cfg(test)]
+#[path = "input_capture_tests.rs"]
+mod tests;

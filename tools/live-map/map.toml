@@ -473,7 +473,6 @@ globs = [
   "crates/panel/src/clipboard.rs",
   "crates/panel/src/fleet_columns.rs",
   "crates/panel/src/grid.rs",
-  "crates/panel/src/input_capture.rs",
   "crates/panel/src/name_picker.rs",
   "crates/panel/src/overlay.rs",
   "crates/panel/src/rail.rs",
@@ -958,6 +957,7 @@ globs = [
   "crates/host/src/render_head.rs",
   "crates/host/src/render_head/**",
   "crates/host/src/slot_io.rs",
+  "crates/host/src/slot_io/**",
   "crates/host-play/src/play_slots.rs",
   "crates/host-play/src/play_slots/**",
   "crates/host-play/tests/t44_draw_memory.rs",
@@ -988,6 +988,7 @@ globs = [
   "crates/host/src/render_head.rs",
   "crates/host/src/render_head/fair.rs",
   "crates/host/src/slot_io.rs",
+  "crates/host/src/slot_io/**",
   "crates/host-play/src/lib.rs",
   "crates/host-play/src/play_state.rs",
   "crates/host-play/src/memory.rs",
@@ -1067,7 +1068,11 @@ cells = [
 ]
 # `panel.client-game-shell-click-live` is quarantined: it chooses local NPC Examine and expects a movement takeover; use the staged GameInput minimap click below for active GameShell coverage.
 [[cover]]
-globs = ["vendor/fr-client-rust/crates/client/src/client/game_shell.rs"]
+globs = [
+  "crates/host/src/slot_io/input.rs",
+  "crates/panel/src/input_capture.rs",
+  "vendor/fr-client-rust/crates/client/src/client/game_shell.rs",
+]
 cells = [
   "panel.client-game-shell-user-move-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_manual_click_panel_cpu --nocapture --test-threads=1",
 ]
@@ -2005,7 +2010,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/host/src/slot_io.rs", "crates/host/src/login_queue.rs", "crates/host-play/src/play_login.rs", "crates/host-play/src/play_login/**", "vendor/fr-client-rust/crates/client/src/io/**", "vendor/fr-client-rust/crates/client/src/client/client.rs"]
+globs = ["crates/host/src/slot_io.rs", "crates/host/src/slot_io/**", "crates/host/src/login_queue.rs", "crates/host-play/src/play_login.rs", "crates/host-play/src/play_login/**", "vendor/fr-client-rust/crates/client/src/io/**", "vendor/fr-client-rust/crates/client/src/client/client.rs"]
 cells = [
   "host.transport-relog|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip RELOG_GAME_PORT=44594 RELOG_HTTP_PORT=1080 RELOG_ENGINE_DIR=${ENGINE_A_DIR:?} RELOG_CACHE_DIR=${BOT_CACHE_DIR:?} RELOG_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} RELOG_NAV_PACK=${NAV_PACK_289:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact relog_live_tests::live_protocol_error_relogs_fresh_into_a_world --nocapture --test-threads=1",
   "host.transport-dead-server|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip RELOG_GAME_PORT=44594 RELOG_HTTP_PORT=1080 RELOG_ENGINE_DIR=${ENGINE_A_DIR:?} RELOG_CACHE_DIR=${BOT_CACHE_DIR:?} RELOG_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} RELOG_NAV_PACK=${NAV_PACK_289:?} BOT_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact relog_live_tests::live_dead_server_deadline_reconnects_into_a_world --nocapture --test-threads=1",
@@ -2852,6 +2857,7 @@ globs = [
   "crates/api/src/native_input.rs",
   "crates/host/src/key_input_tests.rs",
   "crates/host/src/slot_io.rs",
+  "crates/host/src/slot_io/**",
   "crates/script/src/interact.rs",
   "crates/script/src/interact/modal_close.rs",
   "crates/script-js/src/runtime/isolate/thread.rs",

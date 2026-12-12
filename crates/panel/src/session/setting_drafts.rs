@@ -251,23 +251,26 @@ impl Session {
     /// attaches the focused slot's drain, off detaches user input. They
     /// change when the draw mirror changes, never at a submit.
     pub(super) fn sync_capture_devices(&mut self) {
-        let capture = self
-            .focus
-            .lock()
-            .expect("focus lock is never poisoned")
-            .capture;
+        let (capture, pane_open, name) = {
+            let focus = self.focus.lock().expect("focus lock is never poisoned");
+            (focus.capture, focus.game_pane_open, focus.focused.clone())
+        };
         if self.capture_devices == Some(capture) {
+            if capture && pane_open {
+                if let Some(name) = name.as_deref() {
+                    self.ensure_capture_attached(name);
+                }
+            }
             return;
         }
         self.capture_devices = Some(capture);
-        let name = self.focused_name();
-        if capture {
+        if capture && pane_open {
             match name.as_deref() {
                 Some(name) => self.capture_on(name),
-                None => {
-                    self.map_desk.set_input_sender(None);
-                }
+                None => self.map_desk.set_input_sender(None),
             }
+        } else if capture {
+            self.map_desk.set_input_sender(None);
         } else {
             self.capture_off();
         }
