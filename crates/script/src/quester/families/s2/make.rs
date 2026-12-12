@@ -210,6 +210,7 @@ impl StepPlan for MakePlan {
                 items_per_process: self.items_per_process,
                 after_trigger: false,
                 make_x: self.make_x,
+                allow_shortfall: false,
             },
             small_handle: None,
             trigger_reach: None,

@@ -9,7 +9,6 @@ use std::task::Poll;
 
 use api::named_banks::NamedBankFacts;
 use api::recipes::Recipe;
-use api::snapshot::ItemView;
 
 use super::steps::Flow;
 use crate::acquire::dag::{DagNodeOp, DagStep, Process};
@@ -43,6 +42,7 @@ pub(super) struct DagExecutor {
     root_target: i32,
     step_idx: usize,
     banked_root: i32,
+    trip_root_start: i32,
     trip_root_goal: i32,
     chance_passes: u8,
     rewind_used: bool,
@@ -74,6 +74,7 @@ impl DagExecutor {
             root_target,
             step_idx: 0,
             banked_root: 0,
+            trip_root_start: 0,
             trip_root_goal: 0,
             chance_passes: 0,
             rewind_used: false,
@@ -105,6 +106,18 @@ impl DagExecutor {
         if let Some(mut bank) = self.bank.take() {
             bank.cancel(actions);
         }
+    }
+
+    pub(super) fn transfer_in_flight(&self) -> bool {
+        self.bank
+            .as_ref()
+            .is_some_and(DagBankStep::transfer_in_flight)
+    }
+
+    pub(super) fn interrupt_transfer(&mut self, actions: &mut NativeActions) -> bool {
+        self.bank
+            .as_mut()
+            .is_some_and(|bank| bank.interrupt_transfer(actions))
     }
 
     pub(super) fn poll(
@@ -208,6 +221,7 @@ impl DagExecutor {
             .saturating_sub(held_now.saturating_add(self.banked_root))
             .max(0);
         let batch_cap = demand::root_batch_cap(&self.planned.plan, self.root_item, remaining);
+        self.trip_root_start = held_now;
         self.trip_root_goal = held_now.saturating_add(remaining.min(batch_cap));
     }
 
@@ -248,6 +262,11 @@ impl DagExecutor {
         let held_root = tick.cx.snapshot().stock().held(self.root_item).unwrap_or(0);
         let total = held_root.saturating_add(self.banked_root);
         if total < self.root_target {
+            if held_root <= self.trip_root_start {
+                return Err(ActionError::Failed(Arc::from(
+                    "DAG trip ended without producing root progress",
+                )));
+            }
             self.mode = ExecMode::DepositTrip;
             return Ok(Flow::Again);
         }
@@ -337,7 +356,7 @@ impl DagExecutor {
                 ))));
             }
             self.chance_passes += 1;
-            let _ = self.try_begin_burnt_drop(request, tick)?;
+            let _ = self.try_begin_burnt_drop(request, step, tick)?;
             self.step_idx = 0;
             return Ok(Flow::Again);
         }
@@ -366,20 +385,20 @@ impl DagExecutor {
     fn try_begin_burnt_drop(
         &mut self,
         request: &AcquireRequest,
+        step: &DagStep,
         tick: &mut NativeTick<'_>,
     ) -> Result<bool, ActionError> {
-        let Some(rows) = tick.cx.snapshot().inventory() else {
+        let Some(burnt_id) = self.step_recipe(step).and_then(|r| r.burnt_output) else {
             return Ok(false);
         };
-        let Some(burnt) = rows
-            .value
-            .iter()
-            .find(|row| is_unrequested_burnt_row(row, request))
-        else {
+        if request.needs.iter().any(|n| n.item == burnt_id) {
             return Ok(false);
-        };
+        }
+        if tick.cx.snapshot().stock().held(burnt_id).unwrap_or(0) <= 0 {
+            return Ok(false);
+        }
         let args = DropBatchArgs {
-            products: Arc::from([burnt.def.id]),
+            products: Arc::from([burnt_id]),
             include_products: true,
             empty_vial: None,
             protected: [0; MAX_PROTECTED],
@@ -488,7 +507,10 @@ impl DagExecutor {
                 if deposit_trip {
                     self.banked_root = self.banked_root.saturating_add(receipt.deposited_root);
                     self.step_idx = 0;
+                    self.trip_root_start = 0;
                     self.trip_root_goal = 0;
+                    self.chance_passes = 0;
+                    self.rewind_used = false;
                 } else {
                     self.banked_root = 0;
                 }
@@ -497,14 +519,4 @@ impl DagExecutor {
             }
         }
     }
-}
-
-fn is_unrequested_burnt_row(row: &ItemView, request: &AcquireRequest) -> bool {
-    if row.count <= 0 || request.needs.iter().any(|n| n.item == row.def.id) {
-        return false;
-    }
-    row.def
-        .name
-        .as_deref()
-        .is_some_and(|name| name.to_ascii_lowercase().starts_with("burnt "))
 }

@@ -1,10 +1,13 @@
-//! Revision-289 station, harvest, shopkeeper, and ground-spawn placement resolution.
+//! Content-catalog station, windmill, harvest, shopkeeper, and ground-spawn placement resolution.
+//!
+//! Every loc id and world site comes from `RecipeCatalog` (`recipes.json`) or
+//! `SelectedGameData` (`289.json`); no game ids or coordinates are hardcoded here.
 
 use std::sync::Arc;
 
 use api::cook_locations::{CookSurface, CookSurfaceKind};
 use api::game_data::SelectedGameData;
-use api::recipes::{shop_offers, Harvest, RecipeCatalog, Station};
+use api::recipes::{shop_offers, Harvest, RecipeCatalog, SiteTile, Station, Windmill};
 use api::snapshot::{NpcView, SnapshotView, WorldTile};
 
 #[derive(Clone)]
@@ -21,40 +24,6 @@ pub(crate) struct PlacementQuery<'a> {
     pub here: WorldTile,
     pub excluded: &'a [WorldTile],
 }
-
-const FURNACE_IDS: &[i32] = &[2781, 2785, 4304, 4305];
-const ANVIL_IDS: &[i32] = &[2783, 4306];
-const SPIN_WHEEL_IDS: &[i32] = &[2644, 4309];
-const POTTER_WHEEL_IDS: &[i32] = &[2642, 4310];
-const POTTERY_OVEN_IDS: &[i32] = &[2643, 4308];
-const HOPPER_IDS: &[i32] = &[2714, 2715, 2716, 2717];
-const COOKING_RANGE_IDS: &[i32] = &[114, 2728, 2729, 2730, 2731, 2859, 3039, 4172];
-const COOKING_FIRE_IDS: &[i32] = &[2732, 4265, 4266];
-
-const FURNACE_SITES: &[WorldTile] = &[
-    WorldTile::new(3226, 3255, 0),
-    WorldTile::new(2974, 3369, 0),
-    WorldTile::new(3275, 3186, 0),
-    WorldTile::new(3108, 3500, 0),
-    WorldTile::new(2647, 3328, 0),
-];
-const ANVIL_SITES: &[WorldTile] = &[
-    WorldTile::new(3187, 3425, 0),
-    WorldTile::new(3229, 3435, 0),
-    WorldTile::new(2712, 3495, 0),
-    WorldTile::new(2613, 3081, 0),
-];
-const SPIN_WHEEL_SITES: &[WorldTile] = &[
-    WorldTile::new(2982, 3315, 0),
-    WorldTile::new(3209, 3213, 1),
-    WorldTile::new(2715, 3471, 1),
-];
-const POTTER_WHEEL_SITES: &[WorldTile] =
-    &[WorldTile::new(3086, 3410, 0), WorldTile::new(2932, 3288, 0)];
-const POTTERY_OVEN_SITES: &[WorldTile] =
-    &[WorldTile::new(3085, 3407, 0), WorldTile::new(2930, 3288, 0)];
-const WINDMILL_HOPPER_SITES: &[WorldTile] =
-    &[WorldTile::new(3166, 3306, 2), WorldTile::new(3142, 3452, 2)];
 
 pub(crate) fn tile_dist_sq(a: WorldTile, b: WorldTile) -> i64 {
     let dx = i64::from(a.x - b.x);
@@ -76,69 +45,46 @@ pub(crate) fn nearest_station(
     query: &PlacementQuery<'_>,
     station: Station,
 ) -> Option<(WorldTile, Vec<i32>)> {
-    if matches!(
-        station,
-        Station::CookingSurface | Station::CookingRange | Station::CookingFire
-    ) {
-        return nearest_cook_surface(query, station);
-    }
-    let (sites, ids) = station_table(station);
-    if let Some(live) = live_loc_near(query, ids, 144) {
-        return Some((live, ids.to_vec()));
-    }
-    let best = sites
-        .iter()
-        .copied()
-        .filter(|tile| tile_allowed(query, *tile))
-        .min_by_key(|tile| tile_dist_sq(query.here, *tile))?;
-    Some((best, ids.to_vec()))
-}
-
-fn station_table(station: Station) -> (&'static [WorldTile], &'static [i32]) {
     match station {
-        Station::Furnace => (FURNACE_SITES, FURNACE_IDS),
-        Station::Anvil => (ANVIL_SITES, ANVIL_IDS),
-        Station::SpinningWheel => (SPIN_WHEEL_SITES, SPIN_WHEEL_IDS),
-        Station::PottersWheel => (POTTER_WHEEL_SITES, POTTER_WHEEL_IDS),
-        Station::PotteryOven => (POTTERY_OVEN_SITES, POTTERY_OVEN_IDS),
-        Station::Windmill => (WINDMILL_HOPPER_SITES, HOPPER_IDS),
-        Station::CookingSurface | Station::CookingRange | Station::CookingFire => (&[], &[]),
+        Station::CookingSurface => nearest_station(query, Station::CookingRange)
+            .or_else(|| nearest_station(query, Station::CookingFire)),
+        Station::CookingRange | Station::CookingFire => nearest_cook_or_catalog(query, station),
+        Station::Windmill => nearest_windmill(query)
+            .map(|mill| (mill.hopper.to_world_tile(), mill.hopper_locs.to_vec())),
+        other => nearest_catalog_station(query, other),
     }
 }
 
-fn live_loc_near(query: &PlacementQuery<'_>, ids: &[i32], max_dist_sq: i64) -> Option<WorldTile> {
-    let locs = query.snapshot.locs()?;
-    let best = locs
-        .value
-        .iter()
-        .filter(|loc| ids.contains(&loc.id) && !query.excluded.contains(&loc.tile))
-        .min_by_key(|loc| tile_dist_sq(query.here, loc.tile))?;
-    (tile_dist_sq(query.here, best.tile) <= max_dist_sq).then_some(best.tile)
-}
-
-fn nearest_cook_surface(
+fn nearest_catalog_station(
     query: &PlacementQuery<'_>,
     station: Station,
 ) -> Option<(WorldTile, Vec<i32>)> {
+    let facts = query.recipes.station_facts(station)?;
+    if let Some(live) = live_loc_near(query, &facts.locs, 144) {
+        return Some((live, facts.locs.to_vec()));
+    }
+    let best = nearest_site(query, &facts.sites)?;
+    Some((best, facts.locs.to_vec()))
+}
+
+fn nearest_cook_or_catalog(
+    query: &PlacementQuery<'_>,
+    station: Station,
+) -> Option<(WorldTile, Vec<i32>)> {
+    if let Some(found) = nearest_catalog_station(query, station) {
+        return Some(found);
+    }
     let facts = query.data.cook_surfaces().ok()?;
-    let preferred = if station == Station::CookingFire {
+    let kind = if station == Station::CookingFire {
         CookSurfaceKind::Fire
     } else {
         CookSurfaceKind::Oven
     };
-    let mut chosen = pick_cook_row(query, facts, preferred);
-    if chosen.is_none() && station == Station::CookingSurface {
-        chosen = pick_cook_row(query, facts, CookSurfaceKind::Fire);
-    }
-    let chosen = chosen?;
-    let ids: Vec<i32> = if chosen.kind == CookSurfaceKind::Fire {
-        COOKING_FIRE_IDS.to_vec()
-    } else {
-        COOKING_RANGE_IDS.to_vec()
-    };
-    if let Some(live) = live_loc_near(query, &ids, 144) {
-        return Some((live, ids));
-    }
+    let chosen = pick_cook_row(query, facts, kind)?;
+    let ids = query
+        .recipes
+        .station_facts(station)
+        .map_or_else(Vec::new, |row| row.locs.to_vec());
     Some((WorldTile::new(chosen.x, chosen.z, chosen.level), ids))
 }
 
@@ -153,6 +99,39 @@ fn pick_cook_row<'a>(
             row.kind == kind && tile_allowed(query, WorldTile::new(row.x, row.z, row.level))
         })
         .min_by_key(|row| tile_dist_sq(query.here, WorldTile::new(row.x, row.z, row.level)))
+}
+
+pub(crate) fn nearest_windmill<'a>(query: &PlacementQuery<'a>) -> Option<&'a Windmill> {
+    let members = world_members(query.snapshot);
+    query
+        .recipes
+        .windmills()
+        .iter()
+        .filter(|mill| {
+            (members || mill.free)
+                && !query.excluded.contains(&mill.hopper.to_world_tile())
+                && !query.excluded.contains(&mill.controls.to_world_tile())
+                && !query.excluded.contains(&mill.bin.to_world_tile())
+        })
+        .min_by_key(|mill| tile_dist_sq(query.here, mill.controls.to_world_tile()))
+}
+
+fn nearest_site(query: &PlacementQuery<'_>, sites: &[SiteTile]) -> Option<WorldTile> {
+    sites
+        .iter()
+        .map(|site| site.to_world_tile())
+        .filter(|tile| tile_allowed(query, *tile))
+        .min_by_key(|tile| tile_dist_sq(query.here, *tile))
+}
+
+fn live_loc_near(query: &PlacementQuery<'_>, ids: &[i32], max_dist_sq: i64) -> Option<WorldTile> {
+    let locs = query.snapshot.locs()?;
+    let best = locs
+        .value
+        .iter()
+        .filter(|loc| ids.contains(&loc.id) && !query.excluded.contains(&loc.tile))
+        .min_by_key(|loc| tile_dist_sq(query.here, loc.tile))?;
+    (tile_dist_sq(query.here, best.tile) <= max_dist_sq).then_some(best.tile)
 }
 
 pub(crate) fn shop_candidates(query: &PlacementQuery<'_>, item_id: i32) -> Vec<ShopCandidate> {
@@ -263,11 +242,7 @@ pub(crate) fn nearest_harvest_tile(
         if let Some(live) = live_loc_near(query, &harvest.locs, 196) {
             return Some(live);
         }
-        return static_harvest_sites(&harvest.id)
-            .iter()
-            .copied()
-            .filter(|t| tile_allowed(query, *t))
-            .min_by_key(|t| tile_dist_sq(query.here, *t));
+        return nearest_site(query, &harvest.sites);
     }
     nearest_harvest_npc(query, &harvest.npcs)
 }
@@ -298,38 +273,6 @@ fn nearest_harvest_npc(query: &PlacementQuery<'_>, npc_ids: &[i32]) -> Option<Wo
 
 fn is_harvest_npc(npc: &NpcView, npc_ids: &[i32]) -> bool {
     npc.r#type.is_some_and(|t| npc_ids.contains(&(t as i32)))
-}
-
-fn static_harvest_sites(harvest_id: &str) -> &'static [WorldTile] {
-    const WATERSOURCES: &[WorldTile] = &[
-        WorldTile::new(3205, 3215, 0),
-        WorldTile::new(3212, 3428, 0),
-        WorldTile::new(2989, 3383, 0),
-        WorldTile::new(2891, 3438, 0),
-    ];
-    const WELLS: &[WorldTile] = &[WorldTile::new(2956, 3211, 0), WorldTile::new(3084, 3500, 0)];
-    const SAND_PITS: &[WorldTile] = &[WorldTile::new(2543, 3104, 0), WorldTile::new(2816, 3341, 0)];
-    const FLAX_FIELDS: &[WorldTile] =
-        &[WorldTile::new(2741, 3444, 0), WorldTile::new(2486, 3409, 0)];
-    const WHEAT_FIELDS: &[WorldTile] =
-        &[WorldTile::new(3158, 3300, 0), WorldTile::new(2642, 3341, 0)];
-    const CABBAGES: &[WorldTile] = &[WorldTile::new(3046, 3287, 0)];
-    const ONIONS: &[WorldTile] = &[WorldTile::new(3189, 3267, 0)];
-    const POTATOES: &[WorldTile] = &[WorldTile::new(3146, 3280, 0)];
-    const TABLE: &[(&str, &[WorldTile])] = &[
-        ("well", WELLS),
-        ("sand", SAND_PITS),
-        ("water", WATERSOURCES),
-        ("flax", FLAX_FIELDS),
-        ("grain", WHEAT_FIELDS),
-        ("cabbage", CABBAGES),
-        ("onion", ONIONS),
-        ("potato", POTATOES),
-    ];
-    TABLE
-        .iter()
-        .find(|(key, _)| harvest_id.contains(key))
-        .map_or(&[], |(_, sites)| *sites)
 }
 
 pub(crate) fn nearest_ground_spawn(query: &PlacementQuery<'_>, item_id: i32) -> Option<WorldTile> {

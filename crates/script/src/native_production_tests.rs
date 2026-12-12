@@ -1,5 +1,6 @@
-//! Failure-mode and Held-family `MainMake` tests for `native_production`.
+//! Component-only `MainMake` guard and typed `MakeReceipt::shortfall` tests.
 
+use std::sync::Arc;
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -8,12 +9,10 @@ use api::quest_progress::EvidenceStamp;
 use api::selected::{ClientRevision, RunKey};
 use api::snapshot::{GameSnapshot, ItemActionFamily, ItemContainer, ItemView};
 
-use crate::interact::InteractReq;
-use crate::native::{with_test_tick, HostEffect, HostFrame, NativeOutput, ScriptStatus};
-use crate::native_production::{MakeMachine, MakeRequest};
-use crate::production::{MakeFixedAction, MakeXProduct};
+use crate::native::{with_test_tick, HostFrame, NativeOutput, ScriptStatus};
+use crate::native_production::{MakeMachine, MakeReceipt, MakeRequest};
+use crate::production::MakeXProduct;
 use crate::CompiledTick;
-use std::sync::Arc;
 
 struct NullOutput;
 
@@ -56,57 +55,40 @@ fn item_row(
 }
 
 #[test]
-fn non_main_make_or_actionless_rows_reject_fixed_make_selection() {
-    let backpack = item_row(
-        1649,
-        0,
-        3214,
-        ItemContainer::Inventory,
-        ItemActionFamily::Held,
-        vec![Some("Make"), Some("Make 5"), None, None, Some("Drop")],
-    );
-    assert_eq!(backpack.fixed_quantity_action(1), None);
-    assert_eq!(backpack.fixed_quantity_at_most_action(5), None);
-
-    let inert = item_row(
+fn main_make_accepts_only_component_family_rows() {
+    let held_in_main_make = item_row(
         1649,
         1,
         4233,
         ItemContainer::MainMake,
-        ItemActionFamily::None,
-        vec![Some("Make"), Some("Make 5"), None, None, None],
+        ItemActionFamily::Held,
+        vec![Some("Make"), Some("Make 5"), Some("Make 10"), None, None],
     );
-    assert_eq!(inert.fixed_quantity_action(1), None);
-    assert_eq!(inert.fixed_quantity_at_most_action(5), None);
+    assert_eq!(held_in_main_make.fixed_quantity_action(1), None);
+    assert_eq!(held_in_main_make.fixed_quantity_at_most_action(5), None);
+
+    let component_row = item_row(
+        1649,
+        1,
+        4233,
+        ItemContainer::MainMake,
+        ItemActionFamily::Component,
+        vec![Some("Make"), Some("Make 5"), Some("Make 10"), None, None],
+    );
+    assert!(component_row.fixed_quantity_action(1).is_some());
+    assert!(component_row.fixed_quantity_at_most_action(6).is_some());
 }
 
 #[test]
-fn main_make_held_family_row_selects_and_dispatches_make_panel() {
+fn allow_shortfall_returns_typed_shortfall_receipt_without_error_strings() {
     let jewelry = item_row(
         1649,
         1,
         4233,
         ItemContainer::MainMake,
-        ItemActionFamily::Held,
-        vec![
-            Some("Make"),
-            Some("Make 5"),
-            Some("Make 10"),
-            None,
-            Some("Drop"),
-        ],
+        ItemActionFamily::Component,
+        vec![Some("Make"), Some("Make 5"), Some("Make 10"), None, None],
     );
-    assert_eq!(
-        jewelry.fixed_quantity_at_most_action(6),
-        Some(MakeFixedAction::MainMake {
-            item_id: 1649,
-            slot: 1,
-            component_id: 4233,
-            operation: 2,
-            quantity: 5,
-        })
-    );
-
     let mut snapshot = GameSnapshot::new();
     snapshot.seed_ingame(2);
     snapshot.seed_inventory(Vec::new(), 28);
@@ -116,11 +98,6 @@ fn main_make_held_family_row_selects_and_dispatches_make_panel() {
         slot: 1,
         run: 1,
         session: 1,
-    };
-    let evidence = EvidenceStamp {
-        run,
-        tick: 10,
-        sequence: 10,
     };
     let mut ledger = None;
     let mut output = NullOutput;
@@ -132,12 +109,19 @@ fn main_make_held_family_row_selects_and_dispatches_make_panel() {
             None,
             CompiledTick::default(),
         ),
-        (evidence, ClientRevision::R289),
+        (
+            EvidenceStamp {
+                run,
+                tick: 10,
+                sequence: 10,
+            },
+            ClientRevision::R289,
+        ),
         (Duration::ZERO, now),
         &mut ledger,
         &mut output,
         |tick| {
-            let handle = tick
+            let h = tick
                 .actions
                 .begin::<MakeMachine>(
                     MakeRequest {
@@ -147,28 +131,41 @@ fn main_make_held_family_row_selects_and_dispatches_make_panel() {
                         items_per_process: 1,
                         after_trigger: false,
                         make_x: false,
+                        allow_shortfall: true,
                     },
                     &mut tick.cx,
                 )
-                .expect("begin make machine");
-            assert!(matches!(
-                tick.actions.poll(&handle, &mut tick.cx),
-                Poll::Pending
-            ));
-            handle
+                .expect("begin make");
+            assert!(matches!(tick.actions.poll(&h, &mut tick.cx), Poll::Pending));
+            h
         },
     );
 
-    let outbox = ledger.as_ref().expect("ledger").test_outbox();
-    assert_eq!(outbox.len(), 1);
-    assert!(matches!(
-        &outbox[0].effect,
-        HostEffect::Interaction(InteractReq::MakePanel {
-            id: 1649,
-            slot: 1,
-            component: 4233,
-            operation: 1,
-        })
-    ));
-    drop(handle);
+    let settled = with_test_tick(
+        HostFrame::for_test(
+            Some((3220, 3220, 0)),
+            Some(&snapshot),
+            None,
+            CompiledTick::default(),
+        ),
+        (
+            EvidenceStamp {
+                run,
+                tick: 13,
+                sequence: 13,
+            },
+            ClientRevision::R289,
+        ),
+        (Duration::ZERO, now),
+        &mut ledger,
+        &mut output,
+        |tick| tick.actions.poll(&handle, &mut tick.cx),
+    );
+    assert_eq!(
+        settled,
+        Poll::Ready(Ok(MakeReceipt {
+            held: 0,
+            shortfall: true,
+        }))
+    );
 }

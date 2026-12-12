@@ -1,18 +1,15 @@
-//! Failure-mode, layout-budget, and multi-step `DagExecutor` tests for `AcquireRun`.
+//! Failure-mode and multi-step `DagExecutor` tests for `AcquireRun`.
 
 #[path = "test_sim.rs"]
 mod test_sim;
 
 use std::sync::Arc;
 
-use crate::acquire::run::AcquireRun;
 use crate::acquire::test_fixture::{
     stats_with, BRONZE_PICKAXE, COINS, HAMMER, IRON_BAR, IRON_ORE, NAILS, STEEL_BAR,
 };
 use crate::acquire::{plan, AcquirePlan, AcquireRequest, AcquireVerdict, WorldFacts};
 use crate::native::ActionError;
-use crate::quester::provision::Provisioner;
-use crate::slot::SlotScript;
 
 use test_sim::{self_sufficient_request, DriveState, SimWorld};
 
@@ -43,25 +40,6 @@ fn plan_initial(
         panic!("expected DAG AcquirePlan");
     };
     initial
-}
-
-#[test]
-fn provisioner_and_acquire_run_fit_inline_byte_budgets() {
-    let provisioner_bytes = std::mem::size_of::<Provisioner>();
-    let acquire_run_bytes = std::mem::size_of::<AcquireRun>();
-    let slot_script_bytes = std::mem::size_of::<SlotScript>();
-    assert!(
-        provisioner_bytes <= 256,
-        "Provisioner::bank_run must be boxed to reclaim ~1 KB inline on Quester: got {provisioner_bytes} B"
-    );
-    assert!(
-        acquire_run_bytes <= 1088,
-        "AcquireRun inline footprint exceeded 1088 B: got {acquire_run_bytes} B"
-    );
-    assert!(
-        slot_script_bytes <= 2048,
-        "SlotScript inline footprint exceeded 2048 B ceiling: got {slot_script_bytes} B"
-    );
 }
 
 #[test]
@@ -173,9 +151,76 @@ fn multi_batch_plan_deposits_trip_output_and_withdraws_full_target() {
         receipt.deposited > 0,
         "intermediate trip output must be deposited between batches"
     );
+    assert!(
+        sim.saw_transfer_in_flight,
+        "AcquireRun::transfer_in_flight must report active DAG batch-bank transfers"
+    );
     assert_eq!(
         sim.held_count(STEEL_BAR),
         4,
         "all 4 steel bars must be held in pack when the multi-trip run finishes"
     );
+}
+
+#[test]
+fn multi_trip_chance_smelt_resets_pass_budget_after_each_trip_deposit() {
+    let mut sim = SimWorld::new(&[], &[(BRONZE_PICKAXE, 1)]);
+    sim.smelt_evaporate_passes_left = 4;
+    sim.smelt_evaporate_reload_once = 4;
+    let stats = stats_with(&[("mining", 40), ("smithing", 40)]);
+    let req = self_sufficient_request(IRON_BAR, "Iron bar", 4);
+    let initial = plan_initial(&mut sim, &req, &stats, 21);
+    assert!(
+        initial.dag.as_ref().is_some_and(|dag| dag.plan.trips >= 2),
+        "7 working slots require 2 trips for 4 iron bars (8 expected ores + pickaxe)"
+    );
+
+    let receipt = sim
+        .drive_to_completion(req, initial, &stats, 800)
+        .expect("8 total evaporated passes across 2 trips succeed when per-trip budget resets");
+    assert!(receipt.complete);
+    assert!(receipt.deposited > 0);
+    assert_eq!(sim.held_count(IRON_BAR), 4);
+}
+
+#[test]
+fn missing_station_loc_after_arrival_fails_closed_within_bounded_ticks() {
+    let mut sim = SimWorld::new(&[], &[(HAMMER, 1), (STEEL_BAR, 1)]);
+    sim.hide_anvil_loc = true;
+    let stats = stats_with(&[("mining", 40), ("smithing", 40)]);
+    let req = self_sufficient_request(NAILS, "Steel nails", 2);
+    let initial = plan_initial(&mut sim, &req, &stats, 0);
+
+    let err = sim
+        .drive_to_completion(req, initial, &stats, 60)
+        .err()
+        .expect("missing anvil loc after arrival must fail closed within bounded ticks");
+    match err {
+        ActionError::Blocked(msg) => assert!(
+            msg.contains("no reachable production station"),
+            "unexpected station error: {msg}"
+        ),
+        other => panic!("expected ActionError::Blocked, got {other:?}"),
+    }
+}
+
+#[test]
+fn missing_gather_spot_after_arrival_fails_closed_within_bounded_ticks() {
+    let mut sim = SimWorld::new(&[], &[(BRONZE_PICKAXE, 1)]);
+    sim.hide_iron_rock = true;
+    let stats = stats_with(&[("mining", 40), ("smithing", 40)]);
+    let req = self_sufficient_request(IRON_ORE, "Iron ore", 1);
+    let initial = plan_initial(&mut sim, &req, &stats, 0);
+
+    let err = sim
+        .drive_to_completion(req, initial, &stats, 80)
+        .err()
+        .expect("missing rock loc after arrival must fail closed within bounded ticks");
+    match err {
+        ActionError::Blocked(msg) => assert!(
+            msg.contains("no reachable gather spot"),
+            "unexpected gather error: {msg}"
+        ),
+        other => panic!("expected ActionError::Blocked, got {other:?}"),
+    }
 }

@@ -120,8 +120,7 @@ fn propagate_step_demand(
     if short <= 0 {
         return;
     }
-    let absorbed = short.min(step_k.batch_qty.max(short));
-    reduce_demand(demand, step_k.item_id, absorbed);
+    reduce_demand(demand, step_k.item_id, short);
 
     match &step_k.op {
         DagNodeOp::Smelt(proc)

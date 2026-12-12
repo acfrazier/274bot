@@ -453,7 +453,7 @@ impl AcquireRun {
     }
 
     pub fn transfer_in_flight(&self) -> bool {
-        match &self.active {
+        let active_transfer = match &self.active {
             Active::Deposit(handle) => handle
                 .inspect(|machine| machine.transfer_in_flight())
                 .unwrap_or(false),
@@ -461,7 +461,12 @@ impl AcquireRun {
                 .inspect(|machine| machine.transfer_in_flight())
                 .unwrap_or(false),
             _ => false,
-        }
+        };
+        active_transfer
+            || self
+                .dag
+                .as_deref()
+                .is_some_and(dag_exec::DagExecutor::transfer_in_flight)
     }
 
     /// Whether an interrupted transfer has ended at its boundary since the
@@ -477,7 +482,15 @@ impl AcquireRun {
         match &self.active {
             Active::Deposit(handle) => actions.interrupt(handle),
             Active::Machine(handle) => actions.interrupt(handle),
-            _ => return,
+            _ => {
+                if !self
+                    .dag
+                    .as_mut()
+                    .is_some_and(|dag| dag.interrupt_transfer(actions))
+                {
+                    return;
+                }
+            }
         }
         self.interrupted = true;
     }

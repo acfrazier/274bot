@@ -1,10 +1,14 @@
 //! Recipe production step (`Smelt`, `Smith`, `SpinWheel`, `CraftUseOn`, `Cook`, `Mill`).
+//!
+//! All station ops, modal interfaces, menu row ids, choice labels and windmill
+//! geometry come from `Recipe` and `RecipeCatalog`; zero game ids or world
+//! coordinates are hardcoded in this module.
 
 use std::sync::Arc;
 use std::task::Poll;
 
 use api::game_data::SelectedGameData;
-use api::recipes::{Recipe, RecipeCatalog, RecipeKind, Station};
+use api::recipes::{Recipe, RecipeCatalog, RecipeKind, RecipeUi, Windmill};
 use api::snapshot::{LocView, SnapshotView, WorldTile};
 use api::stock::Stock;
 
@@ -19,6 +23,9 @@ use crate::quester::families::reach::{ApproachMode, ReachArgs, ReachKind};
 use crate::quester::families::UseOnAction;
 use crate::quester::prereq::reach::PrereqReach;
 use crate::quester::prereq::walk::PrereqWalk;
+
+const MAX_STATION_LOC_WAIT_TICKS: u64 = 8;
+const MAX_CHOICE_WAIT_TICKS: u64 = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MillStage {
@@ -38,6 +45,9 @@ pub(crate) struct DagCraftStep {
     active_station: Option<WorldTile>,
     trigger_ready: bool,
     wait_until_tick: Option<u64>,
+    station_wait_deadline: Option<u64>,
+    choice_wait_deadline: Option<u64>,
+    held_before: i32,
     inputs_before: Vec<(i32, i32)>,
     mill_stage: MillStage,
 }
@@ -55,6 +65,9 @@ impl DagCraftStep {
             active_station: None,
             trigger_ready: false,
             wait_until_tick: None,
+            station_wait_deadline: None,
+            choice_wait_deadline: None,
+            held_before: 0,
             inputs_before: Vec::new(),
             mill_stage: MillStage::FillHopper,
         }
@@ -83,6 +96,8 @@ impl DagCraftStep {
         }
         self.trigger_ready = false;
         self.wait_until_tick = None;
+        self.station_wait_deadline = None;
+        self.choice_wait_deadline = None;
     }
 
     pub(crate) fn poll(
@@ -102,7 +117,7 @@ impl DagCraftStep {
             return Ok(StepOutcome::Pending);
         }
         if self.trigger_ready {
-            return self.after_trigger(data, recipe, tick);
+            return self.after_trigger(recipe, tick);
         }
         if !can_run_recipe(&stock, recipe) && recipe.kind != RecipeKind::Mill {
             return Ok(StepOutcome::Shortfall);
@@ -111,7 +126,7 @@ impl DagCraftStep {
             return Ok(StepOutcome::Pending);
         }
         if recipe.kind == RecipeKind::Mill {
-            self.drive_mill(request, tick)
+            self.drive_mill(request, data, recipes, recipe, tick)
         } else {
             self.start_recipe(request, data, recipes, recipe, tick)
         }
@@ -176,10 +191,16 @@ impl DagCraftStep {
     }
 
     fn note_triggered(&mut self, recipe: &Recipe, tick: &NativeTick<'_>) {
-        if uses_make_menu(recipe) || uses_choice_or_leather_modal(recipe) {
-            self.trigger_ready = true;
-        } else {
+        if recipe.kind == RecipeKind::Mill || recipe.ui == RecipeUi::Direct {
             self.wait_until_tick = Some(tick.cx.evidence().tick.saturating_add(5));
+        } else {
+            self.trigger_ready = true;
+            self.choice_wait_deadline = Some(
+                tick.cx
+                    .evidence()
+                    .tick
+                    .saturating_add(MAX_CHOICE_WAIT_TICKS),
+            );
         }
     }
 
@@ -190,14 +211,18 @@ impl DagCraftStep {
                     self.make = Some(handle);
                     return Ok(true);
                 }
-                Poll::Ready(Ok(_)) => return Ok(false),
-                Poll::Ready(Err(ActionError::Failed(msg)))
-                    if msg.contains("did not reach the held target")
-                        && inputs_decreased(&tick.cx.snapshot().stock(), &self.inputs_before) =>
-                {
+                Poll::Ready(Err(err)) => return Err(err),
+                Poll::Ready(Ok(receipt)) => {
+                    if receipt.shortfall
+                        && receipt.held <= self.held_before
+                        && !inputs_decreased(&tick.cx.snapshot().stock(), &self.inputs_before)
+                    {
+                        return Err(ActionError::Failed(Arc::from(
+                            "production timed out without consuming inputs",
+                        )));
+                    }
                     return Ok(false);
                 }
-                Poll::Ready(Err(err)) => return Err(err),
             }
         }
         if let Some(deadline) = self.wait_until_tick {
@@ -213,23 +238,20 @@ impl DagCraftStep {
 
     fn after_trigger(
         &mut self,
-        data: &SelectedGameData,
         recipe: &Recipe,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepOutcome, ActionError> {
-        if uses_choice_or_leather_modal(recipe) {
-            return self.answer_modal_choice(data, tick);
+        if recipe.ui == RecipeUi::Choice {
+            return self.answer_modal_choice(recipe, tick);
         }
         self.trigger_ready = false;
+        self.choice_wait_deadline = None;
         let stock = tick.cx.snapshot().stock();
+        self.held_before = stock.held(self.product_id).unwrap_or(0);
         self.inputs_before = capture_inputs(&stock, recipe);
-        let items_per = recipe
-            .outputs
-            .iter()
-            .find(|o| o.item == self.product_id)
-            .map_or(1, |o| i32::try_from(o.count).unwrap_or(1))
-            .max(1);
-        let (menu_id, make_x) = resolve_menu_target(data, recipe, self.product_id);
+        let items_per = i32::try_from(recipe.yield_of(self.product_id).max(1)).unwrap_or(1);
+        let menu_id = recipe.menu_item.unwrap_or(self.product_id);
+        let make_x = recipe.ui == RecipeUi::MakeX;
         self.make = Some(tick.actions.begin::<MakeMachine>(
             MakeRequest {
                 product_id: self.product_id,
@@ -238,6 +260,7 @@ impl DagCraftStep {
                 items_per_process: items_per,
                 after_trigger: true,
                 make_x,
+                allow_shortfall: true,
             },
             &mut tick.cx,
         )?);
@@ -246,21 +269,31 @@ impl DagCraftStep {
 
     fn answer_modal_choice(
         &mut self,
-        data: &SelectedGameData,
+        recipe: &Recipe,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepOutcome, ActionError> {
-        if !tick.cx.may_continue_this_tick() {
-            return Ok(StepOutcome::Pending);
-        }
-        let label = data
-            .item_by_id(self.product_id)
-            .and_then(|i| i.name.as_deref())
-            .unwrap_or("");
+        let now = tick.cx.evidence().tick;
+        let label = recipe
+            .choice_label
+            .as_deref()
+            .ok_or_else(|| ActionError::Unavailable(Arc::from("choice recipe missing label")))?;
         let lower = label.to_ascii_lowercase();
         if let Some(component_id) = find_modal_component(tick.cx.snapshot(), &lower) {
+            if !tick.cx.may_continue_this_tick() {
+                return Ok(StepOutcome::Pending);
+            }
             let _ = tick.cx.emit(InteractReq::IfButton { component_id })?;
             self.trigger_ready = false;
-            self.wait_until_tick = Some(tick.cx.evidence().tick.saturating_add(4));
+            self.choice_wait_deadline = None;
+            self.wait_until_tick = Some(now.saturating_add(4));
+            return Ok(StepOutcome::Pending);
+        }
+        if self.choice_wait_deadline.is_some_and(|d| now >= d) {
+            self.trigger_ready = false;
+            self.choice_wait_deadline = None;
+            return Err(ActionError::Failed(Arc::from(
+                "production choice modal did not appear within deadline",
+            )));
         }
         Ok(StepOutcome::Pending)
     }
@@ -276,7 +309,9 @@ impl DagCraftStep {
         if tick.cx.snapshot().here().is_none() {
             return Ok(StepOutcome::Pending);
         }
-        self.inputs_before = capture_inputs(&tick.cx.snapshot().stock(), recipe);
+        let stock = tick.cx.snapshot().stock();
+        self.held_before = stock.held(self.product_id).unwrap_or(0);
+        self.inputs_before = capture_inputs(&stock, recipe);
         if recipe.station.is_some() {
             return self.start_station_recipe(request, data, recipes, recipe, tick);
         }
@@ -312,6 +347,7 @@ impl DagCraftStep {
         };
         self.active_station = Some(anchor);
         if stations::tile_dist_sq(here, anchor) > 36 {
+            self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
                 station_walk(request, anchor, tick),
                 tick.actions,
@@ -319,17 +355,41 @@ impl DagCraftStep {
             )?);
             return Ok(StepOutcome::Pending);
         }
-        if let Some(op) = station_click_op(recipe, station) {
+        if let Some(op) = recipe.station_op.as_deref() {
+            self.station_wait_deadline = None;
             self.begin_station_click(op, (anchor, here), &loc_ids, tick)?;
             return Ok(StepOutcome::Pending);
         }
-        let Some(loc) = find_station_loc(tick.cx.snapshot(), &loc_ids, here) else {
+        self.begin_station_use_on(recipe, (anchor, here), &loc_ids, tick)
+    }
+
+    fn begin_station_use_on(
+        &mut self,
+        recipe: &Recipe,
+        tiles: (WorldTile, WorldTile),
+        loc_ids: &[i32],
+        tick: &mut NativeTick<'_>,
+    ) -> Result<StepOutcome, ActionError> {
+        let (anchor, here) = tiles;
+        let Some(loc) = find_station_loc(tick.cx.snapshot(), loc_ids, here) else {
+            self.expire_missing_station(anchor, tick.cx.evidence().tick);
             return Ok(StepOutcome::Pending);
         };
+        self.station_wait_deadline = None;
         let use_id = recipe.inputs.first().map_or(0, |i| i.item);
         let req = held_on_loc_req(tick.cx.snapshot(), use_id, loc)?;
         self.use_on = Some(tick.actions.begin::<UseOnAction>(req, &mut tick.cx)?);
         Ok(StepOutcome::Pending)
+    }
+
+    fn expire_missing_station(&mut self, anchor: WorldTile, now: u64) {
+        let deadline = *self
+            .station_wait_deadline
+            .get_or_insert(now.saturating_add(MAX_STATION_LOC_WAIT_TICKS));
+        if now >= deadline {
+            self.station_wait_deadline = None;
+            self.excluded.push(anchor);
+        }
     }
 
     fn begin_station_click(
@@ -366,17 +426,36 @@ impl DagCraftStep {
     fn drive_mill(
         &mut self,
         request: &AcquireRequest,
+        data: &SelectedGameData,
+        recipes: &RecipeCatalog,
+        recipe: &Recipe,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepOutcome, ActionError> {
         let Some(here) = tick.cx.snapshot().here().map(|h| h.value) else {
             return Ok(StepOutcome::Pending);
         };
-        let has_grain = tick.cx.snapshot().stock().held(1947).unwrap_or(0) > 0;
+        let query = PlacementQuery {
+            data,
+            recipes,
+            snapshot: tick.cx.snapshot(),
+            here,
+            excluded: &self.excluded,
+        };
+        let Some(mill) = stations::nearest_windmill(&query).cloned() else {
+            return Err(ActionError::Blocked(Arc::from(
+                "no reachable windmill for milling recipe",
+            )));
+        };
+        let grain_id = recipe.inputs.first().map_or(0, |i| i.item);
+        let has_grain = tick.cx.snapshot().stock().held(grain_id).unwrap_or(0) > 0;
+        self.inputs_before = capture_inputs(&tick.cx.snapshot().stock(), recipe);
         match self.mill_stage {
-            MillStage::FillHopper if has_grain => self.drive_mill_fill(request, here, tick)?,
+            MillStage::FillHopper if has_grain => {
+                self.drive_mill_fill(request, &mill, (here, grain_id), tick)?
+            }
             MillStage::FillHopper => self.mill_stage = MillStage::EmptyBin,
-            MillStage::OperateControls => self.drive_mill_controls(has_grain, tick)?,
-            MillStage::EmptyBin => self.drive_mill_empty(request, here, tick)?,
+            MillStage::OperateControls => self.drive_mill_controls(&mill, has_grain, tick)?,
+            MillStage::EmptyBin => self.drive_mill_empty(request, &mill, here, tick)?,
         }
         Ok(StepOutcome::Pending)
     }
@@ -384,39 +463,51 @@ impl DagCraftStep {
     fn drive_mill_fill(
         &mut self,
         request: &AcquireRequest,
-        here: WorldTile,
+        mill: &Windmill,
+        state: (WorldTile, i32),
         tick: &mut NativeTick<'_>,
     ) -> Result<(), ActionError> {
-        let top_tile = WorldTile::new(3166, 3306, 2);
-        if here.level != 2 || stations::tile_dist_sq(here, top_tile) > 36 {
+        let (here, grain_id) = state;
+        let hopper_tile = mill.hopper.to_world_tile();
+        self.active_station = Some(hopper_tile);
+        if here.level != hopper_tile.level || stations::tile_dist_sq(here, hopper_tile) > 36 {
+            self.station_wait_deadline = None;
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, top_tile, tick),
+                station_walk(request, hopper_tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
             return Ok(());
         }
-        if let Some(loc) = find_station_loc(tick.cx.snapshot(), &[2714, 2715], here) {
-            let req = held_on_loc_req(tick.cx.snapshot(), 1947, loc)?;
-            self.use_on = Some(tick.actions.begin::<UseOnAction>(req, &mut tick.cx)?);
-            self.mill_stage = MillStage::OperateControls;
-        }
+        let Some(loc) = find_station_loc(tick.cx.snapshot(), &mill.hopper_locs, here) else {
+            self.expire_missing_station(hopper_tile, tick.cx.evidence().tick);
+            return Ok(());
+        };
+        self.station_wait_deadline = None;
+        let req = held_on_loc_req(tick.cx.snapshot(), grain_id, loc)?;
+        self.use_on = Some(tick.actions.begin::<UseOnAction>(req, &mut tick.cx)?);
+        self.mill_stage = MillStage::OperateControls;
         Ok(())
     }
 
     fn drive_mill_controls(
         &mut self,
+        mill: &Windmill,
         has_grain: bool,
         tick: &mut NativeTick<'_>,
     ) -> Result<(), ActionError> {
+        let controls_tile = mill.controls.to_world_tile();
+        let loc_id = find_station_loc(tick.cx.snapshot(), &mill.control_locs, controls_tile)
+            .map(|l| l.id)
+            .or_else(|| mill.control_locs.first().copied());
         self.reach = Some(PrereqReach::begin(
             ReachArgs {
                 kind: ReachKind::Loc {
-                    id: Some(2718),
-                    name: Some(Arc::from("Hopper controls")),
+                    id: loc_id,
+                    name: None,
                 },
-                op: Arc::from("Operate"),
-                anchor: Some(WorldTile::new(3166, 3306, 2)),
+                op: Arc::clone(&mill.control_op),
+                anchor: Some(controls_tile),
                 radius: 8,
                 wait_if_missing: true,
                 target_tile: None,
@@ -437,25 +528,31 @@ impl DagCraftStep {
     fn drive_mill_empty(
         &mut self,
         request: &AcquireRequest,
+        mill: &Windmill,
         here: WorldTile,
         tick: &mut NativeTick<'_>,
     ) -> Result<(), ActionError> {
-        let ground_tile = WorldTile::new(3166, 3306, 0);
-        if here.level != 0 || stations::tile_dist_sq(here, ground_tile) > 36 {
+        let bin_tile = mill.bin.to_world_tile();
+        self.active_station = Some(bin_tile);
+        if here.level != bin_tile.level || stations::tile_dist_sq(here, bin_tile) > 36 {
             self.walk = Some(PrereqWalk::begin(
-                station_walk(request, ground_tile, tick),
+                station_walk(request, bin_tile, tick),
                 tick.actions,
                 &mut tick.cx,
             )?);
             return Ok(());
         }
+        let loc_id = find_station_loc(tick.cx.snapshot(), &mill.bin_locs, here)
+            .map(|l| l.id)
+            .or_else(|| mill.bin_locs.first().copied());
         self.reach = Some(PrereqReach::begin(
             ReachArgs {
-                kind: ReachKind::Name {
-                    name: Arc::from("Flour bin"),
+                kind: ReachKind::Loc {
+                    id: loc_id,
+                    name: None,
                 },
-                op: Arc::from("Empty"),
-                anchor: Some(ground_tile),
+                op: Arc::clone(&mill.bin_op),
+                anchor: Some(bin_tile),
                 radius: 6,
                 wait_if_missing: true,
                 target_tile: None,
@@ -488,102 +585,16 @@ fn find_modal_component(snapshot: SnapshotView<'_>, lower: &str) -> Option<i32> 
 }
 
 fn widget_matches_label(widget: &api::snapshot::WidgetView, lower: &str) -> bool {
-    widget
+    let matches_button = widget
         .button_text
         .as_deref()
-        .is_some_and(|t| t.to_ascii_lowercase().contains(lower))
-}
-
-fn uses_make_menu(recipe: &Recipe) -> bool {
-    match recipe.kind {
-        RecipeKind::Smelt => !matches!(&*recipe.id, "smelt:molten_glass" | "smelt:mcannonball"),
-        RecipeKind::Smith | RecipeKind::Spin => true,
-        RecipeKind::Fletch => recipe.tools.contains(&946),
-        RecipeKind::Craft => {
-            matches!(
-                recipe.station,
-                Some(Station::Furnace | Station::PottersWheel | Station::PotteryOven)
-            ) || recipe.tools.contains(&1785)
-                || (recipe.tools.contains(&1733)
-                    && !recipe
-                        .inputs
-                        .iter()
-                        .any(|i| i.item == 1741 || i.item == 1743))
-        }
-        RecipeKind::Cook | RecipeKind::Combine | RecipeKind::Mill => false,
-    }
-}
-
-fn uses_choice_or_leather_modal(recipe: &Recipe) -> bool {
-    let is_regular_leather =
-        recipe.tools.contains(&1733) && recipe.inputs.iter().any(|i| i.item == 1741);
-    let is_dough = recipe.inputs.iter().any(|i| i.item == 1933)
-        && recipe
-            .outputs
-            .iter()
-            .any(|o| matches!(o.item, 2307 | 1953 | 2283 | 1863));
-    is_regular_leather || is_dough
-}
-
-fn station_click_op(recipe: &Recipe, station: Station) -> Option<&'static str> {
-    match (recipe.kind, station) {
-        (RecipeKind::Smelt, Station::Furnace) if uses_make_menu(recipe) => Some("Smelt"),
-        (RecipeKind::Spin, Station::SpinningWheel) => Some("Spin"),
-        (RecipeKind::Craft, Station::PotteryOven) => Some("Fire"),
-        _ => None,
-    }
-}
-
-/// Maps 289 unstrung bow outputs and gemmed gold jewellery to their exact menu row ids
-/// (`content/scripts/skill_fletching/scripts/cut_logs.rs2:33-47` and
-/// `content/scripts/skill_crafting/configs/jewellery/jewellery.inv`).
-fn resolve_menu_target(data: &SelectedGameData, recipe: &Recipe, product_id: i32) -> (i32, bool) {
-    const JEWELLERY_MENU_MAP: &[(i32, i32)] = &[
-        (1637, 1649),
-        (1639, 1650),
-        (1641, 1651),
-        (1643, 1652),
-        (1645, 1653),
-        (1656, 1668),
-        (1658, 1669),
-        (1660, 1670),
-        (1662, 1671),
-        (1664, 1672),
-        (1675, 1687),
-        (1677, 1688),
-        (1679, 1689),
-        (1681, 1690),
-        (1683, 1691),
-    ];
-    if matches!(recipe.kind, RecipeKind::Spin) || recipe.station == Some(Station::PotteryOven) {
-        return (recipe.inputs.first().map_or(product_id, |i| i.item), true);
-    }
-    if recipe.kind == RecipeKind::Smith {
-        return (product_id, false);
-    }
-    if recipe.kind == RecipeKind::Craft && recipe.station == Some(Station::Furnace) {
-        let menu_id = JEWELLERY_MENU_MAP
-            .iter()
-            .find(|&&(prod, _)| prod == product_id)
-            .map_or(product_id, |&(_, menu)| menu);
-        let is_silver = recipe.inputs.iter().any(|i| i.item == 2355);
-        return (menu_id, is_silver);
-    }
-    if recipe.kind == RecipeKind::Fletch {
-        if let Some(strung) = fletch_strung_id(data, product_id) {
-            return (strung, true);
-        }
-    }
-    (product_id, true)
-}
-
-fn fletch_strung_id(data: &SelectedGameData, product_id: i32) -> Option<i32> {
-    let alias = data
-        .item_by_id(product_id)?
-        .alias
-        .as_deref()?
-        .strip_prefix("unstrung_")?;
-    Some(data.item_by_alias(alias)?.id)
+        .is_some_and(|t| t.to_ascii_lowercase().contains(lower));
+    let matches_text = widget.button_type != 0
+        && widget
+            .text
+            .as_deref()
+            .is_some_and(|t| t.to_ascii_lowercase().contains(lower));
+    matches_button || matches_text
 }
 
 fn capture_inputs(stock: &Stock<'_>, recipe: &Recipe) -> Vec<(i32, i32)> {

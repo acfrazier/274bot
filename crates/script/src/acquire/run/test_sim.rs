@@ -69,7 +69,11 @@ pub(super) struct SimWorld {
     shop_open: bool,
     shop_closes: u64,
     pub smelt_evaporate_passes_left: u8,
+    pub smelt_evaporate_reload_once: u8,
     pub smelt_partial_first_pass: bool,
+    pub hide_anvil_loc: bool,
+    pub hide_iron_rock: bool,
+    pub saw_transfer_in_flight: bool,
     pub iron_mined: u32,
     pub coal_mined: u32,
     last_effect: String,
@@ -95,7 +99,11 @@ impl SimWorld {
             shop_open: false,
             shop_closes: 0,
             smelt_evaporate_passes_left: 0,
+            smelt_evaporate_reload_once: 0,
             smelt_partial_first_pass: false,
+            hide_anvil_loc: false,
+            hide_iron_rock: false,
+            saw_transfer_in_flight: false,
             iron_mined: 0,
             coal_mined: 0,
             last_effect: String::new(),
@@ -445,14 +453,16 @@ impl SimWorld {
                 WorldTile::new(self.here.x + 1, self.here.z, 0),
                 &["Use", "Smelt"],
             ),
-            loc_view(
+        ];
+        if !self.hide_anvil_loc {
+            out.push(loc_view(
                 ANVIL_LOC,
                 "Anvil",
                 WorldTile::new(self.here.x + 1, self.here.z, 0),
                 &["Smith"],
-            ),
-        ];
-        if depleted_rock != Some(IRON_ROCK_LOC) {
+            ));
+        }
+        if !self.hide_iron_rock && depleted_rock != Some(IRON_ROCK_LOC) {
             out.push(loc_view(
                 IRON_ROCK_LOC,
                 "Rocks",
@@ -582,7 +592,10 @@ impl SimWorld {
                     panic!("unexpected child due in self-sufficient DAG run")
                 }
                 Poll::Ready(Err(err)) => return Err(err),
-                Poll::Pending => self.settle_outbox(&mut ui),
+                Poll::Pending => {
+                    self.saw_transfer_in_flight |= run.transfer_in_flight();
+                    self.settle_outbox(&mut ui);
+                }
             }
         }
         panic!(
@@ -770,6 +783,10 @@ impl SimWorld {
                 let held = self.held_count(*id);
                 self.remove_pack(*id, held);
                 self.add_bank(*id, held);
+                if *id == IRON_BAR && held > 0 && self.smelt_evaporate_reload_once > 0 {
+                    self.smelt_evaporate_passes_left =
+                        std::mem::take(&mut self.smelt_evaporate_reload_once);
+                }
             }
             InteractReq::AnswerCount { value } => {
                 ui.count_open = false;
@@ -838,6 +855,10 @@ impl SimWorld {
             let held = self.held_count(id).min(amount);
             self.remove_pack(id, held);
             self.add_bank(id, held);
+            if id == IRON_BAR && held > 0 && self.smelt_evaporate_reload_once > 0 {
+                self.smelt_evaporate_passes_left =
+                    std::mem::take(&mut self.smelt_evaporate_reload_once);
+            }
         }
     }
 

@@ -122,7 +122,7 @@ impl DagShopStep {
         if let Some(outcome) = self.poll_walk(tick)? {
             return Ok((outcome, 0));
         }
-        if let Some(result) = self.poll_buy(tick)? {
+        if let Some(result) = self.poll_buy(data, recipes, tick)? {
             return Ok(result);
         }
         if gate == OpenGate::Hold || !tick.cx.may_continue_this_tick() {
@@ -171,6 +171,8 @@ impl DagShopStep {
 
     fn poll_buy(
         &mut self,
+        data: &SelectedGameData,
+        recipes: &RecipeCatalog,
         tick: &mut NativeTick<'_>,
     ) -> Result<Option<(StepOutcome, u32)>, ActionError> {
         let Some(handle) = self.buy.take() else {
@@ -182,22 +184,43 @@ impl DagShopStep {
                 Ok(Some((StepOutcome::Pending, 0)))
             }
             Poll::Ready(Err(err)) => Err(err),
-            Poll::Ready(Ok(receipt)) => Ok(Some(self.settle_buy(receipt))),
+            Poll::Ready(Ok(receipt)) => self.settle_buy(data, recipes, receipt).map(Some),
         }
     }
 
-    fn settle_buy(&mut self, receipt: BuyReceipt) -> (StepOutcome, u32) {
+    fn settle_buy(
+        &mut self,
+        data: &SelectedGameData,
+        recipes: &RecipeCatalog,
+        receipt: BuyReceipt,
+    ) -> Result<(StepOutcome, u32), ActionError> {
         if receipt.held >= self.desired {
-            return (StepOutcome::Done, receipt.bought);
+            return Ok((StepOutcome::Done, receipt.bought));
         }
         match receipt.refusal {
-            Some(PurchaseRefusal::Coins) => (StepOutcome::CoinsShort { needed: 1 }, receipt.bought),
-            Some(PurchaseRefusal::Space) => (StepOutcome::Shortfall, receipt.bought),
+            Some(PurchaseRefusal::Coins) => {
+                let remaining = i64::from(self.desired.saturating_sub(receipt.held).max(1));
+                let unit = api::recipes::shop_offers(data, recipes, self.item_id)
+                    .map(|offer| offer.unit_price.max(1))
+                    .min()
+                    .unwrap_or(1);
+                Ok((
+                    StepOutcome::CoinsShort {
+                        needed: unit.saturating_mul(remaining),
+                    },
+                    receipt.bought,
+                ))
+            }
+            Some(PurchaseRefusal::Space) => Err(ActionError::Blocked(Arc::from(format!(
+                "no-space: pack lacks room to buy {} x{}",
+                self.item_name,
+                self.desired.saturating_sub(receipt.held).max(1)
+            )))),
             Some(PurchaseRefusal::Stock) | None => {
                 if let Some(tile) = self.active_tile.take() {
                     self.excluded.push(tile);
                 }
-                (StepOutcome::Pending, receipt.bought)
+                Ok((StepOutcome::Pending, receipt.bought))
             }
         }
     }

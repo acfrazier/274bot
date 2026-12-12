@@ -88,11 +88,11 @@ fn reason_resolved(
                     if sources.contains(SourceSet::BANK)
                         && counts.banked_origin() == Origin::Session =>
                 {
-                    counts.banked(995).unwrap_or(0).max(0)
+                    counts.banked(COINS_ITEM_ID).unwrap_or(0).max(0)
                 }
                 _ => 0,
             };
-            i64::from(counts.held(995).unwrap_or(0).max(0)) + i64::from(banked) >= *needed
+            i64::from(counts.held(COINS_ITEM_ID).unwrap_or(0).max(0)) + i64::from(banked) >= *needed
         }
         BlockReason::NoStock { revisit_due, .. } => now_tick >= *revisit_due,
         BlockReason::NoSpace { slots_needed } => counts

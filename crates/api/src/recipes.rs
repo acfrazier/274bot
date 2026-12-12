@@ -52,21 +52,57 @@ pub enum RecipeKind {
 }
 
 /// A placed world object a recipe is performed at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Station {
-    Furnace,
     Anvil,
-    SpinningWheel,
-    PottersWheel,
-    PotteryOven,
-    /// A range only: the raw item has a refusal message at fires.
-    CookingRange,
     /// A fire only.
     CookingFire,
+    /// A range only: the raw item has a refusal message at fires.
+    CookingRange,
     /// Either a range or a fire.
     CookingSurface,
+    Furnace,
+    PottersWheel,
+    PotteryOven,
+    SpinningWheel,
     Windmill,
+}
+
+/// Post-trigger production interface decoded from the recipe's content script.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecipeUi {
+    /// One process (or bounded stack batch) runs immediately with no modal.
+    #[default]
+    Direct,
+    /// Chat Make-X modal (`smelting`, `skill_multi2`, `skill_multi3`).
+    MakeX,
+    /// Main-modal `TYPE_INV` make panel (`smithing`, `crafting_jewelry`).
+    MainMake,
+    /// Chat option or main-modal button choice (`dough`, `leather_crafting`, karambwan).
+    Choice,
+}
+
+/// A world tile placement `[x, z, plane]` read from `.jm2` map data or loc params.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(from = "(i32, i32, i32)")]
+pub struct SiteTile {
+    pub x: i32,
+    pub z: i32,
+    pub plane: i32,
+}
+
+impl From<(i32, i32, i32)> for SiteTile {
+    fn from((x, z, plane): (i32, i32, i32)) -> Self {
+        Self { x, z, plane }
+    }
+}
+
+impl SiteTile {
+    pub const fn to_world_tile(self) -> crate::snapshot::WorldTile {
+        crate::snapshot::WorldTile::new(self.x, self.z, self.plane)
+    }
 }
 
 /// An item id with a per-process count.
@@ -120,6 +156,9 @@ pub struct Recipe {
     /// A script gate or a members item anywhere in the row: free worlds refuse it.
     pub members: bool,
     pub station: Option<Station>,
+    /// Loc click op when triggered by `oploc1`/`oploc2` (`Smelt`, `Spin`, `Fire`).
+    #[serde(default)]
+    pub station_op: Option<Arc<str>>,
     /// Consumed. A held count below the amount refuses the process.
     pub inputs: Box<[ItemQty]>,
     /// Held and kept.
@@ -128,6 +167,9 @@ pub struct Recipe {
     pub outputs: Box<[ItemQty]>,
     /// Handed back on success: the empty container of a mixed one.
     pub returns: Box<[ItemQty]>,
+    /// Item added when a `stat_roll` fails (burnt food or `crushed_gemstone`).
+    #[serde(default)]
+    pub burnt_output: Option<i32>,
     /// A fixed success chance `(numerator, denominator)`, independent of stats.
     pub chance: Option<(u8, u8)>,
     /// A `stat_random` roll against the player's level: a run can fail.
@@ -140,6 +182,15 @@ pub struct Recipe {
     /// The script refuses to start with a full pack, before it deletes inputs.
     #[serde(default)]
     pub needs_free_slot: bool,
+    /// Post-trigger production interface.
+    #[serde(default)]
+    pub ui: RecipeUi,
+    /// Object id displayed on the `MakeX` or `MainMake` menu row.
+    #[serde(default)]
+    pub menu_item: Option<i32>,
+    /// Exact option or button label selected on a `Choice` modal.
+    #[serde(default)]
+    pub choice_label: Option<Arc<str>>,
     pub source: Arc<str>,
 }
 
@@ -178,6 +229,12 @@ pub struct Harvest {
     pub kind: HarvestKind,
     pub locs: Box<[i32]>,
     pub npcs: Box<[i32]>,
+    /// Loc interaction op for `LocPick` rows (`Pick`), read from the loc config.
+    #[serde(default)]
+    pub op: Option<Arc<str>>,
+    /// Zone-representative world placements of `locs` outside Tutorial Island.
+    #[serde(default)]
+    pub sites: Box<[SiteTile]>,
     /// The item held for the action: a consumed container or a kept tool.
     pub held: Option<i32>,
     pub consumes_held: bool,
@@ -214,11 +271,38 @@ pub struct ShopTerms {
     pub source: Arc<str>,
 }
 
+/// Placed loc ids and zone-representative world tiles of one production station kind.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationFacts {
+    pub station: Station,
+    pub locs: Box<[i32]>,
+    pub sites: Box<[SiteTile]>,
+}
+
+/// Three-stage windmill geometry read from `hopper.loc` and `.jm2` placements.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Windmill {
+    pub hopper: SiteTile,
+    pub controls: SiteTile,
+    pub bin: SiteTile,
+    pub hopper_locs: Box<[i32]>,
+    pub control_locs: Box<[i32]>,
+    pub bin_locs: Box<[i32]>,
+    pub control_op: Arc<str>,
+    pub bin_op: Arc<str>,
+    pub free: bool,
+    pub source: Arc<str>,
+}
+
 /// The immutable recipe catalog of one revision.
 #[derive(Debug)]
 pub struct RecipeCatalog {
     recipes: Box<[Recipe]>,
     harvests: Box<[Harvest]>,
+    stations: Box<[StationFacts]>,
+    windmills: Box<[Windmill]>,
     shops: Box<[ShopTerms]>,
     /// Level-0 free-to-play zone keys, ascending.
     free_zones: Box<[u32]>,
@@ -259,6 +343,8 @@ impl RecipeCatalog {
     pub(crate) fn from_rows(
         recipes: Vec<Recipe>,
         harvests: Vec<Harvest>,
+        stations: Vec<StationFacts>,
+        windmills: Vec<Windmill>,
         shops: Vec<ShopTerms>,
         free_zones: Vec<u32>,
     ) -> Result<Self, &'static str> {
@@ -267,6 +353,8 @@ impl RecipeCatalog {
         Ok(Self {
             recipes: recipes.into_boxed_slice(),
             harvests: harvests.into_boxed_slice(),
+            stations: stations.into_boxed_slice(),
+            windmills: windmills.into_boxed_slice(),
             shops: shops.into_boxed_slice(),
             free_zones: free_zones.into_boxed_slice(),
             recipe_outputs,
@@ -290,6 +378,24 @@ impl RecipeCatalog {
     /// Every harvest, ordered by id.
     pub fn harvests(&self) -> &[Harvest] {
         &self.harvests
+    }
+
+    /// Every placeable station's loc ids and world sites, ordered by station.
+    pub fn stations(&self) -> &[StationFacts] {
+        &self.stations
+    }
+
+    /// The loc ids and world sites of one placeable station kind.
+    pub fn station_facts(&self, station: Station) -> Option<&StationFacts> {
+        self.stations
+            .binary_search_by(|row| row.station.cmp(&station))
+            .ok()
+            .map(|idx| &self.stations[idx])
+    }
+
+    /// Every windmill's hopper, control and flour-bin geometry.
+    pub fn windmills(&self) -> &[Windmill] {
+        &self.windmills
     }
 
     /// Every NPC-owned shop's selling terms, ordered by inv.

@@ -22,6 +22,8 @@ use crate::quester::families::UseOnAction;
 use crate::quester::prereq::reach::{PrereqGroundTake, PrereqReach};
 use crate::quester::prereq::walk::PrereqWalk;
 
+const MAX_SPOT_WAIT_TICKS: u64 = 40;
+
 enum GatherFlavor {
     Ground,
     Harvest(HarvestOp),
@@ -40,6 +42,7 @@ pub(crate) struct DagGatherStep {
     excluded: Vec<WorldTile>,
     active_tile: Option<WorldTile>,
     wait_until_tick: Option<u64>,
+    spot_wait_deadline: Option<u64>,
     baseline_held: i32,
 }
 
@@ -66,6 +69,7 @@ impl DagGatherStep {
             excluded: Vec::new(),
             active_tile: None,
             wait_until_tick: None,
+            spot_wait_deadline: None,
             baseline_held: 0,
         }
     }
@@ -96,6 +100,7 @@ impl DagGatherStep {
             actions.cancel(handle);
         }
         self.wait_until_tick = None;
+        self.spot_wait_deadline = None;
     }
 
     pub(crate) fn poll(
@@ -335,6 +340,44 @@ impl DagGatherStep {
         spot: WorldTile,
         tick: &mut NativeTick<'_>,
     ) -> Result<StepOutcome, ActionError> {
+        let Some(selected) = self.select_gather_spot(catalog, method_idx, spot, tick)? else {
+            return Ok(StepOutcome::Pending);
+        };
+        let now = tick.cx.evidence().tick;
+        if spot_terminally_unavailable(&selected.outcome) {
+            self.spot_wait_deadline = None;
+            self.excluded.push(spot);
+            return Ok(StepOutcome::Pending);
+        }
+        let Some(target) = selected.target else {
+            self.expire_spot_wait(spot, now);
+            return Ok(StepOutcome::Pending);
+        };
+        let snapshot = tick.cx.snapshot();
+        if let Some(walk_req) = target
+            .approach(snapshot, tick.cx.evidence(), tick.walk_danger)
+            .map_err(|e| ActionError::Unavailable(Arc::from(e.to_string())))?
+        {
+            self.spot_wait_deadline = None;
+            self.walk = Some(PrereqWalk::begin(walk_req, tick.actions, &mut tick.cx)?);
+            return Ok(StepOutcome::Pending);
+        }
+        if target.class != select::PlacementClass::Live {
+            self.expire_spot_wait(spot, now);
+            return Ok(StepOutcome::Pending);
+        }
+        self.spot_wait_deadline = None;
+        self.begin_gather_handle(target.plan, catalog, tick)?;
+        Ok(StepOutcome::Pending)
+    }
+
+    fn select_gather_spot(
+        &mut self,
+        catalog: &Arc<GatherCatalog>,
+        method_idx: usize,
+        spot: WorldTile,
+        tick: &NativeTick<'_>,
+    ) -> Result<Option<select::SelectionResult>, ActionError> {
         let snapshot = tick.cx.snapshot();
         let (Some(world), Some(stats), Some(locs), Some(npcs), Some(here)) = (
             snapshot.world(),
@@ -343,10 +386,10 @@ impl DagGatherStep {
             snapshot.npcs(),
             snapshot.here(),
         ) else {
-            return Ok(StepOutcome::Pending);
+            return Ok(None);
         };
         let skill = catalog.methods()[method_idx].skill;
-        let stat_idx = skill_stat_index(skill, stats.value);
+        let stat_idx = skill_stat_index(skill, stats.value)?;
         let gather_settings = settings::GathererSettings {
             target_preference: "Nearest".into(),
             ..settings::GathererSettings::default()
@@ -356,7 +399,7 @@ impl DagGatherStep {
             anchor: spot,
             radius: 14,
         };
-        let selected = select::select_for_quest(
+        Ok(Some(select::select_for_quest(
             catalog,
             &[method_idx],
             &gather_settings,
@@ -374,29 +417,17 @@ impl DagGatherStep {
                 collision: tick.frame.compiled.collision,
             },
             snapshot,
-        );
-        if matches!(
-            selected.outcome,
-            select::Selection::Danger(select::DangerFailure::Denied { .. })
-        ) {
+        )))
+    }
+
+    fn expire_spot_wait(&mut self, spot: WorldTile, now: u64) {
+        let deadline = *self
+            .spot_wait_deadline
+            .get_or_insert(now.saturating_add(MAX_SPOT_WAIT_TICKS));
+        if now >= deadline {
+            self.spot_wait_deadline = None;
             self.excluded.push(spot);
-            return Ok(StepOutcome::Pending);
         }
-        let Some(target) = selected.target else {
-            return Ok(StepOutcome::Pending);
-        };
-        if let Some(walk_req) = target
-            .approach(snapshot, tick.cx.evidence(), tick.walk_danger)
-            .map_err(|e| ActionError::Unavailable(Arc::from(e.to_string())))?
-        {
-            self.walk = Some(PrereqWalk::begin(walk_req, tick.actions, &mut tick.cx)?);
-            return Ok(StepOutcome::Pending);
-        }
-        if target.class != select::PlacementClass::Live {
-            return Ok(StepOutcome::Pending);
-        }
-        self.begin_gather_handle(target.plan, catalog, tick)?;
-        Ok(StepOutcome::Pending)
     }
 
     fn begin_gather_handle(
@@ -475,13 +506,16 @@ impl DagGatherStep {
             return Ok(StepOutcome::Pending);
         }
         let loc_id = row.locs.first().copied();
+        let op = row.op.clone().ok_or_else(|| {
+            ActionError::Unavailable(Arc::from(format!("harvest {} missing loc op", row.id)))
+        })?;
         self.reach = Some(PrereqReach::begin(
             ReachArgs {
                 kind: ReachKind::Loc {
                     id: loc_id,
                     name: None,
                 },
-                op: Arc::from("Pick"),
+                op,
                 anchor: Some(anchor),
                 radius: 10,
                 wait_if_missing: true,
@@ -622,7 +656,19 @@ fn npc_matches_ids(npc: &NpcView, npc_ids: &[i32]) -> bool {
     npc.r#type.is_some_and(|t| npc_ids.contains(&(t as i32)))
 }
 
-fn skill_stat_index(skill: GatherSkill, stats: &[api::snapshot::StatView]) -> i32 {
+fn spot_terminally_unavailable(outcome: &select::Selection) -> bool {
+    matches!(
+        outcome,
+        select::Selection::Danger(select::DangerFailure::Denied { .. })
+            | select::Selection::InvalidGoals(_)
+            | select::Selection::NoStand
+    )
+}
+
+fn skill_stat_index(
+    skill: GatherSkill,
+    stats: &[api::snapshot::StatView],
+) -> Result<i32, ActionError> {
     let want = match skill {
         GatherSkill::Woodcutting => "woodcutting",
         GatherSkill::Mining => "mining",
@@ -631,7 +677,10 @@ fn skill_stat_index(skill: GatherSkill, stats: &[api::snapshot::StatView]) -> i3
     stats
         .iter()
         .find(|s| s.name.eq_ignore_ascii_case(want))
-        .map_or(14, |s| s.index)
+        .map(|s| s.index)
+        .ok_or_else(|| {
+            ActionError::Unavailable(Arc::from(format!("missing {want} stat in snapshot")))
+        })
 }
 
 fn item_label(data: &SelectedGameData, id: i32) -> Arc<str> {

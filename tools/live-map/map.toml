@@ -3207,8 +3207,8 @@ cells = [
 [[cover]]
 globs = [
   "crates/api/src/game_data/selected_core.rs",
-  "crates/api/src/snapshot/decode/widgets.rs",
-  "crates/api/src/snapshot/decode/inventory.rs",
+  "crates/api/src/recipes.rs",
+  "crates/api/src/recipes/**",
   "crates/script/src/native_production.rs",
   "crates/script/src/acquire/**",
   "crates/script/src/acquire_dag_steps/**",

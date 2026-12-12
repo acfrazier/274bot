@@ -78,7 +78,9 @@ impl MakeXProduct for ItemView {
     }
 
     fn fixed_quantity_at_most_action(&self, maximum: i32) -> Option<MakeFixedAction> {
-        if !is_main_make_row(self) {
+        if self.container != ItemContainer::MainMake
+            || self.action_family != ItemActionFamily::Component
+        {
             return None;
         }
         let mut selected: Option<(i32, i32)> = None;
@@ -105,16 +107,10 @@ impl MakeXProduct for ItemView {
     }
 }
 
-fn is_main_make_row(item: &ItemView) -> bool {
-    item.container == ItemContainer::MainMake
-        && matches!(
-            item.action_family,
-            ItemActionFamily::Component | ItemActionFamily::Held
-        )
-}
-
 fn main_make_action(item: &ItemView, quantity: i32) -> Option<MakeFixedAction> {
-    if !is_main_make_row(item) {
+    if item.container != ItemContainer::MainMake
+        || item.action_family != ItemActionFamily::Component
+    {
         return None;
     }
     item.actions.iter().enumerate().find_map(|(index, action)| {
@@ -165,11 +161,15 @@ pub struct MakeRequest {
     /// Whether a production trigger was accepted before this menu opened.
     pub after_trigger: bool,
     pub make_x: bool,
+    /// Whether a product timeout settles with `MakeReceipt { shortfall: true }`
+    /// instead of failing, so chance or partial-input callers inspect progress.
+    pub allow_shortfall: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MakeReceipt {
     pub held: i32,
+    pub shortfall: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -235,7 +235,10 @@ impl NativeMachine for MakeMachine {
         let current = now_held.unwrap_or(0);
         loop {
             if self.target_reached(now_held, cx.evidence().tick) {
-                return Poll::Ready(Ok(MakeReceipt { held: current }));
+                return Poll::Ready(Ok(MakeReceipt {
+                    held: current,
+                    shortfall: false,
+                }));
             }
             let step = match self.phase {
                 Phase::MakeX => self.make_x_step(cx, now_held, current),
@@ -410,7 +413,10 @@ impl MakeMachine {
         );
         self.last_held = current;
         if now_held.is_some_and(|count| count >= self.request.qty) {
-            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+            return Some(Poll::Ready(Ok(MakeReceipt {
+                held: current,
+                shortfall: false,
+            })));
         }
         self.deadline_tick = cx
             .evidence()
@@ -621,15 +627,27 @@ impl MakeMachine {
             if self.surface == Some(Surface::MainMake) && tick < self.main_make_ready_tick {
                 return Some(Poll::Pending);
             }
-            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+            return Some(Poll::Ready(Ok(MakeReceipt {
+                held: current,
+                shortfall: false,
+            })));
         }
         if self.surface == Some(Surface::MainMake)
             && current >= self.active_target
             && tick >= self.main_make_ready_tick
         {
-            return Some(Poll::Ready(Ok(MakeReceipt { held: current })));
+            return Some(Poll::Ready(Ok(MakeReceipt {
+                held: current,
+                shortfall: current < self.request.qty && self.request.allow_shortfall,
+            })));
         }
         if tick >= self.deadline_tick {
+            if self.request.allow_shortfall {
+                return Some(Poll::Ready(Ok(MakeReceipt {
+                    held: current,
+                    shortfall: true,
+                })));
+            }
             return Some(failed("production did not reach the held target"));
         }
         Some(Poll::Pending)

@@ -109,6 +109,49 @@ if (content) {
     assert.deepEqual(shops, [...shops].sort());
     assert.ok(facts.harvests.some((row) => row.id === 'npc:wool' && row.chance !== null));
 
+    // Production UI, menu row ids, burnt outputs, and station ops come straight from content scripts and configs.
+    assert.equal(recipe('smelt:iron_bar').station_op, 'Smelt');
+    assert.equal(recipe('smelt:iron_bar').ui, 'make_x');
+    assert.equal(recipe('smelt:iron_bar').menu_item, id('iron_bar'));
+    assert.equal(recipe('smelt:molten_glass').station_op, null);
+    assert.equal(recipe('smelt:molten_glass').ui, 'direct');
+    assert.equal(recipe('smelt:mcannonball').ui, 'direct');
+    assert.equal(nails.ui, 'main_make');
+    assert.equal(nails.menu_item, id('nails'));
+    assert.equal(recipe('fletch:unstrung_yew_shortbow:yew_logs').ui, 'make_x');
+    assert.equal(recipe('fletch:unstrung_yew_shortbow:yew_logs').menu_item, id('yew_shortbow'));
+    assert.equal(recipe('craft:sapphire_ring').ui, 'main_make');
+    assert.equal(recipe('craft:sapphire_ring').menu_item, id('invis_ring1'));
+    assert.equal(recipe('craft:silver_sickle').ui, 'make_x');
+    assert.equal(recipe('craft:silver_sickle').menu_item, id('silver_sickle'));
+    assert.equal(recipe('spin:bow_string').station_op, 'Spin');
+    assert.equal(recipe('spin:bow_string').menu_item, id('flax'));
+    assert.equal(recipe('craft:pot_empty:fire').station_op, 'Fire');
+    assert.equal(recipe('craft:pot_empty:fire').menu_item, id('pot_unfired'));
+    assert.equal(gloves.ui, 'choice');
+    assert.ok(gloves.choice_label?.includes('Leather gloves'));
+    assert.equal(recipe('combine:pizza_base:bucket_water').ui, 'choice');
+    assert.equal(recipe('combine:pizza_base:bucket_water').choice_label, 'Pizza dough.');
+    assert.equal(recipe('cook:cooked_chicken:raw_chicken').burnt_output, id('burnt_chicken'));
+    assert.ok(recipe('cook:trout:raw_trout').burnt_output !== null);
+    assert.equal(recipe('craft:opal').burnt_output, id('crushed_gemstone'));
+
+    // Every placeable station, windmill, and loc-based harvest carries real map placements outside Tutorial Island.
+    assert.deepEqual(
+        facts.stations.map((s) => s.station),
+        ['anvil', 'cooking_fire', 'cooking_range', 'furnace', 'potters_wheel', 'pottery_oven', 'spinning_wheel'],
+    );
+    for (const st of facts.stations) {
+        assert.ok(st.locs.length > 0, `${st.station}: locs`);
+        assert.ok(st.sites.length > 0, `${st.station}: sites`);
+    }
+    assert.ok(facts.windmills.length >= 4);
+    assert.ok(facts.windmills.some((w) => w.free && w.control_op === 'Operate' && w.bin_op === 'Empty'));
+    assert.equal(harvest('pick:flax').op, 'Pick');
+    assert.ok(harvest('pick:flax').sites.length > 0);
+    assert.ok(harvest('fill:bucket_water:well').sites.length > 0);
+    assert.deepEqual(harvest('npc:wool').sites, []);
+
     // Generation is deterministic.
     assert.deepEqual(extractRecipesFacts(content), facts);
 }

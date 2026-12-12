@@ -223,7 +223,7 @@ pub struct Provisioner {
     closer: BankCloser,
 }
 
-const _: () = assert!(std::mem::size_of::<Provisioner>() <= 1184);
+const _: () = assert!(std::mem::size_of::<Provisioner>() <= 256);
 
 impl Default for Provisioner {
     fn default() -> Self {

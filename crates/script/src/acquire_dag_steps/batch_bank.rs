@@ -94,6 +94,32 @@ impl DagBankStep {
             || self.close.is_some()
     }
 
+    pub(crate) fn transfer_in_flight(&self) -> bool {
+        let deposit_live = match &self.deposit {
+            Some(h) => h
+                .inspect(bank::Deposit::transfer_in_flight)
+                .unwrap_or(false),
+            None => false,
+        };
+        let machine_live = match &self.machine {
+            Some(h) => h.inspect(BankMachine::transfer_in_flight).unwrap_or(false),
+            None => false,
+        };
+        deposit_live || machine_live
+    }
+
+    pub(crate) fn interrupt_transfer(&mut self, actions: &mut NativeActions) -> bool {
+        if let Some(handle) = &self.deposit {
+            actions.interrupt(handle);
+            return true;
+        }
+        if let Some(handle) = &self.machine {
+            actions.interrupt(handle);
+            return true;
+        }
+        false
+    }
+
     pub(crate) fn cancel(&mut self, actions: &mut NativeActions) {
         if let Some(mut s) = self.select.take() {
             s.cancel();
