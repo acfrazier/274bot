@@ -166,8 +166,8 @@ pub enum OperatorCommand {
     /// previous selection are dropped; `Skipped(NothingSelected)` with no loadout
     /// at the index.
     SelectLoadout,
-    /// Stage an edit of the loadout draft (name, worn slot, supplies, unassigned
-    /// gear). Changes the draft only; [`Self::SaveLoadout`] writes it.
+    /// Stage an edit of the loadout draft (name, worn slot, or supplies).
+    /// Changes the draft only; [`Self::SaveLoadout`] writes it.
     /// `Rejected(NotStaged)` without a draft.
     EditLoadoutDraft(LoadoutField),
     /// Copy the member's current equipment into the loadout draft, keeping its
@@ -367,10 +367,6 @@ pub enum LoadoutField {
     Equipment,
     /// A supply entry: added, removed, item or quantity changed.
     Supplies,
-    /// The unassigned legacy gear list: cleared (panel `Clear unassigned`)
-    /// or edited as free text committed as a list (TUI scratch row 3,
-    /// `split_csv`).
-    Unassigned,
 }
 
 /// The kind of card a parameter save is for; it decides what the save

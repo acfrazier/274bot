@@ -3,10 +3,10 @@
 
 use super::*;
 
-/// Count the public pretty form and hash compact canonical JSON without an expanded buffer.
-pub(in crate::local_state) fn loadouts_fingerprint(
-    rows: &[Loadout],
-) -> Result<(usize, ContentDigest), serde_json::Error> {
+/// Hash compact canonical JSON without an expanded buffer.
+pub(in crate::local_state) fn hash_json<T: Serialize + ?Sized>(
+    value: &T,
+) -> Result<ContentDigest, serde_json::Error> {
     struct Fingerprint {
         hash: Sha256,
     }
@@ -19,16 +19,23 @@ pub(in crate::local_state) fn loadouts_fingerprint(
             Ok(())
         }
     }
-    let written_len = rows.iter().try_fold(2usize, add_row_bytes)?;
     let mut fingerprint = Fingerprint {
         hash: Sha256::new(),
     };
     {
         let mut writer = io::BufWriter::with_capacity(64 * 1024, &mut fingerprint);
-        serde_json::to_writer(&mut writer, rows)?;
+        serde_json::to_writer(&mut writer, value)?;
         io::Write::flush(&mut writer).map_err(serde_json::Error::io)?;
     }
-    Ok((written_len, fingerprint.hash.finalize().into()))
+    Ok(fingerprint.hash.finalize().into())
+}
+
+/// Count the public pretty form and hash compact canonical JSON without an expanded buffer.
+pub(in crate::local_state) fn loadouts_fingerprint(
+    rows: &[Loadout],
+) -> Result<(usize, ContentDigest), serde_json::Error> {
+    let written_len = rows.iter().try_fold(2usize, add_row_bytes)?;
+    Ok((written_len, hash_json(rows)?))
 }
 
 fn add_row_bytes(bytes: usize, row: &Loadout) -> Result<usize, serde_json::Error> {
@@ -44,7 +51,6 @@ pub(in crate::local_state) fn row_bytes(row: &Loadout) -> Result<usize, serde_js
     serde_json::to_writer(&mut count, &row.name)?;
     worn_bytes(row, &mut count)?;
     carry_bytes(row, &mut count)?;
-    unassigned_bytes(row, &mut count)?;
     Ok(count.0)
 }
 
@@ -90,18 +96,6 @@ fn carry_bytes(row: &Loadout, count: &mut Count) -> Result<(), serde_json::Error
                 entry.qty.ilog10() as usize + 1
             };
         serde_json::to_writer(&mut *count, &entry.item)?;
-    }
-    Ok(())
-}
-
-fn unassigned_bytes(row: &Loadout, count: &mut Count) -> Result<(), serde_json::Error> {
-    if row.unassigned.is_empty() {
-        return Ok(());
-    }
-    count.0 += b",\n    \"unassigned\": [\n    ]".len();
-    for (index, item) in row.unassigned.iter().enumerate() {
-        count.0 += usize::from(index != 0) + b"\n      ".len();
-        serde_json::to_writer(&mut *count, item)?;
     }
     Ok(())
 }

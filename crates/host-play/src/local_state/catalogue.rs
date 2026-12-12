@@ -1,6 +1,5 @@
 //! Catalogue metadata only. Script reads and compilation belong to script-js.
 
-use std::io::{self, Write};
 use std::path::{Component, PathBuf};
 use std::sync::Arc;
 

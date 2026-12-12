@@ -28,7 +28,6 @@ pub(super) fn expected_for_explicit_write<T>(
 ) -> Result<Option<api::local_state::StoreVersion>, api::local_state::CatalogueReferenceError> {
     match hydrated {
         Ok(component) => Ok(Some(component.version)),
-        Err(api::local_state::CatalogueReferenceError::LegacySourceRefused { .. }) => Ok(None),
         Err(error) => Err(error.clone()),
     }
 }

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use host_play::local_state::{LocalStateService, StateRoot};
-use host_play::InstancePermit;
 use serde_json::json;
 
 use crate::capacity::RenderPolicyLabel;
@@ -99,7 +98,7 @@ fn ready_session(
     let dir = scratch(label);
     let service = LocalStateService::open_process(StateRoot::new(dir.join("state")));
     let preferences = UiPreferences::of_service_for_test(&service);
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.bind_local_state(Arc::clone(&service));
     let _ = session.adopt_operator_preferences();
@@ -295,7 +294,7 @@ fn non_persisting_draw_surface_keeps_pinned_residency_across_preference_polls() 
     let dir = scratch("ephemeral");
     let service = LocalStateService::open_process(StateRoot::new(dir.join("state")));
     let preferences = UiPreferences::of_service_for_test(&service);
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.bind_local_state(Arc::clone(&service));
     let _ = session.adopt_operator_preferences();

@@ -901,8 +901,8 @@ libtest exception.
 | `play_login.rs`, `play_slots.rs`, `play_status.rs`, `play_wires.rs` | session lifecycle | login FIFO, slot spawn/stop/reap and tick pump, the status rows, cheat and wire queues |
 | `play_scripts.rs` | per-slot script transactions | start (compiled and Load), pause, stop, loadout validation |
 | `profile.rs`, `profile_binding.rs`, `profile_options.rs`, `profile_selection.rs` | launch-input resolution | world, vault and script paths; profile class and flags; the selected-server binding and its verified inputs; the generated-facts trust decision with its recorded reason |
-| `servers.rs`, `public_worlds.rs` | server-profile codecs, validation, shipped defaults, and public endpoints | `servers.rs` decodes legacy roster bytes; LocalState owns the durable roster |
-| `passphrase.rs`, `instance_lock.rs` | vault passphrase prompt; process lock | never from env or argv; `~/.274bot/instance.lock` |
+| `servers.rs`, `public_worlds.rs` | server-profile types, validation, shipped defaults, and public endpoints | LocalState owns the durable roster |
+| `passphrase.rs` | vault passphrase prompt | never from env or argv |
 | `cache.rs` | runtime cache preparation order | progress stages, client owns mechanics |
 | `catalog_core.rs`, `catalog_core_hunt.rs`, `catalog_core_ranging.rs`, `catalog_*.rs` | shared full-core proof witness and its per-family cases | headed and headless proof paths; hunt and ranging-guild witnesses; one file per case family |
 | `paired_core.rs`, `pair_*.rs` | paired full-cycle proof witness and its cases | Air, Mule, Flax, Duel |
@@ -929,7 +929,7 @@ libtest exception.
 | `audio.rs` | focused-slot speaker gate | at most one speaker |
 | `rss.rs` | process RSS and CPU sample | harness and the core's resource meter |
 | `resource_view.rs` | live-slot facts and the background-bots preference | live worker count/traffic the core meter samples, background count, `background_bots_ack` |
-| `local_state.rs`, `local_state/{files,frontend,sql,bank,catalogue,knowledge,loadouts,maintenance,operator_settings,profiles,root_use,runtime_settings,servers}.rs`, `profile_vault.rs` | process local-state service | one writer thread and one SQLite connection per process (injected into `Play` so it opens none of its own); preferences, bank hints, operator loadouts, script settings, server roster, knowledge, profile rows and catalogue references in `state/state.sqlite3` (SQLite WAL, schema version 8, zero lock waits, bounded WAL, idle TRUNCATE; one commit path with one version allocator; import ledger keyed by domain and source); `profile_vault` joins the credential-only vault with its profile rows (server binding, two-write seal, rename and reset records); root-use lease on `instance.lock`; `state preferences recover`, `state bank-hints accept-projection` and `state vault recover --defaults --profile` maintenance commands (the 0.2.9 export is retired) |
+| `local_state.rs`, `local_state/{files,frontend,sql,bank,catalogue,knowledge,loadouts,maintenance,operator_settings,profiles,runtime_settings,servers}.rs`, `profile_vault.rs` | process local-state service | one writer thread and one SQLite connection per process (injected into `Play` so it opens none of its own); preferences, bank hints, operator loadouts, script settings, server roster, knowledge, profile rows and catalogue references in `state/state.sqlite3` (SQLite WAL, schema version 9, zero lock waits, bounded WAL, idle TRUNCATE; one commit path with one version allocator; seen-preset table for shipped server presets); `profile_vault` joins the credential-only vault with its profile rows (server binding, two-write seal, rename and reset records); `state servers`, `state preferences recover` and `state vault recover --defaults --profile` maintenance commands |
 | `scatter.rs` | seed tiles for the wall | nav world, else Lumbridge |
 | `progress.rs` | preparation progress values | small, copy-free |
 | `quest_pair.rs` | Play-owned pair leases | bounded; never takes a slot lock or retains a world |
@@ -1236,15 +1236,11 @@ payloads verbatim. Product builds stage only the pack and flags from
 revision, and `NAV_PACK` is a runtime override only.
 
 `--profile NAME` selects an entry from LocalState's durable server roster. On
-a fresh root, host-play imports a legacy `servers.json` once when present.
-Without that file, startup seeds shipped defaults (`rs2b2t`, `fr-r377-beta`,
-and `local-{274,289,377}`). On existing roots (both legacy imports and
-already-imported SQLite rosters), startup auto-adds unseen shipped presets once
-if they do not collide with existing profiles, S8 vault bindings, or storage
-limits, recording each in `import_ledger` (`domain='server-presets'`) so
-removed presets are never revived. Later edits to `servers.json` only emit a
-one-time notice. `--rs2b2t` selects the public `rs2b2t` profile, and
-`public-289` remains its
+a fresh root, startup seeds shipped defaults (`rs2b2t`, `fr-r377-beta`,
+and `local-{274,289,377}`). On existing roots, startup auto-adds unseen shipped
+presets once if they do not collide with existing profiles, S8 vault bindings,
+or storage limits, recording each in `seen_preset` so removed presets are never
+revived. `--rs2b2t` selects the public `rs2b2t` profile, and `public-289` remains its
 alias. Local profiles need an engine directory (`--engine`, `ENGINE_DIR`, or
 `login_key.engine_dir`); public WSS profiles need nothing. `Servers::shipped_presets`
 keeps the shipped catalog separate from the saved roster. All roster mutations

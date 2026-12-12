@@ -21,7 +21,7 @@ pub(in crate::local_state) fn open_connection(root: &StateRoot) -> Result<Connec
             ),
         )
     };
-    refuse_loose_root(root)?;
+    refuse_unsupported_root(root)?;
     vault::create_private_dir(&dir).map_err(|error| io_refusal(&dir, error))?;
     check_private(&dir, vault::PrivateKind::Dir)?;
     match vault::create_private_file(&path, b"") {
@@ -620,108 +620,4 @@ pub(in crate::local_state) fn read_document(
             Durable::parse(version, &empty)
         }
     }
-}
-
-pub(in crate::local_state) fn refuse_loose_root(root: &StateRoot) -> Result<(), SqlFailure> {
-    if fs::symlink_metadata(root.database_file()).is_ok_and(|meta| meta.len() > 0) {
-        return Ok(());
-    }
-    let unreadable = |error: io::Error| {
-        SqlFailure::refused(
-            FailureReason::Io,
-            format!("Cannot inspect saved state at {:?}: {error}", root.path()),
-        )
-    };
-    let entries = match fs::read_dir(root.path()) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(unreadable(error)),
-    };
-    for entry in entries {
-        let entry = entry.map_err(unreadable)?;
-        let name = entry.file_name();
-        let name = name.as_encoded_bytes();
-        if name.ends_with(b".lock") {
-            continue;
-        }
-        if matches!(
-            name,
-            b"servers.json"
-                | b"panel-ui.json"
-                | b"loadouts.json"
-                | b"script-settings.json"
-                | b"js-scripts.json"
-                | b"worlds.json"
-                | b"rs2b0t-path"
-                | b"rs2b0t-import"
-                | b"bank-hints"
-                | b"script-runtime-settings"
-                | b"vault"
-        ) || name.starts_with(b"vault-")
-        {
-            return Err(SqlFailure::refused(
-                FailureReason::UnsupportedSavedFormat,
-                format!(
-                    "Saved state at {:?} has no SQLite database. Open it in 274bot 0.3.0 before upgrading.",
-                    entry.path(),
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
-
-pub(in crate::local_state) fn refuse_unsupported_root(root: &StateRoot) -> Result<(), SqlFailure> {
-    refuse_loose_root(root)?;
-    check_private(&root.state_dir(), vault::PrivateKind::Dir)?;
-    let [path, wal, shm] = database_set(root);
-    for file in [&path, &wal, &shm] {
-        check_private(file, vault::PrivateKind::File)?;
-    }
-    refuse_older_database(&path)
-}
-
-pub(in crate::local_state) fn older_database(path: &Path, version: i32) -> SqlFailure {
-    SqlFailure::refused(
-        FailureReason::UnsupportedSavedFormat,
-        format!(
-            "State database {:?} uses schema {version}. Open it in 274bot 0.3.0 before upgrading.",
-            path.display().to_string(),
-        ),
-    )
-}
-
-pub(in crate::local_state) fn refuse_older_database(path: &Path) -> Result<(), SqlFailure> {
-    #[cfg(unix)]
-    const VFS: &str = "unix-none";
-    #[cfg(windows)]
-    const VFS: &str = "win32-longpath-none";
-    if fs::symlink_metadata(path).map_or(true, |meta| meta.len() == 0) {
-        return Ok(());
-    }
-    let conn = Connection::open_with_flags_and_vfs(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        VFS,
-    )
-    .map_err(|error| refused_by(error, "reading the state database header"))?;
-    conn.busy_timeout(Duration::ZERO)
-        .map_err(|error| refused_by(error, "reading the state database header"))?;
-    conn.query_row("PRAGMA locking_mode = EXCLUSIVE", [], |_| Ok(()))
-        .map_err(|error| refused_by(error, "reading the state database header"))?;
-    let found = read_header_ids(&conn);
-    match found {
-        Ok((APPLICATION_ID, version)) if version < 8 => Err(older_database(path, version)),
-        Err(error) if wait_of(&error).is_some() => Err(SqlFailure::Wait(WaitCause::Busy)),
-        _ => Ok(()),
-    }
-}
-
-fn read_header_ids(conn: &Connection) -> rusqlite::Result<(i32, i32)> {
-    Ok((
-        conn.query_row("PRAGMA application_id", [], |row| row.get(0))?,
-        conn.query_row("PRAGMA user_version", [], |row| row.get(0))?,
-    ))
 }

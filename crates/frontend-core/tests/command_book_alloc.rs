@@ -13,7 +13,7 @@ use frontend_core::command::{
 };
 use frontend_core::surface::{InputEv, InputSender, SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{GameInputEvent, MapDesk, Models, OperatorSession, Targets};
-use host_play::{InstancePermit, PlayOptions};
+use host_play::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 struct Counting;
@@ -228,7 +228,7 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
             settings: ProfileSettings::default(),
         })
         .expect("profile");
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.start_for_test(vault, play);
     let mut surface = DeskSurface {

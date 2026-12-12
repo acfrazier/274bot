@@ -49,19 +49,11 @@ pub fn assignment_key(source_kind: &str, identity: &str) -> String {
     format!("{source_kind}:{identity}")
 }
 
-/// Per-event response policy. `Flee` is the default and the only supported
-/// response; a stored `Fight` value is saved as `Fight` and currently treated
-/// as `Flee` by the Guardian.
-///
-/// A 0.2.9 file's `"ignore"` value reads as `Flee` through the
-/// deserialize-only alias below; serialization writes only `flee` and
-/// `fight`, so the next ordinary save drops the legacy spelling. Remove the
-/// alias when the preceding release's format no longer needs reading.
+/// Per-hostile-random response policy (`Flee` or `Fight`).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RandomEventPolicy {
     #[default]
-    #[serde(alias = "ignore")]
     Flee,
     Fight,
 }
@@ -119,8 +111,7 @@ pub struct ProfileSettings {
     pub tutorial_skipped: Option<bool>,
     #[serde(default)]
     pub raster: RasterMode,
-    /// Incoming random events (sandwich lady, genie, …). On by default so
-    /// pre-0.1.2 vaults keep them flowing.
+    /// Incoming random events (sandwich lady, genie, …).
     #[serde(default = "default_random_events")]
     pub random_events: bool,
     /// Per-hostile-random NPC response; absent entries default to Flee.
@@ -141,8 +132,7 @@ pub struct ProfileSettings {
     /// Per-profile parameter overrides keyed by [`assignment_key`].
     #[serde(default)]
     pub script_settings: BTreeMap<String, Map<String, Value>>,
-    /// The Survival and supplies group. Absent in pre-0.2.6 vault rows,
-    /// which load with the default (cure when needed).
+    /// The Survival and supplies group.
     #[serde(default)]
     pub survival: SurvivalSettings,
 }

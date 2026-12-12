@@ -36,13 +36,14 @@ mod maintenance;
 mod operator_settings;
 mod profiles;
 mod requests;
-mod root_use;
 mod runtime_settings;
 mod schedule;
 mod servers;
 mod service;
 mod sql;
 mod staging;
+#[cfg(test)]
+mod state_root_tests;
 mod store;
 mod store_ops;
 mod writer;
@@ -75,13 +76,12 @@ pub use operator_settings::{
 };
 pub use profiles::{binding_mismatch, component_taken, ProfileSqlError};
 pub(crate) use profiles::{ProfileRowChange, ProfileState, StoredProfile, WriteImage};
-pub use root_use::{RootUse, StateRootLockError};
 pub use servers::{
     ServerRoster, ServerRosterEdit, ServerRosterError, ServerRosterMutation,
     ServerRosterMutationError,
 };
 pub use service::LocalStateService;
-pub use sql::Frontend;
+pub use sql::{check_state_root_format, Frontend, StateRootFormatError};
 pub(crate) use store::{
     Cached, FileState, PreferenceWatchPoll, Queued, Readback, Rejection, Retry, Settled, State,
     Terminal, WriteIntent,

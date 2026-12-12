@@ -2,23 +2,14 @@
 
 use super::*;
 
-/// Hat-first worn names, then unassigned, after trim and empty filter.
-pub fn project_gear<'a, I>(worn: impl Fn(&str) -> Option<&'a str>, unassigned: I) -> Vec<String>
-where
-    I: IntoIterator<Item = &'a str>,
-{
+/// Hat-first worn names after trim and empty filter.
+pub fn project_gear<'a>(worn: impl Fn(&str) -> Option<&'a str>) -> Vec<String> {
     let mut out = Vec::new();
     for slot in WornSlot::ALL {
         if let Some(item) = worn(slot.id())
             .map(str::trim)
             .filter(|item| !item.is_empty())
         {
-            out.push(item.to_string());
-        }
-    }
-    for item in unassigned {
-        let item = item.trim();
-        if !item.is_empty() {
             out.push(item.to_string());
         }
     }
@@ -48,13 +39,7 @@ pub fn gear_of(loadout: &serde_json::Value) -> Vec<String> {
         return Vec::new();
     }
     let worn = loadout.get("worn").and_then(|v| v.as_object());
-    let unassigned = loadout
-        .get("unassigned")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row.as_str());
-    project_gear(|slot| worn_item(worn, slot), unassigned)
+    project_gear(|slot| worn_item(worn, slot))
 }
 
 pub fn supplies_of(loadout: &serde_json::Value) -> Vec<CarryEntry> {

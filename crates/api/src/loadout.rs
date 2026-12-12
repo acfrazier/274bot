@@ -7,13 +7,10 @@
 //! - the neutral values [`CarryEntry`] and [`Loadout`];
 //! - their neutral worn-slot identifiers and validation: [`WornSlot`] and
 //!   [`is_worn_slot`];
-//! - their existing wire-compatible serde forms: the [`Loadout`] serialize
-//!   and deserialize impls with legacy handling, and the lenient
-//!   [`parse_loadout`] row parse.
+//! - their wire-compatible serde forms: [`Loadout`] serialization and
+//!   deserialization, and the lenient [`parse_loadout`] row parse.
 //!
-//! The wire shape is `{ name, worn: {slot: name}, carry: [{item, qty}],
-//! unassigned? }`. Legacy `{ worn: [name], carry: [name] }` files are read
-//! without guessing slots or dropping items.
+//! The wire shape is `{ name, worn: {slot: name}, carry: [{item, qty}] }`.
 //!
 //! What stays in `script` (behaviour, not values): the [`LoadoutsStore`]
 //! storage object and its file I/O, loadout selection and name resolution,
@@ -140,14 +137,12 @@ impl CarryEntry {
 }
 
 /// One named equipment/inventory preset.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Loadout {
     /// The preset name.
     pub name: String,
     /// Worn gear by worn-slot identifier.
     pub worn: BTreeMap<String, String>,
-    /// Gear kept by the preset but in no worn slot.
-    pub unassigned: Vec<String>,
     /// Carried supplies.
     pub carry: Vec<CarryEntry>,
 }
@@ -158,18 +153,14 @@ impl Loadout {
         Self {
             name: name.into(),
             worn: BTreeMap::new(),
-            unassigned: Vec::new(),
             carry: Vec::new(),
         }
     }
 
-    /// Wear `item` in `slot`; an unknown slot keeps the item as unassigned
-    /// gear instead of dropping it.
+    /// Wear `item` in `slot`; an unknown slot is ignored.
     pub fn with_slot(mut self, slot: &str, item: impl Into<String>) -> Self {
         if is_worn_slot(slot) {
             self.worn.insert(slot.to_string(), item.into());
-        } else {
-            self.unassigned.push(item.into());
         }
         self
     }
@@ -195,30 +186,6 @@ impl Loadout {
             }
         }
     }
-}
-
-impl Serialize for Loadout {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Wire<'a> {
-            name: &'a str,
-            worn: &'a BTreeMap<String, String>,
-            carry: &'a [CarryEntry],
-            #[serde(skip_serializing_if = "slice_empty")]
-            unassigned: &'a [String],
-        }
-        Wire {
-            name: &self.name,
-            worn: &self.worn,
-            carry: &self.carry,
-            unassigned: &self.unassigned,
-        }
-        .serialize(serializer)
-    }
-}
-
-fn slice_empty(value: &[String]) -> bool {
-    value.is_empty()
 }
 
 impl<'de> Deserialize<'de> for Loadout {
@@ -257,11 +224,8 @@ fn carry_qty(row: &serde_json::Value) -> u64 {
     row.get("qty").and_then(json_qty).unwrap_or(1)
 }
 
-/// One carry row: a bare string at quantity one, or an `{item, qty}` object.
+/// One carry row: an `{item, qty}` object.
 fn carry_row(row: &serde_json::Value) -> Option<CarryEntry> {
-    if let Some(item) = trim_item(row) {
-        return Some(CarryEntry::new(item, 1));
-    }
     let item = trim_item(row.get("item")?)?;
     Some(CarryEntry::new(
         item,
@@ -269,61 +233,28 @@ fn carry_row(row: &serde_json::Value) -> Option<CarryEntry> {
     ))
 }
 
-/// Fold the `worn` field into `worn` and `unassigned`: an object maps slots
-/// (unknown slots become unassigned gear), a legacy array is all unassigned.
-fn worn_rows(
-    value: &serde_json::Value,
-    worn: &mut BTreeMap<String, String>,
-    unassigned: &mut Vec<String>,
-) {
-    match value.get("worn") {
-        Some(serde_json::Value::Array(rows)) => {
-            for row in rows {
-                if let Some(item) = trim_item(row) {
-                    unassigned.push(item.to_string());
-                }
-            }
-        }
-        Some(serde_json::Value::Object(map)) => {
-            for (slot, raw) in map {
-                let Some(item) = trim_item(raw) else {
-                    continue;
-                };
-                if is_worn_slot(slot) {
+/// Fold the `worn` object into `worn`, ignoring unknown slots.
+fn worn_rows(value: &serde_json::Value, worn: &mut BTreeMap<String, String>) {
+    if let Some(serde_json::Value::Object(map)) = value.get("worn") {
+        for (slot, raw) in map {
+            if is_worn_slot(slot) {
+                if let Some(item) = trim_item(raw) {
                     worn.insert(slot.clone(), item.to_string());
-                } else {
-                    unassigned.push(item.to_string());
                 }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Fold the optional `unassigned` array into `unassigned`.
-fn unassigned_rows(value: &serde_json::Value, unassigned: &mut Vec<String>) {
-    if let Some(serde_json::Value::Array(rows)) = value.get("unassigned") {
-        for row in rows {
-            if let Some(item) = trim_item(row) {
-                unassigned.push(item.to_string());
             }
         }
     }
 }
 
 /// Parse one loadout row leniently: `None` when the row has no usable name,
-/// otherwise the row with unknown slots kept as unassigned gear, string
-/// carry rows at quantity one, and unusable carry rows skipped. Legacy
-/// `{ worn: [...] }` arrays never invent slots.
+/// otherwise the row with known worn slots and `{item, qty}` carry rows.
 pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
     let name = value.get("name")?.as_str()?.trim();
     if name.is_empty() {
         return None;
     }
     let mut worn = BTreeMap::new();
-    let mut unassigned = Vec::new();
-    worn_rows(value, &mut worn, &mut unassigned);
-    unassigned_rows(value, &mut unassigned);
+    worn_rows(value, &mut worn);
     let mut carry = Vec::new();
     if let Some(serde_json::Value::Array(rows)) = value.get("carry") {
         carry.reserve(rows.len());
@@ -336,7 +267,6 @@ pub fn parse_loadout(value: &serde_json::Value) -> Option<Loadout> {
     Some(Loadout {
         name: name.to_string(),
         worn,
-        unassigned,
         carry,
     })
 }

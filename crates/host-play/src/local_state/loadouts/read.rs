@@ -37,14 +37,13 @@ pub(in crate::local_state) fn load(
             observed: None,
         });
     }
-    let rows = read_loadout_rows(conn, name)?;
+    let StoredRows {
+        rows,
+        legacy_unassigned,
+    } = read_loadout_rows(conn, name)?;
     let (written_len, actual_digest) = files::loadouts_fingerprint(&rows).map_err(|_| damaged())?;
     validate_rows(&rows).map_err(|_| damaged())?;
-    if digest.is_some_and(|digest| digest != actual_digest)
-        || (digest.is_none() && !rows.is_empty())
-    {
-        return Err(damaged());
-    }
+    verify_digest(digest, actual_digest, &rows, &legacy_unassigned)?;
     Ok(Loaded {
         head: version,
         observed: Some(Cached {
@@ -85,7 +84,85 @@ fn decode_digest(bytes: Vec<u8>) -> Result<ContentDigest, SqlFailure> {
     bytes.try_into().map_err(|_| damaged())
 }
 
-fn read_loadout_rows(conn: &Connection, name: &str) -> Result<Vec<Loadout>, SqlFailure> {
+#[derive(Serialize)]
+struct Wire031<'a> {
+    name: &'a str,
+    worn: &'a BTreeMap<String, String>,
+    carry: &'a [CarryEntry],
+    #[serde(skip_serializing_if = "slice_empty")]
+    unassigned: &'a [String],
+}
+
+fn slice_empty(value: &[String]) -> bool {
+    value.is_empty()
+}
+
+fn verify_digest(
+    stored: Option<ContentDigest>,
+    actual: ContentDigest,
+    rows: &[Loadout],
+    legacy_unassigned: &[(usize, Vec<String>)],
+) -> Result<(), SqlFailure> {
+    let Some(stored) = stored else {
+        return if rows.is_empty() {
+            Ok(())
+        } else {
+            Err(damaged())
+        };
+    };
+    if stored == actual {
+        return Ok(());
+    }
+    if !legacy_unassigned.is_empty()
+        && legacy_unassigned_digest(rows, legacy_unassigned).is_ok_and(|legacy| stored == legacy)
+    {
+        return Ok(());
+    }
+    Err(damaged())
+}
+
+fn legacy_unassigned_digest(
+    rows: &[Loadout],
+    legacy_unassigned: &[(usize, Vec<String>)],
+) -> Result<ContentDigest, serde_json::Error> {
+    let mut cursor = 0usize;
+    let wire: Vec<Wire031<'_>> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let unassigned = match legacy_unassigned.get(cursor) {
+                Some((pos, items)) if *pos == index => {
+                    cursor += 1;
+                    items.as_slice()
+                }
+                _ => &[],
+            };
+            Wire031 {
+                name: &row.name,
+                worn: &row.worn,
+                carry: &row.carry,
+                unassigned,
+            }
+        })
+        .collect();
+    files::hash_json(&wire)
+}
+
+struct StoredRows {
+    rows: Vec<Loadout>,
+    legacy_unassigned: Vec<(usize, Vec<String>)>,
+}
+
+fn decode_row_header(row: &rusqlite::Row<'_>, expected: usize) -> Result<String, SqlFailure> {
+    let position =
+        usize::try_from(row.get::<_, i64>(0).map_err(|_| damaged())?).map_err(|_| damaged())?;
+    if position != expected || expected == files::MAX_LOADOUT_ROWS {
+        return Err(damaged());
+    }
+    row.get(1).map_err(|_| damaged())
+}
+
+fn read_loadout_rows(conn: &Connection, name: &str) -> Result<StoredRows, SqlFailure> {
     let mut query = conn
         .prepare(
             "SELECT position,name FROM loadout_row WHERE store=?1 AND chunk=0 ORDER BY position",
@@ -95,6 +172,7 @@ fn read_loadout_rows(conn: &Connection, name: &str) -> Result<Vec<Loadout>, SqlF
         .query([name])
         .map_err(|error| db_error(error, "reading loadout rows"))?;
     let mut rows = Vec::new();
+    let mut legacy_unassigned = Vec::new();
     let mut chunks = conn
         .prepare("SELECT chunk,body FROM loadout_row WHERE store=?1 AND position=?2 ORDER BY chunk")
         .map_err(|error| db_error(error, "reading loadout body chunks"))?;
@@ -103,21 +181,22 @@ fn read_loadout_rows(conn: &Connection, name: &str) -> Result<Vec<Loadout>, SqlF
         .next()
         .map_err(|error| db_error(error, "reading loadout rows"))?
     {
-        let position =
-            usize::try_from(row.get::<_, i64>(0).map_err(|_| damaged())?).map_err(|_| damaged())?;
-        if position != rows.len() || rows.len() == files::MAX_LOADOUT_ROWS {
-            return Err(damaged());
-        }
-        let row_name = row.get(1).map_err(|_| damaged())?;
+        let position = rows.len();
+        let row_name = decode_row_header(row, position)?;
         let gear = read_gear(&mut chunks, name, position, &mut buffer)?;
+        if !gear.unassigned.is_empty() {
+            legacy_unassigned.push((position, gear.unassigned));
+        }
         rows.push(Loadout {
             name: row_name,
             worn: gear.worn,
-            unassigned: gear.unassigned,
             carry: gear.carry,
         });
     }
-    Ok(rows)
+    Ok(StoredRows {
+        rows,
+        legacy_unassigned,
+    })
 }
 
 fn read_gear(

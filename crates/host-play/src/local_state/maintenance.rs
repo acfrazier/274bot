@@ -6,21 +6,18 @@
 //! panel-play state vault recover --defaults --profile <server>
 //! ```
 //!
-//! (and the same for `tui-play`). Each takes the root-use lease exclusive
-//! without waiting, so it never runs beside a user of the root; it does its
-//! work and exits. It opens no window, terminal session or game slot, and
-//! never starts a normal preferences session.
+//! (and the same for `tui-play`). Each runs its database work and exits. It
+//! opens no window, terminal session or game slot, and never starts a normal
+//! preferences session.
 //!
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
 use serde_json::Map;
 
 use super::files::{self, StateRoot};
-use super::root_use::RootUse;
-use super::sql::{self, Frontend, SqlFailure};
+use super::sql::{self, check_state_root_format, Frontend, SqlFailure};
 use crate::servers::{LaunchProfile, LaunchTransport, LaunchWorld, LoginKey};
 
 mod parse;
@@ -141,9 +138,8 @@ pub fn maintenance_help(frontend: Frontend) -> String {
          {bin} state preferences recover --source \"/absolute/path/private-valid.json\"\n  \
          {bin} state preferences recover --defaults\n  \
          {bin} state vault recover --defaults --profile <server>\n\n\
-         Stop every 274bot process for this root before mutating commands (add/edit/remove, \
-         recover); they take the exclusive maintenance lease. For live roster edits, use \
-         the panel or TUI Servers editor. The root is the one normal use resolves (<home>/.274bot).\n\n\
+         For live roster edits, you can also use the panel or TUI Servers editor. \
+         The root is the one normal use resolves (<home>/.274bot).\n\n\
          servers: manages LocalState's durable server roster. Vault bindings are permanent: a \
          bound server cannot rename its namespace or change its vault component, and another \
          server cannot reuse a bound vault component even after removal. Removing a server keeps \
@@ -255,28 +251,9 @@ pub fn run_vault_recover(
     confirm: &dyn Fn(&str) -> bool,
 ) -> Result<String, MaintenanceError> {
     let state_root = StateRoot::new(root.to_path_buf());
-    let display = root.display().to_string();
-    let action = MaintenanceAction::RecoverVaultDefaults(server.to_string());
-    let Some(lease) = RootUse::exclusive(&state_root).map_err(|error| {
-        MaintenanceError(format!(
-            "Cannot recover the vault rows at {display:?}: the root-use lock could not be taken \
-             ({error})."
-        ))
-    })?
-    else {
-        return Err(MaintenanceError(lease_conflict(
-            &display, frontend, &action,
-        )));
-    };
-    let service = super::LocalStateService::open_process_with(
-        state_root.clone(),
-        frontend,
-        Some(lease.clone()),
-    );
-    let result = recover_vault_rows(&service, &state_root, server, passphrase, confirm);
-    drop(service);
-    drop(lease);
-    result
+    check_state_root_format(&state_root).map_err(|error| MaintenanceError(error.to_string()))?;
+    let service = super::LocalStateService::open_process_with(state_root.clone(), frontend);
+    recover_vault_rows(&service, &state_root, server, passphrase, confirm)
 }
 
 fn recover_vault_rows(
@@ -345,30 +322,8 @@ fn run_servers_show(
     frontend: Frontend,
     as_json: bool,
 ) -> Result<String, MaintenanceError> {
-    let acquire = match fs::symlink_metadata(root.database_file()) {
-        Ok(_) => RootUse::shared,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => RootUse::exclusive,
-        Err(error) => {
-            return Err(MaintenanceError(format!(
-                "Cannot inspect the state database at {}: {error}",
-                root.database_file().display()
-            )));
-        }
-    };
-    let Some(lease) = acquire(root).map_err(|error| {
-        MaintenanceError(format!(
-            "Cannot read the server roster at {:?}: the root-use lock could not be taken ({error}).",
-            root.path().display()
-        ))
-    })?
-    else {
-        return Err(MaintenanceError(format!(
-            "Cannot read the server roster at {:?}: another 274bot process holds an exclusive \
-             lease on this root. Stop that process or inspect the roster in the running app.",
-            root.path().display()
-        )));
-    };
-    let service = super::LocalStateService::open_process_with(root.clone(), frontend, Some(lease));
+    check_state_root_format(root).map_err(|error| MaintenanceError(error.to_string()))?;
+    let service = super::LocalStateService::open_process_with(root.clone(), frontend);
     let roster = service
         .wait_server_roster(std::time::Duration::from_secs(30))
         .map_err(|error| MaintenanceError(error.to_string()))?;
@@ -441,22 +396,9 @@ fn run_servers_mutation(
     frontend: Frontend,
     action: &MaintenanceAction,
 ) -> Result<String, MaintenanceError> {
-    let display = root.path().display().to_string();
-    let Some(lease) = RootUse::exclusive(root).map_err(|error| {
-        MaintenanceError(format!(
-            "Cannot edit the server roster at {display:?}: the root-use lock could not be taken \
-             ({error})."
-        ))
-    })?
-    else {
-        return Err(MaintenanceError(lease_conflict(&display, frontend, action)));
-    };
-    let service =
-        super::LocalStateService::open_process_with(root.clone(), frontend, Some(lease.clone()));
-    let result = commit_server_edit(&service, action);
-    drop(service);
-    drop(lease);
-    result
+    check_state_root_format(root).map_err(|error| MaintenanceError(error.to_string()))?;
+    let service = super::LocalStateService::open_process_with(root.clone(), frontend);
+    commit_server_edit(&service, action)
 }
 
 fn commit_server_edit(
@@ -534,17 +476,9 @@ fn run(
     frontend: Frontend,
     action: &MaintenanceAction,
 ) -> Result<String, MaintenanceError> {
+    check_state_root_format(root).map_err(|error| MaintenanceError(error.to_string()))?;
     let display = root.path().display().to_string();
-    let Some(lease) = RootUse::exclusive(root).map_err(|error| {
-        MaintenanceError(format!(
-            "Cannot export or recover preferences at {display:?}: the root-use lock could not \
-             be taken ({error})."
-        ))
-    })?
-    else {
-        return Err(MaintenanceError(lease_conflict(&display, frontend, action)));
-    };
-    let mut db = sql::Db::new(root.clone(), frontend, Some(lease));
+    let mut db = sql::Db::new(root.clone(), frontend);
     let guard = files::try_lock_for_write(&root.preferences_file()).map_err(|error| {
         MaintenanceError(format!(
             "Cannot export or recover preferences at {display:?}: the preferences guard could \
@@ -552,7 +486,7 @@ fn run(
         ))
     })?;
     let Some(guard) = guard else {
-        return Err(MaintenanceError(lease_conflict(&display, frontend, action)));
+        return Err(MaintenanceError(guard_conflict(&display, frontend, action)));
     };
     let result = match action {
         MaintenanceAction::RecoverVaultDefaults(server) => Err(MaintenanceError(format!(
@@ -639,43 +573,20 @@ fn refusal(failure: SqlFailure) -> MaintenanceError {
     }
 }
 
-/// The maintenance lease conflict (plan §5.5).
-fn lease_conflict(root: &str, frontend: Frontend, action: &MaintenanceAction) -> String {
+fn guard_conflict(root: &str, frontend: Frontend, action: &MaintenanceAction) -> String {
     let bin = frontend.binary();
+    let mut text = format!(
+        "Cannot recover preferences at {root:?}: another 274bot process is writing preferences. \
+         Retry the same maintenance command."
+    );
     if matches!(
         action,
-        MaintenanceAction::ServersAddPreset(_)
-            | MaintenanceAction::ServersAddCustom(_)
-            | MaintenanceAction::ServersEdit { .. }
-            | MaintenanceAction::ServersRemove(_)
+        MaintenanceAction::RecoverSource(_) | MaintenanceAction::RecoverDefaults
     ) {
-        return format!(
-            "Cannot edit the server roster at {root:?}: another 274bot process holds the root \
-             lease. Stop the running app and retry the CLI command, or edit the roster directly \
-             in the running panel or TUI Servers editor."
-        );
-    }
-    let mut text = format!(
-        "Cannot export or recover preferences at {root:?}: another new-version process uses \
-         this root. Stop that process. Retry the same maintenance command."
-    );
-    match action {
-        MaintenanceAction::RecoverVaultDefaults(server) => {
-            text.push_str(&format!(
-                " Run '{bin} state vault recover --defaults --profile {server}' again."
-            ));
-        }
-        MaintenanceAction::RecoverSource(_) | MaintenanceAction::RecoverDefaults => {
-            text.push_str(&format!(
-                " Run '{bin} state preferences recover --source \"<private-valid-json>\"' or \
-                 '{bin} state preferences recover --defaults'."
-            ));
-        }
-        MaintenanceAction::ServersShow { .. }
-        | MaintenanceAction::ServersAddPreset(_)
-        | MaintenanceAction::ServersAddCustom(_)
-        | MaintenanceAction::ServersEdit { .. }
-        | MaintenanceAction::ServersRemove(_) => {}
+        text.push_str(&format!(
+            " Run '{bin} state preferences recover --source \"<private-valid-json>\"' or \
+             '{bin} state preferences recover --defaults'."
+        ));
     }
     text
 }

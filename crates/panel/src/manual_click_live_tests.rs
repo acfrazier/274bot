@@ -247,8 +247,7 @@ fn prepare_session_n(
     count: usize,
 ) -> Result<(Session, String), String> {
     prime_local_cache(&inputs.cache)?;
-    let mut session = Session::with_instance(frontend_core::launch::InstancePermit::skip())
-        .map_err(|error| error.to_string())?;
+    let mut session = Session::open().map_err(|error| error.to_string())?;
     session
         .core
         .local_state_for_test()

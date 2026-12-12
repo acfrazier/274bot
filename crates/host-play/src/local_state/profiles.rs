@@ -1,6 +1,5 @@
 //! Profile settings and vault bindings on the state service's SQLite writer.
 
-use std::collections::BTreeMap;
 use std::sync::mpsc;
 
 use rusqlite::{limits::Limit, params, Connection, OptionalExtension, Transaction};
@@ -9,8 +8,6 @@ use vault::{FileDigest, ProfileSettings};
 use super::sql::{self, Db, SqlFailure};
 use super::*;
 
-mod schema_upgrade;
-use schema_upgrade::migrate_v8;
 mod writes;
 use writes::*;
 
@@ -512,8 +509,4 @@ pub fn component_taken(server: &str, component: &str, owner: &str) -> String {
         "Vault component {component:?} is bound to server profile {owner}, not {server}. \
          Restore the configured binding in the server roster. Nothing was opened or changed."
     )
-}
-
-pub(super) fn upgrade(tx: &Transaction<'_>, root: &StateRoot) -> Result<(), SqlFailure> {
-    with_settings_limit(tx, || migrate_v8(tx, root))
 }

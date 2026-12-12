@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use host_play::local_state::{LocalStateService, RootUse, ServerRoster, StateRoot};
+use host_play::local_state::{check_state_root_format, LocalStateService, ServerRoster, StateRoot};
 use host_play::passphrase::{self, Purpose};
 use host_play::profile::ServerProfile;
 use host_play::profile_vault::{self, ProfileStore, VaultTarget};
@@ -114,17 +114,13 @@ fn open_state() -> Result<(StateRoot, Arc<LocalStateService>, ServerRoster), Exi
         }
     };
     let root = StateRoot::new(std::path::PathBuf::from(home).join(".274bot"));
-    let state_root_lock = match RootUse::acquire(&root) {
-        Ok(lock) => lock,
-        Err(error) => {
-            api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-            return Err(ExitCode::FAILURE);
-        }
-    };
+    if let Err(error) = check_state_root_format(&root) {
+        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
+        return Err(ExitCode::FAILURE);
+    }
     let state = LocalStateService::open_process_with(
         root.clone(),
         host_play::local_state::Frontend::Headless,
-        Some(state_root_lock),
     );
     let roster = match state.wait_server_roster(Duration::from_secs(30)) {
         Ok(roster) => roster,

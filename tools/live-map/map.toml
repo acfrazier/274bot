@@ -58,7 +58,13 @@ cells = [
 
 # The V2 fixture calls selectedLoadout through this API module's mapped shim; the adopted corpus includes CP-006's blank Start.
 [[cover]]
-globs = ["crates/script-js/src/shim/loadout_setting.js"]
+globs = [
+  "crates/api/src/loadout.rs",
+  "crates/host-play/src/local_state/loadouts/read.rs",
+  "crates/script-js/src/shim/loadout_setting.js",
+  "crates/script/src/loadouts_store.rs",
+  "crates/script/src/loadouts_store/projection.rs",
+]
 cells = [
   "host.loadout-provision-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip LOADOUT_REVISION=289 LOADOUT_NAV_PACK=${NAV_PACK_289:?} LOADOUT_NAV_FLAGS=${NAV_FLAGS_289:?} LOADOUT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test loadout_provision_live -- --ignored --exact loadout_provision_live --nocapture --test-threads=1|--locked -p host-play --features test-support,js --test loadout_provision_live -- --ignored --exact loadout_provision_live",
   "host.upstream-e2e-adopted|LIVE=1 BOT_CPU=1 WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 UEP_CASES=${UEP_CASES:?} UEP_UPSTREAM=${UEP_UPSTREAM:?} UEP_OUTPUT=${UEP_OUTPUT:?} UEP_HOST_COMMIT=${UEP_HOST_COMMIT:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture",
@@ -304,6 +310,13 @@ globs = [
   "crates/build-stamp/build.rs",
   "crates/build-stamp/build_support/source_identity.rs",
   "crates/build-stamp/src/lib.rs",
+  # Deleted instance.lock / RootUse / InstancePermit and 0.3.0 schema-v8 upgrade
+  # modules; kept so a diff across their removal resolves cleanly.
+  "crates/frontend-core/src/launch/instance.rs",
+  "crates/host-play/src/instance_lock.rs",
+  "crates/host-play/src/local_state/profiles/schema_upgrade.rs",
+  "crates/host-play/src/local_state/root_use.rs",
+  "crates/host-play/src/local_state/version_eight.sql",
   # Removed renderer fork; window.rs selects the headed render cell for the replacement.
   "vendor/dear-imgui-wgpu-0.15.1/**",
   # Removed Fair-Render lease/pump/calibration modules; surviving render heads
@@ -885,13 +898,50 @@ cells = [
   "panel.state-gap-stop-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_stop_retires_script_walks_and_keeps_the_manual_walk --nocapture --test-threads=1",
 ]
 
-# The preferences database (T5.3-S4): SQLite WAL state database, root-use
-# lease, schema upgrade, per-setting writes, `state preferences` maintenance
-# commands run by each binary before startup, private-path checks, and the
-# background-bots preference. The binary cells run the recover command through
-# each real binary entry on an isolated HOME. See README.md "Preferences database".
+# The preferences database (T5.3-S4): SQLite WAL state database, state-root
+# format validation, schema upgrade, per-setting writes, `state preferences`
+# maintenance commands run by each binary before startup, private-path checks,
+# and the background-bots preference. The binary cells run the recover command
+# through each real binary entry on an isolated HOME. See README.md "Preferences database".
 [[cover]]
-globs = ["Cargo.lock", "crates/host-play/Cargo.toml", "crates/api/src/local_state.rs", "crates/frontend-core/src/nav_prefs.rs", "crates/frontend-core/src/walk_permissions.rs", "crates/host-play/src/instance_lock.rs", "crates/host-play/src/local_state/bank.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/maintenance.rs", "crates/host-play/src/local_state/root_use.rs", "crates/host-play/src/local_state/sql.rs", "crates/host-play/src/passphrase.rs", "crates/host-play/src/resource_view.rs", "crates/host-play/src/rss.rs", "crates/host-play/src/test_process.rs", "crates/host-play/src/walk_permissions.rs", "crates/panel/src/main.rs", "crates/tui/src/main.rs", "crates/vault/src/lib.rs", "crates/vault/src/private_file.rs"]
+globs = [
+  "Cargo.lock",
+  "crates/api/src/catalogue_references.rs",
+  "crates/api/src/local_state.rs",
+  "crates/api/src/local_state_errors.rs",
+  "crates/frontend-core/src/nav_prefs.rs",
+  "crates/frontend-core/src/walk_permissions.rs",
+  "crates/host-play/Cargo.toml",
+  "crates/host-play/src/local_state/bank.rs",
+  "crates/host-play/src/local_state/catalogue.rs",
+  "crates/host-play/src/local_state/catalogue/**",
+  "crates/host-play/src/local_state/files.rs",
+  "crates/host-play/src/local_state/files/**",
+  "crates/host-play/src/local_state/frontend/**",
+  "crates/host-play/src/local_state/maintenance.rs",
+  "crates/host-play/src/local_state/profiles.rs",
+  "crates/host-play/src/local_state/servers/edit.rs",
+  "crates/host-play/src/local_state/sql.rs",
+  "crates/host-play/src/local_state/sql/**",
+  "crates/host-play/src/local_state/store.rs",
+  "crates/host-play/src/local_state/writer.rs",
+  "crates/host-play/src/main.rs",
+  "crates/host-play/src/passphrase.rs",
+  "crates/host-play/src/profile_vault/create.rs",
+  "crates/host-play/src/resource_view.rs",
+  "crates/host-play/src/rss.rs",
+  "crates/host-play/src/test_process.rs",
+  "crates/host-play/src/walk_permissions.rs",
+  "crates/panel/src/main.rs",
+  "crates/panel/src/window/error.rs",
+  "crates/tui/src/main.rs",
+  "crates/vault/Cargo.toml",
+  "crates/vault/src/format.rs",
+  "crates/vault/src/lib.rs",
+  "crates/vault/src/private_file.rs",
+  "crates/vault/src/profile.rs",
+  "crates/vault/src/storage.rs",
+]
 cells = [
   "panel.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p panel --bin panel-play -- state preferences recover --defaults|--locked -p panel --lib",
   "tui.state-recover-binary|BOT_NAV_BUILD=skip ISOHOME_INTERACTIVE=1 ${ISOHOME:?} nice -n 10 cargo run --locked -p tui --bin tui-play -- state preferences recover --defaults|--locked -p tui --lib",
@@ -2165,6 +2215,7 @@ globs = [
   "crates/host-play/src/script_observe.rs",
   "crates/host-play/src/script_observe/**",
   "crates/host-play/src/script_walk.rs",
+  "crates/frontend-core/src/profile_draft/guardian.rs",
   "crates/host/Cargo.toml",
   "crates/host/src/random/guardian.rs",
   "crates/host/src/random/guardian/fight.rs",

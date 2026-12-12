@@ -32,7 +32,6 @@ impl Db {
         edit: &ServerRosterEdit,
         clock: Option<StoreVersion>,
     ) -> Result<ServerMutationOutcome, SqlFailure> {
-        self.ensure_root_use()?;
         let guard = self.guard()?;
         let conn = self.conn.as_mut().ok_or_else(sql::closed)?;
         let tx = sql::begin_write(conn, &self.root, &guard, "editing the server roster")?;

@@ -100,7 +100,7 @@ fn compile_choices(
             .resolve(&qualified)
             .ok_or_else(|| CompileError::code("unknown-loadout"))?
             .row();
-        if row.unassigned.is_empty() && !row.worn.is_empty() {
+        if !row.worn.is_empty() {
             choices.push(crate::quester::families::combat::compile_kit(name, cx)?);
         }
     }

@@ -21,12 +21,11 @@ use frontend_core::scripts::{worn_slot_label, LoadoutForm};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoadoutsState {
     pub open: bool,
-    /// 0 selected, 1 name, 2 worn slots, 3 unassigned, 4 carry, 5 add,
-    /// 6 duplicate, 7 delete, 8 save.
+    /// 0 selected, 1 name, 2 worn slots, 3 carry, 4 add, 5 duplicate,
+    /// 6 delete, 7 save.
     pub row: usize,
     pub name_scratch: String,
     pub worn_scratch: String,
-    pub unassigned_scratch: String,
     pub carry_scratch: String,
     /// The popup was just opened: the session's next look selects its first
     /// row and fills the text from it.
@@ -63,7 +62,6 @@ impl LoadoutsState {
         self.reopened = true;
         self.name_scratch.clear();
         self.worn_scratch.clear();
-        self.unassigned_scratch.clear();
         self.carry_scratch.clear();
         self.scratch_initialized = false;
     }
@@ -75,12 +73,10 @@ impl LoadoutsState {
         if let Some(loadout) = form.selected_row() {
             self.name_scratch.clone_from(&loadout.name);
             self.worn_scratch = format_worn(loadout);
-            self.unassigned_scratch = loadout.unassigned.join(", ");
             self.carry_scratch = format_carry(loadout);
         } else {
             self.name_scratch.clear();
             self.worn_scratch.clear();
-            self.unassigned_scratch.clear();
             self.carry_scratch.clear();
         }
     }
@@ -92,7 +88,6 @@ impl LoadoutsState {
         }
         if self.name_scratch.is_empty()
             && self.worn_scratch.is_empty()
-            && self.unassigned_scratch.is_empty()
             && self.carry_scratch.is_empty()
         {
             self.fill(form);
@@ -106,7 +101,6 @@ impl LoadoutsState {
         Loadout {
             name: self.name_scratch.trim().to_string(),
             worn: parse_worn(&self.worn_scratch),
-            unassigned: split_csv(&self.unassigned_scratch),
             carry: parse_carry(&self.carry_scratch),
         }
     }
@@ -120,7 +114,7 @@ impl LoadoutsState {
                 self.open = false;
                 LoadoutsIntent::None
             }
-            KeyCode::Char(c) if (1..=4).contains(&self.row) => {
+            KeyCode::Char(c) if (1..=3).contains(&self.row) => {
                 self.scratch(self.row).push(c);
                 LoadoutsIntent::None
             }
@@ -129,11 +123,11 @@ impl LoadoutsState {
                 LoadoutsIntent::None
             }
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Tab => {
-                self.row = (self.row + 1).min(8);
+                self.row = (self.row + 1).min(7);
                 LoadoutsIntent::None
             }
             KeyCode::Enter | KeyCode::Char(' ') => enter_intent(self.row, count),
-            KeyCode::Backspace if (1..=4).contains(&self.row) => {
+            KeyCode::Backspace if (1..=3).contains(&self.row) => {
                 self.scratch(self.row).pop();
                 LoadoutsIntent::None
             }
@@ -141,13 +135,11 @@ impl LoadoutsState {
         }
     }
 
-    /// The scratch text of row `row` (1..=4): name, worn, unassigned or
-    /// carry.
+    /// The scratch text of row `row` (1..=3): name, worn or carry.
     fn scratch(&mut self, row: usize) -> &mut String {
         match row {
             1 => &mut self.name_scratch,
             2 => &mut self.worn_scratch,
-            3 => &mut self.unassigned_scratch,
             _ => &mut self.carry_scratch,
         }
     }
@@ -157,10 +149,10 @@ impl LoadoutsState {
 fn enter_intent(row: usize, count: usize) -> LoadoutsIntent {
     match row {
         0 if count > 0 => LoadoutsIntent::SelectNext,
-        1..=4 | 8 => LoadoutsIntent::Save,
-        5 => LoadoutsIntent::Create,
-        6 => LoadoutsIntent::Duplicate,
-        7 => LoadoutsIntent::Delete,
+        1..=3 | 7 => LoadoutsIntent::Save,
+        4 => LoadoutsIntent::Create,
+        5 => LoadoutsIntent::Duplicate,
+        6 => LoadoutsIntent::Delete,
         _ => LoadoutsIntent::None,
     }
 }
@@ -246,14 +238,6 @@ fn carry_entry(part: &str) -> Option<CarryEntry> {
     }
 }
 
-fn split_csv(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 impl Widget for LoadoutsPane<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         if !self.state.open {
@@ -287,12 +271,11 @@ impl Widget for LoadoutsPane<'_> {
 
 /// The form's rows: the selected card and the typed scratches, then the
 /// action rows.
-fn form_rows(current: String, state: &LoadoutsState) -> [(&'static str, String); 9] {
+fn form_rows(current: String, state: &LoadoutsState) -> [(&'static str, String); 8] {
     [
         ("selected", current),
         ("name", state.name_scratch.clone()),
         ("worn slot=item", state.worn_scratch.clone()),
-        ("unassigned", state.unassigned_scratch.clone()),
         ("carry item:qty", state.carry_scratch.clone()),
         ("", "[new]".into()),
         ("", "[duplicate]".into()),

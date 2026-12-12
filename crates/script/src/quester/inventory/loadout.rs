@@ -73,9 +73,6 @@ fn collect_operator_loadout(
         collector.claim_slot_name(slot);
         collector.claim_item_positions(&item.wear_positions);
     }
-    for name in &row.unassigned {
-        collector.add_name(name, 1, Mark::PLAIN)?;
-    }
     for carry in &row.carry {
         let qty = i32::try_from(carry.qty).map_err(|_| CompileError::code("invalid-quantity"))?;
         let mark = Mark {

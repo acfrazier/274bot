@@ -15,9 +15,7 @@ pub enum GuardianPolicy {
 }
 
 impl GuardianPolicy {
-    /// The choices both frontends offer, in display order. A 0.2.9 file's
-    /// `ignore` value reaches this vocabulary as `Flee` (the vault converts
-    /// it at the persistence boundary), so it is not a choice.
+    /// The choices both frontends offer, in display order.
     pub const OPTIONS: [Self; 2] = [Self::Flee, Self::Fight];
 
     /// The label both frontends show for this choice.

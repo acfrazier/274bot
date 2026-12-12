@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use crate::local_state::StoreVersion;
 
-/// Largest legacy or canonical file-card list, in bytes.
+/// Largest encoded file-card list, in bytes.
 pub const MAX_CATALOGUE_FILE_BYTES: usize = 4 * 1024 * 1024;
-/// Most file references admitted by the smallest legacy `{name,path}` records.
+/// Most file references admitted by the catalogue head schema.
 pub const MAX_CATALOGUE_FILE_ROWS: usize = (MAX_CATALOGUE_FILE_BYTES - 1) / 22;
 /// Largest persisted catalogue root, in UTF-8 bytes.
 pub const MAX_CATALOGUE_ROOT_BYTES: usize = 8 * 1024;
@@ -44,14 +44,6 @@ pub struct CatalogueReferences {
 /// Why a reference component could not be loaded or saved.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CatalogueReferenceError {
-    /// A legacy source file could not be read or parsed. Nothing was overwritten.
-    #[error("{path}: {detail}")]
-    LegacySourceRefused {
-        /// Legacy source path that failed.
-        path: PathBuf,
-        /// Cause and operator remedy.
-        detail: Arc<str>,
-    },
     /// A durable value or state database operation was refused. Nothing was overwritten.
     #[error("{path}: {detail}")]
     Refused {
@@ -123,8 +115,6 @@ impl<T> PendingCatalogueOp<T> {
 
 /// Host-owned durable operations. Each read and edit addresses one component.
 ///
-/// `None` on explicit root/defer commands permits a deliberate choice after a
-/// failed private legacy read. It does not import, rename, or overwrite that source.
 /// File-card edits always require a successful read of their own component.
 pub trait CatalogueReferenceStore: Send + Sync {
     /// Hydrate ordered file references before restoring any source.

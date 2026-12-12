@@ -12,7 +12,7 @@
 
 use std::time::{Duration, Instant};
 
-use frontend_core::launch::{InstancePermit, PlayConfig};
+use frontend_core::launch::PlayConfig;
 use frontend_core::{HeadlessDriver, OperatorCommand, Phase, Targets, ERROR_MESSAGE_TIMEOUT};
 use vault::{Profile, ProfileSettings};
 
@@ -94,7 +94,7 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
             .unwrap();
     }
     drop(vault);
-    let mut driver = HeadlessDriver::open(&dir.join("state"), InstancePermit::skip());
+    let mut driver = HeadlessDriver::open(&dir.join("state"));
     driver.session_mut().set_bypass_asset_startup(true);
     driver.session_mut().set_focus_hint(Some("bob"));
     driver

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use frontend_core::command::{DrawSwitch, OperatorCommand, RasterMode};
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{FleetModel, Models, OperatorSession, Targets};
-use host_play::{InstancePermit, PlayOptions};
+use host_play::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 struct Counting;
@@ -135,7 +135,7 @@ fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
             })
             .expect("profile");
     }
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.start_for_test(vault, play);
     let names: Vec<String> = (0..loaded).map(|index| format!("bot{index:04}")).collect();

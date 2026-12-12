@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use api::identity::Settlement;
 use host_play::local_state::{LocalStateService, StateRoot};
-use host_play::InstancePermit;
 
 use crate::command::{Completion, DrawSwitch, OperatorCommand, RasterMode};
 use crate::surface::{SlotAttach, SlotSurface, SpawnProfile};
@@ -50,7 +49,7 @@ pub(crate) fn scratch_root(label: &str) -> PathBuf {
 /// A session bound to the state under `root_dir`, with its preferences store ready.
 pub(crate) fn open_ready_session(root_dir: &Path) -> OperatorSession<()> {
     let service = LocalStateService::open_process(StateRoot::new(root_dir.to_path_buf()));
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.set_spawn_workers(false);
     session.bind_local_state(Arc::clone(&service));
     let _ = session.adopt_operator_preferences();

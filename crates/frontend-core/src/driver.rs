@@ -23,7 +23,7 @@ use api::identity::RequestId;
 
 use crate::command::{CommandReport, DrawSwitch, OperatorCommand};
 use crate::fleet::FleetModel;
-use crate::launch::{InstancePermit, PlayConfig, PlayLaunch};
+use crate::launch::{PlayConfig, PlayLaunch};
 use crate::models::Models;
 use crate::profile_editor::ProfileEditor;
 use crate::quester_paths::QuesterPathsController;
@@ -182,14 +182,12 @@ impl HeadlessDriver {
     /// local-state service over `state_root`, the operator preferences it
     /// holds, and the operator models over them. The vault opens through
     /// [`Self::unlock`].
-    pub fn open(state_root: &Path, permit: InstancePermit) -> Self {
-        let root_use = permit.root_use();
-        let mut session = OperatorSession::open(permit);
+    pub fn open(state_root: &Path) -> Self {
+        let mut session = OperatorSession::open();
         session.bind_local_state(
             host_play::local_state::LocalStateService::open_process_with(
                 host_play::local_state::StateRoot::new(state_root.to_path_buf()),
                 host_play::local_state::Frontend::Headless,
-                root_use,
             ),
         );
         let preferences = session

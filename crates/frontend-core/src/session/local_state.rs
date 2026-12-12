@@ -27,18 +27,13 @@ impl<Io> OperatorSession<Io> {
         self.session_sink_reported = false;
     }
     /// Open the process local-state service at the composition root's
-    /// resolved path and bind it. The service shares the instance permit's
-    /// locked descriptor instead of opening a competing lease.
+    /// resolved path and bind it.
     pub fn open_process_state(
         &mut self,
         root: host_play::local_state::StateRoot,
         frontend: host_play::local_state::Frontend,
     ) -> Arc<host_play::local_state::LocalStateService> {
-        let service = host_play::local_state::LocalStateService::open_process_with(
-            root,
-            frontend,
-            self._instance.root_use(),
-        );
+        let service = host_play::local_state::LocalStateService::open_process_with(root, frontend);
         self.bind_local_state(Arc::clone(&service));
         service
     }

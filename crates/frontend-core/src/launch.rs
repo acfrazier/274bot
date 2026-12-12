@@ -2,10 +2,9 @@
 //! client template a prepared server profile yields, and its one-use final
 //! validation.
 
-pub use host_play::local_state::StateRoot;
 pub use host_play::local_state::{
-    LocalStateService, ServerRoster, ServerRosterEdit, ServerRosterError, ServerRosterMutation,
-    ServerRosterMutationError,
+    check_state_root_format, LocalStateService, ServerRoster, ServerRosterEdit, ServerRosterError,
+    ServerRosterMutation, ServerRosterMutationError, StateRoot, StateRootFormatError,
 };
 
 #[cfg(feature = "scenario-luau")]
@@ -19,7 +18,6 @@ pub use host_play::mint_live_entries;
 mod errors;
 #[cfg(feature = "scenario-luau")]
 mod file_options;
-mod instance;
 mod launcher;
 mod play;
 mod preparation;
@@ -29,7 +27,6 @@ mod progress;
 mod vault_passphrase;
 
 pub use errors::{ProfileError, SubmitError};
-pub use instance::{acquire_instance, acquire_instance_for, InstancePermit, StateRootLockError};
 pub use launcher::{debug_teleport_authorized, ProfileLauncher};
 pub(crate) use play::LaunchParts;
 pub use play::{

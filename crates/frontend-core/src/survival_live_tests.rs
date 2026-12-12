@@ -17,7 +17,7 @@ use api::snapshot::{GameSnapshot, WorldTile};
 use host::Pump;
 use host_play::{
     mint_live_entries, mint_live_names, register_guard_action_observer_for_test, run_with_template,
-    GuardDrinkAction, InstancePermit, ProfileOptions, SharedClientTemplate, SlotArm,
+    GuardDrinkAction, ProfileOptions, SharedClientTemplate, SlotArm,
 };
 use parking_lot::Mutex;
 use scenario::{Proof, RunnerStatus, ScenarioRunner, Step, StepKind, Wait};
@@ -972,7 +972,7 @@ fn run_guard_cure_live(
         }
     });
 
-    let mut session: OperatorSession<()> = OperatorSession::new(InstancePermit::SkipLock);
+    let mut session: OperatorSession<()> = OperatorSession::new();
     session.declare_headless_render();
     session.start_for_test(vault, play);
     let mut surface = HeadlessSurface::new();

@@ -213,7 +213,7 @@ impl Shared {
     /// thread, with close-time checkpoints off.
     fn run(self: Arc<Self>) {
         let seed = self.state.lock().db_seed.take().unwrap_or_default();
-        let mut db = sql::Db::new(self.root.clone(), seed.frontend, seed.root_use);
+        let mut db = sql::Db::new(self.root.clone(), seed.frontend);
         let mut after_shutdown = 0usize;
         loop {
             let Some((job, stopping)) = self.acquire_job(after_shutdown) else {

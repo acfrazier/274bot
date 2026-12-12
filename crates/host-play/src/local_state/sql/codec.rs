@@ -149,8 +149,6 @@ pub(in crate::local_state) enum WaitCause {
     /// The WAL cannot take another transaction until an idle reset: a
     /// reader keeps the TRUNCATE from completing.
     Wal,
-    /// An explicit maintenance command holds the root exclusive.
-    Maintenance,
 }
 
 impl WaitCause {
@@ -163,9 +161,6 @@ impl WaitCause {
                 "Preferences not saved: another writer holds the preferences database lock."
             }
             Self::Wal => "Preferences not saved: waiting for a SQLite reader to release the WAL.",
-            Self::Maintenance => {
-                "Preferences not saved: a maintenance command (export or recovery) holds this root."
-            }
         }
     }
 

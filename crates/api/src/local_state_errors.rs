@@ -63,8 +63,8 @@ pub enum FailureReason {
     /// one.
     #[error("unusable schema in the durable store")]
     Schema,
-    /// The file uses a saved-data shape older than the supported 0.2.8 format.
-    #[error("saved data is in a format from before 0.2.8")]
+    /// The root or database uses a saved-data format older than 0.3.0.
+    #[error("saved data is in a format from before 0.3.0")]
     UnsupportedSavedFormat,
     /// The staged write carried another account, profile or scope.
     #[error("identity mismatch in the staged write")]
