@@ -46,7 +46,7 @@
     "acquire": {"STOP-iron-smelting-20-failures":[{"id":"mine-one-iron-ore","kind":"gather","version":1,"advances":false,"args":{"skill":"mining","resource":"iron","until":{"obj":"iron_ore","qty":1},"anchor":{"tile":[2968,3239,0],"source":"content/maps/m46_50.jm2:5666; content/pack/loc.pack:2093; content/scripts/skill_mining/configs/mine.dbrow:49-60"},"radius":3,"settle_ms":300000},"comment":"Mining 15 yields iron ore: content/scripts/skill_mining/configs/mine.dbrow:49-60.","skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}},{"id":"smelt-one-iron-ore","kind":"use_on","version":1,"advances":false,"args":{"item":"iron_ore","target":{"loc":"furnace1"},"anchor":{"tile":[2974,3369,0],"source":"content/maps/m46_52.jm2:7888; content/scripts/skill_smithing/scripts/smelting/smelting.rs2:1-29,100-115"},"radius":3,"settle_ms":15000},"comment":"One ore is consumed per attempt. Without a forging ring, each attempt fails with probability 1/2. content/scripts/skill_smithing/scripts/smelting/smelting.rs2:190-208.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},"settle":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_bar"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"iron_ore"}}}}]}}]},
     "bank": "nearest",
     "coin_float": 0,
-    "loadouts": {},
+    "loadouts": {"mountain":{"worn":{"hat":"rune_full_helm","torso":"rune_chainbody","legs":"rune_platelegs"},"carry":[]}},
     "areas": {
       "brimhaven-food-route": {
         "boxes": [[2752,3136,2815,3263,0],[2752,3136,2815,3263,1]],
@@ -244,6 +244,7 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {"id":"equip-mountain-armour","kind":"loadout","version":1,"advances":false,"comment":"Wear rune armour on the approach to the Stronghold and through the ice trolls. Leave both hands available for the sled (C:scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:112-129).","args":{"loadout":"mountain","at":"nearest"},"skip_if":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"mountain"}}},"settle":{"Fact":{"kind":"loadout_ready","version":1,"args":{"loadout":"mountain"}}}},
             {
               "id": "withdraw-troll-provisions", "kind": "bank", "version": 1, "advances": false,
               "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "lobster", "qty": 10}, {"obj": "coins", "qty": 12}], "partial_ok": true},
@@ -598,6 +599,10 @@
               "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "swamp_tar"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "swamp_tar"}}}
             },
+            {"id":"withdraw-arrg-rune-money","kind":"bank","version":1,"advances":false,"comment":"Fund the Fire Bolt runes at Aubury on the way back from Lumbridge swamp (C:scripts/areas/area_varrock/configs/varrock.inv:46-52).","args":{"op":"withdraw","at":"nearest","items":[{"obj":"coins","qty":7300}],"partial_ok":true},"skip_if":{"Any":[{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"coins","qty":7000}}},{"Fact":{"kind":"has_item","version":1,"args":{"obj":"chaosrune"}}}]},"settle":{"All":[]}},
+            {"id":"buy-arrg-chaosrune","kind":"buy","version":1,"advances":false,"comment":"Fire Bolt needs four fire, three air and one chaos rune (C:scripts/skill_magic/interfaces/magic.if:463-486).","args":{"shop":{"npc":"aubury","anchor":{"tile":[3253,3402,0],"source":"content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"}},"obj":"chaosrune","qty":70,"est_gp":7000},"skip_if":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"chaosrune","qty":70}}},"settle":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"chaosrune","qty":70}}}},
+            {"id":"buy-arrg-airrune","kind":"buy","version":1,"advances":false,"comment":"Fire Bolt needs four fire, three air and one chaos rune (C:scripts/skill_magic/interfaces/magic.if:463-486).","args":{"shop":{"npc":"aubury","anchor":{"tile":[3253,3402,0],"source":"content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"}},"obj":"airrune","qty":210,"est_gp":1050},"skip_if":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"airrune","qty":210}}},"settle":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"airrune","qty":210}}}},
+            {"id":"buy-arrg-firerune","kind":"buy","version":1,"advances":false,"comment":"Fire Bolt needs four fire, three air and one chaos rune (C:scripts/skill_magic/interfaces/magic.if:463-486).","args":{"shop":{"npc":"aubury","anchor":{"tile":[3253,3402,0],"source":"content/maps/m50_53.jm2:12919; content/pack/npc.pack:553"}},"obj":"firerune","qty":280,"est_gp":1400},"skip_if":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"firerune","qty":280}}},"settle":{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"firerune","qty":280}}}},
             {
               "id": "walk-to-repellent", "kind": "walk", "version": 1, "advances": false,
               "args": {"tile": [2807,3450,0], "radius": 2, "source": "content/maps/m43_53.jm2:7283-7285; content/pack/obj.pack:29"},
@@ -729,6 +734,7 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {"id":"pack-arrg-food","kind":"bank","version":1,"advances":false,"comment":"Replenish food before entering the ice caves and fighting Arrg (arrg.rs2:65-125).","args":{"op":"withdraw","at":"nearest","partial_ok":true,"items":[{"obj":"lobster","qty":11}]},"skip_if":{"Any":[{"Any":[{"Fact":{"kind":"in_area","version":1,"args":{"area":"snow-cave"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"snow-upper"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"snow-plateau"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"snow-bottom"}}}]},{"Fact":{"kind":"item_count_at_least","version":1,"args":{"obj":"lobster","qty":11}}},{"All":[{"Fact":{"kind":"bank_known","version":1,"args":{}}},{"Not":{"Fact":{"kind":"bank_has","version":1,"args":{"obj":"lobster"}}}}]}]},"settle":{"All":[]}},
             {
               "id": "enter-snow-cave",
               "kind": "interact",
@@ -800,6 +806,7 @@
               },
               "advances": false
             },
+            {"id":"cross-ice-troll-cave","kind":"walk","version":1,"advances":false,"comment":"Protect the crossing to the crevasse before using the exit (C:scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:21-28).","args":{"tile":[2772,10232,0],"radius":0,"guard":"protect","source":"content/maps/m43_159.jm2:5866-5867; content/pack/loc.pack:5026"},"skip_if":{"Any":[{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"snow-cave"}}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[2772,10232,0],"radius":0}}}]},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2772,10232,0],"radius":0}}}},
             {
               "id": "enter-crevasse",
               "kind": "interact",
@@ -1113,6 +1120,7 @@
         },
         {
           "stage": "troll_love:30",
+          "order": "ordered",
           "required": [],
           "terminal": false,
           "recovery_entry": null,
@@ -1246,6 +1254,8 @@
               },
               "advances": false
             },
+            {"id":"pray-before-returning-to-ug","kind":"interact","version":1,"advances":false,"comment":"Restore Prayer after leaving the sled tunnels and before re-entering the Stronghold (m42_54.jm2:6534; arrg.rs2:65-94).","args":{"target":{"loc":"altar","tile":[2694,3462,0],"source":"C:maps/m42_54.jm2:6534"},"anchor":{"tile":[2694,3463,0],"source":"C:maps/m42_54.jm2:6534"},"op":"Pray-at","radius":2},"skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":64}}},{"Fact":{"kind":"prayer_points_at_least","version":1,"args":{"level":40}}}]},"settle":{"Fact":{"kind":"prayer_points_at_least","version":1,"args":{"level":40}}}},
+            {"id":"cross-to-ug","kind":"walk","version":1,"advances":false,"comment":"Cross the troll guard room on the way back to Ug instead of engaging the guards individually (m44_157.jm2:15966-15976).","args":{"tile":[2827,10064,1],"radius":2,"source":"C:maps/m44_157.jm2:15967","guard":"protect"},"skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":3}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":3}}}},
             {
               "id": "give-flower",
               "kind": "talk",
@@ -1289,21 +1299,11 @@
           "required": [],
           "terminal": false,
           "recovery_entry": null,
+          "order": "ordered",
           "steps": [
-            {
-              "id": "withdraw-arrg-weapon", "kind": "bank", "version": 1,
-              "comment": "wield-arrg-weapon equips from the pack only, and nothing earlier in the quest carries the scimitar: Wave 11's run reached stage 35 with it still banked ('equipment item is not held', tick 8,625). Arrg's fight needs a weapon in hand (arrg.rs2:48-52,65-96).",
-              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}], "partial_ok": true},
-              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}]}]},
-              "settle": {"All": []}
-            },
-            {
-              "id": "wield-arrg-weapon", "kind": "equip", "version": 1, "advances": false,
-              "args": {"obj": "rune_scimitar"},
-              "comment": "The sled occupies both hands and is removed on exit: content/scripts/_unpack/289/all.obj:766-781; content/scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:34-36,100-107. Arrg's fight is required: content/scripts/quests/quest_troll_love/scripts/arrg.rs2:48-52,65-96,128-129.",
-              "skip_if": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}},
-              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}
-            },
+
+            {"id":"cross-to-arrg","kind":"walk","version":1,"advances":false,"comment":"Pass the mountain trolls between Ug and Arrg without stopping to fight them. Save Prayer for the duel (m44_157.jm2:15966-15976; arrg.rs2:65-94).","args":{"tile":[2828,10095,1],"radius":1,"source":"C:maps/m44_157.jm2:15966-15976","guard":"protect"},"skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[2828,10095,1],"radius":2}}},{"Fact":{"kind":"npc_present","version":1,"args":{"npc":"trollromance_arrg_attackable"}}}]},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2828,10095,1],"radius":2}}}},
+
             {
               "id": "challenge-arrg",
               "kind": "talk",
@@ -1348,6 +1348,11 @@
               },
               "advances": false
             },
+
+            {"id":"move-behind-spectator","kind":"walk","version":1,"advances":false,"comment":"Move east behind the stationary spectator at 2923,3612. Both of Arrg\u2019s attacks require him to reach melee distance (arrg.rs2:82-89).","args":{"tile":[2924,3612,0],"radius":0,"source":"C:maps/m45_56.jm2:2846,5882; C:scripts/quests/quest_troll/configs/quest_troll.npc:359-379; C:scripts/quests/quest_troll_love/scripts/arrg.rs2:65-89"},"skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2924,3612,0],"radius":0}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2924,3612,0],"radius":0}}}},
+            {"id":"remove-arrg-rune-platelegs","kind":"unequip","version":1,"advances":false,"comment":"Remove the Magic penalty before casting Fire Bolt (skill_combat/configs/melee/platelegs.obj:186, chainbodies.obj:158).","args":{"obj":"rune_platelegs"},"skip_if":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_platelegs"}}}},"settle":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_platelegs"}}}}},
+            {"id":"remove-arrg-rune-chainbody","kind":"unequip","version":1,"advances":false,"comment":"Remove the Magic penalty before casting Fire Bolt (skill_combat/configs/melee/platelegs.obj:186, chainbodies.obj:158).","args":{"obj":"rune_chainbody"},"skip_if":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_chainbody"}}}},"settle":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_chainbody"}}}}},
+            {"id":"remove-arrg-rune-full-helm","kind":"unequip","version":1,"advances":false,"comment":"Remove the last Magic penalty from behind the spectator (C:scripts/skill_combat/configs/melee/fullhelms.obj, rune_full_helm).","args":{"obj":"rune_full_helm"},"skip_if":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_full_helm"}}}},"settle":{"Not":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_full_helm"}}}}},
             {
               "id": "fight-arrg",
               "kind": "combat",
@@ -1360,17 +1365,20 @@
                 },
                 "stand": {
                   "tile": [
-                    2914,
-                    3611,
+                    2924,
+                    3612,
                     0
                   ],
-                  "source": "content/scripts/quests/quest_troll_love/scripts/arrg.rs2:65-69"
+                  "source": "C:maps/m45_56.jm2:2846,5882; C:scripts/quests/quest_troll/configs/quest_troll.npc:359-379; C:scripts/quests/quest_troll_love/scripts/arrg.rs2:65-89"
                 },
                 "lost_radius": 20,
                 "kill_budget_ticks": 900,
+                "guard": "protect",
+                "spells": ["fire_bolt"],
+                "fallback_spells": false,
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 10,
                   "auto_retaliate": true
                 }
@@ -1401,6 +1409,11 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {"id":"restore-rune-full-helm","kind":"equip","version":1,"advances":false,"comment":"Put the armour back on before returning through the mountain troll chamber to Ug (m44_157.jm2:15966-15976; ug.rs2:108-116).","args":{"obj":"rune_full_helm"},"skip_if":{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_full_helm"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_full_helm"}}}}]},"settle":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_full_helm"}}}},
+            {"id":"restore-rune-chainbody","kind":"equip","version":1,"advances":false,"comment":"Put the armour back on before returning through the mountain troll chamber to Ug (m44_157.jm2:15966-15976; ug.rs2:108-116).","args":{"obj":"rune_chainbody"},"skip_if":{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_chainbody"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_chainbody"}}}}]},"settle":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_chainbody"}}}},
+            {"id":"restore-rune-platelegs","kind":"equip","version":1,"advances":false,"comment":"Put the armour back on before returning through the mountain troll chamber to Ug (m44_157.jm2:15966-15976; ug.rs2:108-116).","args":{"obj":"rune_platelegs"},"skip_if":{"Any":[{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_platelegs"}}},{"Not":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"rune_platelegs"}}}}]},"settle":{"Fact":{"kind":"worn","version":1,"args":{"obj":"rune_platelegs"}}}},
+            {"id":"finish-pray-before-returning-to-ug","kind":"interact","version":1,"advances":false,"comment":"Recharge at Seers after the arena duel, before passing the mountain trolls for the last time (m42_54.jm2:6534; m44_157.jm2:15966-15976).","args":{"target":{"loc":"altar","tile":[2694,3462,0],"source":"C:maps/m42_54.jm2:6534"},"anchor":{"tile":[2694,3463,0],"source":"C:maps/m42_54.jm2:6534"},"op":"Pray-at","radius":2},"skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":64}}},{"Fact":{"kind":"prayer_points_at_least","version":1,"args":{"level":40}}}]},"settle":{"Fact":{"kind":"prayer_points_at_least","version":1,"args":{"level":40}}}},
+            {"id":"finish-cross-to-ug","kind":"walk","version":1,"advances":false,"comment":"Cross the troll guard room on the way back to Ug instead of engaging the guards individually (m44_157.jm2:15966-15976).","args":{"tile":[2827,10064,1],"radius":2,"source":"C:maps/m44_157.jm2:15967","guard":"protect"},"skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":3}}},"settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[2827,10064,1],"radius":3}}}},
             {
               "id": "finish",
               "kind": "talk",
