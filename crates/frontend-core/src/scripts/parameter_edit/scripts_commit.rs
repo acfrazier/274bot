@@ -190,7 +190,7 @@ impl Scripts {
             card.name()
         }
         .to_owned();
-        let Some(path) = card.path().map(|path| path.to_path_buf()) else {
+        let Some(path) = card.settings_path().map(|path| path.to_path_buf()) else {
             return self.parameter_save_failed(key, "parameters unavailable");
         };
         self.set_profile_setting(

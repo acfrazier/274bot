@@ -21,6 +21,12 @@ impl Scripts {
             script::ScriptSel::Compiled(id) => script::compiled_card(*id)
                 .map(|_| Some(script::compiled_assignment(*id)))
                 .ok_or_else(|| "unavailable card".to_string()),
+            #[cfg(feature = "luau")]
+            script::ScriptSel::Loaded(source, lookup)
+                if super::util::is_luau_identity(*source, lookup) =>
+            {
+                self.luau_assignment(lookup)
+            }
             #[cfg(feature = "js")]
             script::ScriptSel::Loaded(source, lookup) => {
                 if *source == script::ScriptSource::Catalog {

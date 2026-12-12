@@ -442,3 +442,7 @@ pub fn card_rows(card: &BrowseCard, state: RowState, width: u16) -> Vec<Line<'st
 pub fn rs2b0t_root_has_index(root: &std::path::Path) -> bool {
     frontend_core::scripts::paths::registry_index_path(root).is_file()
 }
+
+#[cfg(all(test, feature = "luau", feature = "neural-combat"))]
+#[path = "cards_tests.rs"]
+mod tests;

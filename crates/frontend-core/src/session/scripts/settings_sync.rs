@@ -108,7 +108,7 @@ fn prepare_loaded_sync<Io>(
 ) -> Applied {
     if let script::ScriptSel::Loaded(script_source, lookup) = selection.as_script() {
         let metadata = scripts.browse_card(selection).and_then(|card| {
-            let path = card.path()?;
+            let path = card.settings_path()?;
             let name = if card.kind() == crate::scripts::CardRuntime::Luau {
                 lookup.as_str()
             } else {

@@ -106,10 +106,15 @@ pub(super) fn lookup_name(source: script::ScriptSource, name: &str, path: &Path)
     }
 }
 
+/// Whether a loaded card is a Luau script: a built-in id, or a `.luau` file.
+/// Built-in cards other than Luau scripts do not exist.
 pub(super) fn is_luau_identity(source: script::ScriptSource, identity: &str) -> bool {
-    source == script::ScriptSource::File
-        && Path::new(identity)
+    match source {
+        script::ScriptSource::Builtin => true,
+        script::ScriptSource::File => Path::new(identity)
             .extension()
             .and_then(std::ffi::OsStr::to_str)
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("luau"))
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("luau")),
+        script::ScriptSource::Catalog => false,
+    }
 }

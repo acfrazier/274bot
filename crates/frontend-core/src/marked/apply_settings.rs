@@ -49,7 +49,7 @@ pub fn prepare_apply_settings_marked<'a, Io>(
             }
             .to_owned();
             let path = card
-                .path()
+                .settings_path()
                 .ok_or_else(|| format!("{LABEL}: unavailable: {lookup}"))?
                 .to_path_buf();
             scripts.prepare_settings_sync(

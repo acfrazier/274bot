@@ -216,7 +216,7 @@ pub struct Scripts {
     /// In-flight durable edits to root-wide operator settings.
     operator_setting_saves: HashMap<ParameterEditKey, parameter_edit::OperatorSave>,
     #[cfg(feature = "luau")]
-    /// Imported Luau scripts and their no-VM manifest reader.
+    /// Shipped and imported Luau scripts and their no-VM manifest reader.
     luau: luau::LuauLibrary,
     #[cfg(feature = "luau")]
     luau_import_updates: Vec<host_play::local_state::QueuedUpdate>,
@@ -362,7 +362,7 @@ impl Scripts {
             #[cfg(any(feature = "js", feature = "luau"))]
             operator_setting_saves: HashMap::new(),
             #[cfg(feature = "luau")]
-            luau: luau::LuauLibrary::default(),
+            luau: luau::LuauLibrary::new(),
             #[cfg(feature = "luau")]
             luau_import_updates: Vec::new(),
             #[cfg(feature = "luau")]

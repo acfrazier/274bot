@@ -7,6 +7,7 @@
 
 mod admission;
 mod assignment;
+mod bare;
 mod card_snapshot;
 mod library_schema;
 mod store_status;
@@ -15,6 +16,7 @@ pub use admission::{saturate_work_admission, SaturatedAdmission};
 #[cfg(feature = "js")]
 pub use assignment::assign_loaded;
 pub use assignment::{assign_compiled, compiled_identity_key, Assignment};
+pub use bare::bare_scripts;
 pub use card_snapshot::poll_play_start;
 #[cfg(feature = "js")]
 pub(crate) use card_snapshot::prepared_test_start;

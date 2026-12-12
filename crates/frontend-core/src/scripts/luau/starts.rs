@@ -10,10 +10,21 @@ use super::super::{
     StartKind,
 };
 use super::file::PreparedLuauFile;
-use super::library::{StartDemand, StartPreparation};
+use super::library::{LuauLibrary, StartDemand, StartPreparation};
 use crate::session::OperatorSession;
 
 impl Scripts {
+    /// The assignment a Luau card `lookup` names saves: imported or shipped.
+    pub(in crate::scripts) fn luau_assignment(
+        &self,
+        lookup: &str,
+    ) -> Result<Option<vault::ScriptAssignment>, String> {
+        self.luau
+            .card(lookup)
+            .map(|card| Some(card.assignment()))
+            .ok_or_else(|| LuauLibrary::missing_message(lookup))
+    }
+
     pub(in crate::scripts) fn luau_start_preparation_pending(&self) -> bool {
         self.luau_start_work
             .iter()
@@ -98,8 +109,8 @@ impl Scripts {
             {
                 return Err(script::StartLoadError::RuntimeLoad(failure.named_line()).into());
             }
-            return Err(ScriptStartError::refused(format!(
-                "Luau script is not imported: {lookup}"
+            return Err(ScriptStartError::refused(LuauLibrary::missing_message(
+                lookup,
             )));
         }
         Ok(())
@@ -190,7 +201,7 @@ impl Scripts {
         {
             work.demands.push_back(demand);
         } else {
-            let mut file = self.luau.preparation(Path::new(lookup), true);
+            let mut file = self.luau.preparation(lookup, true);
             file.submit()
                 .map_err(|failure| script::StartLoadError::RuntimeLoad(failure.named_line()))?;
             self.luau_start_work.push(StartPreparation {
@@ -370,8 +381,8 @@ impl Scripts {
         prepared: &PreparedLuauFile,
     ) -> Result<(), ScriptStartError> {
         if self.luau.card(lookup).is_none() {
-            return Err(ScriptStartError::refused(format!(
-                "Luau script is not imported: {lookup}"
+            return Err(ScriptStartError::refused(LuauLibrary::missing_message(
+                lookup,
             )));
         }
         if !prepared.card.identity_matches(lookup) {

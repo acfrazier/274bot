@@ -94,6 +94,11 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   runs imported Luau cards; a build without the feature still reports that it
   has no Luau runtime. The **Use experimental Luau script runtime** checkbox
   and its confirmation are gone from the panel and the terminal app.
+- A build with the `luau` and `neural-combat` cargo features lists the
+  **Kalphite Queen team** script in Script Browse as a **Built in** Luau card.
+  It needs no Load: assign it to bots, change its settings and Start it like
+  any other card. Without `neural-combat` the card is not listed, because the
+  script stops without the neural combat API.
 
 - **Stop** and **Stop all** no longer wait for a running Luau `tick` to
   return. A Stop asks the script to end its running `tick` or `onPaint` at the
