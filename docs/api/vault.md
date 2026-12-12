@@ -324,7 +324,7 @@ one buffer sized from the file's length and zeroes it after parsing, checks
 the JSON syntax before it builds any value tree, and zeroes every string
 value of that tree when it is dropped. It does not reach object keys, a
 value that a repeated key in the same object replaced, serde_json's own
-scratch buffer for strings with escapes, a buffer the read had to grow
+scratch buffer for strings with escapes, or a buffer the read had to grow
 because the file grew meanwhile.
 
 The importer keeps owning data behind private fields. Catalog adapters use
