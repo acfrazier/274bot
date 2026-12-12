@@ -5,10 +5,14 @@ mod test_sim;
 
 use std::sync::Arc;
 
+use crate::acquire::plan::SupplyOption;
 use crate::acquire::test_fixture::{
-    stats_with, BRONZE_PICKAXE, COINS, HAMMER, IRON_BAR, IRON_ORE, NAILS, STEEL_BAR,
+    stats_with, ANTIPOISON4, BREAD, BRONZE_PICKAXE, COINS, HAMMER, IRON_BAR, IRON_ORE, LOBSTER,
+    NAILS, STEEL_BAR,
 };
-use crate::acquire::{plan, AcquirePlan, AcquireRequest, AcquireVerdict, WorldFacts};
+use crate::acquire::{
+    plan, AcquirePlan, AcquireRequest, AcquireVerdict, BlockReason, Need, NeedKind, WorldFacts,
+};
 use crate::native::ActionError;
 
 use test_sim::{self_sufficient_request, DriveState, SimWorld};
@@ -223,4 +227,162 @@ fn missing_gather_spot_after_arrival_fails_closed_within_bounded_ticks() {
         ),
         other => panic!("expected ActionError::Blocked, got {other:?}"),
     }
+}
+
+/// What a survival fetch of `options` plans in the simulated world: the
+/// verdict of one planner pass over them, with the bank already scanned.
+fn plan_supply(
+    sim: &mut SimWorld,
+    options: &[SupplyOption],
+    stats: &[api::snapshot::StatView],
+) -> AcquireVerdict {
+    let mem = sim.bank_memory();
+    let ev = sim.evidence();
+    let data = Arc::clone(&sim.fw.data);
+    let recipes = Arc::clone(&sim.fw.recipes);
+    let gather = Arc::clone(&sim.fw.gather);
+    let snap = sim.snapshot(stats, &DriveState::default());
+    let view = api::snapshot::SnapshotView::new(Some(snap), ev).with_bank_memory(Some(&mem));
+    let world = WorldFacts {
+        data: Some(&data),
+        owned_data: Some(&data),
+        recipes: Some(&recipes),
+        gather: Some(&gather),
+        members: true,
+        stats,
+        quests: None,
+        protected_slots: 0,
+    };
+    let stock = view.stock();
+    let mut planner = plan::Planner::new(&stock, world);
+    planner.require_any(options).expect("require_any");
+    planner.verdict(None)
+}
+
+fn food_option(item: i32, name: &str, target: i32, kind: NeedKind) -> SupplyOption {
+    let need: Need = test_sim::self_sufficient_request(item, name, target).needs[0].clone();
+    SupplyOption {
+        need: Need { kind, ..need },
+    }
+}
+
+#[test]
+fn survival_food_with_empty_pack_and_bank_is_bought_through_the_acquire_run() {
+    let mut sim = SimWorld::new(&[(COINS, 500)], &[]);
+    let stats = stats_with(&[("cooking", 1)]);
+    let options = [
+        food_option(LOBSTER, "Lobster", 4, NeedKind::Required),
+        food_option(BREAD, "Bread", 4, NeedKind::Required),
+    ];
+    let AcquireVerdict::Plan(initial) = plan_supply(&mut sim, &options, &stats) else {
+        panic!("expected a plan that buys the bread");
+    };
+    assert!(initial.dag.is_some(), "the bread is a DAG shop purchase");
+
+    let receipt = sim
+        .drive_to_completion(
+            test_sim::self_sufficient_request(BREAD, "Bread", 4),
+            initial,
+            &stats,
+            200,
+        )
+        .expect("the acquire run buys the food");
+    assert!(receipt.complete);
+    assert_eq!(sim.held_count(BREAD), 4, "the pack holds the fetched food");
+    assert_eq!(sim.held_count(LOBSTER), 0);
+}
+
+#[test]
+fn survival_food_prefers_the_plan_that_needs_no_cooking_skill_over_a_cooked_one() {
+    let mut sim = SimWorld::new(&[(COINS, 500)], &[]);
+    let stats = stats_with(&[("cooking", 40)]);
+    let options = [
+        food_option(LOBSTER, "Lobster", 4, NeedKind::Required),
+        food_option(BREAD, "Bread", 4, NeedKind::Required),
+    ];
+    let AcquireVerdict::Plan(initial) = plan_supply(&mut sim, &options, &stats) else {
+        panic!("expected a plan");
+    };
+    let dag = initial.dag.expect("dag plan");
+    let last = dag.plan.steps.last().expect("a step");
+    assert_eq!(last.item_id, BREAD, "the soonest plan fetches the bread");
+}
+
+#[test]
+fn survival_food_refuses_with_too_few_coins_when_broke() {
+    let mut sim = SimWorld::new(&[], &[]);
+    let stats = stats_with(&[("cooking", 1)]);
+    let options = [
+        food_option(LOBSTER, "Lobster", 4, NeedKind::Required),
+        food_option(BREAD, "Bread", 4, NeedKind::Required),
+    ];
+    let AcquireVerdict::Blocked(block) = plan_supply(&mut sim, &options, &stats) else {
+        panic!("a broke account has no lawful source of food");
+    };
+    assert_eq!(block.item.as_ref(), "Bread");
+    assert!(
+        matches!(block.reason, BlockReason::TooFewCoins { .. }),
+        "the most actionable refusal is the coin gap: {:?}",
+        block.reason
+    );
+    assert!(
+        block.message.contains("coins") || block.message.contains("gp"),
+        "{}",
+        block.message
+    );
+}
+
+#[test]
+fn survival_food_refuses_with_missing_skill_when_only_a_cooked_food_is_offered() {
+    let mut sim = SimWorld::new(&[(COINS, 5000)], &[]);
+    let stats = stats_with(&[("cooking", 1)]);
+    let options = [food_option(LOBSTER, "Lobster", 4, NeedKind::Required)];
+    let AcquireVerdict::Blocked(block) = plan_supply(&mut sim, &options, &stats) else {
+        panic!("an unskilled account cannot cook the lobster");
+    };
+    match block.reason {
+        BlockReason::MissingSkill {
+            skill, have, need, ..
+        } => {
+            assert_eq!((skill, have, need), ("cooking", 1, 40));
+        }
+        other => panic!("expected MissingSkill, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_optional_survival_shortfall_that_cannot_be_fetched_stays_unmet_not_blocked() {
+    let mut sim = SimWorld::new(&[], &[]);
+    let stats = stats_with(&[("cooking", 1)]);
+    let options = [food_option(BREAD, "Bread", 4, NeedKind::Optional)];
+    let verdict = plan_supply(&mut sim, &options, &stats);
+    assert!(
+        matches!(verdict, AcquireVerdict::Satisfied),
+        "an optional need never blocks the stage"
+    );
+}
+
+#[test]
+fn survival_cure_with_no_antipoison_anywhere_is_bought_through_the_acquire_run() {
+    let mut sim = SimWorld::new(&[(COINS, 300)], &[]);
+    let stats = stats_with(&[]);
+    let options = [food_option(
+        ANTIPOISON4,
+        "Antipoison(4)",
+        1,
+        NeedKind::Required,
+    )];
+    let AcquireVerdict::Plan(initial) = plan_supply(&mut sim, &options, &stats) else {
+        panic!("expected a plan that buys the antipoison");
+    };
+    let receipt = sim
+        .drive_to_completion(
+            test_sim::self_sufficient_request(ANTIPOISON4, "Antipoison(4)", 1),
+            initial,
+            &stats,
+            200,
+        )
+        .expect("the acquire run buys the cure");
+    assert!(receipt.complete);
+    assert_eq!(sim.held_count(ANTIPOISON4), 1);
 }

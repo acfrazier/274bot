@@ -16,7 +16,9 @@ pub use counts::Counts;
 pub(crate) use counts::{looked, present, purchase_coins, worn, COINS_ITEM_ID};
 pub(crate) use ids::{acceptable_ids, fetch_ids, item_name, tiered_shop_need};
 pub(crate) use messages::{block_message, rebank_message, session_shortage};
-pub use planner::{NeedObservation, Planner, UnmetCause, UnmetNeed};
+pub use planner::{
+    NeedObservation, Planner, SupplyOption, UnmetCause, UnmetNeed, MAX_SUPPLY_OPTIONS,
+};
 pub(crate) use quote::{keeper_minimum_shop_quote, minimum_shop_quote};
 pub(crate) use wield::wieldable_for_need;
 

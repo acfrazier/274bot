@@ -290,6 +290,9 @@ pub struct Quester {
     survival: crate::survival::SurvivalStep,
     survival_action: Option<ActionHandle<OneOp>>,
     survival_deferred: bool,
+    /// The survival need whose supply fetch already ran to its end. The park
+    /// does not fetch for the same need twice; it falls back to waiting.
+    supply_fetched: Option<crate::survival::math::SurvivalNeed>,
     survival_interrupting: bool,
     /// The running step is an authored `bank` step that began on a predicate
     /// scan's bank, left open for it; the lease stays held while it runs.
@@ -413,6 +416,7 @@ impl Quester {
             survival: crate::survival::SurvivalStep::default(),
             survival_action: None,
             survival_deferred: false,
+            supply_fetched: None,
             survival_interrupting: false,
             bank_lent_to_step: false,
             selected_hazard: SelectedHazard::default(),

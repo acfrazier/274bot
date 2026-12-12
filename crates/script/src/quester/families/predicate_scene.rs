@@ -258,6 +258,25 @@ impl PredicatePlan for ModalOpen {
     }
 }
 
+pub(super) fn compile_chat_page_open(
+    _args: NoArgs,
+    _cx: &CompileContext<'_>,
+) -> Result<Arc<dyn PredicatePlan>, CompileError> {
+    Ok(Arc::new(ChatPageOpen))
+}
+
+/// A chat-box dialogue page is open (`chat_modal` root `>= 0`). `modal_open` reads only the main
+/// modal, so content that speaks through `~chatnpc`/`~chatnpcnoturn` needs this to be seen.
+pub(super) struct ChatPageOpen;
+impl PredicatePlan for ChatPageOpen {
+    fn evaluate(&self, cx: &PredicateContext<'_, '_>) -> Truth {
+        match cx.cx.snapshot().chat_modal() {
+            None => Truth::Unknown,
+            Some(chat) => truth(chat.value.root >= 0),
+        }
+    }
+}
+
 pub(super) fn compile_members_world(
     _args: NoArgs,
     _cx: &CompileContext<'_>,

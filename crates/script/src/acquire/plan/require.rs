@@ -46,6 +46,23 @@ impl dag::QuestProgress for EmptyQuests {
     }
 }
 
+/// The recipe and gather catalogs a recipe-DAG plan reads.
+pub(super) struct DagCatalogs {
+    pub(super) recipes: Arc<api::recipes::RecipeCatalog>,
+    pub(super) gather: Option<Arc<api::gather_methods::GatherCatalog>>,
+}
+
+impl DagCatalogs {
+    /// The catalogs of `world`, or of its selected data when it names none.
+    /// `None` when there is no selected data or it carries no recipes.
+    pub(super) fn of(world: WorldFacts<'_>) -> Option<Self> {
+        let data = world.data?;
+        let recipes = world.recipes.cloned().or_else(|| data.try_recipes())?;
+        let gather = world.gather.cloned().or_else(|| data.try_gathering());
+        Some(Self { recipes, gather })
+    }
+}
+
 impl Planner<'_> {
     pub fn require(&mut self, need: &Need) -> Result<(), ActionError> {
         let world = self.world;
@@ -109,20 +126,42 @@ impl Planner<'_> {
             self.mark_scan(s.detail);
             return Ok(());
         }
+        let Some(catalogs) = DagCatalogs::of(world) else {
+            self.require_unbought(s);
+            return Ok(());
+        };
+        match self.plan_dag_for(s.id, s.need, world, &catalogs) {
+            Ok(dag::DagVerdict::Satisfied) => Ok(()),
+            Ok(dag::DagVerdict::NeedsBankScan) => {
+                self.mark_scan(s.detail);
+                Ok(())
+            }
+            Ok(dag::DagVerdict::Plan(dag_plan)) => {
+                self.install_dag_plan(&s, world, catalogs.recipes, catalogs.gather, dag_plan)
+            }
+            Err(reason) => {
+                self.settle_dag_refusal(s, reason);
+                Ok(())
+            }
+        }
+    }
+
+    /// The recipe-DAG verdict for `need`, fetched as item `id`, over the
+    /// catalogs of `world`.
+    pub(super) fn plan_dag_for(
+        &self,
+        id: i32,
+        need: &Need,
+        world: WorldFacts<'_>,
+        catalogs: &DagCatalogs,
+    ) -> Result<dag::DagVerdict, BlockReason> {
         let Some(data) = world.data else {
-            self.require_unbought(s);
-            return Ok(());
+            return Err(BlockReason::SupplyMissing);
         };
-        let recipes = world.recipes.cloned().or_else(|| data.try_recipes());
-        let Some(recipes) = recipes else {
-            self.require_unbought(s);
-            return Ok(());
-        };
-        let gather = world.gather.cloned().or_else(|| data.try_gathering());
         let supply = dag::CatalogSupply {
             data,
-            recipes: &recipes,
-            gather: gather.as_deref(),
+            recipes: &catalogs.recipes,
+            gather: catalogs.gather.as_deref(),
         };
         let skills = dag::StatLevels(world.stats);
         let empty_quests = EmptyQuests;
@@ -135,29 +174,16 @@ impl Planner<'_> {
             skills: &skills,
             quests,
             supply: &supply,
-            recipes: &recipes,
+            recipes: &catalogs.recipes,
             members: world.members,
         };
         let dag_need = dag::DagNeed {
-            item: s.id,
-            target: s.need.target,
-            sources: s.need.sources,
+            item: id,
+            target: need.target,
+            sources: need.sources,
             protected_slots: world.protected_slots,
         };
-        match dag::plan_dag(&dag_need, &dag_world) {
-            Ok(dag::DagVerdict::Satisfied) => Ok(()),
-            Ok(dag::DagVerdict::NeedsBankScan) => {
-                self.mark_scan(s.detail);
-                Ok(())
-            }
-            Ok(dag::DagVerdict::Plan(dag_plan)) => {
-                self.install_dag_plan(&s, world, recipes, gather, dag_plan)
-            }
-            Err(reason) => {
-                self.settle_dag_refusal(s, reason);
-                Ok(())
-            }
-        }
+        dag::plan_dag(&dag_need, &dag_world)
     }
 
     fn install_dag_plan(

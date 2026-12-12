@@ -3,14 +3,17 @@
 use super::slots::{current_stage_inventory, planned_required_slots, planned_survival_slots};
 use super::OptionalCarrySpec;
 use super::PrepareFitContext;
-use crate::acquire::plan::{Planner, UnmetCause, UnmetNeed};
-use crate::acquire::{NeedKind, Presence, SourceSet};
+use crate::acquire::plan::{Planner, SupplyOption, UnmetCause, UnmetNeed, MAX_SUPPLY_OPTIONS};
+use crate::acquire::{FetchOptions, Need, NeedKind, Presence, SourceSet};
 use crate::bank::ops;
+use crate::combat::tables::{CombatTables, PotionKind};
 use crate::native::{ActionContext, ActionError};
 use crate::native_bank::BankItem;
 use crate::quester::compile::{CompiledGatherToolNeed, CompiledItemKind, CompiledProvisioning};
 use crate::quester::families::gather_tool::{select_gather_tool, GatherToolSelection};
-use crate::quester::survival::SurvivalNeed;
+use crate::quester::survival::{CompiledSurvival, SurvivalNeed};
+use crate::survival::math::SurvivalNeed as RuntimeNeed;
+use api::game_data::GameItem;
 use api::selected::FactKey;
 use api::stock::Stock;
 use std::sync::Arc;
@@ -297,7 +300,15 @@ fn require_survival_food(
             Presence::Held,
         ))?;
     }
-    if let Some(cause) = food_cause(target, stock, item.id, count, fits) {
+    let cause = food_cause(target, stock, item.id, count, fits);
+    if matches!(cause, Some(UnmetCause::NoSupply)) && target.unknown.is_none() {
+        if let Some(survival) = plan.survival.as_ref() {
+            let have = stock.total(item.id).unwrap_or(0).max(0);
+            let heal = survival.tables().food(item.id).map_or(1, |fact| fact.heal);
+            add_shortfall_supply(survival, stock, fits.saturating_sub(have), heal, needs)?;
+        }
+    }
+    if let Some(cause) = cause {
         let label = survival_label(plan, fit.current, &item.name, target.unknown);
         needs.note_unmet(UnmetNeed {
             item: label,
@@ -404,3 +415,160 @@ fn require_gather_need(
     }
     Ok(())
 }
+
+/// Most units of one food a fetch asks for: the pack's slots. A food that
+/// would need more to cover the ask is not an option.
+const FOOD_SLOT_CAP: i32 = 28;
+
+/// The hit points a runtime want asks the fetch to cover, and whether cure
+/// doses may stand in for food.
+struct SupplyAsk {
+    hp: i32,
+    cure: bool,
+}
+
+fn ask(want: RuntimeNeed) -> SupplyAsk {
+    match want {
+        RuntimeNeed::Food { count, ref_heal } => SupplyAsk {
+            hp: i32::from(count).saturating_mul(i32::from(ref_heal)),
+            cure: false,
+        },
+        RuntimeNeed::Cure {
+            or_food, ref_heal, ..
+        } => SupplyAsk {
+            hp: i32::from(or_food).saturating_mul(i32::from(ref_heal)),
+            cure: true,
+        },
+    }
+}
+
+/// Final-held-count need for `units` more of `item`, fetched from every
+/// self-sufficient source.
+fn supply_need(item: &GameItem, stock: &Stock<'_>, units: i32, kind: NeedKind) -> Option<Need> {
+    let name = item.name.as_deref()?;
+    let target = stock.held(item.id).unwrap_or(0).saturating_add(units);
+    Some(Need {
+        item: item.id,
+        name: Arc::from(name),
+        target,
+        minimum: target,
+        presence: Presence::Held,
+        kind,
+        sources: SourceSet::PACK
+            | SourceSet::WORN
+            | SourceSet::BANK
+            | SourceSet::SHOP
+            | SourceSet::GROUND
+            | SourceSet::GATHER
+            | SourceSet::CRAFT,
+        alternatives: Arc::from([]),
+        fetch: FetchOptions::default(),
+    })
+}
+
+/// The heal of an ordinary food: positive, eaten on the standard two-tick
+/// delay with no message delay.
+fn ordinary_food_heal(tables: &CombatTables, id: i32) -> Option<i32> {
+    let fact = tables.food(id)?;
+    let ordinary = fact.heal > 0
+        && fact.eat_delay_arg == Some(2)
+        && !matches!(fact.message_delay, Some(delay) if delay > 0);
+    ordinary.then_some(fact.heal)
+}
+
+/// Ordinary foods, cheapest content value first, each sized to cover `hp`.
+pub(super) fn food_options(
+    tables: &CombatTables,
+    stock: &Stock<'_>,
+    hp: i32,
+    kind: NeedKind,
+) -> Vec<SupplyOption> {
+    let mut foods = Vec::new();
+    for item in tables
+        .selected()
+        .items()
+        .iter()
+        .filter(|item| !item.stack_variant)
+    {
+        if let Some(heal) = ordinary_food_heal(tables, item.id) {
+            foods.push((item, heal));
+        }
+    }
+    foods.sort_by_key(|(item, _)| item.cost);
+    let mut options = Vec::new();
+    for (item, heal) in foods {
+        let units = (hp.max(1) + heal - 1) / heal;
+        if units > FOOD_SLOT_CAP {
+            continue;
+        }
+        if let Some(need) = supply_need(item, stock, units, kind) {
+            options.push(SupplyOption { need });
+        }
+        if options.len() == MAX_SUPPLY_OPTIONS {
+            break;
+        }
+    }
+    options
+}
+
+/// One dose of each antipoison potion the selected content names.
+pub(super) fn cure_options(
+    tables: &CombatTables,
+    stock: &Stock<'_>,
+    kind: NeedKind,
+) -> Vec<SupplyOption> {
+    let mut options = Vec::new();
+    for potion in [PotionKind::Antipoison, PotionKind::SuperAntipoison] {
+        let Some(family) = tables.potion(potion) else {
+            continue;
+        };
+        for dose in family.doses.iter().flatten() {
+            let Some(item) = tables.selected().item_by_id(dose.id) else {
+                continue;
+            };
+            if let Some(need) = supply_need(item, stock, 1, kind) {
+                options.push(SupplyOption { need });
+            }
+        }
+    }
+    options
+}
+
+/// The fetch the runner asked for while the Path is parked on a survival
+/// need: required, so an impossible fetch refuses with the planner's reason.
+pub(super) fn add_runtime_supply_need(
+    survival: &CompiledSurvival,
+    stock: &Stock<'_>,
+    want: RuntimeNeed,
+    needs: &mut Planner<'_>,
+) -> Result<(), ActionError> {
+    let asked = ask(want);
+    let tables = survival.tables();
+    let mut options = if asked.cure {
+        cure_options(tables, stock, NeedKind::Required)
+    } else {
+        Vec::new()
+    };
+    options.extend(food_options(tables, stock, asked.hp, NeedKind::Required));
+    options.truncate(MAX_SUPPLY_OPTIONS);
+    needs.require_any(&options)
+}
+
+/// A stage's survival food that bank, pack and worn gear cannot cover: fetch
+/// what the content lets the account fetch, and leave the rest as the unmet
+/// need it already is.
+fn add_shortfall_supply(
+    survival: &CompiledSurvival,
+    stock: &Stock<'_>,
+    missing_units: i32,
+    heal: i32,
+    needs: &mut Planner<'_>,
+) -> Result<(), ActionError> {
+    let hp = missing_units.max(1).saturating_mul(heal.max(1));
+    let options = food_options(survival.tables(), stock, hp, NeedKind::Optional);
+    needs.require_any(&options)
+}
+
+#[cfg(test)]
+#[path = "needs_tests.rs"]
+mod tests;

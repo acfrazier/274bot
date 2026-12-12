@@ -2,6 +2,7 @@
 
 use super::counts::looked;
 use super::messages::block_message;
+use super::require::DagCatalogs;
 use super::*;
 
 /// Producer-side detail for status and incremental slot-fit decisions.
@@ -215,5 +216,72 @@ impl<'a> Planner<'a> {
         if self.scan.is_none() {
             self.scan = Some(detail);
         }
+    }
+}
+
+/// Most options one `require_any` call tries.
+pub const MAX_SUPPLY_OPTIONS: usize = 48;
+
+/// One acceptable supply. `need` is its own final held target.
+#[derive(Debug, Clone)]
+pub struct SupplyOption {
+    pub need: Need,
+}
+
+impl Planner<'_> {
+    /// Requires the cheapest of `options`, by planned ticks then coins.
+    pub fn require_any(&mut self, options: &[SupplyOption]) -> Result<(), ActionError> {
+        let world = self.world;
+        let Some(catalogs) = DagCatalogs::of(world) else {
+            return match options.first() {
+                Some(first) => self.require(&first.need),
+                None => Ok(()),
+            };
+        };
+        let mut best_plan: Option<(usize, u32, i64)> = None;
+        let mut best_refusal: Option<(usize, u8)> = None;
+        for (index, option) in options.iter().take(MAX_SUPPLY_OPTIONS).enumerate() {
+            let need = &option.need;
+            if need.target <= 0 {
+                continue;
+            }
+            match self.plan_dag_for(need.item, need, world, &catalogs) {
+                Ok(dag::DagVerdict::Satisfied | dag::DagVerdict::NeedsBankScan) => {
+                    return self.require(need);
+                }
+                Ok(dag::DagVerdict::Plan(plan)) => {
+                    let key = (plan.est_ticks, plan.coin_reserve);
+                    if best_plan.is_none_or(|(_, ticks, coins)| key < (ticks, coins)) {
+                        best_plan = Some((index, key.0, key.1));
+                    }
+                }
+                Err(reason) => {
+                    let rank = refusal_rank(&reason);
+                    if best_refusal.is_none_or(|(_, best)| rank > best) {
+                        best_refusal = Some((index, rank));
+                    }
+                }
+            }
+        }
+        match best_plan
+            .map(|(index, _, _)| index)
+            .or(best_refusal.map(|(index, _)| index))
+        {
+            Some(index) => self.require(&options[index].need),
+            None => Ok(()),
+        }
+    }
+}
+
+/// How actionable a refusal is: a gap the player can close outranks a bare
+/// absence of supply.
+fn refusal_rank(reason: &BlockReason) -> u8 {
+    match reason {
+        BlockReason::TooFewCoins { .. } => 6,
+        BlockReason::MissingSkill { .. } => 5,
+        BlockReason::MissingQuest { .. } => 4,
+        BlockReason::MembersOnlyItem { .. } => 3,
+        BlockReason::NoSpace { .. } => 2,
+        _ => 1,
     }
 }

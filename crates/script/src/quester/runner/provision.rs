@@ -191,6 +191,12 @@ impl Quester {
             }
             Poll::Ready(Ok(ProvisionEvent::Blocked { item })) => {
                 self.parked = true;
+                let item = if self.provisioner.survival_supply_wanted() {
+                    self.provisioner.want_survival_supply(None);
+                    Arc::from(format!("survival supply unavailable: {item}"))
+                } else {
+                    item
+                };
                 self.record_failure(ActionError::Blocked(item));
                 Provisioned::Wait
             }

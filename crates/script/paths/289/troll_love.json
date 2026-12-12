@@ -481,6 +481,27 @@
               "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 30}}}
             },
             {
+              "id": "withdraw-sled-rope", "kind": "bank", "version": 1, "advances": false,
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rope", "qty": 1}], "partial_ok": false},
+              "comment": "Dunstan builds the sled only when the pack holds a log, an iron bar and a rope: content/scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:59-65; death_smithy.rs2:238-246 answers 'No, I haven't got everything yet' and offers a menu with no sled step otherwise.",
+              "skip_if": {"Any": [
+                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rope"}}},
+                {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "brimhaven-food-route"}}},
+                {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rope"}}}}
+              ]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rope"}}}
+            },
+            {
+              "id": "buy-sled-rope", "kind": "talk", "version": 1, "advances": false,
+              "args": {"npc": "ned", "anchor": {"tile": [3100,3258,0], "source": "content/maps/m48_50.jm2:6686; content/pack/npc.pack:919"}, "leash": 6, "prefer": ["Yes, I would like some rope.", "Okay, please sell me some rope."], "strict": true},
+              "comment": "Ned sells one coil for 15 coins when the bank holds none: content/scripts/areas/area_draynor/scripts/ned.rs2:40-73.",
+              "skip_if": {"Any": [
+                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rope"}}},
+                {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "brimhaven-food-route"}}}
+              ]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rope"}}}
+            },
+            {
               "id": "sail-for-arrg-food", "kind": "talk", "version": 1, "advances": false,
               "args": {"npc": "captain_barnaby", "anchor": {"tile": [2679,3275,0], "source": "content/maps/m41_51.jm2:11011; content/scripts/areas/area_ardougne_east/scripts/captain_barnaby.rs2:1-2"}, "leash": 8, "prefer": ["Yes please."], "strict": true, "gap_ticks": 8},
               "comment": "The voyage to Brimhaven costs 30 coins: content/scripts/areas/area_port_sarim/scripts/sailors.rs2:12-31.",

@@ -458,6 +458,23 @@
               "settle": { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "scorpion_room" } } } }
             },
             {
+              "id": "fight-dungeon-aggressor",
+              "kind": "combat",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": { "attacker": { "npcs": true, "players": false } },
+                "tactic": { "kind": "open", "style": "melee", "engage_radius": 6, "auto_retaliate": true },
+                "loadout": "melee",
+                "lost_radius": 12,
+                "kill_budget_ticks": 400,
+                "until": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } }
+              },
+              "comment": "The way out of the Karamja deep dungeon crosses the baby blue dragon, blue dragon, spider and skeleton spawns (content/maps/m45_153.jm2 NPC block: ids 52, 55, 61, 90) that retaliate on contact. W8 re-selected the Seer talk 16 times while engaged ('dialogue interrupted by combat (attempt 16 of 16)', 'I'm already under attack!'): a dialogue cannot start under attack. This step fights whoever attacks, then the talk resumes.",
+              "skip_if": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } },
+              "settle": { "Not": { "Fact": { "kind": "in_combat", "version": 1, "args": {} } } }
+            },
+            {
               "id": "second-seer-hint",
               "kind": "talk",
               "version": 1,

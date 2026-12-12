@@ -279,10 +279,13 @@ impl Quester {
             self.publish(tick.output);
             return Some(ScriptFlow::Blocked(self.blocked_failure()));
         }
-        if self.survival.parked().is_some() {
+        if let Some(need) = self.survival.parked() {
+            self.fetch_parked_supply(need, tick);
             self.publish(tick.output);
             return Some(ScriptFlow::Continue);
         }
+        self.provisioner.want_survival_supply(None);
+        self.supply_fetched = None;
         if self.survival_deferred
             && self.step.is_none()
             && !self.provisioner.has_run()

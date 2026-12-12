@@ -68,6 +68,30 @@ impl Quester {
         );
     }
 
+    /// A park on food or a cure the account lacks fetches it through the
+    /// provisioner (bank, shop, gather or cook) instead of waiting out the
+    /// regeneration. Unthreatened only: a supply trip is never walked into a
+    /// fight. A refused fetch blocks the Quester with the planner's reason; a
+    /// fetch that ends with the need still standing is not repeated.
+    pub(in crate::quester::runner) fn fetch_parked_supply(
+        &mut self,
+        need: crate::survival::math::SurvivalNeed,
+        tick: &mut NativeTick<'_>,
+    ) {
+        if self.supply_fetched == Some(need)
+            || (!self.provisioner.survival_supply_wanted() && !self.survival.unthreatened(&tick.cx))
+        {
+            return;
+        }
+        self.provisioner.want_survival_supply(Some(need));
+        if self.poll_provision(tick) {
+            self.provisioner.want_survival_supply(None);
+            self.supply_fetched = Some(need);
+            self.needs_read = true;
+            self.dirty = true;
+        }
+    }
+
     pub(in crate::quester::runner) fn reconcile_park_page(&mut self, tick: &mut NativeTick<'_>) {
         if self.survival.parked().is_none() || self.parked {
             return;

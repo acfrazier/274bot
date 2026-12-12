@@ -187,6 +187,9 @@ pub struct Provisioner {
     bank_run: Option<Box<AcquireRun>>,
     acquire_run: Option<Box<dyn StepRun>>,
     acquire_finished: bool,
+    /// The survival need the runner is parked on and wants fetched: food or
+    /// a cure that neither pack, worn gear nor bank holds.
+    supply_want: Option<crate::survival::math::SurvivalNeed>,
     /// The active bank trip serves only automatic stage survival supplies.
     survival_bank: bool,
     coin_drawn: bool,
@@ -237,6 +240,7 @@ impl Provisioner {
             bank_run: None,
             acquire_run: None,
             acquire_finished: false,
+            supply_want: None,
             survival_bank: false,
             coin_drawn: false,
             carry_drawn: 0,
@@ -264,6 +268,19 @@ impl Provisioner {
             lease: None,
             closer: BankCloser::default(),
         }
+    }
+
+    /// Asks the provisioner to fetch the supplies a survival need names, or
+    /// (`None`) withdraws the request. The request outlives `cancel`.
+    pub(super) fn want_survival_supply(
+        &mut self,
+        want: Option<crate::survival::math::SurvivalNeed>,
+    ) {
+        self.supply_want = want;
+    }
+
+    pub(super) fn survival_supply_wanted(&self) -> bool {
+        self.supply_want.is_some()
     }
 
     pub(super) fn set_food_plan(&mut self, plan: Option<Arc<dyn StepPlan>>) {

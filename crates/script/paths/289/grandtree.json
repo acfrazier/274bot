@@ -851,7 +851,8 @@
                   "Sadly his wife is no longer with us",
                   "He loves worm holes",
                   "Anita."
-                ]
+                ],
+                "gap_ticks": 20
               },
               "skip_if": {
                 "Any": []
@@ -868,7 +869,7 @@
                   }
                 }
               },
-              "comment": "content/scripts/quests/quest_grandtree/scripts/foreman.rs2:1-38,40-53,60-69,79-84,97-115.",
+              "comment": "content/scripts/quests/quest_grandtree/scripts/foreman.rs2:1-38,40-53,60-69,79-84,97-115. gap_ticks 20 holds the conversation through the escort: foreman.rs2:16-34 closes the chat (if_close) then runs p_delay(0)/p_delay(1)/p_delay(2), p_teleport, npc_walk, p_delay(1), forcewalk and p_delay(0) (about 11 quiet ticks) before the grandtree_foreman_whyhere menus open; without the hold the step settles in the gap, re-reads the journal and its strict drain meets the Glough-quiz menu with no answer rule.",
               "advances": true
             }
           ]
@@ -879,6 +880,52 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "leave-shipyard",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "grandtree_fencegate_l",
+                  "tile": [
+                    2945,
+                    3041,
+                    0
+                  ],
+                  "source": "content/maps/m46_47.jm2:4513; content/pack/loc.pack:2439"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2946,
+                    3041,
+                    0
+                  ],
+                  "source": "content/maps/m46_47.jm2:4513"
+                },
+                "radius": 3
+              },
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": { "area": "shipyard" }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": { "area": "shipyard" }
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:112-135: from inside (coordx(coord) >= coordx(loc_coord)) the gate teleports the player to the tile west of it once %grandtree >= released_prison (80). The foreman's escort leaves the player in the shipyard at stage 90; the baked nav gate windows for this gate only name stages 0-79 and 80 (W10: needs-evidence window 80..80 / 0..79 at stage 90), so the way out is an authored step.",
+              "advances": false
+            },
             {
               "id": "charlie-clue",
               "kind": "talk",
