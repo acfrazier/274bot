@@ -270,7 +270,7 @@ impl SlotScript {
             CombatSeat::Running { run, .. } => run.rekey_session(session),
             CombatSeat::Idle | CombatSeat::Preparing { .. } => {}
             #[cfg(feature = "neural-combat")]
-            CombatSeat::Neural { .. } => {}
+            CombatSeat::Neural { .. } | CombatSeat::NativeNeural { .. } => {}
         }
         seat.progress.rekey(session);
         seat.cast_npc.rekey(session);

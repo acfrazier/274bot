@@ -9,6 +9,7 @@ use api::game_data::SelectedGameData;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::local_state::StoreVersion;
+use api::random::FightToken;
 use api::snapshot::GameSnapshot;
 use client::client::Client;
 use nav_planner::world::NavWorld;
@@ -53,6 +54,23 @@ struct SlotSession {
     script_token: Option<u64>,
     /// Why the session stopped on its own error rather than a stop condition.
     failure: Option<String>,
+}
+
+struct GuardianSession {
+    token: FightToken,
+    session: SlotSession,
+}
+
+/// How a Guardian-owned neural combat session ended, for the slot's Guardian child.
+pub(crate) struct GuardianReport {
+    pub(crate) token: FightToken,
+    pub(crate) outcome: NeuralOutcome,
+}
+
+#[derive(Default)]
+struct HubSessions {
+    slots: HashMap<String, SlotSession>,
+    guardian: HashMap<String, GuardianSession>,
 }
 
 /// How a script-owned session ended, for the script's seat.
@@ -112,7 +130,7 @@ pub(crate) struct NeuralSlotTickEnv<'a> {
 #[derive(Default)]
 pub struct NeuralCombatHub {
     cache: NeuralPolicyCache,
-    sessions: Mutex<HashMap<String, SlotSession>>,
+    sessions: Mutex<HubSessions>,
     tables: OnceLock<Arc<CombatTables>>,
 }
 
@@ -130,6 +148,23 @@ impl NeuralCombatHub {
         Ok(self.tables.get_or_init(|| built))
     }
 
+    fn build_session(
+        &self,
+        config: NeuralCombatConfig,
+        world: Option<Arc<NavWorld>>,
+        script_token: Option<u64>,
+    ) -> Result<SlotSession, NeuralCombatError> {
+        let seed = config.seed;
+        let driver = NeuralCombatDriver::from_cache(&self.cache, config)?.with_nav_world(world);
+        Ok(SlotSession {
+            driver,
+            rng: Xorshift64::from_seed(seed),
+            cached_friendly: None,
+            script_token,
+            failure: None,
+        })
+    }
+
     /// Start (or restart with a freshly zeroed GRU hidden state) neural combat on `account`.
     pub fn start_slot(
         &self,
@@ -137,28 +172,11 @@ impl NeuralCombatHub {
         config: NeuralCombatConfig,
         world: Option<Arc<NavWorld>>,
     ) -> Result<(), NeuralCombatError> {
-        self.insert_session(account, config, world, None)
-    }
-
-    fn insert_session(
-        &self,
-        account: &str,
-        config: NeuralCombatConfig,
-        world: Option<Arc<NavWorld>>,
-        script_token: Option<u64>,
-    ) -> Result<(), NeuralCombatError> {
-        let seed = config.seed;
-        let driver = NeuralCombatDriver::from_cache(&self.cache, config)?.with_nav_world(world);
-        let session = SlotSession {
-            driver,
-            rng: Xorshift64::from_seed(seed),
-            cached_friendly: None,
-            script_token,
-            failure: None,
-        };
+        let session = self.build_session(config, world, None)?;
         self.sessions
             .lock()
             .expect("neural combat sessions mutex poisoned")
+            .slots
             .insert(account.to_owned(), session);
         Ok(())
     }
@@ -169,17 +187,25 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
+        let guardian_stop = sessions
+            .guardian
+            .get_mut(account)
+            .map(|entry| entry.session.driver.stop());
         sessions
+            .slots
             .get_mut(account)
             .map(|session| session.driver.stop())
+            .or(guardian_stop)
     }
 
     /// Remove `account`'s neural combat session when a slot worker retires.
     pub fn remove_slot(&self, account: &str) {
-        self.sessions
+        let mut sessions = self
+            .sessions
             .lock()
-            .expect("neural combat sessions mutex poisoned")
-            .remove(account);
+            .expect("neural combat sessions mutex poisoned");
+        sessions.slots.remove(account);
+        sessions.guardian.remove(account);
     }
 
     /// Stop `account`'s session and keep `reason` as why it failed.
@@ -188,13 +214,24 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
-        if let Some(session) = sessions.get_mut(account) {
+        if let Some(session) = sessions.slots.get_mut(account) {
             let _ = session.driver.stop();
             session.failure = Some(reason);
         }
     }
 
-    /// Start `account`'s session for the script request `token` of `api.combat.neural`.
+    fn fail_guardian_slot(&self, account: &str, reason: String) {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        if let Some(entry) = sessions.guardian.get_mut(account) {
+            let _ = entry.session.driver.stop();
+            entry.session.failure = Some(reason);
+        }
+    }
+
+    /// Start `account`'s session for the script request `token` (`api.combat.neural` or native `CombatSeat`).
     pub(crate) fn start_script_slot(
         &self,
         account: &str,
@@ -202,7 +239,13 @@ impl NeuralCombatHub {
         world: Option<Arc<NavWorld>>,
         token: u64,
     ) -> Result<(), NeuralCombatError> {
-        self.insert_session(account, config, world, Some(token))
+        let session = self.build_session(config, world, Some(token))?;
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .slots
+            .insert(account.to_owned(), session);
+        Ok(())
     }
 
     /// The request `token` that owns `account`'s live session, if a script started it.
@@ -210,6 +253,7 @@ impl NeuralCombatHub {
         self.sessions
             .lock()
             .expect("neural combat sessions mutex poisoned")
+            .slots
             .get(account)
             .and_then(|session| session.script_token)
     }
@@ -221,7 +265,7 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
-        match sessions.get_mut(account) {
+        match sessions.slots.get_mut(account) {
             Some(session) if session.script_token.is_some() => {
                 let _ = session.driver.stop();
                 true
@@ -237,7 +281,7 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
-        let session = sessions.get_mut(account)?;
+        let session = sessions.slots.get_mut(account)?;
         let reason = session.driver.stop_reason()?;
         let token = session.script_token.take()?;
         let ticks = session.driver.ticks_elapsed();
@@ -257,22 +301,97 @@ impl NeuralCombatHub {
         })
     }
 
+    /// Start a Guardian-owned neural combat session for `account` under `token`.
+    pub(crate) fn start_guardian_slot(
+        &self,
+        account: &str,
+        config: NeuralCombatConfig,
+        world: Option<Arc<NavWorld>>,
+        token: FightToken,
+    ) -> Result<(), NeuralCombatError> {
+        let session = self.build_session(config, world, None)?;
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .guardian
+            .insert(account.to_owned(), GuardianSession { token, session });
+        Ok(())
+    }
+
+    /// Active Guardian Fight token registered on `account`, if any.
+    pub(crate) fn guardian_token(&self, account: &str) -> Option<FightToken> {
+        self.sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned")
+            .guardian
+            .get(account)
+            .map(|entry| entry.token)
+    }
+
+    /// Stop and remove `account`'s Guardian-owned neural combat session, if any.
+    pub(crate) fn stop_guardian_slot(&self, account: &str) -> bool {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        if let Some(mut entry) = sessions.guardian.remove(account) {
+            let _ = entry.session.driver.stop();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Take the terminal report of a finished Guardian-owned neural combat session once.
+    pub(crate) fn take_guardian_report(&self, account: &str) -> Option<GuardianReport> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        let finished = sessions
+            .guardian
+            .get(account)
+            .is_some_and(|entry| entry.session.driver.stop_reason().is_some());
+        if !finished {
+            return None;
+        }
+        let mut entry = sessions.guardian.remove(account)?;
+        let reason = entry.session.driver.stop_reason()?;
+        let outcome = if entry.session.failure.take().is_some() {
+            NeuralOutcome::Failed
+        } else {
+            NeuralOutcome::from_stop_reason(reason)
+        };
+        Some(GuardianReport {
+            token: entry.token,
+            outcome,
+        })
+    }
+
     /// Query `account`'s latest neural combat session status.
     pub fn slot_status(&self, account: &str) -> Option<NeuralCombatSlotStatus> {
         self.sessions
             .lock()
             .expect("neural combat sessions mutex poisoned")
+            .slots
             .get(account)
             .map(SlotSession::status)
     }
 
     /// Fast check whether `account` currently runs an active (unstopped) neural combat session.
     pub fn is_running(&self, account: &str) -> bool {
-        self.sessions
+        let sessions = self
+            .sessions
             .lock()
-            .expect("neural combat sessions mutex poisoned")
+            .expect("neural combat sessions mutex poisoned");
+        sessions
+            .slots
             .get(account)
             .is_some_and(|session| session.driver.stop_reason().is_none())
+            || sessions
+                .guardian
+                .get(account)
+                .is_some_and(|entry| entry.session.driver.stop_reason().is_none())
     }
 
     /// Notify `account`'s active session that the client disconnected/logged out.
@@ -293,13 +412,23 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
-        let Some(session) = sessions.get_mut(account) else {
-            return;
-        };
-        if session.driver.stop_reason().is_none() {
-            let _ = session
-                .driver
-                .step(client, snapshot, tables, None, &mut session.rng);
+        if let Some(session) = sessions.slots.get_mut(account) {
+            if session.driver.stop_reason().is_none() {
+                let _ = session
+                    .driver
+                    .step(client, snapshot, tables, None, &mut session.rng);
+            }
+        }
+        if let Some(entry) = sessions.guardian.get_mut(account) {
+            if entry.session.driver.stop_reason().is_none() {
+                let _ = entry.session.driver.step(
+                    client,
+                    snapshot,
+                    tables,
+                    None,
+                    &mut entry.session.rng,
+                );
+            }
         }
     }
 
@@ -325,47 +454,83 @@ impl NeuralCombatHub {
             .sessions
             .lock()
             .expect("neural combat sessions mutex poisoned");
-        let Some(session) = sessions.get_mut(env.account) else {
+        let Some(session) = sessions.slots.get_mut(env.account) else {
             return false;
         };
-        if session.driver.stop_reason().is_some() {
+        step_session(session, env, tables)
+    }
+
+    /// Step `account`'s active Guardian neural combat session on a `PLAYER_INFO` game-tick edge.
+    pub(crate) fn step_guardian_slot_tick(&self, env: NeuralSlotTickEnv<'_>) -> bool {
+        let Some(selected) = env.game_data else {
             return false;
-        }
-        let friendly = SlotSession::refresh_friendly(
-            &mut session.cached_friendly,
-            env.account,
-            env.registry,
-            env.preferences,
-            env.teams,
-        );
-        match session.driver.step(
-            env.client,
-            env.snapshot,
-            tables,
-            Some(friendly),
-            &mut session.rng,
-        ) {
-            Ok(NeuralCombatStepOutcome::Stepped { .. }) => true,
-            Ok(NeuralCombatStepOutcome::Stopped(reason)) => {
-                host_log!(
-                    Category::Lifecycle,
-                    Level::Info,
-                    slot = env.account,
-                    "neural combat finished reason={reason:?}"
-                );
-                false
-            }
+        };
+        let tables = match self.tables(selected) {
+            Ok(tables) => tables,
             Err(err) => {
-                let _ = session.driver.stop();
-                session.failure = Some(err.to_string());
+                self.fail_guardian_slot(env.account, format!("combat tables unavailable: {err}"));
                 host_log!(
-                    Category::Lifecycle,
+                    Category::RandomEvent,
                     Level::Warn,
                     slot = env.account,
-                    "neural combat stopped on error: {err}"
+                    "guardian neural combat stopped: combat tables unavailable: {err}"
                 );
-                false
+                return false;
             }
+        };
+        let mut sessions = self
+            .sessions
+            .lock()
+            .expect("neural combat sessions mutex poisoned");
+        let Some(entry) = sessions.guardian.get_mut(env.account) else {
+            return false;
+        };
+        step_session(&mut entry.session, env, tables)
+    }
+}
+
+fn step_session(
+    session: &mut SlotSession,
+    env: NeuralSlotTickEnv<'_>,
+    tables: &CombatTables,
+) -> bool {
+    if session.driver.stop_reason().is_some() {
+        return false;
+    }
+    let friendly = SlotSession::refresh_friendly(
+        &mut session.cached_friendly,
+        env.account,
+        env.registry,
+        env.preferences,
+        env.teams,
+    );
+    match session.driver.step(
+        env.client,
+        env.snapshot,
+        tables,
+        Some(friendly),
+        &mut session.rng,
+    ) {
+        Ok(NeuralCombatStepOutcome::Stepped { .. }) => true,
+        Ok(NeuralCombatStepOutcome::Stopped(reason)) => {
+            host_log!(
+                Category::Lifecycle,
+                Level::Info,
+                slot = env.account,
+                "neural combat finished reason={reason:?}"
+            );
+            false
+        }
+        Err(err) => {
+            let _ = session.driver.stop();
+            session.failure = Some(err.to_string());
+            host_log!(
+                Category::Lifecycle,
+                Level::Warn,
+                slot = env.account,
+                "neural combat stopped on error: {err}"
+            );
+            false
         }
     }
 }

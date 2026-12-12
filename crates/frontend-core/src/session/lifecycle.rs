@@ -150,6 +150,7 @@ impl<Io> OperatorSession<Io> {
         if let Some(preferences) = self.walk_globals_store.as_ref() {
             play.set_walk_globals_store(preferences.clone());
         }
+        play.set_combat_engine_preference(self.combat_engine_preference());
         play.set_vault_profile_names(vault.profiles().map(|p| p.username.as_str()));
         play.statuses_into(&mut self.statuses);
         self.public_worlds = play

@@ -235,14 +235,19 @@ as `"fought"` (with `report`), `"stopped"`, `"interrupted"` (with `cause`: `"pau
 **Neural combat.** A build with the `neural-combat` feature has `api.combat.neural`.
 It hands the fight to the host's neural policy and waits for it to end. Its
 result is not a session outcome with a `kind`: it is a table
-`{ outcome, ticks, error? }`. The request table has a required `policy`, the
+`{ outcome, ticks, reason?, error? }`. The request table has a required `policy`, the
 path of an `RLG2` or `RLG1` checkpoint, and the optional keys `stochastic`
 (a boolean, `true` when absent), `temperature` (a finite number above 0, `1.0`
-when absent), `stopOnNpcDead` (an npc type id, 0 or more) and `maxTicks`
-(an integer above 0). An unknown key, a wrong type or a number given as a
-string is refused. `outcome` is `"target_npc_dead"`, `"max_ticks"`,
-`"player_dead"`, `"logged_out"`, `"stopped"` or `"failed"`. `error` says why a
-session `"failed"` (an unreadable policy, no game data) or why a Stop, a
+when absent), `stopOnNpcDead` (an npc type id, 0 or more), `maxTicks`
+(an integer above 0), `fleeHpPct` (an integer from 1 to 100: flee when out of
+food and at or below this HP percentage), `fleeOutOfPrayer` (a boolean: flee
+when out of prayer potion doses and Prayer is 5 or below) and `emergencyHp`
+(an integer from 1 to 255: flee when out of food and Hitpoints is at or below
+this value). An unknown key, a wrong type or a number given as a string is
+refused. `outcome` is `"target_npc_dead"`, `"max_ticks"`, `"player_dead"`,
+`"logged_out"`, `"stopped"`, `"failed"` or `"flee"`. When `outcome` is `"flee"`,
+`reason` is `"out_of_food"`, `"out_of_prayer"` or `"emergency_hp"`. `error` says
+why a session `"failed"` (an unreadable policy, no game data) or why a Stop, a
 pause or a reconnect ended the wait as `"stopped"`. The host never lets the
 policy act on a friendly player (Vault accounts, a team's members, the
 operator's friendly list), and it stops the session as soon as the script is

@@ -71,7 +71,10 @@ impl Play {
     /// once: the driver must not act after its script has.
     fn stop_script_neural(&self, name: &str) {
         #[cfg(feature = "neural-combat")]
-        self.scripting.neural_combat.stop_script_slot(name);
+        {
+            self.scripting.neural_combat.stop_script_slot(name);
+            self.scripting.neural_combat.stop_guardian_slot(name);
+        }
         #[cfg(not(feature = "neural-combat"))]
         let _ = name;
     }

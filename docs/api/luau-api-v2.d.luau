@@ -341,12 +341,20 @@ export type NeuralCombatRequest = {
     stopOnNpcDead: number?,
     -- Ends the session after this many game ticks. Above 0.
     maxTicks: number?,
+    -- Ripcord: flee before policy dispatch when food is empty and HP% <= this integer (`1..=100`).
+    fleeHpPct: number?,
+    -- Ripcord: flee before policy dispatch when prayer potions are empty and Prayer <= 5.
+    fleeOutOfPrayer: boolean?,
+    -- Ripcord: flee before policy dispatch when food is empty and Hitpoints <= this integer (`1..=255`).
+    emergencyHp: number?,
 }
 
+-- `reason` names which ripcord tripped when `outcome == "flee"`.
 -- `error` says why a session failed to start or step, or why a Stop, a pause or
 -- a reconnect ended the wait.
 export type NeuralCombatOutcome = {
-    outcome: "target_npc_dead" | "max_ticks" | "player_dead" | "logged_out" | "stopped" | "failed",
+    outcome: "target_npc_dead" | "max_ticks" | "player_dead" | "logged_out" | "stopped" | "failed" | "flee",
+    reason: ("out_of_food" | "out_of_prayer" | "emergency_hp")?,
     ticks: number,
     error: string?,
 }

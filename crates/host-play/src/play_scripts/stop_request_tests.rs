@@ -108,13 +108,22 @@ fn snapshot(tick: u64) -> SnapshotInput<'static> {
 
 /// One wall slot with a running Luau script whose deadline is an hour away.
 fn running_slot(wall: &ScriptWall, name: &str, source: &str) -> ScriptSlot {
+    running_slot_with_game_data(wall, name, source, None)
+}
+
+fn running_slot_with_game_data(
+    wall: &ScriptWall,
+    name: &str,
+    source: &str,
+    game_data: Option<Arc<api::game_data::SelectedGameData>>,
+) -> ScriptSlot {
     let cell = script_slot_or_insert(wall, name);
     {
         let mut slot = cell.lock().expect("slot lock");
         slot.start_surface(SurfaceStart {
             card: Arc::new(LuauStartCard::new(name, source)),
             settings_bag: None,
-            game_data: None,
+            game_data,
             named_banks: Arc::default(),
             wilderness_rules: script::surface::no_wilderness(),
             loadouts: Arc::default(),

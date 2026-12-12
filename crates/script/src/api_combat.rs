@@ -782,6 +782,7 @@ impl From<CombatEnd> for Value {
                 "end": "neural",
                 "token": token,
                 "outcome": outcome.as_str(),
+                "reason": outcome.flee_reason().map(crate::neural_combat::NeuralRipcordReason::as_str),
                 "ticks": ticks,
                 "error": error.as_deref(),
             }),

@@ -140,6 +140,9 @@ enum State {
     /// Combat is running against the exact actor. The handle is boxed: it is
     /// the one large variant, and only a fighting child holds it.
     Fighting(Box<ActionHandle<Combat>>),
+    /// Delegated to the host's `NeuralCombatHub` (feature `neural-combat`).
+    #[cfg(feature = "neural-combat")]
+    Neural,
     /// Combat ended with Flee required; one upkeep guard serves the walk.
     Escaping,
     /// Nothing is left to do.
@@ -178,6 +181,9 @@ pub(crate) struct Inner {
     spent_tick: Option<u16>,
     /// Prayers the core raised and had not restored when the child ended.
     prayers: super::prayer::RaisedPrayers,
+    /// Policy load failed for this offer; keep legacy combat without retrying.
+    #[cfg(feature = "neural-combat")]
+    neural_declined: bool,
 }
 
 /// One live Guardian Fight, with the ledger it steps against.
@@ -231,6 +237,8 @@ impl GuardianChild {
                 clicked: false,
                 spent_tick: None,
                 prayers: super::prayer::RaisedPrayers::empty(),
+                #[cfg(feature = "neural-combat")]
+                neural_declined: false,
             },
         })
     }
@@ -258,7 +266,11 @@ impl GuardianChild {
     /// Whether this child may still send gameplay: its fight runs and no
     /// revocation or end has been recorded.
     pub fn fighting(&self) -> bool {
-        matches!(self.inner.state, State::Fighting(_)) || self.inner.awaiting_admission()
+        #[cfg(feature = "neural-combat")]
+        let neural = matches!(self.inner.state, State::Neural);
+        #[cfg(not(feature = "neural-combat"))]
+        let neural = false;
+        matches!(self.inner.state, State::Fighting(_)) || neural || self.inner.awaiting_admission()
     }
 
     /// Whether the fight ended with Flee required and the child's upkeep
@@ -360,6 +372,72 @@ impl GuardianChild {
             super::prayer::RaisedPrayers::empty(),
         )
     }
+
+    /// Pending Guardian offer eligible for neural combat delegation.
+    #[cfg(feature = "neural-combat")]
+    pub fn neural_offer(&self) -> Option<FightOffer> {
+        (matches!(self.inner.state, State::Offered) && !self.inner.neural_declined)
+            .then_some(self.inner.offer)
+    }
+
+    /// Active token while this Guardian Fight is delegated to `NeuralCombatHub`.
+    #[cfg(feature = "neural-combat")]
+    pub fn neural_active(&self) -> Option<FightToken> {
+        matches!(self.inner.state, State::Neural).then_some(self.inner.offer.token)
+    }
+
+    /// Mark this pending offer as delegated to `NeuralCombatHub`.
+    #[cfg(feature = "neural-combat")]
+    pub fn begin_neural(&mut self, token: FightToken) -> bool {
+        if self.inner.offer.token != token
+            || !matches!(self.inner.state, State::Offered)
+            || self.inner.neural_declined
+        {
+            return false;
+        }
+        self.inner.state = State::Neural;
+        true
+    }
+
+    /// Record that neural policy load failed for this offer so legacy combat takes over cleanly.
+    #[cfg(feature = "neural-combat")]
+    pub fn decline_neural(&mut self, token: FightToken) {
+        if self.inner.offer.token == token {
+            self.inner.neural_declined = true;
+        }
+    }
+
+    /// Fold a finished neural combat session outcome into this Guardian child.
+    #[cfg(feature = "neural-combat")]
+    pub fn finish_neural(
+        &mut self,
+        token: FightToken,
+        outcome: crate::neural_combat::NeuralOutcome,
+        observed_tick: u32,
+    ) -> bool {
+        use crate::neural_combat::{NeuralOutcome, NeuralRipcordReason};
+        if self.inner.offer.token != token || !matches!(self.inner.state, State::Neural) {
+            return false;
+        }
+        self.inner.observed_tick = observed_tick;
+        let fight_outcome = match outcome {
+            NeuralOutcome::TargetNpcDead => FightOutcome::Killed,
+            NeuralOutcome::Flee(NeuralRipcordReason::EmergencyHp) => {
+                FightOutcome::FleeRequired(FightReason::EscapeReserve)
+            }
+            NeuralOutcome::Flee(
+                NeuralRipcordReason::OutOfFood | NeuralRipcordReason::OutOfPrayer,
+            ) => FightOutcome::FleeRequired(FightReason::NoFood),
+            NeuralOutcome::PlayerDead => FightOutcome::Died,
+            NeuralOutcome::MaxTicks => FightOutcome::Failed(FightReason::CombatBudget),
+            NeuralOutcome::Failed => FightOutcome::FleeRequired(FightReason::UnknownFacts),
+            NeuralOutcome::Stopped | NeuralOutcome::LoggedOut => {
+                FightOutcome::Cancelled(FightCancel::SessionEnded)
+            }
+        };
+        self.inner.finish(fight_outcome);
+        true
+    }
 }
 
 impl Inner {
@@ -377,6 +455,8 @@ impl Inner {
                     FightPhase::Fighting
                 }
             }
+            #[cfg(feature = "neural-combat")]
+            State::Neural => FightPhase::Fighting,
             State::Escaping => FightPhase::Escaping,
             State::Done => FightPhase::Done,
         };
@@ -492,6 +572,8 @@ impl Inner {
         match &self.state {
             State::Offered => self.admit(cx, first),
             State::Fighting(_) => self.step_fighting(cx),
+            #[cfg(feature = "neural-combat")]
+            State::Neural => {}
             State::Escaping | State::Done => {}
         }
     }

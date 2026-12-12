@@ -432,9 +432,12 @@ local function fightOnce(api)
         stochastic = true,
         stopOnNpcDead = QUEEN_FLYING,
         maxTicks = FIGHT_TICKS,
+        fleeHpPct = 55,
+        fleeOutOfPrayer = true,
+        emergencyHp = 25,
     })
-    my.outcome = result.outcome
-    api.log("neural", result.outcome, result.ticks, result.error)
+    my.outcome = if result.reason then result.outcome .. ":" .. result.reason else result.outcome
+    api.log("neural", result.outcome, result.reason, result.ticks, result.error)
     if result.outcome == "target_npc_dead" then
         my.kills += 1
         my.failures = 0
@@ -444,7 +447,7 @@ local function fightOnce(api)
         leaveTeam(api)
         api.stop("Died in the chamber. The items lie there; fetch them by hand.")
     end
-    return result.outcome
+    return result.outcome, result.reason
 end
 
 -- Stay in the chamber while the team can go on: fight each Queen that I see.
@@ -455,8 +458,10 @@ local function chamberStage(api)
         if why then return why end
         if findQueen(api) then
             waited = 0
-            local outcome = fightOnce(api)
-            if outcome == "failed" or outcome == "logged_out" or outcome == "stopped" then
+            local outcome, reason = fightOnce(api)
+            if outcome == "flee" then
+                return "ripcord flee (" .. (reason or "safety") .. ")"
+            elseif outcome == "failed" or outcome == "logged_out" or outcome == "stopped" then
                 return "the fight ended with " .. outcome
             end
         else
