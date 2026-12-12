@@ -301,6 +301,37 @@ fn parse_constant_lines(text: &str, out: &mut HashMap<String, i32>) {
     }
 }
 
+/// Every `^<name> = level_mx_mz_lx_lz` coordinate constant under `content/scripts`.
+pub(super) fn script_coord_constants(content_root: &Path) -> HashMap<String, WorldTile> {
+    let mut out = HashMap::new();
+    for path in files_with_extension(vec![content_root.join("scripts")], "constant") {
+        if let Ok(text) = fs::read_to_string(&path) {
+            parse_coord_constant_lines(&text, &mut out);
+        }
+    }
+    out
+}
+
+fn parse_coord_constant_lines(text: &str, out: &mut HashMap<String, WorldTile>) {
+    for raw in text.lines() {
+        let line = raw.split("//").next().unwrap_or("").trim();
+        let Some(rest) = line.strip_prefix('^') else {
+            continue;
+        };
+        let Some((name, val)) = rest.split_once('=') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some((level, x, z)) = coord_literal(val.trim()) else {
+            continue;
+        };
+        if !name.is_empty() {
+            out.entry(name.to_string())
+                .or_insert(WorldTile { x, z, level });
+        }
+    }
+}
+
 /// `pack/varp.pack` `id=name` → name → id (like [`loc_ids_by_name`]).
 pub(super) fn varp_ids_by_name(content_root: &Path) -> HashMap<String, i32> {
     pack_ids_by_name(content_root, "varp.pack")

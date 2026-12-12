@@ -30,6 +30,7 @@ pub struct Motion<'a> {
     pub(super) value_query: bool,
     pub(super) timer: Option<&'a str>,
     pub(super) obstacle: Option<obstacles::Class>,
+    pub(super) choice_value: Option<i32>,
 }
 
 impl Motion<'_> {
@@ -102,6 +103,9 @@ impl Motion<'_> {
             Some(obstacles::Class::Rocks | obstacles::Class::Log)
         ) && obstacles::failure(stmt)
         {
+            return Some(End::Continue);
+        }
+        if self.obstacle == Some(obstacles::Class::Cart) && obstacles::chance_failure(stmt) {
             return Some(End::Continue);
         }
         if let Some(end) = self.obstacle_assignment(stmt, env) {

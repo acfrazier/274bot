@@ -13,7 +13,7 @@ const files: Record<string, string> = {
         '10=toll_gate', '11=sealed_door', '12=chatty_door', '13=odd_door', '14=looping_door', '15=plain_door',
         '16=deep_door', '17=later_door', '18=crate_door', '19=empty_door', '20=reread_door', '21=moved_door', '22=story_door',
         '23=guarded_door', '24=latch_door', '25=returning_door', '26=either_door', '27=unconditional_door', '28=rewrite_door',
-        '29=screen_gate_left', '30=screen_gate_right', '31=screen_gate_override',
+        '29=screen_gate_left', '30=screen_gate_right', '31=screen_gate_override', '32=chance_cart', '33=silent_cart',
     ].join('\n') + '\n',
     'pack/npc.pack': '5=keeper\n',
     'scripts/general/chat.constant': '^pass_spoken = 3\n^false = 0\n',
@@ -23,6 +23,15 @@ if_openchat(multi2);
 p_pausebutton;
 return($ret1);
 
+
+[proc,p_choice2_header](string $string1, int $ret1, string $string2, int $ret2, string $headertext)(int)
+if_openchat(multi2);
+p_pausebutton;
+return($ret1);
+
+[proc,mesbox](string $string)
+if_openchat(message1);
+p_pausebutton;
 [proc,chatnpc_page](string $string)
 if_setnpchead(npcchat1:com_0, npc);
 if_openchat(npcchat1);
@@ -324,6 +333,43 @@ if (~check_axis(coord, loc_coord, loc_angle) = false) {
 
 [oploc1,screen_gate_override]
 ~open_gate;
+
+[oploc2,chance_cart]
+~mesbox("Inspecting the cart.");
+def_int $op = ~p_choice2_header("Ride it.", 1, "Leave it.", 2, "Enter the cart?");
+if ($op = 2) {
+    mes("You step back.");
+    return;
+}
+if (inv_total(inv, heavy_crate) > 0) {
+    ~mesbox("Too bulky.");
+    return;
+}
+if (stat_random(agility, 100, 250) = false) {
+    mes("You slip off the rim.");
+    ~damage_self(2);
+    return;
+}
+if (%cart_quest = 17) %cart_quest = 18;
+if (loc_coord = 0_51_147_39_9) {
+    p_teleport(0_51_147_55_23);
+    ~mesbox("You arrive in the upper room.");
+} else {
+    p_teleport(0_51_147_38_9);
+    ~mesbox("You arrive in the lower room.");
+}
+
+[oploc2,silent_cart]
+~mesbox("Inspecting the cart.");
+def_int $op = ~p_choice2_header("Ride it.", 1, "Leave it.", 2, "Enter the cart?");
+if ($op = 2) {
+    return;
+}
+if (stat_random(agility, 100, 250) = false) {
+    ~damage_self(2);
+    return;
+}
+p_teleport(0_51_147_55_23);
 `,
 };
 
@@ -425,7 +471,16 @@ try {
         ['rewrite_door', 28, 1, ['click_again']],
         ['screen_gate_left', 29, 1, ['crosses']],
         ['screen_gate_right', 30, 1, ['crosses']],
+        ['chance_cart', 32, 2, ['crosses']],
     ].sort((a, b) => (a[1] as number) - (b[1] as number)));
+    const cart = rows.find((entry) => entry.loc === 'chance_cart')!;
+    assert.deepEqual(cart.when, []);
+    assert.deepEqual(cart.answers[0].retry, {
+        failure_messages: ['You slip off the rim.'],
+        failure_damage: 2,
+        source: 'scripts/gates/screen.rs2:39',
+    });
+    assert.ok(!rows.some((entry) => entry.loc === 'silent_cart'), 'a chance failure arm without a chat message is not emitted');
     const toll = rows.find((entry) => entry.loc === 'toll_gate')!;
     assert.deepEqual(toll.when.at(-1), { npc_near: { npc: 'keeper', npc_id: 5, radius: 4 } });
     assert.deepEqual(toll.answers.map((answer) => answer.writes), [

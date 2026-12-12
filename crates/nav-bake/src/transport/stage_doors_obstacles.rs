@@ -12,6 +12,7 @@ pub(super) enum Class {
     Window,
     Ladder,
     Gate,
+    Cart,
 }
 
 /// The obstacle handlers the interpreter models, by handler name.
@@ -48,6 +49,7 @@ fn class_of(name: &str) -> Option<Class> {
         "_ball_irongate" | "gnome_areagate" | "treedoorl" | "treedoorr" | "championdoor" => {
             Some(Class::Gate)
         }
+        "touristtrap_minecart" => Some(Class::Cart),
         _ => None,
     }
 }
@@ -170,6 +172,92 @@ pub(super) fn failure(stmt: &Stmt) -> bool {
     templates().failures.contains(stmt)
 }
 
+/// A `stat_random(<skill>, ...) = false` failure arm that prints, optionally
+/// deals self damage (`~damage_self`), and returns without moving.
+pub(super) fn chance_failure(stmt: &Stmt) -> bool {
+    let Stmt::If(arms, None) = stmt else {
+        return false;
+    };
+    let [(Expr::Cmp(CmpOp::Eq, lhs, rhs), body)] = arms.as_slice() else {
+        return false;
+    };
+    let Expr::Call(roll, args) = lhs.as_ref() else {
+        return false;
+    };
+    if roll != "stat_random"
+        || !matches!(args.first(), Some(Expr::Word(skill)) if STATS.contains(&skill.as_str()))
+        || !matches!(rhs.as_ref(), Expr::Word(word) if word == "false")
+    {
+        return false;
+    }
+    let Some((Stmt::Return(calls), prior)) = body.split_last() else {
+        return false;
+    };
+    calls.is_empty()
+        && prior.iter().all(|stmt| {
+            matches!(
+                stmt,
+                Stmt::Call(name, _)
+                    if matches!(
+                        name.as_str(),
+                        "mes" | "say" | "anim" | "sound_synth" | "~damage_self"
+                    )
+            )
+        })
+}
+
+/// Extract the literal integer return values of the single top-level choice
+/// proc call (`def_int $op = ~p_choice*(...)`) in a dialogue-crossing handler.
+pub(super) fn choice_return_values(handler: &Block, src: &Sources) -> Option<Vec<i32>> {
+    let mut found: Option<Vec<i32>> = None;
+    for stmt in &handler.body {
+        let Stmt::Def(_, Some(Expr::Call(name, args))) = stmt else {
+            continue;
+        };
+        let Some(proc_name) = name.strip_prefix('~') else {
+            continue;
+        };
+        let Some(option_count) = choice_proc_option_count(proc_name, src) else {
+            continue;
+        };
+        if found.is_some() || args.len() < option_count * 2 {
+            return None;
+        }
+        let mut values = Vec::with_capacity(option_count);
+        for index in 0..option_count {
+            let value = match &args[index * 2 + 1] {
+                Expr::Num(value) => *value,
+                Expr::Word(word) => *word.strip_prefix('^').and_then(|k| src.constants.get(k))?,
+                _ => return None,
+            };
+            values.push(value);
+        }
+        found = Some(values);
+    }
+    found.filter(|values| !values.is_empty())
+}
+
+fn choice_proc_option_count(proc_name: &str, src: &Sources) -> Option<usize> {
+    let [proc_def] = src.procs.get(proc_name).map(Vec::as_slice)? else {
+        return None;
+    };
+    let block = proc_def.block.as_ref()?;
+    let mut calls = Vec::new();
+    block.body.iter().for_each(|stmt| stmt.calls(&mut calls));
+    if !calls.iter().any(|call| call == "if_openchat")
+        || !calls.iter().any(|call| call == "p_pausebutton")
+    {
+        return None;
+    }
+    let option_count = block.params.len() / 2;
+    (option_count >= 2
+        && block
+            .params
+            .first()
+            .is_some_and(|param| param.starts_with("$string")))
+    .then_some(option_count)
+}
+
 /// The Tree Gnome gate's server-only Femi dialogue guard (`gnome_gate.rs2:21-23`).
 pub(super) fn dialogue_guard(stmt: &Stmt) -> bool {
     templates().dialogue_guards.contains(stmt)
@@ -200,7 +288,7 @@ impl Class {
     pub(super) fn kind(self) -> TransportKind {
         match self {
             Self::Stile | Self::Rocks | Self::Log | Self::Window => TransportKind::AgilityShortcut,
-            Self::Wall | Self::Ladder | Self::Gate => TransportKind::Ladder,
+            Self::Wall | Self::Ladder | Self::Gate | Self::Cart => TransportKind::Ladder,
         }
     }
 }
@@ -345,6 +433,32 @@ impl Motion<'_> {
         self.relocate(dest)?;
         self.moved = true;
         Some(())
+    }
+
+    /// Evaluate a choice proc call on a dialogue-crossing obstacle (`Class::Cart`)
+    /// using the active choice probe value.
+    pub(super) fn choice_proc_call(&mut self, name: &str, args: &[Expr], env: &Env) -> Option<Val> {
+        if self.obstacle != Some(Class::Cart) {
+            return None;
+        }
+        let proc_name = name.strip_prefix('~')?;
+        let option_count = choice_proc_option_count(proc_name, self.base.src)?;
+        let chosen = self.choice_value?;
+        if args.len() < option_count * 2 || args.iter().any(|arg| self.value(arg, env).is_none()) {
+            return None;
+        }
+        let mut matched = false;
+        for index in 0..option_count {
+            if self.value(&args[index * 2 + 1], env) == Some(Val::Int(chosen)) {
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            return None;
+        }
+        self.price(1)?;
+        Some(Val::Int(chosen))
     }
 }
 

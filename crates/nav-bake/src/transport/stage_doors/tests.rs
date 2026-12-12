@@ -12,7 +12,7 @@ use api_read::snapshot::WorldTile;
 use client_data::config::LocType;
 use nav_planner::quest_gates::{QuestEvidence, QuestGates};
 use nav_planner::router::{find_with, FindOptions, RouteError};
-use nav_planner::transport::{DoorDir, TransportKind};
+use nav_planner::transport::{DoorDir, EdgeFacts, TransportKind};
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
 
@@ -298,5 +298,236 @@ fn legends_guild_main_doors_bake_stage_50_entry_and_unconditional_exit() {
         )
         .is_ok(),
         "leaving Legends Guild must succeed unconditionally even at stage 0"
+    );
+}
+
+fn write_minecart_content(root: &Path) {
+    write_file(root, "pack/loc.pack", "2684=touristtrap_minecart\n");
+    write_file(root, "pack/varp.pack", "197=desertrescue\n");
+    write_file(root, "pack/obj.pack", "1842=heavy_barrel\n");
+    write_file(
+        root,
+        "scripts/engine.constant",
+        "^true = 1\n^false = 0\n^lower_cart = 0_51_147_39_9\n",
+    );
+    write_file(
+        root,
+        "scripts/general/configs/quest.constant",
+        "^desertrescue_complete = 30\n^desertrescue_given = 17\n^desertrescue_used = 18\n",
+    );
+    write_file(
+        root,
+        "scripts/interface_chat/scripts/chat.rs2",
+        "[proc,mesbox](string $string)\n\
+         if_openchat(message1);\n\
+         p_pausebutton;\n\n\
+         [proc,p_choice2_header](string $string1, int $ret1, string $string2, int $ret2, string $headertext)(int)\n\
+         if_openchat(multi2);\n\
+         p_pausebutton;\n\
+         return($ret1);\n",
+    );
+    write_file(
+        root,
+        "scripts/quests/minecart.loc",
+        "[touristtrap_minecart]\nop1=Look at\nop2=Search\n",
+    );
+    write_file(
+        root,
+        "scripts/quests/minecart.rs2",
+        "[oploc2,touristtrap_minecart]\n\
+         ~mesbox(\"Inspecting cart.\");\n\
+         ~mesbox(\"Try riding?\");\n\
+         def_int $op = ~p_choice2_header(\"Yes.\", 1, \"No.\", 2, \"Enter cart?\");\n\
+         if ($op = 2) {\n\
+             mes(\"Declined.\");\n\
+             return;\n\
+         }\n\
+         if (inv_total(inv, heavy_barrel) > 0) {\n\
+             ~mesbox(\"Too full.\");\n\
+             return;\n\
+         }\n\
+         if (stat_random(agility, 100, 250) = false) {\n\
+             mes(\"Slipped.\");\n\
+             ~damage_self(2);\n\
+             return;\n\
+         }\n\
+         if (%desertrescue = ^desertrescue_given) %desertrescue = ^desertrescue_used;\n\
+         mes(\"Success.\");\n\
+         if (loc_coord = ^lower_cart) {\n\
+             p_teleport(0_51_147_55_23);\n\
+             ~mesbox(\"Arrived upper.\");\n\
+         } else {\n\
+             p_teleport(0_51_147_38_9);\n\
+             ~mesbox(\"Arrived lower.\");\n\
+         }\n",
+    );
+    let jm2 = "==== MAP ====\n==== LOC ====\n0 39 9: 2684 10 0\n0 54 22: 2684 10 1\n";
+    write_file(root, "maps/m51_147.jm2", jm2);
+}
+
+fn minecart_quest_facts() -> api_read::game_data::QuestIdentityFacts {
+    let raw = br#"{
+      "schema": 2,
+      "facts": {
+        "rows": [
+          {
+            "id": "desertrescue",
+            "component": "desertrescue",
+            "display": "The Tourist Trap",
+            "varp": "desertrescue",
+            "varp_id": 197,
+            "complete": 30,
+            "quest_points": 2,
+            "colour_authoritative": true,
+            "completion_range": { "min": 30, "max": 30 },
+            "completion_range_after_login": { "min": 30, "max": 30 },
+            "stage_domain": { "min": 0, "max": 30 },
+            "transmission": "not_transmitted",
+            "unknown_sides": [],
+            "requirements": {
+              "qualification": "partial",
+              "skills": [],
+              "items": [],
+              "empty_must_have": true,
+              "unknown_as_satisfied": false
+            },
+            "members": true,
+            "kind": "quest",
+            "journal_title": "The Tourist Trap",
+            "journal_script": "scripts/quests/desertrescue_journal.rs2",
+            "completion_domain": [{ "min": 30, "max": 30 }],
+            "journal_stage_keys": []
+          }
+        ]
+      }
+    }"#;
+    decode_quest_identity(raw)
+        .expect("decode desertrescue quest row")
+        .0
+}
+
+#[test]
+fn minecart_dialogue_chance_crossing_bakes_both_ways_with_barrel_exclusion() {
+    let dir = ScratchDir::new("minecart-crossing");
+    write_minecart_content(&dir.0);
+    let mut locs = Vec::with_capacity(2685);
+    for id in 0..=2684 {
+        locs.push(LocType {
+            id,
+            blockwalk: id == 2684,
+            op: if id == 2684 {
+                vec![
+                    Some("Look at".to_owned()),
+                    Some("Search".to_owned()),
+                    None,
+                    None,
+                    None,
+                ]
+            } else {
+                Default::default()
+            },
+            ..LocType::default()
+        });
+    }
+    let defs = LocDefs::from_locs(&locs);
+    let collision = bake_from_maps(&dir.0.join("maps"), &defs, &HashSet::new()).expect("collision");
+    let facts = minecart_quest_facts();
+    let quests = QuestSource { facts: &facts };
+    let (graph, _, _) = derive::derive_transports_with_audit(
+        BakeInputs {
+            content_root: &dir.0,
+            loc_defs: &defs,
+            collision: &collision,
+            preloaded_doors: None,
+            quests: Some(&quests),
+            game_data: None,
+        },
+        None,
+    );
+    let lower_cart = WorldTile {
+        x: 3303,
+        z: 9417,
+        level: 0,
+    };
+    let upper_cart = WorldTile {
+        x: 3318,
+        z: 9430,
+        level: 0,
+    };
+    let upper_landing = WorldTile {
+        x: 3319,
+        z: 9431,
+        level: 0,
+    };
+    let lower_landing = WorldTile {
+        x: 3302,
+        z: 9417,
+        level: 0,
+    };
+    let to_upper: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|e| e.loc_id == 2684 && e.option == 2 && e.at == lower_cart)
+        .collect();
+    assert!(!to_upper.is_empty(), "lower cart must emit op2 crossings");
+    assert!(to_upper.iter().all(|e| {
+        e.kind == TransportKind::Ladder
+            && e.to == upper_landing
+            && e.forbidden_held == vec![1842]
+            && e.takeoff.is_some()
+    }));
+    let to_lower: Vec<_> = graph
+        .edges
+        .iter()
+        .filter(|e| e.loc_id == 2684 && e.option == 2 && e.at == upper_cart)
+        .collect();
+    assert!(!to_lower.is_empty(), "upper cart must emit op2 crossings");
+    assert!(to_lower.iter().all(|e| {
+        e.kind == TransportKind::Ladder
+            && e.to == lower_landing
+            && e.forbidden_held == vec![1842]
+            && e.takeoff.is_some()
+    }));
+
+    let bytes = encode(&collision, &graph, &[]).expect("encode pack");
+    let world = NavWorld::from_bytes(&bytes).expect("decode pack");
+    let mut empty_inv = WorldState::empty();
+    empty_inv.inventory_ready = true;
+    assert!(
+        find_with(
+            &world.collision,
+            &world.graph,
+            lower_landing,
+            upper_landing,
+            FindOptions::default(),
+            &empty_inv
+        )
+        .is_ok(),
+        "must route across cart without excluded barrel"
+    );
+    let mut with_barrel = WorldState::empty();
+    with_barrel.inventory_ready = true;
+    with_barrel.inv.insert(1842, 1);
+    assert!(
+        find_with(
+            &world.collision,
+            &world.graph,
+            lower_landing,
+            upper_landing,
+            FindOptions::default(),
+            &with_barrel
+        )
+        .is_ok(),
+        "open floor connects without cart; check direct cart edge allowance below"
+    );
+    let cart_edge = world
+        .graph
+        .edges()
+        .find(|e| e.loc_id() == 2684 && e.at() == lower_cart)
+        .expect("packed lower cart edge");
+    assert!(empty_inv.allows(cart_edge));
+    assert!(
+        !with_barrel.allows(cart_edge),
+        "holding the excluded barrel must disallow the cart crossing"
     );
 }

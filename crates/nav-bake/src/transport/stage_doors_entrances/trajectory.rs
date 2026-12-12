@@ -33,6 +33,7 @@ pub(super) struct TrajectoryInputs<'a> {
     pub(super) complete: bool,
     pub(super) stage_ranges: Option<&'a [StagePartition]>,
     pub(super) above_mask: usize,
+    pub(super) choice_value: Option<i32>,
 }
 
 fn normalize(needs: &mut Needs) -> bool {
@@ -166,6 +167,7 @@ fn entrance_motion<'a>(
         value_query: false,
         timer: None,
         obstacle: input.obstacle,
+        choice_value: input.choice_value,
         steps: Vec::new(),
     }
 }

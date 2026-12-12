@@ -35,7 +35,13 @@ impl Eval<'_> {
             return env.get(w).cloned();
         }
         if let Some(name) = w.strip_prefix('^') {
-            return self.src.constants.get(name).copied().map(Val::Int);
+            return self
+                .src
+                .constants
+                .get(name)
+                .copied()
+                .map(Val::Int)
+                .or_else(|| self.src.coord_constants.get(name).copied().map(Val::Coord));
         }
         if w.starts_with(['%', '~', '@', '.']) {
             return None;

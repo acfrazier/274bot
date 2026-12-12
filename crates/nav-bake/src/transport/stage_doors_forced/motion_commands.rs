@@ -74,6 +74,13 @@ impl Motion<'_> {
         {
             return Some(End::Refused);
         }
+        if self.obstacle == Some(obstacles::Class::Cart) {
+            return Some(if self.price(1).is_some() {
+                End::Continue
+            } else {
+                End::Refused
+            });
+        }
         self.dialogue_close_pending = true;
         Some(End::Continue)
     }

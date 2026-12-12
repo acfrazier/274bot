@@ -25,6 +25,7 @@ pub(in crate::transport) struct Sources {
     /// Procs proven (or refuted) never to move the player.
     pub(in crate::transport) non_moving: RefCell<HashMap<String, bool>>,
     pub(in crate::transport) constants: HashMap<String, i32>,
+    pub(in crate::transport) coord_constants: HashMap<String, WorldTile>,
     pub(in crate::transport) varps: HashMap<String, i32>,
     pub(in crate::transport) objs: HashMap<String, i32>,
     pub(in crate::transport) ids: HashMap<String, i32>,
@@ -45,6 +46,7 @@ impl Sources {
         let mut timers: HashMap<String, Vec<Option<Block>>> = HashMap::new();
         let mut procs: HashMap<String, Vec<ProcDef>> = HashMap::new();
         let constants = script_constants(content_root);
+        let coord_constants = script_coord_constants(content_root);
         let quest_signals = quest_signal_identities(quests);
         let quest_complete = quest_complete_map(quests);
         let quest_stage = quest_stage_map(quests);
@@ -77,6 +79,7 @@ impl Sources {
             procs,
             non_moving: RefCell::new(HashMap::new()),
             constants,
+            coord_constants,
             varps: varp_ids_by_name(content_root),
             objs,
             ids: ids.clone(),

@@ -126,7 +126,9 @@ impl Reads {
 
     fn stmt_reads(&mut self, stmt: &Stmt, src: &Sources) {
         match stmt {
-            Stmt::If(..) if self.skip_rolls && obstacles::failure(stmt) => {}
+            Stmt::If(..)
+                if self.skip_rolls
+                    && (obstacles::failure(stmt) || obstacles::chance_failure(stmt)) => {}
             Stmt::If(..) if self.skip_dialogue_guards && obstacles::dialogue_guard(stmt) => {}
             Stmt::If(arms, other) => self.if_reads(arms, other, src),
             Stmt::Block(body) => self.body(body, src),

@@ -427,8 +427,10 @@ Unsupported conditions and unproved paths are refused, not guessed.
 `WalkRequest::dialogue_prefer` reaches `TravelOptions::crossing_dialogue_prefer`.
 One accepted answer needs no preference. Several require a matching preference
 fragment or end as `AmbiguousCrossingDialogue`, with answer and write details.
-A completed next-click dialogue rearms the loc operation once; no loc-specific
-dialogue executor is used.
+A completed next-click dialogue rearms the loc operation once; a same-click
+crossing whose content rolls `stat_random` retries on its content-derived
+failure chat line within a bounded attempt and hitpoint safety cap. No
+loc-specific dialogue executor is used.
 
 When a swung door leaf blocks departure, the follower closes that exact leaf
 once. Failure retains `DoorLeafCloseDidNotClear` and its detail through expiry.

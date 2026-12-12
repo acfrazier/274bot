@@ -241,3 +241,7 @@ fn product_ids(
     products.dedup();
     products
 }
+
+#[cfg(test)]
+#[path = "card_tests.rs"]
+mod tests;

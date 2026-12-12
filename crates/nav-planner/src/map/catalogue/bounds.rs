@@ -135,6 +135,7 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<api_read::crossing_dialogue::Condition>(),
         size_of::<api_read::crossing_dialogue::Step>(),
         size_of::<api_read::crossing_dialogue::Write>(),
+        size_of::<api_read::crossing_dialogue::ChanceRetry>(),
         size_of::<api_read::prereq_steps::PrereqStep>(),
         size_of::<api_read::prereq_steps::PrereqCrossing>(),
         size_of::<api_read::prereq_steps::RefusalPage>(),

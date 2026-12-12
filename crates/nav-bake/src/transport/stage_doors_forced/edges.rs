@@ -363,6 +363,7 @@ impl<'a> EdgeScan<'a> {
             value_query: false,
             timer: None,
             obstacle: None,
+            choice_value: None,
             steps: Vec::new(),
         };
         let mut env = Env::new();

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseConfigBlocks, parsePack } from './common.ts';
-import { analyzeHandler, buildIndex, type Answer, type Arm, type Atom, type Rs2Index, type Step, type Write } from './dialogue-analysis.ts';
+import { analyzeHandler, buildIndex, type Answer, type Arm, type Atom, type ChanceRetry, type Rs2Index, type Step, type Write } from './dialogue-analysis.ts';
 import { walkContent } from './gathering-content.ts';
 
 export const CROSSING_DIALOGUES_SCHEMA = 2;
@@ -30,6 +30,7 @@ export type WireAnswer = {
     when: WireAtom[];
     unless: WireAtom[][];
     then: 'crosses' | 'click_again';
+    retry?: ChanceRetry;
 };
 export type WireWrite = { varp: string; value: number | null; source: string };
 export type WireAtom =
@@ -79,6 +80,7 @@ function wireAnswer(answer: Answer, npcIds: ReadonlyMap<string, number>): WireAn
         when: answer.when.map((atom) => wireAtom(atom, npcIds)),
         unless: answer.unless.map((atoms) => atoms.map((atom) => wireAtom(atom, npcIds))),
         then: answer.then,
+        ...(answer.retry ? { retry: answer.retry } : {}),
     };
 }
 
