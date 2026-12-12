@@ -10,9 +10,29 @@ use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 
+use crate::combat_engine::{BUNDLED_PVE_POLICY, BUNDLED_PVP_POLICY};
 use crate::lockstep_gym::GruPolicy;
 
 use super::NeuralCombatError;
+
+/// Bundled general PvE checkpoint, compiled in only with `neural-combat`.
+static BUNDLED_PVE_BYTES: &[u8] = include_bytes!("../../models/pve_general_gru.rlg");
+/// Bundled Wilderness swarm PvP checkpoint, compiled in only with `neural-combat`.
+static BUNDLED_PVP_BYTES: &[u8] = include_bytes!("../../models/pvp_wildy_swarm_gru.rlg");
+
+/// Checkpoint bytes for a bundled policy key (`""` / `pve` / `bundled:pve`, `pvp` /
+/// `bundled:pvp`; ASCII case-insensitive, surrounding whitespace ignored), else `None`.
+fn bundled_policy_bytes(key: &str) -> Option<&'static [u8]> {
+    let key = key.trim();
+    let is = |name: &str| key.eq_ignore_ascii_case(name);
+    if key.is_empty() || is(BUNDLED_PVE_POLICY) || is("bundled:pve") {
+        Some(BUNDLED_PVE_BYTES)
+    } else if is(BUNDLED_PVP_POLICY) || is("bundled:pvp") {
+        Some(BUNDLED_PVP_BYTES)
+    } else {
+        None
+    }
+}
 
 /// Shared immutable handle to a decoded [`GruPolicy`] and its 32-byte SHA-256 weight digest.
 #[derive(Debug, Clone)]
@@ -22,7 +42,7 @@ pub struct NeuralPolicyHandle {
 }
 
 impl NeuralPolicyHandle {
-    /// Shared process-wide cache load from `path`.
+    /// Shared process-wide cache load from a bundled policy key or `.rlg` file `path`.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, NeuralCombatError> {
         global_policy_cache().load_file(path)
     }
@@ -92,12 +112,17 @@ impl NeuralPolicyCache {
             .len()
     }
 
-    /// Load `path`, returning the cached `Arc<GruPolicy>` if file metadata or SHA-256 matches.
+    /// Load a bundled policy (`""` / `pve` / `bundled:pve`, `pvp` / `bundled:pvp`) or the `.rlg`
+    /// file at `path`, returning the cached `Arc<GruPolicy>` if the bundled digest, file
+    /// metadata or SHA-256 matches. A bundled key shadows a file of the same name.
     pub fn load_file(
         &self,
         path: impl AsRef<Path>,
     ) -> Result<NeuralPolicyHandle, NeuralCombatError> {
         let path_ref = path.as_ref();
+        if let Some(bytes) = path_ref.to_str().and_then(bundled_policy_bytes) {
+            return self.load_bytes(bytes);
+        }
         let key = fs::canonicalize(path_ref).unwrap_or_else(|_| path_ref.to_path_buf());
         if let Ok(meta) = fs::metadata(&key) {
             let modified = meta.modified().ok();

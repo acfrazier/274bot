@@ -90,7 +90,8 @@ pub use bulk::{BulkOutcome, BulkReport, BulkRow};
 pub use capacity::{CapacityNotice, CapacityWarning, RenderPolicyLabel};
 pub use combat_engine_prefs::{
     combat_engine_preference, engine_mode_label, load_combat_engine_preference,
-    neural_combat_available, CombatEngineMode, CombatEnginePreference, COMBAT_ENGINE_KEY,
+    neural_combat_available, CombatEngineMode, CombatEnginePreference, BUNDLED_PVE_LABEL,
+    BUNDLED_PVE_POLICY, BUNDLED_PVP_LABEL, BUNDLED_PVP_POLICY, COMBAT_ENGINE_KEY,
     COMBAT_ENGINE_LABEL, COMBAT_ENGINE_NOTE, LEGACY_ENGINE_LABEL, NEURAL_ENGINE_LABEL,
     NEURAL_POLICY_PATH_HINT, NEURAL_POLICY_PATH_LABEL, NEURAL_UNAVAILABLE_NOTE,
 };

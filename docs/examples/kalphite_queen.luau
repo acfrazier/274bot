@@ -16,9 +16,9 @@ manifest {
         },
         policy_path = {
             type = "string",
-            default = "",
-            label = "Policy file",
-            help = "Path to the trained RLG2 policy (.rlg). A build with the neural-combat feature runs it.",
+            default = "pve",
+            label = "Policy",
+            help = "The neural combat policy: pve (bundled PvE model), pvp (bundled PvP model) or the path to a trained RLG2 file (.rlg). A build with the neural-combat feature runs it.",
         },
         food = { type = "string", default = "Shark", label = "Food" },
         foodCount = { type = "number", default = 10, min = 4, max = 16, label = "Food to carry" },
@@ -148,7 +148,6 @@ end
 local function joinTeam(api)
     local roster = splitList(api.settings.str("team"))
     if #roster ~= 4 then api.stop("Set Team to four account names, separated by commas") end
-    if api.settings.str("policy_path") == "" then api.stop("Set Policy file to a trained .rlg policy") end
     local seat = api.team.join(roster)
     while seat == nil do                              -- the player's name is not known yet
         api.wait()
@@ -427,8 +426,10 @@ end
 local function fightOnce(api)
     my.status = "Fighting"
     publish(api, "lair", false)
+    local policy = api.settings.str("policy_path")
+    if policy == "" then policy = "pve" end                -- "pvp" or a custom .rlg path also work
     local result = api.combat.neural({
-        policy = api.settings.str("policy_path"),
+        policy = policy,
         stochastic = true,
         stopOnNpcDead = QUEEN_FLYING,
         maxTicks = FIGHT_TICKS,
@@ -515,6 +516,9 @@ end
 return {
     tick = function(api: Api)
         if my.role == 0 then
+            if type(api.combat.neural) ~= "function" then
+                api.stop("Kalphite Queen requires a build with neural-combat enabled")
+            end
             joinTeam(api)
             checkAccount(api)
         end
