@@ -28,15 +28,15 @@ impl ConditionId {
 /// Upper bound of a [`Diagnostic`] in bytes.
 pub const DIAGNOSTIC_MAX_BYTES: usize = 256;
 
-/// Optional redacted diagnostic text, at most [`DIAGNOSTIC_MAX_BYTES`] of
+/// Optional diagnostic text, at most [`DIAGNOSTIC_MAX_BYTES`] of
 /// UTF-8. Stable code and cause control behaviour; this text does not.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Diagnostic(Box<str>);
 
 impl Diagnostic {
-    /// Build a diagnostic from already-redacted text, truncating on a char
-    /// boundary to the bound. The caller redacts credentials and private
-    /// payloads through [`crate::hostlog::redact`] before calling.
+    /// Build a diagnostic from text the caller has already kept free of
+    /// credentials and private payloads, truncating on a char boundary to the
+    /// bound.
     pub fn bounded(text: &str) -> Self {
         let mut end = text.len().min(DIAGNOSTIC_MAX_BYTES);
         while !text.is_char_boundary(end) {
@@ -103,7 +103,7 @@ impl ProcessServiceCondition {
         self.id.code.restart_required()
     }
 
-    /// The bounded, redacted diagnostic, if any.
+    /// The bounded diagnostic, if any.
     pub fn diagnostic(&self) -> Option<&str> {
         self.diagnostic.as_ref().map(Diagnostic::as_str)
     }

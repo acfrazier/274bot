@@ -16,9 +16,6 @@
 //! both up unless the call names a slot explicitly. Any thread can read a
 //! slot's current tick ([`slot_tick`]), so lines recorded off the slot
 //! thread carry it too.
-//!
-//! Every registered secret ([`register_secret`], the account passwords) is
-//! redacted ([`redact`]) before a line reaches stderr or any sink.
 
 use hostlog_stderr::drain_stderr;
 use hostlog_stderr::write_stderr;
@@ -29,7 +26,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
 
 #[path = "hostlog_stderr.rs"]
 mod hostlog_stderr;
@@ -258,14 +255,10 @@ fn selected_sink(category: Category) -> Option<&'static dyn Sink> {
 }
 
 /// Deliver a record straight to the installed sink (front-end sources that
-/// already know their slot, level and source), redacted like [`emit`].
+/// already know their slot, level and source).
 pub fn record(record: &Record<'_>) {
     if let Some(sink) = SINK.get() {
-        let message = redact(record.message);
-        sink.record(&Record {
-            message: &message,
-            ..*record
-        });
+        sink.record(record);
     }
 }
 
@@ -302,69 +295,6 @@ pub fn test_fill_stderr_queue_and_drop_one_line() -> u64 {
     drop(output);
     drop(receiver);
     global.dropped()
-}
-
-/// Replacement for every redacted secret.
-pub const REDACTED: &str = "***";
-
-static SECRETS: RwLock<Vec<Box<str>>> = RwLock::new(Vec::new());
-static HAS_SECRETS: AtomicBool = AtomicBool::new(false);
-
-/// Never let `secret` reach stderr or a sink. Every non-empty password is
-/// registered, however short and even when it equals its username: a short
-/// password blanks those characters in messages (safety over readability),
-/// and the slot column still names the account, which is not a secret.
-pub fn register_secret(secret: &str) {
-    if secret.is_empty() {
-        return;
-    }
-    let mut secrets = SECRETS.write();
-    if !secrets.iter().any(|s| &**s == secret) {
-        secrets.push(secret.into());
-        HAS_SECRETS.store(true, Ordering::Release);
-    }
-}
-
-/// `message` with every occurrence of every registered secret replaced by
-/// [`REDACTED`]. Matches are found in the original text (overlapping ones
-/// included) and merged before replacing, so one secret containing or
-/// overlapping another never leaves part of either behind. Borrowed, with
-/// no allocation, when nothing matches.
-pub fn redact(message: &str) -> Cow<'_, str> {
-    if !HAS_SECRETS.load(Ordering::Acquire) {
-        return Cow::Borrowed(message);
-    }
-    let secrets = SECRETS.read();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    for secret in secrets.iter() {
-        let mut from = 0;
-        while let Some(at) = message[from..].find(&**secret) {
-            let start = from + at;
-            spans.push((start, start + secret.len()));
-            from = start + message[start..].chars().next().map_or(1, char::len_utf8);
-        }
-    }
-    drop(secrets);
-    if spans.is_empty() {
-        return Cow::Borrowed(message);
-    }
-    spans.sort_unstable();
-    let mut out = String::with_capacity(message.len());
-    let mut copied = 0;
-    let mut i = 0;
-    while i < spans.len() {
-        let (start, mut end) = spans[i];
-        i += 1;
-        while i < spans.len() && spans[i].0 <= end {
-            end = end.max(spans[i].1);
-            i += 1;
-        }
-        out.push_str(&message[copied..start]);
-        out.push_str(REDACTED);
-        copied = end;
-    }
-    out.push_str(&message[copied..]);
-    Cow::Owned(out)
 }
 
 static DEBUG: AtomicBool = AtomicBool::new(false);
@@ -428,7 +358,7 @@ pub fn cut_chars(text: &str, max: usize) -> Cow<'_, str> {
 pub const LINE_BYTES: usize = 512;
 
 /// Longest packed line, in bytes, head and marker included: [`LINE_BYTES`]
-/// minus a margin, because redaction can lengthen a line.
+/// minus a margin.
 pub const PACK_BYTES: usize = 480;
 
 /// Width of the widest marker this packer writes (`[100/100] `).
@@ -586,15 +516,13 @@ pub fn emit(emit: Emit<'_>, args: fmt::Arguments<'_>) {
         return;
     }
     let owned;
-    let raw = match args.as_str() {
+    let message = match args.as_str() {
         Some(s) => s,
         None => {
             owned = args.to_string();
             owned.as_str()
         }
     };
-    let message = redact(raw);
-    let message = &*message;
     let (bound, bound_tick) = bound_slot(emit.slot);
     let slot = emit.slot.or(bound.as_deref());
     if debug {

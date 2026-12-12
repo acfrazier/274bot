@@ -13,7 +13,7 @@ use zeroize::Zeroize;
 /// string (the vault's JSON shape is unchanged).
 ///
 /// Zeroing is best effort: it covers this buffer, not copies the value was
-/// already moved into (an `Arc<str>`, a log-redaction registry, a network
+/// already moved into (an `Arc<str>`, a network
 /// login block), and not earlier reallocations of a buffer that grew. Reserve
 /// capacity up front ([`Secret::with_capacity`]) for text typed by hand.
 #[derive(Clone, Default, PartialEq, Eq)]

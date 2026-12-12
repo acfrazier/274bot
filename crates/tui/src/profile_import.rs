@@ -17,8 +17,8 @@ use crate::layout::centered;
 
 /// What the overlay shows. The binary rebuilds it from the flow after each
 /// action and while the import's writes settle. `lines` and `error` are
-/// the flow's own, which it redacts as it builds them, so the derived
-/// `Debug` holds no export password.
+/// the flow's own, which never quote an export password, so the derived
+/// `Debug` holds none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportView {
     pub stage: Stage,

@@ -3,7 +3,7 @@
 use std::cell::OnceCell;
 
 use super::preview::AccountStatus;
-use super::redact::{shown, Skipped};
+use super::skipped::Skipped;
 use crate::operations::{OperationId, Outcome};
 use crate::session::OperatorSession;
 
@@ -214,9 +214,7 @@ impl ImportRun {
             return StoredAccountResult::Overwritten;
         }
         if outcome.is_failed() || outcome.is_skipped() {
-            return StoredAccountResult::Failed(shown(
-                outcome.reason().unwrap_or_default().to_owned(),
-            ));
+            return StoredAccountResult::Failed(outcome.reason().unwrap_or_default().to_owned());
         }
         if outcome.is_cancelled() {
             return StoredAccountResult::Superseded;
@@ -251,8 +249,7 @@ impl ImportRun {
         })
     }
 
-    /// The final report, shared by the panel and the TUI; each line is
-    /// redacted whole, as the preview's.
+    /// The final report, shared by the panel and the TUI.
     pub fn lines<Io>(&self, core: &OperatorSession<Io>) -> Vec<String> {
         let results = self.results(core);
         let mut out = vec![report_header(&results)];
@@ -274,7 +271,7 @@ impl ImportRun {
             out.push("Not every account was confirmed saved, so the export file is not offered for deletion: keep it until they are.".into());
         }
         out.push("Loaded bots use an imported password and world at their next login, and imported script parameters at their next Start.".into());
-        out.into_iter().map(shown).collect()
+        out
     }
 }
 

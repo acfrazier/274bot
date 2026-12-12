@@ -98,7 +98,7 @@ impl LogEntry {
         self.slot.as_deref()
     }
 
-    /// The redacted message text.
+    /// The message text.
     pub fn message(&self) -> &str {
         &self.message
     }

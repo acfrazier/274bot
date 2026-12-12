@@ -20,7 +20,6 @@ use crate::public_worlds;
 
 use super::*;
 pub(crate) fn sync_profile_arm(arm: &SlotArm, profile: &Profile) {
-    api::hostlog::register_secret(&profile.password);
     arm.sync_login_identity(profile.uid, &profile.password);
     arm.random_events
         .store(profile.settings.random_events, Ordering::Relaxed);

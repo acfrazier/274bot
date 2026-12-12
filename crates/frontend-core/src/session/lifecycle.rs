@@ -142,9 +142,6 @@ impl<Io> OperatorSession<Io> {
     /// Adopt an unlocked vault and its freshly built [`Play`]. No slot is
     /// spawned here.
     pub(crate) fn start(&mut self, vault: Vault, mut play: Play) {
-        for profile in vault.profiles() {
-            api::hostlog::register_secret(&profile.password);
-        }
         if let Some(service) = self.local_state.as_ref() {
             play.adopt_local_state(Arc::clone(service));
         }

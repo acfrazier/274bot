@@ -1581,7 +1581,7 @@ Active and lifecycle memory benchmarks use the ordinary catalog scenarios.
 Unsupported scenario names fail startup. The only candidate-only aliases are
 the two Luau Gatherer scenarios.
 
-Fatal memory TUI errors use `host_log!` and its central password redaction.
+Fatal memory TUI errors use `host_log!`.
 Their error text and exit code are unchanged. In-process allocation, layout,
 V8 shape and heap-bound tests remain separate from lab process-memory results.
 

@@ -19,26 +19,11 @@
 //! - The file is checked to be JSON before any value tree is built, so a
 //!   malformed file builds no partial tree. Once the tree exists, every
 //!   string value in it is zeroed when it is dropped.
-//! - Every non-empty password in the file is registered for log redaction
-//!   ([`api::hostlog::register_secret`]) as soon as the file parses, before
-//!   any preview text exists: also for an account the import then skips,
-//!   and when the import is never confirmed. Every string the importer
-//!   builds to show, or keeps in a type that derives `Debug` (preview and
-//!   report lines, [`Skipped`] items and reasons, per-parameter lines,
-//!   refusals), passes through [`api::hostlog::redact`] when it is built.
-//!   So a password that turns up again in any other field (a tab, a stored
-//!   key or value, a clue duel partner, even another account's name) shows
-//!   as `***` there, and in every copy the panel, the TUI and the log
-//!   message keep. The log line's account column (its slot) is not
-//!   redacted: it names the account, even one whose name equals a
-//!   password. The values written into the vault are the file's, unchanged.
 //! - Not covered (best effort, as [`vault::Secret`] itself): object keys; a value
 //!   that a repeated key in the same object replaced (serde_json drops it
 //!   before this module sees the tree); serde_json's own scratch buffer
-//!   for strings with escapes; a buffer the read had to grow because the
-//!   file grew while it was read; and the process-lifetime log redaction
-//!   list, which keeps a copy of every password of every parsed file (and
-//!   of every saved password) so the log never shows one.
+//!   for strings with escapes; and a buffer the read had to grow because the
+//!   file grew while it was read.
 //!
 //! [`ProfileImport`] is the flow the panel and the TUI both render: path,
 //! preview, confirm, report, and the optional deletion of the export file.
@@ -55,8 +40,8 @@ mod mapping;
 mod parse;
 mod preview;
 mod read;
-mod redact;
 mod run;
+mod skipped;
 
 /// rs2b0t's `PROFILE_FILE_KIND`.
 pub const PROFILE_FILE_KIND: &str = "rs2b0t-multibox-profiles";
@@ -98,8 +83,8 @@ pub use preview::{
     plan_import, AccountPlan, AccountStatus, ConflictPolicy, ImportChoices, ImportPlan,
 };
 pub use read::read_profile_file;
-pub use redact::Skipped;
 pub use run::{AccountResult, ImportRun};
+pub use skipped::Skipped;
 
 #[cfg(feature = "js")]
 pub use flow::{ProfileImport, Stage};

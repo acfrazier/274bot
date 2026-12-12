@@ -7,10 +7,6 @@
 //! own few sources (audio, vault errors). Front ends read it through a
 //! [`LogView`]: a filtered, incrementally refreshed copy whose steady-state
 //! refresh is one atomic load.
-//!
-//! Every message passes through secret redaction before it is stored or
-//! written, so passwords never reach a view, a copy, a save or the
-//! per-session file.
 
 mod entry;
 mod filter;

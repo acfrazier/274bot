@@ -396,7 +396,6 @@ impl<Io> OperatorSession<Io> {
         }
         self.ensure_writer();
         self.hold_durable(&pending.profile.username);
-        api::hostlog::register_secret(&pending.profile.password);
         let mut changes = vec![VaultChange::Upsert(pending.profile.clone())];
         if let Some(old) = pending.renamed_from {
             self.hold_durable(&old);
