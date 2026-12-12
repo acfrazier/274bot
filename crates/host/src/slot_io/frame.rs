@@ -102,7 +102,7 @@ pub(super) struct Mailbox {
     #[cfg(feature = "draw-memory-profile")]
     pub(super) render_bytes_sample: Option<client::render::budget::RenderBytes>,
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub(super) fair_stats: Option<crate::render_head::HeadFairStats>,
+    pub(super) draw_stats: Option<crate::render_head::HeadDrawStats>,
 }
 
 #[cfg(any(test, feature = "render-test-hooks"))]
@@ -160,7 +160,7 @@ impl FrameBuf {
                 #[cfg(feature = "draw-memory-profile")]
                 render_bytes_sample: None,
                 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-                fair_stats: None,
+                draw_stats: None,
             }),
             frame_generation: AtomicU64::new(0),
             #[cfg(feature = "journal-paint-proof")]
@@ -250,7 +250,7 @@ impl FrameBuf {
         }
         #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
         {
-            inner.fair_stats = None;
+            inner.draw_stats = None;
         }
     }
 

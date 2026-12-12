@@ -1,49 +1,91 @@
-//! One attached head: its service lease and the per-slot `Renderer` that
-//! draws it, plus the slot worker's render envelope.
+//! One attached head: its service lease and per-slot `Renderer`, plus the
+//! slot worker's [`SlotRender`] envelope.
 
-use std::cell::RefCell;
 use std::fmt;
 use std::sync::Arc;
+#[cfg(feature = "render-diagnostics")]
 use std::time::Instant;
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use api::identity::{Notifier, SlotKey};
+use api::identity::SlotKey;
 use client::client::Client;
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+use client::render::backend::SceneProgress;
 use client::render::backend::{BackendKind, FrameOutput};
+use client::render::budget::{RenderBudget, RenderBudgetScope};
 use client::render::Renderer;
 
 use crate::render::{HeadIdentity, HeadLease, RenderError};
 use crate::slot_io::FramePaintStatus;
 use crate::FrameBuf;
 
-use super::fair;
-use super::process::PROCESS;
+use super::process::{head_budget, HostPaintScope, PROCESS};
 #[cfg(feature = "render-test-hooks")]
 use super::test_hooks;
-use super::wake::HeadWake;
+
+/// Fixed-size per-head renderer sample published on [`FrameBuf`].
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadDrawStats {
+    identity: HeadIdentity,
+    backend: BackendKind,
+    scene_paints: u64,
+    has_valid_scene: bool,
+    scene_progress: SceneProgress,
+    retained_storage_allocations: u64,
+    retained_storage_bytes: usize,
+}
+
+#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+impl HeadDrawStats {
+    pub const fn identity(self) -> HeadIdentity {
+        self.identity
+    }
+
+    pub const fn backend(self) -> BackendKind {
+        self.backend
+    }
+
+    pub const fn scene_paints(self) -> u64 {
+        self.scene_paints
+    }
+
+    pub const fn has_valid_scene(self) -> bool {
+        self.has_valid_scene
+    }
+
+    pub const fn scene_progress(self) -> SceneProgress {
+        self.scene_progress
+    }
+
+    pub const fn retained_storage_allocations(self) -> u64 {
+        self.retained_storage_allocations
+    }
+
+    pub const fn retained_storage_bytes(self) -> usize {
+        self.retained_storage_bytes
+    }
+}
 
 /// A slot worker's render envelope: the worker's [`SlotKey`] and its
-/// single-consumer output mailbox. Composition mints the key once per worker
-/// lifetime, so every head the worker attaches carries it.
+/// single-consumer output mailbox.
 #[derive(Clone)]
 pub struct SlotRender {
     slot: SlotKey,
     output: Arc<FrameBuf>,
-    wake: Arc<dyn Notifier>,
     #[cfg(feature = "render-test-hooks")]
     test_control: Option<Arc<dyn test_hooks::RenderTestControl>>,
 }
 
 impl SlotRender {
     /// The envelope for one slot worker.
-    pub fn new(slot: SlotKey, output: Arc<FrameBuf>, wake: Arc<dyn Notifier>) -> Self {
+    pub fn new(slot: SlotKey, output: Arc<FrameBuf>) -> Self {
         Self {
             slot,
             output,
-            wake,
             #[cfg(feature = "render-test-hooks")]
-            test_control: fair::configured_test_control(),
+            test_control: None,
         }
     }
 
@@ -54,22 +96,8 @@ impl SlotRender {
     }
 
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub fn fair_stats(&self) -> Option<fair::HeadFairStats> {
-        self.output.fair_stats()
-    }
-
-    #[cfg(feature = "render-test-hooks")]
-    pub(crate) fn render_now(&self, fallback: Instant) -> Instant {
-        self.test_control
-            .as_ref()
-            .map_or(fallback, |control| control.now())
-    }
-
-    #[cfg(feature = "render-test-hooks")]
-    pub(crate) fn loading_paint(&self) -> bool {
-        self.test_control
-            .as_ref()
-            .is_some_and(|control| control.loading_paint())
+    pub fn draw_stats(&self) -> Option<HeadDrawStats> {
+        self.output.draw_stats()
     }
 
     /// The slot worker lifetime every head of this slot carries.
@@ -114,107 +142,108 @@ pub(crate) struct HeadBuild {
     pub lowmem: bool,
 }
 
+#[cfg(feature = "render-test-hooks")]
+struct LoadingPaintScope<'a> {
+    client: &'a mut Client,
+    previous_scene_state: Option<i32>,
+}
+
+#[cfg(feature = "render-test-hooks")]
+impl<'a> LoadingPaintScope<'a> {
+    fn enter(client: &'a mut Client, loading: bool) -> Self {
+        let previous_scene_state = (loading && client.ingame).then_some(client.scene_state);
+        if previous_scene_state.is_some() {
+            client.scene_state = 1;
+        }
+        Self {
+            client,
+            previous_scene_state,
+        }
+    }
+
+    fn client(&mut self) -> &mut Client {
+        self.client
+    }
+}
+
+#[cfg(feature = "render-test-hooks")]
+impl Drop for LoadingPaintScope<'_> {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous_scene_state {
+            self.client.scene_state = previous;
+        }
+    }
+}
+
 /// One attached head: its service lease and the per-slot `Renderer` that
 /// draws it.
 pub(crate) struct Head {
-    /// `None` only while a GPU frame lends the lease to the scene hook.
-    pub(in crate::render_head) lease: Option<HeadLease>,
-    pub(in crate::render_head) identity: HeadIdentity,
-    pub(in crate::render_head) wake: Arc<HeadWake>,
-    pub(in crate::render_head) output: Arc<FrameBuf>,
-    /// GPU scene submissions this head has published as its retained scene.
-    pub(in crate::render_head) scenes: u64,
-    pub(in crate::render_head) renderer: Renderer,
-    /// The build request, so a GPU↔CPU or memory-mode change on a live slot
-    /// is a retire and reattach, not a restart.
+    lease: Option<HeadLease>,
+    identity: HeadIdentity,
+    output: Arc<FrameBuf>,
+    renderer: Renderer,
     prefer_cpu: bool,
     lowmem: bool,
-    pub(in crate::render_head) fair: fair::FairHead,
-    budget: Option<client::render::budget::RenderBudget>,
+    budget: RenderBudget,
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    scene_paints: u64,
+    #[cfg(feature = "render-test-hooks")]
+    test_control: Option<Arc<dyn test_hooks::RenderTestControl>>,
     #[cfg(feature = "render-diagnostics")]
     budget_observation_clock: BudgetObservationClock,
 }
 
 impl Head {
     /// Attach `render`'s slot to the process service, then build its backend.
-    /// A refused attach builds nothing. From here on the slot's output
-    /// mailbox accepts this head's frames.
+    /// A refused attach builds nothing.
     pub(crate) fn attach(render: &SlotRender, build: HeadBuild) -> Result<Self, RenderError> {
         let HeadBuild { prefer_cpu, lowmem } = build;
-        let wake = Arc::new(HeadWake::new(Arc::clone(&render.wake)));
-        let notifier: Arc<dyn Notifier> = wake.clone();
-        let lease = PROCESS
-            .service
-            .attach(&PROCESS.pump, render.slot, notifier)?;
+        let lease = PROCESS.service.attach(render.slot)?;
         let identity = lease.identity();
-        let budget = fair::head_budget();
-        let _budget_scope = budget
-            .as_ref()
-            .map(client::render::budget::RenderBudget::scope);
+        let budget = head_budget();
+        let _budget_scope = RenderBudget::scope(&budget);
         let renderer = crate::capacity::off_cpu_wait(|| Renderer::new_prefer(lowmem, !prefer_cpu));
         render.output.attach_head(identity);
-        let fair = {
-            let fair = fair::FairHead::new(identity, renderer.backend_kind());
-            #[cfg(feature = "render-test-hooks")]
-            let fair = fair.with_control(render.test_control.clone());
-            fair
-        };
         #[cfg(feature = "render-diagnostics")]
-        emit_budget_samples(budget.as_ref(), identity, "initial");
+        emit_budget_samples(&budget, identity, "initial");
         Ok(Self {
             lease: Some(lease),
             identity,
-            wake,
             output: Arc::clone(&render.output),
-            scenes: 0,
             renderer,
             prefer_cpu,
             lowmem,
-            fair,
             budget,
+            #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+            scene_paints: 0,
+            #[cfg(feature = "render-test-hooks")]
+            test_control: render.test_control.clone(),
             #[cfg(feature = "render-diagnostics")]
             budget_observation_clock: BudgetObservationClock(Instant::now()),
         })
     }
 
-    /// Whether the head was built with the CPU request.
     pub(crate) fn prefer_cpu(&self) -> bool {
         self.prefer_cpu
     }
 
-    /// The memory mode the head was built with.
     pub(crate) fn lowmem(&self) -> bool {
         self.lowmem
     }
 
-    /// The backend the head actually got (a GPU request can fall back).
     pub(crate) fn backend_kind(&self) -> BackendKind {
         self.renderer.backend_kind()
     }
 
-    /// Release retained GPU nav resources after the client input clears.
     pub(crate) fn release_nav_debug_overlay(&mut self) {
         self.renderer.release_nav_debug_overlay();
     }
 
-    pub(crate) fn budget_scope(&self) -> Option<client::render::budget::RenderBudgetScope> {
-        self.budget
-            .as_ref()
-            .map(client::render::budget::RenderBudget::scope)
+    pub(crate) fn budget_scope(&self) -> RenderBudgetScope {
+        RenderBudget::scope(&self.budget)
     }
 
-    #[cfg(feature = "render-test-hooks")]
-    pub(crate) fn observe_client_cycle(&self, client: &Client) {
-        self.fair.observe_client_cycle(
-            self.identity.slot(),
-            self.renderer.backend_kind(),
-            client.loop_cycle,
-            client.ingame && client.scene_state == 2 && self.renderer.has_valid_scene(),
-        );
-    }
-
-    /// Paint one frame. A GPU head lends its lease to this thread's scene
-    /// hook for the frame, so its scene submission runs under a frame lease.
+    /// Paint one frame directly on this head's backend.
     #[inline]
     pub(crate) fn paint(&mut self, client: &mut Client) -> FrameOutput {
         #[cfg(feature = "draw-memory-case")]
@@ -230,57 +259,93 @@ impl Head {
     }
 
     fn paint_without_memory_case(&mut self, client: &mut Client) -> FrameOutput {
-        let _budget_scope = self
-            .budget
-            .as_ref()
-            .map(client::render::budget::RenderBudget::scope);
-        let frame = fair::paint(self, client);
+        let _budget_scope = RenderBudget::scope(&self.budget);
+        let _host_scope = HostPaintScope::enter();
+        let frame = self.redraw_client(client);
+        #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+        self.record_draw_stats();
+        #[cfg(feature = "draw-memory-case")]
+        crate::draw_memory_case::record_render_path(
+            self.backend_kind() == BackendKind::Cpu && super::process::host_active(),
+            self.renderer.retained_storage_bytes(),
+        );
         #[cfg(feature = "draw-memory-profile")]
-        if let Some(request) = self.output.render_bytes_request(self.identity) {
-            let output_pixels = match &frame {
-                FrameOutput::PixMap(pixmap) => {
-                    pixmap.pixels.capacity() * std::mem::size_of::<i32>()
-                }
-                _ => self.output.render_output_storage_bytes(),
-            };
-            self.output.publish_render_bytes_sample(
-                self.identity,
-                request,
-                self.renderer.render_bytes().with_host_storage(
-                    output_pixels,
-                    client
-                        .nav_debug_paint()
-                        .map_or(0, |paint| paint.retained_bytes()),
-                    client
-                        .world()
-                        .map_or(0, client::core::World::render_storage_bytes),
-                ),
-            );
-        }
+        self.record_render_bytes_sample(client, &frame);
         #[cfg(feature = "render-diagnostics")]
         if self.budget_observation_clock.due(Instant::now()) {
-            emit_budget_samples(self.budget.as_ref(), self.identity, "periodic");
+            emit_budget_samples(&self.budget, self.identity, "periodic");
         }
         frame
     }
 
-    fn publication_status(&self) -> FramePaintStatus {
-        let recovered_fault = self.renderer.render_fault();
-        FramePaintStatus::new(self.renderer.has_valid_scene(), recovered_fault)
+    fn redraw_client(&mut self, client: &mut Client) -> FrameOutput {
+        #[cfg(feature = "render-test-hooks")]
+        {
+            let loading = self
+                .test_control
+                .as_ref()
+                .is_some_and(|control| control.loading_paint());
+            let mut loading_scope = LoadingPaintScope::enter(client, loading);
+            self.renderer.mainredraw(loading_scope.client())
+        }
+        #[cfg(not(feature = "render-test-hooks"))]
+        self.renderer.mainredraw(client)
     }
 
-    /// Publish a painted frame into the slot's output mailbox. Refused, and
-    /// the frame dropped, unless this head is still that mailbox's attached
-    /// head. (The journal paint-proof build publishes through
-    /// `publish_journal_paint` instead.)
+    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
+    fn record_draw_stats(&mut self) {
+        let scene_progress = self.renderer.scene_progress();
+        if scene_progress == SceneProgress::Rebuilt {
+            self.scene_paints = self.scene_paints.saturating_add(1);
+        }
+        self.output.publish_draw_stats(HeadDrawStats {
+            identity: self.identity,
+            backend: self.renderer.backend_kind(),
+            scene_paints: self.scene_paints,
+            has_valid_scene: self.renderer.has_valid_scene(),
+            scene_progress,
+            retained_storage_allocations: self.renderer.retained_storage_allocations(),
+            retained_storage_bytes: self.renderer.retained_storage_bytes(),
+        });
+    }
+
+    #[cfg(feature = "draw-memory-profile")]
+    fn record_render_bytes_sample(&self, client: &Client, frame: &FrameOutput) {
+        let Some(request) = self.output.render_bytes_request(self.identity) else {
+            return;
+        };
+        let output_pixels = match frame {
+            FrameOutput::PixMap(pixmap) => pixmap.pixels.capacity() * std::mem::size_of::<i32>(),
+            _ => self.output.render_output_storage_bytes(),
+        };
+        self.output.publish_render_bytes_sample(
+            self.identity,
+            request,
+            self.renderer.render_bytes().with_host_storage(
+                output_pixels,
+                client
+                    .nav_debug_paint()
+                    .map_or(0, |paint| paint.retained_bytes()),
+                client
+                    .world()
+                    .map_or(0, client::core::World::render_storage_bytes),
+            ),
+        );
+    }
+
+    fn publication_status(&self) -> FramePaintStatus {
+        FramePaintStatus::new(
+            self.renderer.has_valid_scene(),
+            self.renderer.render_fault(),
+        )
+    }
+
     #[cfg(not(feature = "journal-paint-proof"))]
     pub(crate) fn publish(&self, frame: FrameOutput) -> bool {
         self.output
             .publish_with_status(self.identity, frame, self.publication_status())
     }
 
-    /// `publish` for the journal paint-proof fixture: the same identity check,
-    /// with the paint's journal stamp.
     #[cfg(feature = "journal-paint-proof")]
     pub(crate) fn publish_journal_paint(
         &self,
@@ -291,18 +356,14 @@ impl Head {
             .publish_journal_paint(self.identity, frame, stamp, self.publication_status())
     }
 
-    /// Detach in today's order: retire the lease (its generation stops
-    /// admitting), drain the output mailbox so no consumer keeps a GPU frame
-    /// texture past its backend, then drop the backend.
     pub(crate) fn detach(mut self) {
         self.retire();
         let _ = self.output.retire_head(self.identity);
     }
 
     fn retire(&mut self) {
-        fair::retire(self);
         if let Some(mut lease) = self.lease.take() {
-            if let Err(error) = PROCESS.service.retire(&mut lease, Instant::now()) {
+            if let Err(error) = PROCESS.service.retire(&mut lease) {
                 host_log!(
                     Category::Lifecycle,
                     Level::Warn,
@@ -314,37 +375,26 @@ impl Head {
 }
 
 impl Drop for Head {
-    /// A head dropped without [`Head::detach`] (its slot loop ended) retires
-    /// its lease and stops its mailbox accepting its frames. The last frame
-    /// stays for the consumer, as before.
     fn drop(&mut self) {
         self.retire();
         self.output.release_head(self.identity);
         #[cfg(feature = "render-diagnostics")]
-        emit_budget_samples(self.budget.as_ref(), self.identity, "final");
+        emit_budget_samples(&self.budget, self.identity, "final");
     }
 }
 
 #[cfg(feature = "render-diagnostics")]
-fn emit_budget_samples(
-    budget: Option<&client::render::budget::RenderBudget>,
-    identity: HeadIdentity,
-    stage: &'static str,
-) {
-    if let Some(budget) = budget {
-        for sample in budget.diagnostic_snapshots() {
-            sample.emit(
-                stage,
-                identity.slot().incarnation().get(),
-                identity.generation().get(),
-            );
-        }
+fn emit_budget_samples(budget: &RenderBudget, identity: HeadIdentity, stage: &'static str) {
+    for sample in budget.diagnostic_snapshots() {
+        sample.emit(
+            stage,
+            identity.slot().incarnation().get(),
+            identity.generation().get(),
+        );
     }
 }
 
-/// Retire `head` if there is one, then drain `output`: the draw-off and
-/// backend-change detach. With no head the drain still runs, so a frame a
-/// previous slot loop left behind never outlives draw off.
+/// Retire `head` if there is one, then drain `output`.
 pub(crate) fn detach(head: Option<Head>, output: Option<&FrameBuf>) {
     match head {
         Some(head) => head.detach(),
@@ -354,36 +404,4 @@ pub(crate) fn detach(head: Option<Head>, output: Option<&FrameBuf>) {
             }
         }
     }
-}
-
-thread_local! {
-    /// The GPU head this slot thread is painting, lent to the scene hook for
-    /// one `mainredraw`.
-    pub(in crate::render_head) static GPU_FRAME: RefCell<Option<GpuFrame>> = const { RefCell::new(None) };
-}
-
-/// One GPU frame's lent head.
-pub(in crate::render_head) struct GpuFrame {
-    pub(in crate::render_head) lease: HeadLease,
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub(in crate::render_head) wake: Arc<HeadWake>,
-    pub(in crate::render_head) scenes: u64,
-    pub(in crate::render_head) fair: Option<fair::FairFrame>,
-}
-
-/// The client's scene-workspace hook. A thread painting a lent GPU head holds
-/// that head's frame lease for exactly this scene submission. A thread with
-/// no lent head (a renderer outside a slot head) submits directly under the
-/// client's lock, as before.
-pub(in crate::render_head) fn scene_workspace(submit: &mut dyn FnMut()) {
-    GPU_FRAME.with(|frame| match frame.borrow_mut().as_mut() {
-        Some(frame) => {
-            if frame.fair.is_some() {
-                fair::submit(frame, submit);
-            } else {
-                unreachable!("a production GPU frame always holds fair admission");
-            }
-        }
-        None => submit(),
-    });
 }

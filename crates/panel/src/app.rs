@@ -13,7 +13,9 @@ pub use crate::chrome::{
     multibox_tooltip, resolve_heading_order, BUTTON_GAP, CONFIG_HOST_ROW, CONFIG_MIN,
     CONFIG_SCRIPT_ROW, MIN_BUTTON, SCRIPT_ROW,
 };
-pub use crate::focus::{draw_for_slot, should_capture, should_draw, world_wanted_for_slot};
+pub use crate::focus::{
+    draw_for_slot, full_rate_for, should_capture, should_draw, world_wanted_for_slot,
+};
 pub use crate::game_view::GameView;
 pub use crate::grid::grid_cells;
 pub use crate::headed_record::{HeadedRecord, RecordFinish, RecordFrame, SettingState, StepInfo};
@@ -143,15 +145,15 @@ use self::startup::*;
 use self::status_log::*;
 use self::widgets::*;
 
-/// Docking on, viewports off, amber CRT, 50 fps cap. `auto_dockspace` is off: the panel owns
-/// the game/panel split. `WaitUntil` matches the client tick; `Poll` would starve the 20 ms slot.
+/// Docking on, viewports off, amber CRT, VSync-paced when active and low-CPU
+/// sleeping when idle. `auto_dockspace` is off: the panel owns the game/panel split.
 pub fn runner_config() -> window::PanelConfig {
     window::PanelConfig {
         window_title: "bot".into(),
         window_size: (BASE_WINDOW_W as f64, BASE_WINDOW_H as f64),
         clear_color: BG,
         theme: Some(Theme::Dark),
-        redraw: RedrawMode::WaitUntil { fps: 50.0 },
+        redraw: RedrawMode::VSync,
         prefer_wayland_mailbox: true,
         ini_filename: None,
         restore_previous_geometry: false,
@@ -163,15 +165,6 @@ pub fn runner_config() -> window::PanelConfig {
         },
         io_config_flags: Some(dear_imgui_rs::ConfigFlags::DOCKING_ENABLE),
         ..Default::default()
-    }
-}
-
-fn render_fixture_config(redraw: RedrawMode) -> window::PanelConfig {
-    let (width, height) = os_window_size(true);
-    window::PanelConfig {
-        window_size: (f64::from(width), f64::from(height)),
-        redraw,
-        ..runner_config()
     }
 }
 

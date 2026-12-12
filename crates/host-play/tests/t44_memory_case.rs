@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use client::render::memory_case::Census;
 use host::draw_memory_case::{self, Control, Observation};
-use host::{render_head, FrameBuf, SlotInput};
+use host::{FrameBuf, SlotInput};
 use host_play::memory::{native_allocator_sample, rust_allocator_counts, CountingAllocator};
 use host_play::{
     current_resident_bytes, mint_live_names, run_with_template, Play, ProfileOptions,
@@ -527,7 +527,6 @@ fn t44_cpu_draw_memory_ab() {
                 for mailbox in &mailboxes {
                     drop(mailbox.take());
                 }
-                render_head::pump(Instant::now());
                 thread::park_timeout(CONSUMER_PERIOD);
             }
         })),

@@ -250,21 +250,13 @@ impl Run {
     }
 }
 
-/// Render-service and readback counters for the render-diagnostics build.
+/// Render build flags and readback counters for the render-diagnostics build.
 #[cfg(feature = "render-diagnostics")]
 fn render_diagnostics_fields(value: &mut serde_json::Value) {
-    let render = host::render_head::workspace_stats();
     value["render_service"] = serde_json::json!({
-        "pump_calls": render.pump_calls(),
-        "max_actual_pump_interval_ns": render.max_pump_interval().as_nanos(),
-        "pump_interval_scope": "process lifetime",
-        "scene_leases": render.leased(),
-        "busy": render.busy(),
-        "fault_totals": render.faults().totals(),
+        "mode": "standalone",
         "client_test_controls_compiled": client::render::backend::render_test_hooks_compiled(),
         "drawing_instrumentation_compiled": client::render::backend::draw_memory_profile_compiled(),
-        "calibration_inputs": crate::render_calibration::configured_inputs(),
-        "calibration_static_bytes": crate::render_calibration::static_storage_bytes(),
     });
     let readback = client::render::backend::readback::readback_stats();
     value["render_readback"] = serde_json::json!({

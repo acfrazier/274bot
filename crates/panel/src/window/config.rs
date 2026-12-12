@@ -1,14 +1,16 @@
 //! Panel runner configuration: redraw policy, theme and docking options.
 
 /// Redraw behavior for the event loop.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RedrawMode {
-    /// Always redraw (ControlFlow::Poll)
+    /// Always redraw (`ControlFlow::Poll`).
     Poll,
-    /// On-demand redraw (ControlFlow::Wait)
+    /// On-demand redraw (`ControlFlow::Wait`).
     Wait,
-    /// Redraw at most `fps` per second using WaitUntil
+    /// Redraw at most `fps` per second using `ControlFlow::WaitUntil`.
     WaitUntil { fps: f32 },
+    /// VSync-paced when animating; sleeps on OS events and background deadlines when idle.
+    VSync,
 }
 
 /// Simple built-in theme applied before the `on_style` callback.

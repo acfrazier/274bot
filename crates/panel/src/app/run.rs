@@ -294,7 +294,7 @@ fn run_panel_with_refusal(
     present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
 ) -> Result<(), window::PanelError> {
     let Some(config) = args.mode.qualify_config().cloned() else {
-        return run_panel_inner(args, present_refusal, None);
+        return run_panel_inner(args, present_refusal);
     };
     crate::qualify::arm(
         config,
@@ -304,7 +304,7 @@ fn run_panel_with_refusal(
             shot_drain: TERMINAL_SHOT_DRAIN,
         },
     );
-    let result = run_panel_inner(args, present_refusal, None);
+    let result = run_panel_inner(args, present_refusal);
     match &result {
         Err(error) => crate::qualify::fail(&error.to_string()),
         Ok(()) if !crate::qualify::has_verdict() => {
@@ -317,17 +317,6 @@ fn run_panel_with_refusal(
     result
 }
 
-/// Run an explicitly configured renderer with the selected UI pump.
-#[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-pub fn run_panel_calibrated(args: PanelArgs, redraw: RedrawMode) -> Result<(), window::PanelError> {
-    if !frontend_core::surface::render_calibration_configured() {
-        return Err(window::PanelError::LiveHarnessFailure(
-            "render calibration process is not configured".into(),
-        ));
-    }
-    run_panel_inner(args, show_state_root_lock_refusal, Some(redraw))
-}
-
 fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
     frontend_core::surface::with_process_render_budget(|| {
         client::render::backend::inject_device(device.clone(), queue.clone());
@@ -337,7 +326,6 @@ fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
 fn run_panel_inner(
     mut args: PanelArgs,
     present_refusal: impl FnOnce(StateRootLockPresentation) -> Result<(), window::PanelError>,
-    redraw_override: Option<RedrawMode>,
 ) -> Result<(), window::PanelError> {
     let non_interactive = !matches!(args.mode, RunMode::Interactive);
     #[cfg(feature = "memory-profile")]
@@ -359,23 +347,19 @@ fn run_panel_inner(
     let shot_state = new_shot_state();
     let ready = init_panel_running(&mut args, Arc::clone(&shot_state), permit, root, service)?;
     let running = Rc::new(RefCell::new(ready));
-    run_window(&args, running, shot_state, redraw_override)
+    run_window(&args, running, shot_state)
 }
 
-/// The window run for a prepared panel: the config from the redraw
-/// override, the GPU init and shutdown handlers, and the per-frame pump.
+/// The window run for a prepared panel: runner config, GPU init and shutdown
+/// handlers, and the per-frame pump.
 fn run_window(
     _args: &PanelArgs,
     running: Rc<RefCell<(PanelState, StartupPreparation)>>,
     shot_state: Arc<Mutex<crate::window::ShotState>>,
-    redraw_override: Option<RedrawMode>,
 ) -> Result<(), window::PanelError> {
     #[cfg(feature = "scenario-luau")]
     let file_mode = _args.mode.is_file();
-    let mut cfg = match redraw_override {
-        Some(redraw) => render_fixture_config(redraw),
-        None => runner_config(),
-    };
+    let mut cfg = runner_config();
     let window_title = running.borrow().0.session.app_title();
     cfg.window_title.clone_from(&window_title);
     let os_window: Arc<Mutex<Option<Arc<winit::window::Window>>>> = Arc::new(Mutex::new(None));
@@ -439,11 +423,14 @@ fn frame_pump(
         presented = true;
         bind_window(state, &os_window);
         sync_window_title(state, &mut window_title);
-        if startup.needs_redraw(first_frame) {
+        let startup_active = startup.needs_redraw(first_frame);
+        if startup_active {
             request_startup_redraw(state);
         }
         let progress = startup_progress(startup, state.session.profile_generation());
-        ui_frame(ui, gpu, state, progress, &terminal_failure_frame)
+        let exit = ui_frame(ui, gpu, state, progress, &terminal_failure_frame);
+        publish_ui_pacing(state, startup.needs_redraw(false) || startup_active);
+        exit
     }
 }
 

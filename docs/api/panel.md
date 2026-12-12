@@ -138,9 +138,10 @@ window the operator already stretched keeps the extra. The Game blit is
 panel (right-aligned in the leftover pane).
 The Game pane title is the focused profile name when the tab bar is visible. Closing the Game pane sets
 `game_pane_open = false` (`set_draw` off) and turns capture off. The UI
-thread is capped at **50 fps** (`RedrawMode::WaitUntil`) so it does not
-Poll-spin against the 20 ms slot; pixel uploads skip while `PixelBuf`
-generation is unchanged.
+thread uses `RedrawMode::VSync`: when a rendered slot animates at full rate,
+it paces off display VSync (or monitor refresh on Wayland `Mailbox`), and when
+idle it sleeps on OS events; pixel uploads skip while `PixelBuf` generation is
+unchanged.
 
 The Game Image is an ImGui **wgpu texture**. The game scene behind it is
 the client submodule's **wgpu GPU 3D** renderer by default (CpuPix3D
@@ -160,8 +161,8 @@ checkboxes on a focused profile:
 
 - **game renderer** — default **on**. Checking it after off paints
   **this tick** (no cold wait). Frame cadence is three separate knobs:
-  **focused 50 fps** raises the Game pane slot, **sidecar 50 fps** raises
-  unfocused wall members, and the ephemeral **full rate (this run)**
+  **focused 50 fps** raises the focused slot, **other slots 50 fps** raises
+  unfocused rail and Grid members, and the ephemeral **full rate (this run)**
   overlay raises every drawing slot (below); any other drawing slot runs
   the 1 fps watch cadence. Capture (below) never raises fps. The Game
   Image is an RGBA8 texture that is **never below 765×503** (native,
@@ -171,7 +172,8 @@ checkboxes on a focused profile:
   decoded 3D scene are freed — while `mainloop` and collision keep
   running; flipping the renderer on reattaches 3D from the same map
   bytes on the **same** client (never a logout or restart).
-- **sidecar 50 fps** — unfocused wall members at 50 fps. Interactive /
+- **other slots 50 fps** (`sidecar_50` preference key) — unfocused MultiBox
+  rail and Grid members at 50 fps. Interactive /
   non-test. Scenarios never flip it. Both 50 fps checkboxes are saved in
   the preferences (`sidecar_50` defaults off, `focused_50` on); a restored
   setting costs nothing for a slot that isn't drawing.

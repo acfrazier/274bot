@@ -69,13 +69,6 @@ name = "ime_frame"
 path = "tests/ime_frame.rs"
 harness = false
 
-[[test]]
-name = "t44_headed_live"
-path = "tests/t44_headed_live.rs"
-harness = false
-required-features = ["render-test-hooks"]
-
-
 [features]
 default = ["js", "luau"]
 js = ["frontend-core/js"]

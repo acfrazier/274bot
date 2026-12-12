@@ -127,6 +127,8 @@ pub(super) struct AppWindow {
     /// Monotonic identity of composed window paints; never sampled at
     /// completion time.
     paint_sequence: u64,
+    /// Whether the most recent draw pass presented a frame to the swapchain.
+    last_frame_presented: bool,
 }
 
 /// How often the loop checks a pending GPU bring-up. Only runs until the
@@ -297,7 +299,20 @@ impl AppWindow {
             offscreen,
             pending_capture: None,
             paint_sequence: 0,
+            last_frame_presented: false,
         })
+    }
+
+    pub(super) fn surface_fifo_presented(&self) -> bool {
+        self.surface_desc.present_mode == wgpu::PresentMode::Fifo && self.last_frame_presented
+    }
+
+    pub(super) fn monitor_refresh_fps(&self) -> f32 {
+        self.window
+            .current_monitor()
+            .and_then(|monitor| monitor.refresh_rate_millihertz())
+            .map(|mhz| (mhz as f32 / 1000.0).clamp(30.0, 240.0))
+            .unwrap_or(60.0)
     }
 
     pub(super) fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
@@ -357,6 +372,7 @@ impl AppWindow {
             shots,
         );
         let Some(acquired) = acquired_surface_frame(&surface_frame)? else {
+            self.last_frame_presented = false;
             reconcile_pending_frame(renderer, frame)?;
             submit_queued_uploads(&self.queue);
             return Ok(false);
@@ -402,6 +418,7 @@ impl AppWindow {
         let submitted = !matches!(&submission, &FrameSubmission::Skipped);
         let reconfigure = matches!(surface_frame, wgpu::CurrentSurfaceTexture::Suboptimal(_));
         let presented = present_surface_frame(surface_frame);
+        self.last_frame_presented = presented;
         #[cfg(feature = "memory-profile")]
         if presented {
             memory_profile_frame.presented();

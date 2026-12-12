@@ -290,9 +290,8 @@ unchanged manifest; compression does not change selected-content identities.
 | module | owns (one reason to change) | notes |
 | --- | --- | --- |
 | `lib.rs` | slot pump and crate facade | one OS thread per slot |
-| `render.rs` | neutral render reservation protocol (D12, §23 §2) | metadata only; no render thread; one process instance, owned by `render_head.rs` |
-| `render_head.rs` | per-slot production render heads over the process `RenderService` | `HeadLease` per drawing slot; nonblocking GPU scene admission and CPU retained-scene overlays; one process budget and seven head-local budget owners |
-| `render_head/fair.rs` | production fair admission and optional head samples | one consume per GPU scene paint, retained Busy overlays, target slot wakes and release before overlays; pre-init calibration overrides and samples stay feature-gated |
+| `render.rs` | bounded render-head registry | fixed inline storage up to `RENDER_HEAD_CAP = 128`; mints `(SlotKey, HeadGeneration)` leases with zero heap allocation per attach/retire |
+| `render_head.rs` | per-slot render heads over `RenderService` and `RenderBudget` | `HeadLease` per drawing slot; direct `SceneAdmission::Standalone` GPU submission and CPU host overlays; one process budget and seven head-local budget owners |
 | `draw_memory_case.rs` | memory-only comparator paint input and observations | fixed-storage diagnostics shared by the two source revisions; never enabled in timing builds |
 | `slot.rs` | per-slot drain pump | gens diff, tick synthesis, dirty families |
 | `slot_io.rs` | frame and input channels | mailbox (accepts only its attached head's frames), input, park and wake |
@@ -310,51 +309,21 @@ dynamic draw-sprite list only on first use and releases it during draw-off
 cleanup. Attach reconstructs a head over the same Client and connection.
 Ground stamps and simulation observation generations remain on the world.
 An attached head still preserves its last 3D scene while `scene_state == 1`.
-Fair admission, CPU host overlays, consumed-lease monitoring, retained-present
-admission and render byte budgets are active in default/release builds and
-`draw-memory-case` from 0.3.0. A Busy GPU view paints retained overlays rather
-than waiting for another head. Deterministic clock, paint and GPU failure
-controls remain test-hook-only; diagnostic logging and mailbox sidecars remain
+Each attached GPU head renders directly on the shared `wgpu` device via
+`SceneAdmission::Standalone`, and each CPU head renders its clean retained 3D
+scene with host overlays active. Retained-present admission and all thirteen
+render byte budgets remain active in default/release builds and
+`draw-memory-case`. Diagnostic logging and mailbox sidecars remain
 `render-diagnostics`/`render-test-hooks`-gated.
-The independent pump reports consumed overruns without reclaiming an active
-workspace. Frontend-core forwards bounded fault snapshots and selected-incident
-acknowledgements to the panel.
-M3 calibration can override the production timings, thirteen byte ceilings and
-retained-present cap before process initialization. Its explicit probe receipts
-remain labeled PROVISIONAL; this is separate from production activation.
-The timing build rejects render test controls and drawing allocator
-instrumentation, including client features enabled through dependency unification.
-Head samples separate grant publication, notification, actual slot-tick wake,
-and consume times. An unobserved wake is not fabricated. Each stage retains
-its independent maximum between polls. Samples also record cumulative skipped
-due opportunities separately from the current skip streak.
-M3 reports actual simulation cycles, consumer turns, head paints and GPU scene
-consumes separately. Pump maxima retain nanosecond precision without a
-histogram ceiling. Churn samples record the selected head and full-rate set.
-`M3_BACKEND=mixed` takes an explicit `M3_CPU_HEADS` count. `M3_FOCUS_INDEX`
-selects either backend's focused head without changing simulation cadence.
-M3 and hook-free panel timing share the same pre-worker calibration decoder.
-The explicit inputs are `M3_GRANT_TTL_MS`, `M3_SCENE_QUANTUM_MS`,
-`T44_RENDER_BUDGET_LIMITS_JSON`, and `T44_RETAINED_PRESENT_CAP`.
-The panel binary requires `memory-profile,render-diagnostics` and
-`T44_HEADED_REDRAW=normal` or `wait`. Its calibration rejects compiled test
-controls before any worker starts. The existing capture and recorder paths
-keep their explicit metadata and completion-deadline inputs.
-The panel initializes its injected client GPU context under that process
-budget before any head attaches. Otherwise the head correctly refuses the
-uncharged context and falls back to CPU, even if the window adapter is a GPU.
-Diagnostic and test-hook builds request the deferred startup frame on the
-first shell frame, so startup advances without user input. A production
-build requests no first-frame redraw and advances only through real
-activity. In Wait mode, an active memory benchmark adds its existing
-one-second poll deadline to the recorder deadline. These share the
-existing scalar UI work deadline; neither changes the independent
-render-pump cadence nor adds a capture job.
-Headed benchmark rows sample real mailboxes, applied focus and Play wake
-channels once per second. They retain Busy, Granted and scene-consume counts
-as separate values. Per-head counters cover the head lifetime, not just the
-observation window. Rows also identify the process calibration inputs and
-their static storage. Normal builds use the production defaults below.
+The panel initializes its injected client GPU context under the process render
+budget before any head attaches; otherwise a head rejects the unbudgeted
+context and falls back to CPU.
+The panel window loop uses `RedrawMode::VSync`: when any rendered slot is
+animating at full rate (or during startup, live runs, captures, or active user
+input), Fifo surfaces pace directly off swapchain VSync without a 50 Hz timer
+beat, while Wayland Mailbox surfaces pace at the monitor refresh rate; when no
+slot is animating at full rate, the loop drops to low-rate watch ticks or
+`ControlFlow::Wait` so idle CPU stays near zero.
 Readback diagnostics count real submissions and successful completions, with
 a process-lifetime submit-to-RGBA-handoff maximum. This includes asynchronous
 mapping, polling and row copy, not just CPU queue submission. Three atomic
@@ -532,27 +501,19 @@ the durable result before releasing the permit. The UI polls a completion
 cell without waiting for its mutex. Recording retains that permit until its
 raw frame enters the bounded encoder queue or is destroyed on refusal.
 
-The dedicated `t44_draw_memory` target enables its process fixture before Play
-creates a head. It requires `M3_GRANT_TTL_MS`, `M3_SCENE_QUANTUM_MS` and
-`T44_RENDER_BUDGET_LIMITS_JSON`, with all thirteen fields from
-`DrawingBudgetInputs`. The content census supplies those fixture ceilings.
-The target reports release scalar layouts separately from allocator-live
-observations. It counts shared service storage once and keeps active and
-draining consumer gates in separate rows.
-The main-thread `t44_headed_live` fixture uses the normal panel runner with
-explicit process configuration. Its shared live-map cells cover Wait-mode
-painting while a real background GPU lease is held, and paint-only CPU loading
-while the normal navigation scenario runs. Peer progress counts only real
-ingame clients with a complete scene. The loading clock starts after a
-complete scene exists; it is not evidence of a natural region crossing.
-The fixture reports its own control allocation separately from renderer owners.
+The dedicated `t44_draw_memory` target configures its process render budgets
+before Play creates a head. It requires `T44_RENDER_BUDGET_LIMITS_JSON`, with
+all thirteen fields from `DrawingBudgetInputs`. The content census supplies
+those fixture ceilings. The target reports release scalar layouts separately
+from allocator-live observations. It counts shared service storage once and
+keeps active and draining consumer gates in separate rows.
 
 The separate `t44_memory_case` target uses `draw-memory-case`, not
 `draw-memory-profile`, and traverses this active production renderer without
 render hooks or diagnostic logging/ROI sidecars. Its common owner census stays
 separate from candidate-specific production-path observations: those record
-the fair paint scope, CPU host overlay, clean retained-3D bytes and thirteen
-real budget live/peak/maximum counters. It retains no extra frame pixels.
+the budget scope, CPU host overlay, clean retained-3D bytes and thirteen real
+budget live/peak/maximum counters. It retains no extra frame pixels.
 Raw allocator-live samples are not an A/A spread or A/B verdict. The
 candidate-specific `t44_draw_memory` assertions remain separate.
 

@@ -272,3 +272,61 @@ fn overlay_windows(ui: &Ui, session: &mut Session, panel_dock_node: Option<Id>) 
     render_all_warn_window(ui, session);
     background_ack_window(ui, session);
 }
+
+/// Publish this frame's UI animation demand for [`window::RedrawMode::VSync`].
+pub(super) fn publish_ui_pacing(state: &PanelState, startup_active: bool) {
+    let pacing = compute_ui_pacing(state, startup_active);
+    state
+        .shot_state
+        .lock()
+        .expect("shot_state lock is never poisoned")
+        .set_ui_pacing(pacing);
+}
+
+fn compute_ui_pacing(state: &PanelState, startup_active: bool) -> window::UiPacing {
+    if startup_active
+        || state.live.is_some()
+        || state.shot_write.is_some()
+        || state.record.is_finalizing()
+        || state.session.preferences_pending()
+        || state.session.startup_focus_pending.is_some()
+        || (state.session.walkto_open && picker::pack().is_none())
+    {
+        return window::UiPacing::VSync;
+    }
+    #[cfg(feature = "memory-profile")]
+    if state.memory.is_some() {
+        return window::UiPacing::VSync;
+    }
+    slot_ui_pacing(&state.session)
+}
+
+fn slot_ui_pacing(session: &Session) -> window::UiPacing {
+    if session.core.slots().is_empty() {
+        return window::UiPacing::Idle;
+    }
+    let focus = session.focus.lock().expect("focus lock is never poisoned");
+    let fleet = session.core.fleet_view();
+    let mut any_drawing = false;
+    for name in session.core.slots().keys() {
+        if !draw_for_slot(&focus, name) {
+            continue;
+        }
+        any_drawing = true;
+        if full_rate_for(&focus, name) {
+            return window::UiPacing::VSync;
+        }
+        let phase = fleet.row(name).map(FleetRow::phase);
+        if matches!(
+            phase,
+            Some(Phase::Preparing | Phase::Connecting | Phase::Loading)
+        ) {
+            return window::UiPacing::VSync;
+        }
+    }
+    if any_drawing {
+        window::UiPacing::Watch { fps: 2.0 }
+    } else {
+        window::UiPacing::Watch { fps: 1.0 }
+    }
+}

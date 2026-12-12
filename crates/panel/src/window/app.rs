@@ -20,6 +20,10 @@ use super::error::PanelError;
 use super::frame::poll_pending_capture;
 use super::gpu::{AppWindow, Gpu, PendingGpu, GPU_INIT_POLL};
 use super::gpu_state::release_renderer;
+use super::pacing::{
+    request_redraw_after_present, resolve_redraw_step, PacingInput, PresentFollowup, UiPacing,
+    INTERACTION_SETTLE,
+};
 use super::shot_state::ShotState;
 #[cfg(feature = "render-diagnostics")]
 use super::window_diagnostics::WindowDiagnostics;
@@ -116,6 +120,7 @@ where
     /// scenario sink's requests) and the render readback.
     shots: Arc<Mutex<ShotState>>,
     last_wake: Instant,
+    interaction_until: Option<Instant>,
     occluded: bool,
     #[cfg(feature = "render-diagnostics")]
     diagnostics: WindowDiagnostics,
@@ -135,6 +140,7 @@ where
         on_gpu_shutdown: impl FnMut(&mut Gpu) + 'static,
         ui_frame: F,
     ) -> Self {
+        let now = Instant::now();
         Self {
             cfg,
             window: None,
@@ -143,7 +149,8 @@ where
             ui_frame,
             on_gpu_shutdown: Box::new(on_gpu_shutdown),
             shots,
-            last_wake: Instant::now(),
+            last_wake: now,
+            interaction_until: Some(now + INTERACTION_SETTLE),
             occluded: false,
             #[cfg(feature = "render-diagnostics")]
             diagnostics: WindowDiagnostics::new(),
@@ -262,6 +269,10 @@ where
         if let WindowEvent::Occluded(occluded) = &event {
             self.occluded = *occluded;
         }
+        if event_wakes_ui(&event) {
+            self.interaction_until = Some(Instant::now() + INTERACTION_SETTLE);
+            self.request_redraw_if_windowed();
+        }
         if !self.handle_platform_event(event_loop, window_id, &event) {
             return;
         }
@@ -282,37 +293,37 @@ where
         let pump_now = Instant::now();
         #[cfg(feature = "render-diagnostics")]
         self.diagnostics.about_to_wait(pump_now);
-        let render_due = frontend_core::surface::pump_render(pump_now);
         if self.poll_gpu(event_loop) {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(earliest(
-                Instant::now() + GPU_INIT_POLL,
-                render_due,
-            )));
+            event_loop.set_control_flow(ControlFlow::WaitUntil(pump_now + GPU_INIT_POLL));
             return;
         }
         let readback_pending = self.pump_capture_state();
-        let (capture_queued, ui_due) = self.shot_deadlines();
-        let pump = PumpState {
+        let (capture_queued, ui_due, ui_pacing) = self.shot_pacing_state();
+        let (surface_fifo_presented, monitor_fps) =
+            self.window.as_ref().map_or((false, 60.0), |window| {
+                (
+                    !self.occluded && window.surface_fifo_presented(),
+                    window.monitor_refresh_fps(),
+                )
+            });
+        let plan = resolve_redraw_step(PacingInput {
+            mode: self.cfg.redraw,
+            ui_pacing,
+            surface_fifo_presented,
+            occluded: self.occluded,
+            monitor_fps,
+            interaction_active: self.interaction_active(pump_now),
             capture_queued,
             readback_pending,
-        };
-        let deadlines = RedrawDeadline {
-            pump_now,
-            render_due,
+            now: pump_now,
+            last_wake: self.last_wake,
             ui_due,
-        };
-        if ui_due.is_some_and(|due| due <= pump_now) {
+        });
+        self.last_wake = plan.next_last_wake;
+        if plan.request_redraw {
             self.request_redraw_if_windowed();
         }
-        match self.cfg.redraw {
-            RedrawMode::Poll => self.apply_poll_redraw(event_loop, deadlines),
-            RedrawMode::Wait => {
-                self.apply_wait_redraw(event_loop, pump, deadlines);
-            }
-            RedrawMode::WaitUntil { fps } => {
-                self.apply_wait_until_redraw(event_loop, fps, readback_pending, deadlines);
-            }
-        }
+        event_loop.set_control_flow(plan.control_flow);
     }
 }
 
@@ -347,6 +358,7 @@ where
 
     fn handle_redraw_request(&mut self, event_loop: &ActiveEventLoop) {
         let mut need_recreate = false;
+        let interaction_active = self.interaction_active(Instant::now());
         if let Some(window) = self.window.as_mut() {
             #[cfg(feature = "render-diagnostics")]
             let render = window.render(
@@ -357,9 +369,20 @@ where
             );
             #[cfg(not(feature = "render-diagnostics"))]
             let render = window.render(&mut self.ui_frame, &self.cfg.docking, self.shots.as_ref());
+            let ui_pacing = self
+                .shots
+                .lock()
+                .expect("shots lock is never poisoned")
+                .ui_pacing;
+            let followup = PresentFollowup {
+                mode: self.cfg.redraw,
+                ui_pacing,
+                interaction_active,
+                surface_fifo_presented: !self.occluded && window.surface_fifo_presented(),
+            };
             match render {
                 Ok(true) => event_loop.exit(),
-                Ok(false) if matches!(self.cfg.redraw, RedrawMode::Poll) => {
+                Ok(false) if request_redraw_after_present(followup) => {
                     window.window.request_redraw();
                 }
                 Ok(false) => {}
@@ -427,9 +450,17 @@ where
         readback_pending
     }
 
-    fn shot_deadlines(&self) -> (bool, Option<Instant>) {
+    fn shot_pacing_state(&self) -> (bool, Option<Instant>, UiPacing) {
         let shots = self.shots.lock().expect("shots lock is never poisoned");
-        (shots.capture_pending(), shots.ui_work_deadline)
+        (
+            shots.capture_pending(),
+            shots.ui_work_deadline,
+            shots.ui_pacing,
+        )
+    }
+
+    fn interaction_active(&self, now: Instant) -> bool {
+        self.interaction_until.is_some_and(|until| now < until)
     }
 
     fn request_redraw_if_windowed(&self) {
@@ -437,106 +468,24 @@ where
             window.window.request_redraw();
         }
     }
-
-    fn apply_poll_redraw(&mut self, event_loop: &ActiveEventLoop, deadlines: RedrawDeadline) {
-        event_loop.set_control_flow(render_deadline_control_flow(
-            self.cfg.redraw,
-            deadlines.pump_now,
-            deadlines.render_due,
-            deadlines.ui_due,
-        ));
-        self.request_redraw_if_windowed();
-    }
-
-    fn apply_wait_redraw(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        pump: PumpState,
-        deadlines: RedrawDeadline,
-    ) {
-        if pump.capture_queued && !pump.readback_pending {
-            self.request_redraw_if_windowed();
-        }
-        event_loop.set_control_flow(if pump.capture_queued || pump.readback_pending {
-            ControlFlow::Poll
-        } else {
-            render_deadline_control_flow(
-                self.cfg.redraw,
-                deadlines.pump_now,
-                deadlines.render_due,
-                deadlines.ui_due,
-            )
-        });
-    }
-
-    fn apply_wait_until_redraw(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        fps: f32,
-        readback_pending: bool,
-        deadlines: RedrawDeadline,
-    ) {
-        let frame = Duration::from_secs_f32(1.0f32 / fps.max(1.0));
-        let now = Instant::now();
-        let mut next_wake = self.last_wake + frame;
-        if now >= next_wake {
-            self.last_wake = now;
-            next_wake = self.last_wake + frame;
-            self.request_redraw_if_windowed();
-        }
-        event_loop.set_control_flow(if readback_pending {
-            ControlFlow::Poll
-        } else {
-            render_deadline_control_flow(
-                self.cfg.redraw,
-                next_wake,
-                deadlines.render_due,
-                deadlines.ui_due,
-            )
-        });
-    }
 }
 
-/// The earlier of the window's own wake and the render pump's deadline.
-fn earliest(wake: Instant, render_due: Option<Instant>) -> Instant {
-    render_due.map_or(wake, |due| due.min(wake))
+fn event_wakes_ui(event: &WindowEvent) -> bool {
+    !matches!(
+        event,
+        WindowEvent::RedrawRequested
+            | WindowEvent::Destroyed
+            | WindowEvent::CloseRequested
+            | WindowEvent::Moved(_)
+            | WindowEvent::AxisMotion { .. }
+            | WindowEvent::ActivationTokenDone { .. }
+            | WindowEvent::Occluded(true)
+    )
 }
 
 #[cfg(target_os = "macos")]
 fn macos_event_loop_activate_ignoring_other_apps() -> bool {
     false
-}
-
-/// Independent wake deadlines the redraw scheduling consults each pump.
-struct RedrawDeadline {
-    pump_now: Instant,
-    render_due: Option<Instant>,
-    ui_due: Option<Instant>,
-}
-
-/// Capture work the next pump must not sleep past.
-struct PumpState {
-    capture_queued: bool,
-    readback_pending: bool,
-}
-
-/// Poll pumps every loop turn; sleeping modes wake for whichever independent
-/// deadline comes first.
-fn render_deadline_control_flow(
-    redraw: RedrawMode,
-    panel_due: Instant,
-    render_due: Option<Instant>,
-    ui_due: Option<Instant>,
-) -> ControlFlow {
-    let next_due = match (render_due, ui_due) {
-        (Some(render), Some(ui)) => Some(render.min(ui)),
-        (render, ui) => render.or(ui),
-    };
-    match redraw {
-        RedrawMode::Poll => ControlFlow::Poll,
-        RedrawMode::Wait => next_due.map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
-        RedrawMode::WaitUntil { .. } => ControlFlow::WaitUntil(earliest(panel_due, next_due)),
-    }
 }
 
 fn build_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
@@ -551,7 +500,7 @@ fn build_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
 
 fn apply_initial_control_flow(event_loop: &EventLoop<()>, cfg: &PanelConfig) {
     match cfg.redraw {
-        RedrawMode::Poll => event_loop.set_control_flow(ControlFlow::Poll),
+        RedrawMode::Poll | RedrawMode::VSync => event_loop.set_control_flow(ControlFlow::Poll),
         RedrawMode::Wait => event_loop.set_control_flow(ControlFlow::Wait),
         RedrawMode::WaitUntil { fps } => {
             let frame = Duration::from_secs_f32(1.0f32 / fps.max(1.0));
