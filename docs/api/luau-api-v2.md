@@ -241,10 +241,12 @@ path of an `RLG2` or `RLG1` checkpoint, and the optional keys `stochastic`
 when absent), `stopOnNpcDead` (an npc type id, 0 or more), `maxTicks`
 (an integer above 0), `fleeHpPct` (an integer from 1 to 100: flee when out of
 food and at or below this HP percentage), `fleeOutOfPrayer` (a boolean: flee
-when out of prayer potion doses and Prayer is 5 or below) and `emergencyHp`
-(an integer from 1 to 255: flee when out of food and Hitpoints is at or below
-this value). An unknown key, a wrong type or a number given as a string is
-refused. `outcome` is `"target_npc_dead"`, `"max_ticks"`, `"player_dead"`,
+when Prayer potion doses are empty and Prayer is 5 or below; counts the 9
+neural action-mask potion kinds, so Super Restore is not counted as a prayer
+potion) and `emergencyHp` (an integer from 1 to 255: flee when out of food and
+Hitpoints is at or below this value). An unknown key, a wrong type or a number
+given as a string is refused. `outcome` is `"target_npc_dead"`, `"max_ticks"`,
+`"player_dead"`,
 `"logged_out"`, `"stopped"`, `"failed"` or `"flee"`. When `outcome` is `"flee"`,
 `reason` is `"out_of_food"`, `"out_of_prayer"` or `"emergency_hp"`. `error` says
 why a session `"failed"` (an unreadable policy, no game data) or why a Stop, a

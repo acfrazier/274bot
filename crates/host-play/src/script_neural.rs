@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use api::host_log;
 use api::hostlog::{Category, Level};
+use api::snapshot::GameSnapshot;
 use nav_planner::world::NavWorld;
 use script::neural_combat::{
     NativeCombatNeuralOffer, NeuralCombatConfig, NeuralOutcome, NeuralRipcord, NeuralSeatState,
@@ -17,12 +18,34 @@ use crate::combat_engine::CombatEngineRegistry;
 use crate::neural_combat::NeuralCombatHub;
 use crate::script_runtime::{script_slot, ScriptWall};
 
-/// Default safety ripcord applied to Guardian random-event fights and delegated native CombatSeat runs.
-const DEFAULT_DELEGATED_RIPCORD: NeuralRipcord = NeuralRipcord {
-    flee_out_of_food_hp_pct: Some(50),
-    flee_out_of_prayer: false,
-    emergency_hp: Some(25),
-};
+fn snapshot_hp(snapshot: Option<&GameSnapshot>) -> Option<(i32, i32)> {
+    let stat = snapshot?
+        .stats()
+        .iter()
+        .find(|s| s.index == 3 && s.base > 0)?;
+    Some((stat.effective.max(0), stat.base))
+}
+
+fn guardian_ripcord(snapshot: Option<&GameSnapshot>) -> NeuralRipcord {
+    let max_hp = snapshot_hp(snapshot).map_or(0, |(_, max_hp)| max_hp);
+    NeuralRipcord {
+        flee_out_of_food_hp_pct: Some(50),
+        flee_out_of_prayer: false,
+        emergency_hp: (max_hp >= 50).then_some(25),
+    }
+}
+
+fn native_combat_ripcord(snapshot: Option<&GameSnapshot>) -> NeuralRipcord {
+    let Some((hp, max_hp)) = snapshot_hp(snapshot) else {
+        return NeuralRipcord::default();
+    };
+    let safe_for_pct = max_hp >= 30 && hp.saturating_mul(2) > max_hp;
+    NeuralRipcord {
+        flee_out_of_food_hp_pct: safe_for_pct.then_some(50),
+        flee_out_of_prayer: false,
+        emergency_hp: (max_hp >= 50).then_some(25),
+    }
+}
 
 /// What a slot's script and the hub need to agree on for one frame.
 pub(crate) struct ScriptNeural<'a> {
@@ -31,10 +54,10 @@ pub(crate) struct ScriptNeural<'a> {
     pub(crate) combat_engine: &'a CombatEngineRegistry,
     pub(crate) account: &'a str,
     pub(crate) world: Option<Arc<NavWorld>>,
+    pub(crate) snapshot: Option<&'a GameSnapshot>,
     /// Whether this `Play` profile has selected game data to step a session on.
     pub(crate) has_game_data: bool,
 }
-
 struct SlotSeatSnapshot {
     state: NeuralSeatState,
     pending: Option<(u64, NeuralCombatConfig)>,
@@ -144,10 +167,8 @@ impl ScriptNeural<'_> {
         };
         let mut config = NeuralCombatConfig::new(policy_path)
             .with_stochastic(1.0)
-            .with_ripcord(DEFAULT_DELEGATED_RIPCORD);
-        if let Some(npc_id) = offer.target_npc_id {
-            config = config.with_stop_on_npc_dead(npc_id);
-        }
+            .with_stop_on_npc_dead(offer.target_npc_id)
+            .with_ripcord(native_combat_ripcord(self.snapshot));
         if offer.budget_ticks > 0 {
             config = config.with_max_ticks(u32::from(offer.budget_ticks));
         }
@@ -157,7 +178,7 @@ impl ScriptNeural<'_> {
         {
             Ok(()) => {
                 let adopted = cell.lock().ok().is_some_and(|mut slot| {
-                    slot.adopt_native_combat_neural(offer.token, offer.target_npc_id)
+                    slot.adopt_native_combat_neural(offer.token, Some(offer.target_npc_id))
                 });
                 if !adopted {
                     self.hub.stop_script_slot(self.account);
@@ -203,6 +224,7 @@ pub(crate) struct GuardianNeural<'a> {
     pub(crate) combat_engine: &'a CombatEngineRegistry,
     pub(crate) account: &'a str,
     pub(crate) world: Option<Arc<NavWorld>>,
+    pub(crate) snapshot: Option<&'a GameSnapshot>,
     pub(crate) has_game_data: bool,
 }
 
@@ -237,7 +259,7 @@ impl GuardianNeural<'_> {
         let mut config = NeuralCombatConfig::new(policy_path)
             .with_stochastic(1.0)
             .with_stop_on_npc_dead(i32::from(offer.actor.npc_type))
-            .with_ripcord(DEFAULT_DELEGATED_RIPCORD);
+            .with_ripcord(guardian_ripcord(self.snapshot));
         if offer.budget_ticks > 0 {
             config = config.with_max_ticks(u32::from(offer.budget_ticks));
         }

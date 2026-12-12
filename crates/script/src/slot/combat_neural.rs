@@ -55,7 +55,9 @@ impl SlotScript {
         }
     }
 
-    /// Pending native `CombatSeat` (`api.combat.fight`) eligible to delegate to `NeuralCombatHub`.
+    /// Pending native `CombatSeat` (`api.combat.fight`) eligible to delegate to `NeuralCombatHub`:
+    /// non-PvP, single attackable NPC ID (`TargetSpec::Ids` of length 1), and no area, custom
+    /// radius, or manual spell restrictions that the neural driver cannot enforce.
     pub fn native_combat_neural_offer(
         &self,
     ) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
@@ -77,10 +79,27 @@ impl SlotScript {
             } => (*token, request),
             _ => return None,
         };
-        let target_npc_id = match &request.target {
-            crate::api_combat::TargetSpec::Ids(ids) if ids.len() == 1 => Some(ids[0]),
-            _ => None,
+        let defaults = crate::combat::CombatRequest::default();
+        if request.pvp
+            || !request.area.is_empty()
+            || request.spells.is_some()
+            || request.radius != defaults.engage_radius
+            || request.lost_radius != defaults.lost_radius
+        {
+            return None;
+        }
+        let crate::api_combat::TargetSpec::Ids(ids) = &request.target else {
+            return None;
         };
+        if ids.len() != 1 {
+            return None;
+        }
+        let target_npc_id = ids[0];
+        let selected = self.surface_start.as_ref()?.game_data.as_ref()?;
+        let row = selected.npc_name(target_npc_id)?;
+        if !row.ops.iter().any(|op| op == "Attack") {
+            return None;
+        }
         Some(crate::neural_combat::NativeCombatNeuralOffer {
             token,
             target_npc_id,

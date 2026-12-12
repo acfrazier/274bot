@@ -597,6 +597,7 @@ impl<'a> SlotFrameRunner<'a> {
             combat_engine: &args.slot_neural.friendly.combat_engine,
             account: self.ctx.username,
             world: args.slot_world.clone(),
+            snapshot: Some(&self.nav_snapshot),
             has_game_data: args.slot_neural.game_data.is_some(),
         }
         .prepare();
@@ -617,6 +618,7 @@ impl<'a> SlotFrameRunner<'a> {
                 combat_engine: &args.slot_neural.friendly.combat_engine,
                 account: self.ctx.username,
                 world: args.slot_world.clone(),
+                snapshot: Some(&self.nav_snapshot),
                 has_game_data: args.slot_neural.game_data.is_some(),
             };
             let script = crate::script_neural::ScriptNeural {
@@ -625,6 +627,7 @@ impl<'a> SlotFrameRunner<'a> {
                 combat_engine: &args.slot_neural.friendly.combat_engine,
                 account: self.ctx.username,
                 world: args.slot_world.clone(),
+                snapshot: Some(&self.nav_snapshot),
                 has_game_data: args.slot_neural.game_data.is_some(),
             };
             let started = script.begin();

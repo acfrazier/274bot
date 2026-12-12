@@ -211,8 +211,8 @@ pub enum NeuralSeatState {
 pub struct NativeCombatNeuralOffer {
     /// Request token of the native combat seat.
     pub token: u64,
-    /// Single target NPC type ID when the request targeted one explicit NPC type ID.
-    pub target_npc_id: Option<i32>,
+    /// Resolved attackable single target NPC type ID.
+    pub target_npc_id: i32,
     /// Requested fight tick budget (`0` means unbounded).
     pub budget_ticks: u16,
 }

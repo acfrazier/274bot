@@ -112,6 +112,7 @@ impl Rig {
             account: ACCOUNT,
             combat_engine: &self.combat_engine,
             world: None,
+            snapshot: Some(&self.fight),
             has_game_data,
         }
     }
@@ -377,12 +378,16 @@ fn neural_policy_preference_delegates_guardian_fight_and_falls_back_on_ripcord_o
         budget_ticks: 40,
     };
 
+    let alive_attacker = make_npc(10, attacker_type, WorldTile::new(3135, 3560, 0), 80, 120);
+    let healthy_snap =
+        seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![alive_attacker.clone()]);
     let guardian_bridge = || GuardianNeural {
         hub: &hub,
         scripts: &wall,
         combat_engine: &combat_engine,
         account: ACCOUNT,
         world: None,
+        snapshot: Some(&healthy_snap),
         has_game_data: true,
     };
 
@@ -437,9 +442,6 @@ fn neural_policy_preference_delegates_guardian_fight_and_falls_back_on_ripcord_o
         FightPhase::Fighting
     );
 
-    let alive_attacker = make_npc(10, attacker_type, WorldTile::new(3135, 3560, 0), 80, 120);
-    let healthy_snap =
-        seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![alive_attacker.clone()]);
     assert!(hub.step_guardian_slot_tick(NeuralSlotTickEnv {
         account: ACCOUNT,
         client: &mut client,
@@ -515,6 +517,7 @@ fn neural_policy_preference_delegates_native_combat_seat_handles_fallback_and_st
             combat_engine: &combat_engine,
             account: ACCOUNT,
             world: None,
+            snapshot: None,
             has_game_data: true,
         };
         for t in 1..=4 {
@@ -561,6 +564,7 @@ fn neural_policy_preference_delegates_native_combat_seat_handles_fallback_and_st
             combat_engine: &combat_engine,
             account: ACCOUNT,
             world: None,
+            snapshot: None,
             has_game_data: true,
         };
         let mut tick = 0u64;
@@ -634,6 +638,7 @@ fn neural_policy_preference_delegates_native_combat_seat_handles_fallback_and_st
             combat_engine: &combat_engine,
             account: ACCOUNT,
             world: None,
+            snapshot: None,
             has_game_data: true,
         };
         for t in 1..=6 {
@@ -655,4 +660,286 @@ fn neural_policy_preference_delegates_native_combat_seat_handles_fallback_and_st
     }
 
     let _ = std::fs::remove_dir_all(policy.parent().expect("temp dir"));
+}
+
+#[test]
+fn non_single_id_or_pvp_or_restricted_native_combat_seat_is_not_delegated_to_neural() {
+    let Some(data) = r289_game_data() else {
+        return;
+    };
+    let label = format!(
+        "native-narrow-{}",
+        NEXT_POLICY.fetch_add(1, Ordering::Relaxed)
+    );
+    let policy = write_temp_rlg2(&label, 16);
+    let policy_path = policy.to_string_lossy().into_owned();
+    let ego = WorldTile::new(3133, 3560, 0);
+    let snap = seed_wildy_combat_snapshot(ego, 99, Vec::new(), Vec::new());
+    let cases = [
+        ("names", r#"{ target = { npc = "Cow" } }"#),
+        ("player", r#"{ target = { player = "bob" } }"#),
+        ("multi-id", r#"{ target = { npcId = { 1158, 1160 } } }"#),
+        ("attackers", r#"{ target = { attackers = "npcs" } }"#),
+        ("unknown-id", r#"{ target = { npcId = 999999 } }"#),
+        (
+            "area",
+            r#"{ target = { npcId = 1158 }, area = { min_x = 3100, min_z = 3500, max_x = 3150, max_z = 3580, level = 0 } }"#,
+        ),
+        ("radius", r#"{ target = { npcId = 1158 }, radius = 4 }"#),
+        ("pvp", r#"{ target = { npcId = 1158 }, pvp = true }"#),
+    ];
+    for (name, request_expr) in cases {
+        let source =
+            format!("return {{ tick = function(api) api.combat.fight({request_expr}) end }}");
+        let wall = ScriptWall::default();
+        let cell = running_slot_with_game_data(&wall, ACCOUNT, &source, Some(Arc::clone(&data)));
+        let hub = NeuralCombatHub::default();
+        let combat_engine = CombatEngineRegistry::default();
+        combat_engine.set(CombatEnginePreference {
+            mode: CombatEngineMode::NeuralPolicy,
+            neural_policy_path: policy_path.clone(),
+        });
+        let bridge = ScriptNeural {
+            hub: &hub,
+            scripts: &wall,
+            combat_engine: &combat_engine,
+            account: ACCOUNT,
+            world: None,
+            snapshot: Some(&snap),
+            has_game_data: true,
+        };
+        for t in 1..=4 {
+            let mut slot = cell.lock().expect("slot");
+            slot_tick(&mut slot, t);
+            slot.drain_host_interacts(None);
+        }
+        assert_eq!(
+            cell.lock().expect("slot").native_combat_neural_offer(),
+            None,
+            "case {name} must not offer neural delegation"
+        );
+        assert!(!bridge.begin());
+        assert!(
+            !hub.is_running(ACCOUNT),
+            "case {name} must stay on legacy/pvp-checked resolution"
+        );
+    }
+    let _ = std::fs::remove_dir_all(policy.parent().expect("temp dir"));
+}
+
+fn low_hp_zero_food_snapshot(
+    ego: WorldTile,
+    hp: i32,
+    max_hp: i32,
+    npc_type: usize,
+) -> GameSnapshot {
+    use api::snapshot::StatView;
+    let npc = make_npc(10, npc_type, WorldTile::new(3135, 3560, 0), 50, 50);
+    let mut snap = seed_wildy_combat_snapshot(ego, hp, Vec::new(), vec![npc]);
+    let mut stats: Vec<StatView> = snap.stats().to_vec();
+    for stat in &mut stats {
+        if stat.index == 3 {
+            stat.effective = hp;
+            stat.base = max_hp;
+        }
+    }
+    snap.seed_stats(stats);
+    snap.seed_inventory(Vec::new(), 28);
+    snap
+}
+
+#[test]
+fn low_hp_account_with_zero_food_does_not_trip_tick_zero_emergency_flee() {
+    use api::random::{
+        FightActor, FightEscape, FightEvent, FightOffer, FightOutcome, FightReason, FightToken,
+    };
+
+    let Some(data) = r289_game_data() else {
+        return;
+    };
+    let label = format!(
+        "low-hp-ripcord-{}",
+        NEXT_POLICY.fetch_add(1, Ordering::Relaxed)
+    );
+    let policy = write_temp_rlg2(&label, 16);
+    let policy_path = policy.to_string_lossy().into_owned();
+    let ego = WorldTile::new(3133, 3560, 0);
+    let full_15_guardian = low_hp_zero_food_snapshot(ego, 15, 15, 391);
+    let low_7_guardian = low_hp_zero_food_snapshot(ego, 7, 15, 391);
+    let wall = ScriptWall::default();
+    let cell = running_slot_with_game_data(
+        &wall,
+        ACCOUNT,
+        "return { tick = function(api) api.wait() end }",
+        Some(Arc::clone(&data)),
+    );
+    let hub = NeuralCombatHub::default();
+    let registry = FriendlyRegistry::default();
+    let teams = TeamHub::default();
+    let combat_engine = CombatEngineRegistry::default();
+    combat_engine.set(CombatEnginePreference {
+        mode: CombatEngineMode::NeuralPolicy,
+        neural_policy_path: policy_path,
+    });
+    let mut client = offline_client(13);
+    let offer = FightOffer {
+        token: FightToken {
+            session: 2,
+            serial: 1,
+        },
+        event: FightEvent::RiverTroll,
+        actor: FightActor {
+            index: 10,
+            npc_type: 391,
+        },
+        escape: FightEscape {
+            anchor: (ego.x, ego.z),
+            radius: 16,
+        },
+        budget_ticks: 2,
+    };
+    cell.lock()
+        .expect("slot")
+        .guardian_offer(offer, &data)
+        .expect("offer");
+    let guardian_bridge = GuardianNeural {
+        hub: &hub,
+        scripts: &wall,
+        combat_engine: &combat_engine,
+        account: ACCOUNT,
+        world: None,
+        snapshot: Some(&full_15_guardian),
+        has_game_data: true,
+    };
+    guardian_bridge.prepare();
+    assert!(
+        hub.step_guardian_slot_tick(NeuralSlotTickEnv {
+            account: ACCOUNT,
+            client: &mut client,
+            snapshot: &full_15_guardian,
+            game_data: Some(&data),
+            registry: &registry,
+            preferences: None,
+            teams: &teams,
+        }),
+        "level-15 HP account with 0 food must not flee on tick 0"
+    );
+    assert!(!hub.step_guardian_slot_tick(NeuralSlotTickEnv {
+        account: ACCOUNT,
+        client: &mut client,
+        snapshot: &low_7_guardian,
+        game_data: Some(&data),
+        registry: &registry,
+        preferences: None,
+        teams: &teams,
+    }));
+    assert!(guardian_bridge.settle(10));
+    assert_eq!(
+        cell.lock()
+            .expect("slot")
+            .guardian_read(offer.token)
+            .expect("read")
+            .outcome,
+        FightOutcome::FleeRequired(FightReason::NoFood)
+    );
+
+    let budget_offer = FightOffer {
+        token: FightToken {
+            session: 2,
+            serial: 2,
+        },
+        budget_ticks: 1,
+        ..offer
+    };
+    cell.lock()
+        .expect("slot")
+        .guardian_offer(budget_offer, &data)
+        .expect("budget offer");
+    guardian_bridge.prepare();
+    assert!(hub.step_guardian_slot_tick(NeuralSlotTickEnv {
+        account: ACCOUNT,
+        client: &mut client,
+        snapshot: &full_15_guardian,
+        game_data: Some(&data),
+        registry: &registry,
+        preferences: None,
+        teams: &teams,
+    }));
+    assert!(!hub.step_guardian_slot_tick(NeuralSlotTickEnv {
+        account: ACCOUNT,
+        client: &mut client,
+        snapshot: &full_15_guardian,
+        game_data: Some(&data),
+        registry: &registry,
+        preferences: None,
+        teams: &teams,
+    }));
+    assert!(guardian_bridge.settle(11));
+    assert_eq!(
+        cell.lock()
+            .expect("slot")
+            .guardian_read(budget_offer.token)
+            .expect("budget read")
+            .outcome,
+        FightOutcome::Failed(FightReason::EpisodeBudget)
+    );
+
+    verify_low_hp_native_combat_seat_no_tick_zero_flee(
+        &data,
+        &combat_engine,
+        &registry,
+        &teams,
+        ego,
+        &mut client,
+    );
+    let _ = std::fs::remove_dir_all(policy.parent().expect("temp dir"));
+}
+
+fn verify_low_hp_native_combat_seat_no_tick_zero_flee(
+    data: &Arc<SelectedGameData>,
+    combat_engine: &CombatEngineRegistry,
+    registry: &FriendlyRegistry,
+    teams: &TeamHub,
+    ego: WorldTile,
+    client: &mut Client,
+) {
+    let full_15_native = low_hp_zero_food_snapshot(ego, 15, 15, 1158);
+    let native_wall = ScriptWall::default();
+    let native_cell = running_slot_with_game_data(
+        &native_wall,
+        ACCOUNT,
+        "return { tick = function(api) api.combat.fight({ target = { npcId = 1158 }, budgetTicks = 5 }) end }",
+        Some(Arc::clone(data)),
+    );
+    let native_hub = NeuralCombatHub::default();
+    let native_bridge = ScriptNeural {
+        hub: &native_hub,
+        scripts: &native_wall,
+        combat_engine,
+        account: ACCOUNT,
+        world: None,
+        snapshot: Some(&full_15_native),
+        has_game_data: true,
+    };
+    for t in 1..=6 {
+        let mut slot = native_cell.lock().expect("slot");
+        slot_tick(&mut slot, t);
+        slot.drain_host_interacts(None);
+        if slot.native_combat_neural_offer().is_some() {
+            break;
+        }
+    }
+    assert!(!native_bridge.begin());
+    assert!(
+        native_hub.step_slot_tick(NeuralSlotTickEnv {
+            account: ACCOUNT,
+            client,
+            snapshot: &full_15_native,
+            game_data: Some(data),
+            registry,
+            preferences: None,
+            teams,
+        }),
+        "level-15 HP native CombatSeat with 0 food must not flee on tick 0"
+    );
 }

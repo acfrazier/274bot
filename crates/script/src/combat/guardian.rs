@@ -429,7 +429,7 @@ impl GuardianChild {
                 NeuralRipcordReason::OutOfFood | NeuralRipcordReason::OutOfPrayer,
             ) => FightOutcome::FleeRequired(FightReason::NoFood),
             NeuralOutcome::PlayerDead => FightOutcome::Died,
-            NeuralOutcome::MaxTicks => FightOutcome::Failed(FightReason::CombatBudget),
+            NeuralOutcome::MaxTicks => FightOutcome::Failed(FightReason::EpisodeBudget),
             NeuralOutcome::Failed => FightOutcome::FleeRequired(FightReason::UnknownFacts),
             NeuralOutcome::Stopped | NeuralOutcome::LoggedOut => {
                 FightOutcome::Cancelled(FightCancel::SessionEnded)

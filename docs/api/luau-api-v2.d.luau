@@ -343,7 +343,7 @@ export type NeuralCombatRequest = {
     maxTicks: number?,
     -- Ripcord: flee before policy dispatch when food is empty and HP% <= this integer (`1..=100`).
     fleeHpPct: number?,
-    -- Ripcord: flee before policy dispatch when prayer potions are empty and Prayer <= 5.
+    -- Ripcord: flee before policy dispatch when Prayer potion doses are empty and Prayer <= 5 (counts Prayer potions only; Super Restore is not counted).
     fleeOutOfPrayer: boolean?,
     -- Ripcord: flee before policy dispatch when food is empty and Hitpoints <= this integer (`1..=255`).
     emergencyHp: number?,
