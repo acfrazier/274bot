@@ -36,6 +36,8 @@ pub use action::{
     COMBAT_OP_CAST_FREEZE, COMBAT_OP_CLEAN_LOGOUT, COMBAT_OP_ESCAPE_TELE, COMBAT_OP_RUB_GLORY,
     MAX_USER_EVENTS_PER_TICK,
 };
+#[cfg(feature = "neural-combat")]
+pub(crate) use action_items::potion_doses_of;
 pub use action_items::ItemSemanticClass;
 #[cfg(any(feature = "live-harness", test))]
 pub use driver::{

@@ -254,18 +254,18 @@ fn abort_reason(reason: api::script_contract::AbortReason) -> &'static str {
     }
 }
 
-/// The pieces of an `api.combat.neural` result: outcome, ticks and error.
+/// The pieces of an `api.combat.neural` result: outcome, ticks, flee reason and error.
 #[cfg(feature = "neural-combat")]
-type NeuralParts = (&'static str, u32, Option<String>);
+type NeuralParts = (&'static str, u32, Option<&'static str>, Option<String>);
 
 #[cfg(feature = "neural-combat")]
 fn neural_stopped(error: Option<String>) -> NeuralParts {
-    ("stopped", 0, error)
+    ("stopped", 0, None, error)
 }
 
 #[cfg(feature = "neural-combat")]
 fn neural_failed(error: &str) -> NeuralParts {
-    ("failed", 0, Some(error.to_owned()))
+    ("failed", 0, None, Some(error.to_owned()))
 }
 
 #[cfg(feature = "neural-combat")]
@@ -280,6 +280,9 @@ fn neural_end_parts(end: &script::api_combat::CombatEnd) -> NeuralParts {
         } => (
             outcome.as_str(),
             *ticks,
+            outcome
+                .flee_reason()
+                .map(script::neural_combat::NeuralRipcordReason::as_str),
             error.as_deref().map(str::to_owned),
         ),
         CombatEnd::Interrupted { cause, .. } => {
@@ -306,11 +309,11 @@ fn neural_terminal_parts(outcome: SeatTerminal) -> NeuralParts {
     }
 }
 
-/// The `api.combat.neural` result `{ outcome, ticks, error? }`. A session that
+/// The `api.combat.neural` result `{ outcome, ticks, reason?, error? }`. A session that
 /// never ran, or whose wait the run ended, reports why in `error`.
 #[cfg(feature = "neural-combat")]
 pub(crate) fn neural_completion(lua: &Lua, completion: &SeatCompletion) -> mlua::Result<Value> {
-    let (outcome, ticks, error) = match completion {
+    let (outcome, ticks, reason, error) = match completion {
         SeatCompletion::Combat(end) => neural_end_parts(end),
         SeatCompletion::Terminal { result, .. } => neural_terminal_parts(result.outcome),
         SeatCompletion::Aborted { reason, .. } => {
@@ -321,6 +324,9 @@ pub(crate) fn neural_completion(lua: &Lua, completion: &SeatCompletion) -> mlua:
     let result = lua.create_table()?;
     result.raw_set("outcome", outcome)?;
     result.raw_set("ticks", ticks)?;
+    if let Some(reason) = reason {
+        result.raw_set("reason", reason)?;
+    }
     if let Some(error) = error {
         result.raw_set("error", error)?;
     }

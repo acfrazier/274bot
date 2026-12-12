@@ -241,7 +241,26 @@ const NEURAL_ALLOWED_KEYS: &[&str] = &[
     "temperature",
     "stopOnNpcDead",
     "maxTicks",
+    "fleeHpPct",
+    "fleeOutOfPrayer",
+    "emergencyHp",
 ];
+
+#[cfg(feature = "neural-combat")]
+fn optional_ranged_u8(
+    value: &Value,
+    argument: &'static str,
+    max: u8,
+    expected: &'static str,
+) -> Result<Option<u8>, Refusal> {
+    match value {
+        Value::Nil => Ok(None),
+        other => match u8::try_from(integer(other, argument)?) {
+            Ok(num) if (1..=max).contains(&num) => Ok(Some(num)),
+            _ => Err(refuse(argument, expected)),
+        },
+    }
+}
 
 /// A Luau number that is finite and above zero as an `f32`.
 #[cfg(feature = "neural-combat")]
@@ -274,7 +293,7 @@ pub(crate) fn neural_request(
         lua,
         table,
         NEURAL_ALLOWED_KEYS,
-        super::settings::STEPS_6,
+        super::settings::STEPS_9,
         "request",
     )?;
     let policy = required_text(&table.raw_get::<Value>("policy")?, "policy")?;
@@ -302,5 +321,29 @@ pub(crate) fn neural_request(
             _ => return Err(refuse("maxTicks", "an integer above 0")),
         },
     };
+    config.ripcord = neural_ripcord(table)?;
     Ok(config)
+}
+
+#[cfg(feature = "neural-combat")]
+fn neural_ripcord(table: &Table) -> Result<script::neural_combat::NeuralRipcord, Refusal> {
+    Ok(script::neural_combat::NeuralRipcord {
+        flee_out_of_food_hp_pct: optional_ranged_u8(
+            &table.raw_get::<Value>("fleeHpPct")?,
+            "fleeHpPct",
+            100,
+            "an integer from 1 to 100",
+        )?,
+        flee_out_of_prayer: match table.raw_get::<Value>("fleeOutOfPrayer")? {
+            Value::Nil => false,
+            Value::Boolean(flag) => flag,
+            _ => return Err(refuse("fleeOutOfPrayer", "a boolean or nil")),
+        },
+        emergency_hp: optional_ranged_u8(
+            &table.raw_get::<Value>("emergencyHp")?,
+            "emergencyHp",
+            u8::MAX,
+            "an integer from 1 to 255",
+        )?,
+    })
 }

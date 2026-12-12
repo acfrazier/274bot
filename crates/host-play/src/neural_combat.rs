@@ -27,7 +27,8 @@ pub(crate) use hub::NeuralSlotTickEnv;
 pub use hub::{NeuralCombatHub, NeuralCombatSlotStatus};
 pub use policy_cache::{NeuralPolicyCache, NeuralPolicyHandle};
 pub use script::neural_combat::{
-    NeuralCombatArgs, NeuralCombatConfig, NeuralCombatStopReason, DEFAULT_NEURAL_COMBAT_SEED,
+    NeuralCombatArgs, NeuralCombatConfig, NeuralCombatStopReason, NeuralOutcome, NeuralRipcord,
+    NeuralRipcordReason, DEFAULT_NEURAL_COMBAT_SEED,
 };
 
 /// Errors produced when loading or stepping a [`NeuralCombatDriver`].

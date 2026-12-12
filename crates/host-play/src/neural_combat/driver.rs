@@ -6,12 +6,15 @@ use std::sync::Arc;
 use api::snapshot::GameSnapshot;
 use client::client::Client;
 use nav_planner::world::NavWorld;
+use script::combat::tables::PotionKind;
 use script::combat::CombatTables;
-use script::neural_combat::{NeuralCombatConfig, NeuralCombatStopReason};
+use script::neural_combat::{
+    NeuralCombatConfig, NeuralCombatStopReason, NeuralRipcord, NeuralRipcordReason,
+};
 
 use crate::friendly::FriendlySet;
 use crate::lockstep_gym::{
-    compute_action_mask_with_friendly, decode_and_dispatch_action, encode_obs2196,
+    compute_action_mask_with_friendly, decode_and_dispatch_action, encode_obs2196, potion_doses_of,
     snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport, ActionSampling, GruScratch,
     GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
 };
@@ -153,7 +156,7 @@ impl NeuralCombatDriver {
         friendly: Option<&FriendlySet>,
         rng: &mut Xorshift64,
     ) -> Result<NeuralCombatStepOutcome, NeuralCombatError> {
-        if let Some(reason) = self.evaluate_stop_conditions(snapshot) {
+        if let Some(reason) = self.evaluate_stop_conditions(snapshot, tables) {
             self.stopped = Some(reason);
             return Ok(NeuralCombatStepOutcome::Stopped(reason));
         }
@@ -215,6 +218,7 @@ impl NeuralCombatDriver {
     fn evaluate_stop_conditions(
         &mut self,
         snapshot: &GameSnapshot,
+        tables: &CombatTables,
     ) -> Option<NeuralCombatStopReason> {
         if let Some(reason) = self.stopped {
             return Some(reason);
@@ -225,19 +229,26 @@ impl NeuralCombatDriver {
         if local_player_dead(snapshot) {
             return Some(NeuralCombatStopReason::PlayerDead);
         }
+        self.check_target_ripcord_or_budget(snapshot, tables)
+    }
+
+    fn check_target_ripcord_or_budget(
+        &mut self,
+        snapshot: &GameSnapshot,
+        tables: &CombatTables,
+    ) -> Option<NeuralCombatStopReason> {
         if let Some(target_npc_id) = self.config.stop_on_npc_dead {
             if self.observe_target_npc_dead(snapshot, target_npc_id) {
                 return Some(NeuralCombatStopReason::TargetNpcDead);
             }
         }
-        if self
-            .config
+        if let Some(reason) = evaluate_ripcord(self.config.ripcord, snapshot, tables) {
+            return Some(NeuralCombatStopReason::Flee(reason));
+        }
+        self.config
             .max_ticks
             .is_some_and(|max| self.ticks_elapsed >= max)
-        {
-            return Some(NeuralCombatStopReason::MaxTicksReached);
-        }
-        None
+            .then_some(NeuralCombatStopReason::MaxTicksReached)
     }
 
     fn observe_target_npc_dead(&mut self, snapshot: &GameSnapshot, target_npc_id: i32) -> bool {
@@ -270,4 +281,55 @@ fn local_player_dead(snapshot: &GameSnapshot) -> bool {
         return false;
     };
     hp.base > 0 && hp.effective <= 0
+}
+
+/// Count edible food items and prayer-potion doses in the backpack (`0` heap allocations).
+fn tally_ripcord_supplies(snapshot: &GameSnapshot, tables: &CombatTables) -> (u32, u32) {
+    let mut food_count = 0u32;
+    let mut prayer_potion_doses = 0u32;
+    for item in snapshot.inventory() {
+        if item.def.id < 0 || !(0..28).contains(&item.slot) {
+            continue;
+        }
+        if let Some(food) = tables.food(item.def.id) {
+            if food.heal > 0 || food.eat_delay_arg.is_none() {
+                food_count = food_count.saturating_add(1);
+            }
+        } else if let Some((PotionKind::Prayer, doses)) = potion_doses_of(tables, item.def.id) {
+            prayer_potion_doses = prayer_potion_doses.saturating_add(u32::from(doses));
+        }
+    }
+    (food_count, prayer_potion_doses)
+}
+
+/// Deterministic pre-policy ripcord check (`0` heap allocations).
+fn evaluate_ripcord(
+    ripcord: NeuralRipcord,
+    snapshot: &GameSnapshot,
+    tables: &CombatTables,
+) -> Option<NeuralRipcordReason> {
+    if !ripcord.is_active() {
+        return None;
+    }
+    let (food_count, prayer_potion_doses) = tally_ripcord_supplies(snapshot, tables);
+    if food_count == 0 {
+        if let Some(hp_view) = snapshot.stats().iter().find(|s| s.index == 3 && s.base > 0) {
+            let hp = hp_view.effective.max(0);
+            if ripcord.emergency_hp.is_some_and(|t| hp <= i32::from(t)) {
+                return Some(NeuralRipcordReason::EmergencyHp);
+            }
+            if ripcord.flee_out_of_food_hp_pct.is_some_and(|pct| {
+                hp.saturating_mul(100) <= hp_view.base.saturating_mul(i32::from(pct))
+            }) {
+                return Some(NeuralRipcordReason::OutOfFood);
+            }
+        }
+    }
+    let out_of_prayer = ripcord.flee_out_of_prayer
+        && prayer_potion_doses == 0
+        && snapshot
+            .stats()
+            .iter()
+            .any(|s| s.index == 5 && s.base > 0 && s.effective <= 5);
+    out_of_prayer.then_some(NeuralRipcordReason::OutOfPrayer)
 }

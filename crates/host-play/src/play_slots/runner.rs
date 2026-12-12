@@ -299,6 +299,8 @@ impl<'a> SlotFrameRunner<'a> {
                 crate::script_channels::BrokerWorld::Local
             },
         };
+        #[cfg(feature = "neural-combat")]
+        self.prepare_guardian_neural_frame();
         #[cfg(feature = "test-support")]
         let nav_snapshot_ref = &mut self.nav_snapshot;
         #[cfg(not(feature = "test-support"))]
@@ -586,6 +588,21 @@ impl<'a> SlotFrameRunner<'a> {
         }
     }
 
+    #[cfg(feature = "neural-combat")]
+    fn prepare_guardian_neural_frame(&self) {
+        let args = self.ctx.args;
+        crate::script_neural::GuardianNeural {
+            hub: &args.slot_neural.hub,
+            scripts: &args.slot_scripts,
+            combat_engine: &args.slot_neural.friendly.combat_engine,
+            account: self.ctx.username,
+            world: args.slot_world.clone(),
+            snapshot: Some(&self.nav_snapshot),
+            has_game_data: args.slot_neural.game_data.is_some(),
+        }
+        .prepare();
+    }
+
     fn step_neural_combat_frame(
         &self,
         c: &mut Client,
@@ -595,16 +612,28 @@ impl<'a> SlotFrameRunner<'a> {
         #[cfg(feature = "neural-combat")]
         {
             let args = self.ctx.args;
+            let guardian = crate::script_neural::GuardianNeural {
+                hub: &args.slot_neural.hub,
+                scripts: &args.slot_scripts,
+                combat_engine: &args.slot_neural.friendly.combat_engine,
+                account: self.ctx.username,
+                world: args.slot_world.clone(),
+                snapshot: Some(&self.nav_snapshot),
+                has_game_data: args.slot_neural.game_data.is_some(),
+            };
             let script = crate::script_neural::ScriptNeural {
                 hub: &args.slot_neural.hub,
                 scripts: &args.slot_scripts,
+                combat_engine: &args.slot_neural.friendly.combat_engine,
                 account: self.ctx.username,
                 world: args.slot_world.clone(),
+                snapshot: Some(&self.nav_snapshot),
                 has_game_data: args.slot_neural.game_data.is_some(),
             };
             let started = script.begin();
             let stepped = self.step_neural_hub(c, flags, tick_edge);
-            if script.settle() || started {
+            let guardian_settled = guardian.settle(self.nav_snapshot.tick());
+            if script.settle() || guardian_settled || started {
                 args.slot_wake.wake();
             }
             stepped
@@ -627,7 +656,24 @@ impl<'a> SlotFrameRunner<'a> {
                 .notify_session_exit(name, &self.nav_snapshot, c, neural.game_data.as_ref());
             return false;
         }
-        if !tick_edge || flags.hold || flags.guardian_hold {
+        if !tick_edge {
+            return false;
+        }
+        let guardian_online = args.arm.fight.open().is_some_and(|(_, online)| online);
+        if guardian_online && neural.hub.guardian_token(name).is_some() {
+            return neural
+                .hub
+                .step_guardian_slot_tick(crate::neural_combat::NeuralSlotTickEnv {
+                    account: name,
+                    client: c,
+                    snapshot: &self.nav_snapshot,
+                    game_data: neural.game_data.as_ref(),
+                    registry: &neural.friendly,
+                    preferences: neural.preferences.as_ref(),
+                    teams: &args.slot_teams,
+                });
+        }
+        if flags.hold || flags.guardian_hold {
             return false;
         }
         neural

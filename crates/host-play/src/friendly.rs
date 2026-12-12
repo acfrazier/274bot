@@ -307,13 +307,15 @@ struct RegistryInner {
     fallback_config: FriendlyTargetConfig,
 }
 
-/// Thread-safe registry shared by [`crate::Play`] and its slot threads to build per-slot [`FriendlySet`]s.
+/// Thread-safe registry shared by [`crate::Play`] and its slot threads to build per-slot
+/// [`FriendlySet`]s and hold the active [`crate::CombatEnginePreference`] behind an independent
+/// leaf lock.
 #[derive(Default)]
 pub(crate) struct FriendlyRegistry {
     inner: Mutex<RegistryInner>,
     generation: AtomicU64,
+    pub(crate) combat_engine: crate::combat_engine::CombatEngineRegistry,
 }
-
 impl FriendlyRegistry {
     #[cfg(feature = "neural-combat")]
     pub(crate) fn generation(&self) -> u64 {

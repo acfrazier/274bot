@@ -643,3 +643,115 @@ fn verify_npc_player_and_logout_stops(
         NeuralCombatStepOutcome::Stopped(NeuralCombatStopReason::LoggedOut)
     );
 }
+
+fn snapshot_with_supplies(
+    ego: WorldTile,
+    hp: i32,
+    prayer: i32,
+    inventory: Vec<ItemView>,
+) -> GameSnapshot {
+    let alive_kq = make_npc(10, 1158, WorldTile::new(3135, 3560, 0), 120, 255);
+    let mut snap = seed_wildy_combat_snapshot(ego, hp, Vec::new(), vec![alive_kq]);
+    let mut stats: Vec<StatView> = snap.stats().to_vec();
+    for stat in &mut stats {
+        if stat.index == 3 {
+            stat.effective = hp;
+            stat.base = 99;
+        } else if stat.index == 5 {
+            stat.effective = prayer;
+            stat.base = 99;
+        }
+    }
+    snap.seed_stats(stats);
+    snap.seed_inventory(inventory, 28);
+    snap
+}
+
+#[test]
+fn ripcords_trip_before_policy_dispatch_and_stay_clear_when_supplies_remain() {
+    let Some(tables) = r289_tables() else {
+        return;
+    };
+    let policy_path = write_temp_rlg2("ripcord", 16);
+    let path_str = policy_path.to_string_lossy().into_owned();
+    let cache = NeuralPolicyCache::new();
+    let ripcord = NeuralRipcord {
+        flee_out_of_food_hp_pct: Some(55),
+        flee_out_of_prayer: true,
+        emergency_hp: Some(25),
+    };
+    let cfg = NeuralCombatConfig::new(&path_str).with_ripcord(ripcord);
+    let ego = WorldTile::new(3133, 3560, 0);
+    let mut client = offline_client(11);
+    let mut rng = Xorshift64::from_seed(99);
+    let prayer_pot_id = tables
+        .potion(script::combat::tables::PotionKind::Prayer)
+        .and_then(|fam| fam.doses[3])
+        .map_or(2434, |dose| dose.id);
+
+    let mut drv = NeuralCombatDriver::from_cache(&cache, cfg).expect("driver");
+    let before_pkts = client.out.committed_packet_count();
+    let snap = snapshot_with_supplies(ego, 25, 50, Vec::new());
+    assert_eq!(
+        drv.step(&mut client, &snap, &tables, None, &mut rng)
+            .expect("emergency hp"),
+        NeuralCombatStepOutcome::Stopped(NeuralCombatStopReason::Flee(
+            NeuralRipcordReason::EmergencyHp
+        ))
+    );
+    assert_eq!(drv.ticks_elapsed(), 0);
+    assert_eq!(client.out.committed_packet_count(), before_pkts);
+
+    drv.reset();
+    let snap = snapshot_with_supplies(ego, 54, 50, Vec::new());
+    assert_eq!(
+        drv.step(&mut client, &snap, &tables, None, &mut rng)
+            .expect("out of food"),
+        NeuralCombatStepOutcome::Stopped(NeuralCombatStopReason::Flee(
+            NeuralRipcordReason::OutOfFood
+        ))
+    );
+    assert_eq!(drv.ticks_elapsed(), 0);
+
+    drv.reset();
+    let snap = snapshot_with_supplies(ego, 99, 5, vec![make_item(385, "Shark", 0, 1, "Eat")]);
+    assert_eq!(
+        drv.step(&mut client, &snap, &tables, None, &mut rng)
+            .expect("out of prayer"),
+        NeuralCombatStepOutcome::Stopped(NeuralCombatStopReason::Flee(
+            NeuralRipcordReason::OutOfPrayer
+        ))
+    );
+    assert_eq!(drv.ticks_elapsed(), 0);
+
+    drv.reset();
+    let snap = snapshot_with_supplies(
+        ego,
+        20,
+        50,
+        vec![
+            make_item(385, "Shark", 0, 1, "Eat"),
+            make_item(prayer_pot_id, "Prayer potion(4)", 1, 1, "Drink"),
+        ],
+    );
+    assert!(matches!(
+        drv.step(&mut client, &snap, &tables, None, &mut rng)
+            .expect("food prevents hp ripcord"),
+        NeuralCombatStepOutcome::Stepped { tick: 1, .. }
+    ));
+
+    drv.reset();
+    let snap = snapshot_with_supplies(
+        ego,
+        80,
+        3,
+        vec![make_item(prayer_pot_id, "Prayer potion(4)", 0, 1, "Drink")],
+    );
+    assert!(matches!(
+        drv.step(&mut client, &snap, &tables, None, &mut rng)
+            .expect("prayer pot prevents prayer ripcord"),
+        NeuralCombatStepOutcome::Stepped { tick: 1, .. }
+    ));
+
+    let _ = std::fs::remove_dir_all(policy_path.parent().expect("temp dir"));
+}

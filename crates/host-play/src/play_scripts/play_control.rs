@@ -39,7 +39,7 @@ impl Play {
             self.stop_world(),
             name,
             |slot| slot.native_run() == Some(target),
-            || self.stop_script_neural(name),
+            || self.stop_all_neural(name),
         )
         .unwrap_or(false);
         if stopped {
@@ -68,10 +68,22 @@ impl Play {
     }
 
     /// A script's Stop or Pause ends the neural combat session it started, at
-    /// once: the driver must not act after its script has.
+    /// once: the driver must not act after its script has. Pausing a script
+    /// leaves a Random-Event Guardian fight free to finish.
     fn stop_script_neural(&self, name: &str) {
         #[cfg(feature = "neural-combat")]
         self.scripting.neural_combat.stop_script_slot(name);
+        #[cfg(not(feature = "neural-combat"))]
+        let _ = name;
+    }
+
+    /// Stopping a slot's script ends both its script-owned and Guardian neural sessions.
+    fn stop_all_neural(&self, name: &str) {
+        #[cfg(feature = "neural-combat")]
+        {
+            self.scripting.neural_combat.stop_script_slot(name);
+            self.scripting.neural_combat.stop_guardian_slot(name);
+        }
         #[cfg(not(feature = "neural-combat"))]
         let _ = name;
     }
@@ -114,12 +126,12 @@ impl Play {
     /// offline.
     pub fn script_stop(&self, name: &str) {
         post_script_stop(&self.scripting.scripts, name);
-        self.stop_script_neural(name);
+        self.stop_all_neural(name);
         match stop_script_slot(
             self.stop_world(),
             name,
             |_| true,
-            || self.stop_script_neural(name),
+            || self.stop_all_neural(name),
         ) {
             Err(StopMiss::Retiring) => return,
             Err(StopMiss::NoSlot) => {
@@ -154,7 +166,7 @@ impl Play {
                             | script::RunState::Paused
                     )
             },
-            || self.stop_script_neural(name),
+            || self.stop_all_neural(name),
         )
         .unwrap_or(false);
         if stopped {

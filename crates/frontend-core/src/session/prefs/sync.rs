@@ -114,6 +114,9 @@ impl<Io> OperatorSession<Io> {
             play.set_friendly_target_config(crate::friendly_prefs::load_friendly_target_config(
                 preferences,
             ));
+            play.set_combat_engine_preference(
+                crate::combat_engine_prefs::load_combat_engine_preference(preferences),
+            );
         }
         let pause = crate::nav_prefs::nav_preference(
             preferences,

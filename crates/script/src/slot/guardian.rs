@@ -192,6 +192,51 @@ impl SlotScript {
         }
     }
 
+    /// Pending Guardian Fight offer eligible for neural combat delegation.
+    #[cfg(feature = "neural-combat")]
+    pub fn guardian_neural_offer(&self) -> Option<FightOffer> {
+        self.guardian
+            .as_ref()
+            .and_then(|child| child.neural_offer())
+    }
+
+    /// Active Guardian Fight token currently delegated to `NeuralCombatHub`.
+    #[cfg(feature = "neural-combat")]
+    pub fn guardian_neural_token(&self) -> Option<FightToken> {
+        self.guardian
+            .as_ref()
+            .and_then(|child| child.neural_active())
+    }
+
+    /// Mark the pending Guardian Fight offer `token` as delegated to `NeuralCombatHub`.
+    #[cfg(feature = "neural-combat")]
+    pub fn guardian_begin_neural(&mut self, token: FightToken) -> bool {
+        self.guardian
+            .as_mut()
+            .is_some_and(|child| child.begin_neural(token))
+    }
+
+    /// Decline neural delegation for `token` so Guardian falls back cleanly to legacy combat.
+    #[cfg(feature = "neural-combat")]
+    pub fn guardian_decline_neural(&mut self, token: FightToken) {
+        if let Some(child) = self.guardian.as_mut() {
+            child.decline_neural(token);
+        }
+    }
+
+    /// Fold a finished Guardian neural combat session back into the Guardian child.
+    #[cfg(feature = "neural-combat")]
+    pub fn guardian_finish_neural(
+        &mut self,
+        token: FightToken,
+        outcome: crate::neural_combat::NeuralOutcome,
+        observed_tick: u32,
+    ) -> bool {
+        self.guardian
+            .as_mut()
+            .is_some_and(|child| child.finish_neural(token, outcome, observed_tick))
+    }
+
     pub(super) fn guardian_owns(&self, run: api::selected::RunKey) -> bool {
         self.guardian
             .as_ref()

@@ -15,7 +15,9 @@ use script::native::request::NativeKind;
 use script::native::seat::{SeatResult, SeatTerminal};
 use script::native::seat_rows::{SeatPageInput, SeatStartArgs};
 use script::native::snapshot_source::NativeFactsInput;
-use script::neural_combat::{NeuralCombatConfig, NeuralOutcome};
+use script::neural_combat::{
+    NeuralCombatConfig, NeuralOutcome, NeuralRipcord, NeuralRipcordReason,
+};
 use script::surface::{LentOutcome, SurfaceRun};
 use support::{snapshot, spawn, tick, tick_with};
 
@@ -103,6 +105,19 @@ fn neural_requests_refuse_bad_keys_types_numbers_and_strings_for_numbers() {
                     function() return api.combat.neural({ policy = "p.rlg", maxTicks = 0 }) end,
                     function() return api.combat.neural({ policy = "p.rlg", maxTicks = "240" }) end,
                     function() return api.combat.neural({ policy = "p.rlg", maxTicks = 2.5 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = "55" }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = 0 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = -5 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = 101 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = 55.5 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeHpPct = true }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeOutOfPrayer = "true" }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", fleeOutOfPrayer = 1 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", emergencyHp = "25" }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", emergencyHp = 0 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", emergencyHp = -1 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", emergencyHp = 256 }) end,
+                    function() return api.combat.neural({ policy = "p.rlg", emergencyHp = 25.5 }) end,
                 }
                 for _, case in ipairs(cases) do
                     api.log(pcall(case))
@@ -133,6 +148,19 @@ fn neural_requests_refuse_bad_keys_types_numbers_and_strings_for_numbers() {
         "maxTicks must be an integer above 0",
         "maxTicks must be a 32-bit integer",
         "maxTicks must be a 32-bit integer",
+        "fleeHpPct must be a 32-bit integer",
+        "fleeHpPct must be an integer from 1 to 100",
+        "fleeHpPct must be an integer from 1 to 100",
+        "fleeHpPct must be an integer from 1 to 100",
+        "fleeHpPct must be a 32-bit integer",
+        "fleeHpPct must be a 32-bit integer",
+        "fleeOutOfPrayer must be a boolean or nil",
+        "fleeOutOfPrayer must be a boolean or nil",
+        "emergencyHp must be a 32-bit integer",
+        "emergencyHp must be an integer from 1 to 255",
+        "emergencyHp must be an integer from 1 to 255",
+        "emergencyHp must be an integer from 1 to 255",
+        "emergencyHp must be a 32-bit integer",
     ];
     let logs = run.drain_logs();
     assert_eq!(logs.len(), expected.len(), "logs: {logs:#?}");
@@ -181,6 +209,9 @@ fn neural_queues_a_typed_start_with_defaults_and_stop_conditions() {
                 policy = "kq_team_gru.rlg",
                 stopOnNpcDead = 1160,
                 maxTicks = 240,
+                fleeHpPct = 55,
+                fleeOutOfPrayer = true,
+                emergencyHp = 25,
             })
         end }
         "#,
@@ -195,6 +226,14 @@ fn neural_queues_a_typed_start_with_defaults_and_stop_conditions() {
     assert_eq!(config.temperature, 1.0);
     assert_eq!(config.stop_on_npc_dead, Some(1160));
     assert_eq!(config.max_ticks, Some(240));
+    assert_eq!(
+        config.ripcord,
+        NeuralRipcord {
+            flee_out_of_food_hp_pct: Some(55),
+            flee_out_of_prayer: true,
+            emergency_hp: Some(25),
+        }
+    );
 
     let mut run = spawn(
         r#"
@@ -209,6 +248,7 @@ fn neural_queues_a_typed_start_with_defaults_and_stop_conditions() {
     assert_eq!(config.temperature, 0.35);
     assert_eq!(config.stop_on_npc_dead, None);
     assert_eq!(config.max_ticks, None);
+    assert_eq!(config.ripcord, NeuralRipcord::default());
 }
 
 #[test]
@@ -216,9 +256,9 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
     let mut run = spawn(
         r#"
         return { tick = function(api)
-            for _ = 1, 6 do
+            for _ = 1, 9 do
                 local result = api.combat.neural({ policy = "p.rlg" })
-                api.log(result.outcome, result.ticks, result.error)
+                api.log(result.outcome, result.ticks, result.error, result.reason)
             end
         end }
         "#,
@@ -232,7 +272,7 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
     };
     let (id, _) = queued_neural(&*run);
     settle(&mut *run, 2, id, SeatTerminal::Done, Some(&ended(id)));
-    assert_eq!(run.drain_logs(), ["target_npc_dead\t118\tnil"]);
+    assert_eq!(run.drain_logs(), ["target_npc_dead\t118\tnil\tnil"]);
 
     let failed = |id: RequestId| CombatEnd::Neural {
         token: id.get(),
@@ -242,7 +282,7 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
     };
     let (id, _) = queued_neural(&*run);
     settle(&mut *run, 3, id, SeatTerminal::Failed, Some(&failed(id)));
-    assert_eq!(run.drain_logs(), ["failed\t0\tpolicy file not found"]);
+    assert_eq!(run.drain_logs(), ["failed\t0\tpolicy file not found\tnil"]);
 
     let (id, _) = queued_neural(&*run);
     let interrupted = CombatEnd::Interrupted {
@@ -250,7 +290,7 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
         cause: InterruptCause::Pause,
     };
     settle(&mut *run, 4, id, SeatTerminal::Done, Some(&interrupted));
-    assert_eq!(run.drain_logs(), ["stopped\t0\tinterrupted: pause"]);
+    assert_eq!(run.drain_logs(), ["stopped\t0\tinterrupted: pause\tnil"]);
 
     let (id, _) = queued_neural(&*run);
     settle(
@@ -260,7 +300,7 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
         SeatTerminal::Aborted(AbortReason::UserInput),
         None,
     );
-    assert_eq!(run.drain_logs(), ["stopped\t0\taborted: user-input"]);
+    assert_eq!(run.drain_logs(), ["stopped\t0\taborted: user-input\tnil"]);
 
     let (id, _) = queued_neural(&*run);
     let max_ticks = CombatEnd::Neural {
@@ -270,14 +310,33 @@ fn neural_resumes_with_the_outcome_ticks_and_error_of_each_ending() {
         error: None,
     };
     settle(&mut *run, 6, id, SeatTerminal::Done, Some(&max_ticks));
-    assert_eq!(run.drain_logs(), ["max_ticks\t240\tnil"]);
+    assert_eq!(run.drain_logs(), ["max_ticks\t240\tnil\tnil"]);
+
+    for (tick_num, reason, expected_reason) in [
+        (7u64, NeuralRipcordReason::OutOfFood, "out_of_food"),
+        (8u64, NeuralRipcordReason::OutOfPrayer, "out_of_prayer"),
+        (9u64, NeuralRipcordReason::EmergencyHp, "emergency_hp"),
+    ] {
+        let (id, _) = queued_neural(&*run);
+        let flee = CombatEnd::Neural {
+            token: id.get(),
+            outcome: NeuralOutcome::Flee(reason),
+            ticks: 14,
+            error: None,
+        };
+        settle(&mut *run, tick_num, id, SeatTerminal::Done, Some(&flee));
+        assert_eq!(
+            run.drain_logs(),
+            [format!("flee\t14\tnil\t{expected_reason}")]
+        );
+    }
 
     let (id, _) = queued_neural(&*run);
     run.reset_session_work(None);
-    assert_eq!(tick(&mut *run, &snapshot(7)), LentOutcome::Accepted);
+    assert_eq!(tick(&mut *run, &snapshot(10)), LentOutcome::Accepted);
     assert_eq!(
         run.drain_logs(),
-        ["stopped\t0\taborted: reset"],
+        ["stopped\t0\taborted: reset\tnil"],
         "a reset ends the wait with a stopped outcome, not a fight outcome (request {id:?})"
     );
 }
