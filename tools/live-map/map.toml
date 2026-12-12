@@ -298,6 +298,9 @@ globs = [
   "crates/script/src/work_admission_bench.rs",
   "crates/script/src/t_track_bench_support.rs",
   "crates/host-play/src/t_track_bench.rs",
+  # Live-harness-only pacing against a lockstep engine (BOT_LOCKSTEP_SOCK); inert unless the
+  # variable is set, and no gameplay implementation.
+  "crates/host/src/lockstep.rs",
   # Deleted build-stamp crate; kept so a diff across its removal still
   # classifies the removed paths.
   "crates/build-stamp/Cargo.toml",
@@ -982,6 +985,7 @@ globs = [
   "crates/host/src/render_head.rs",
   "crates/host/src/render_head/**",
   "crates/host/src/slot_frame.rs",
+  "crates/host/src/slot_loop.rs",
   "crates/host/src/slot_phases.rs",
   "crates/host/src/slot_io.rs",
   "crates/host/src/slot_io/**",
