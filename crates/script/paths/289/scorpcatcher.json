@@ -521,10 +521,10 @@
             },
             {
               "id": "withdraw-barcrawl-coins", "kind": "bank", "version": 1, "advances": false,
-              "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "coins", "qty": 300 }], "partial_ok": true },
-              "comment": "The Wave 7 sweep reached Musa Point with 0 gp after Zambo and could not route off Karamja: the Customs Officer fare is charged from held coins. The ten signatures cost 8+70+10+50+18+10+8+12+15+7 = 208 gp (area_port_sarim/scripts/bartender.rs2:54, area_falador/scripts/barmaid.rs2:25, area_varrock/scripts/bartender.rs2:47,124, area_seers/scripts/bartender.rs2:57, area_gnome/scripts/blurberry.rs2:59, area_ardougne_east/scripts/bartender.rs2:41, area_yanille/scripts/bartender.rs2:54, area_brimhaven/scripts/bartender.rs2:47, area_karamja/scripts/zambo.rs2:29) and the crossing to Karamja and back 30 gp each way: 268 gp, so 300 gp is held before the first bar.",
+              "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "coins", "qty": 700 }], "partial_ok": true },
+              "comment": "The Wave 7 sweep reached Musa Point with 0 gp after Zambo and could not route off Karamja: the Customs Officer fare is charged from held coins. The ten signatures cost 8+70+10+50+18+10+8+12+15+7 = 208 gp (area_port_sarim/scripts/bartender.rs2:54, area_falador/scripts/barmaid.rs2:25, area_varrock/scripts/bartender.rs2:47,124, area_seers/scripts/bartender.rs2:57, area_gnome/scripts/blurberry.rs2:59, area_ardougne_east/scripts/bartender.rs2:41, area_yanille/scripts/bartender.rs2:54, area_brimhaven/scripts/bartender.rs2:47, area_karamja/scripts/zambo.rs2:29) and the crossing to Karamja and back 30 gp each way: 268 gp, so 300 gp is held before the first bar. The Wave 10 Lockstep sweep still reached Musa Point with 0 gp and stalled walking back (the live route needs the 30 gp fare and plans for minutes without it), so 700 gp is held: the ferries between the bars are paid from held coins too.",
               "skip_if": { "Any": [
-                { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 300 } } },
+                { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 700 } } },
                 { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "barcrawl_card" } } } },
                 { "All": [{ "Fact": { "kind": "bank_known", "version": 1, "args": {} } }, { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins" } } } }] }
               ] },
