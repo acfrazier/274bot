@@ -126,17 +126,14 @@ section. How to set up a local engine and where the game files are stored is in
 
 ## The saved server list
 
-274bot stores the server roster in its local-state database. Before the first
-selection, it imports a supported legacy `servers.json` once. Without a saved
-roster or legacy server file, it seeds the shipped defaults. A standalone old
-`worlds.json` must first be moved aside through the startup prompt.
+274bot stores the server roster in its saved-state database. Without a saved
+roster, it seeds the shipped defaults. A `servers.json` or `worlds.json` file is
+not read; edit the roster in the **Servers** window or with `state servers`.
 
-Import preserves custom servers, world order, and vault filenames. On startup,
-274bot adds brand-new shipped defaults once when they do not collide with your
-saved entries. Removing a shipped server marks it seen so restarts never revive
-it; you can re-add it anytime with `state servers add --preset <name>` or the
-Servers editor. A later edit to `servers.json` does not change the saved roster.
-274bot reports that retired file once and directs you to the roster editor.
+On startup, 274bot adds brand-new shipped defaults once when they do not collide
+with your saved entries. Removing a shipped server marks it seen so restarts
+never revive it; you can re-add it anytime with `state servers add --preset
+<name>` or the Servers editor.
 
 Use `--engine FOLDER` or `ENGINE_DIR` to select an engine folder for a launch.
 These options do not rewrite the saved roster. See
@@ -153,5 +150,5 @@ selection rules.
 | `local profile "local-289" needs an engine directory; …` | The server has no local engine folder. | Give `--engine`, set `ENGINE_DIR`, or use `--profile rs2b2t`. |
 | `--world requires the rs2b2t profile` | `tui-play --world` works only with rs2b2t. | Drop `--world`, or use `--profile rs2b2t`. |
 | `world 4 is not in the configured public worlds` | The world number is not in the server's world list. | Use a number from the list: 1, 2 or 3. |
-| `non-loopback tcp requires allow_plaintext_offhost in the selected profile` | A server without encryption points at another computer and has no saved consent. | Use a profile with explicit consent, or an encrypted server. A later edit to `servers.json` does not change this setting. |
+| `non-loopback tcp requires allow_plaintext_offhost in the selected profile` | A server without encryption points at another computer and has no saved consent. | Use a profile with explicit consent, or an encrypted server. |
 | `This route requires a members' world` | The route needs members areas and the world is free. | Use a members world, or pick another route. |

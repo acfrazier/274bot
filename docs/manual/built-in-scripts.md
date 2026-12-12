@@ -22,6 +22,10 @@ window.
 
 Combat is not in the list. You do not start it. See [Combat](#combat).
 
+A build with the `luau` and `neural-combat` features also lists **Kalphite
+Queen team**, a **Built in** Luau script. See
+[Kalphite Queen team](#kalphite-queen-team).
+
 The settings of each script are in **Script prefs**. The terminal app calls that
 window **Parameters**. The setting names below are the names that the window
 shows.
@@ -32,9 +36,10 @@ The Quester follows one guide for each quest. A guide tells it where to walk, wh
 to talk to, what to fight and which items to take from the bank. The Quester
 reads your quest list in the game to see how far each quest has gone.
 
-This release supports **The Restless Ghost**. The other authored guides are
-drafts. Release builds offer only guides that passed live qualification.
-See the [known issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)
+274bot ships a guide for 67 of the 68 quests. 14 of them are qualified: they
+passed live qualification, and the Quester runs them by default. The other
+guides are drafts. See the
+[known issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)
 for the unsupported draft quests.
 
 A saved draft choice shows why it cannot start and names the guide. To run draft
@@ -253,6 +258,19 @@ Sherlock has limits:
 - For some clues, it recognises the clue and then does nothing.
 - If the bot dies, Sherlock ends that clue attempt.
 
+## Kalphite Queen team
+
+**Kalphite Queen team** is a built-in Luau script for four accounts. It sits in
+**Browse…** as `[Luau] [Builtin]` and its details give the source as `Built in`,
+so you do not load a file. It needs a build with the `luau` and `neural-combat`
+features; other builds do not list it.
+
+The script fetches the kit, ropes the gates and brings the team home. Inside the
+chamber, the neural combat policy fights. Its **policy_path** setting starts as
+`pve`, the bundled PvE model; `pvp` or the path of your own `.rlg` file also
+work. Assign the script to the four bots, change its settings in **Script
+prefs** and click **Start**, as for any other script.
+
 ## Combat
 
 Combat is the fighting that other scripts use. It is not a script that you start,
@@ -262,8 +280,12 @@ The Quester uses it for the fights in a quest. The panel shows `fighting` in the
 `phase` row then. Sherlock uses it for the fights of a clue. A script that you
 load can ask for a fight too.
 
-Combat eats food, drinks potions and uses protection prayers during a fight. It
-keeps the prayers you turned on. It turns off only the prayers that it turned on.
+Combat eats food, drinks potions and uses protection prayers during a fight. In a
+build with the neural combat feature, **Combat engine** in **General config**
+can hand fights to a trained policy; see
+[Fight with a neural policy](neural-combat.md).
+
+Combat keeps the prayers you turned on. It turns off only the prayers that it turned on.
 A protection prayer that it turns on can switch off a different protection prayer
 that you had on. It does not turn that one back on.
 

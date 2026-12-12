@@ -10,7 +10,7 @@ It does **not** reimplement the client UI — there is **no Present**, no client
 window feature. The client rasters into a frame (wgpu GPU 3D by default,
 CpuPix3D if `BOT_CPU=1`); the panel blits that frame and feeds input back.
 
-Bind one immutable entry from `~/.274bot/servers.json` for the process
+Bind one immutable entry from the saved server roster for the process
 (`--profile NAME` or `--rs2b2t`; see [server-profiles.md](../reference/server-profiles.md)).
 Shared flags match host-play (`--engine`, `--cache`, `--catalog`,
 `--lowmem`/`--highmem`, `--nav-paints on|off`, `--live`, optional
@@ -580,7 +580,7 @@ the `PROCESS` key.
 
  **Script** Browse / Load / Reload / Start / Pause / Stop are wired
  ([script.md](script.md)). Browse lists compiled native cards
- (Gatherer, Grinch, Quester, plus Sherlock in builds with the JS runtime) first, then loaded JS/catalog cards.
+ (Gatherer, Grinch, Quester, plus Sherlock in builds with the JS runtime) first, then loaded JS/catalog cards. A build with `luau` lists `.luau` file cards and the built-in Luau cards; the `Kalphite Queen team` card (`[Luau] [Builtin]`) needs `luau` and `neural-combat`, takes no Load and defaults its **Policy** setting to `pve`.
  Sherlock is available only in builds with the JS runtime because only those builds
  link the `script-js` installer; the card and its clue machine are native code in
  `script` (`script::clue`). Sherlock itself never creates a V8 isolate. Load is enabled except while a script is active.
@@ -640,7 +640,7 @@ error and the last saved order comes back. The error clears when a later
 reorder saves, or by itself after a short while.
 
 Shared preferences live in the state database `~/.274bot/state/state.sqlite3`
-(the first start imports `panel-ui.json`; see the CHANGELOG). Reads use the latest cached
+(a loose `panel-ui.json` is not read). Reads use the latest cached
 saved state. Saves run on the process writer, so a slow disk does not block
 the panel, TUI or bot thread. Closing a settings window does not cancel an
 accepted save. Reopening it retains the pending save. Until the first read
@@ -751,24 +751,19 @@ The Quest Paths folder loader (folder, reload) sits under the Quester card's
 parameters in Script prefs and applies to every bot. **General config** (under
 WalkTo, above profile) has four collapsible sections: **Global** (server,
 slot, capture input, session log file), **Combat** (start fights with players,
-friendly targets, the combat engine: Legacy or Neural policy with its `.rlg`
-policy path; a build without `neural-combat` reads a saved neural choice as
-Legacy), **Render** (none/GPU/CPU; click the lowmem/highmem button for a
-sticky picker like Teles; sidecar 50 / only-render-selected) and **Panel**
-(which panel sections show). **Loadouts** is a live window (CRUD
+friendly targets, the combat engine: Legacy or Neural policy with its policy
+field, `pve`, `pvp` or a `.rlg` path, and the **Bundled PvE** / **Bundled PvP**
+buttons; a build without `neural-combat` dims the Neural entry and reads a
+saved neural choice as Legacy), **Render** (viewport residency, focused 50 fps
+/ other slots 50 fps / only render focused, none/GPU/CPU; click the
+lowmem/highmem button for a sticky picker like Teles) and **Panel** (which
+panel sections show, and the panel colours). **Loadouts** is a live window (CRUD
 presets; `optionsFrom: 'loadouts'` combos in Parameters). It saves through
 the process local-state service, the same writer the bots read: a save is a
 typed edit per changed row against the list it loaded, a change made
 meanwhile (another 274bot on the same home) is reported as a conflict and
 the edit kept, and a rename is one edit that keeps the loadout's place in
-the list (a rename onto another loadout's name is refused). A
-`loadouts.json` whose loadouts share a name (an older editor could save
-one) is renamed apart once, when it is read and before anything is leased
-or saved: its exact bytes are copied to `loadouts.json.duplicates-<time>`,
-then the second loadout of a name becomes `<name> (2)`, the third
-`<name> (3)`, and so on (a name another loadout has is skipped), each
-keeping its gear and its place, with a warning and an audit line in the
-log; while that cannot be done the file is refused. Text and
+the list (a rename onto another loadout's name is refused). Text and
 buttons wrap or equal-width-squish — **no horizontal scroll**.
 `chrome.rs` keeps the section inventory (`wired: bool`). Title (MultiBox
 is a live toggle), dim **build line** (`beta 3 ·` git short SHA,

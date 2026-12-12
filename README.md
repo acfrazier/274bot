@@ -13,8 +13,14 @@ It comes with four built-in scripts:
 - **Grinch** picks up holiday items that lie on the ground near where you start it.
 - **Sherlock** solves clue trails.
 
-It also runs scripts written for [rs2b0t](https://github.com/rs2b2t/rs2b0t),
-so you can bring the scripts and the accounts you already have.
+It also runs scripts written for [rs2b0t](https://github.com/rs2b2t/rs2b0t) and
+scripts written in Luau, so you can bring the scripts and the accounts you
+already have.
+
+A build with the optional `neural-combat` feature adds two bundled neural
+combat policies, a PvE model and a PvP model, that fight for your bots with no
+setup (see [Fight with a neural policy](docs/manual/neural-combat.md)). It also
+lists a **Kalphite Queen team** script that is built in.
 
 ## Download
 
@@ -29,9 +35,10 @@ Get the package for your computer from the
 
 You do not need Rust, a game server of your own or any other tool.
 
-> **Upgrading to 0.3.1?** Close 274bot and back up your 0.3.0 SQLite database
-> together with your sealed vaults. If you are on an older version, run 0.3.0
-> first and unlock each vault there. See [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031).
+> **Upgrading?** Close 274bot and back up your SQLite database together with
+> your sealed vaults. 0.3.2 opens 0.3.1 saved state only. If you are on an older
+> version, run 0.3.0 and then 0.3.1 first and unlock each vault there. See
+> [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031).
 
 ## Your first run
 
@@ -120,7 +127,9 @@ full generation sequence and revision details.
   rs2b2t server has no automated tests.
 - Scripts written for rs2b0t run, but not every call is supported yet. A call
   that is not supported stops the script with a `not impl` message.
-- The Quester has routes for 20 of the 68 quests. More are planned.
+- The Quester has guides for 67 of the 68 quests. 14 are qualified; the rest
+  are drafts that run only when you tick **Allow unqualified guides**. Haunted
+  Mine has no guide because the server has no such quest.
 
 Open known issues are tracked in
 [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue)

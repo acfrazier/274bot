@@ -9,7 +9,9 @@
 274bot ships three RL pieces: a lockstep Gym server, an observation and action
 contract, and a pure-Rust policy runner. The trainer itself is not in this
 repository. You bring your own (PyTorch, JAX, anything that can speak JSON lines
-and write a small binary file).
+and write a small binary file). Two trained `RLG2` policies also ship inside
+builds with the `neural-combat` feature; see
+[Bundled policies and neural combat](#bundled-policies-and-neural-combat).
 
 ## How the pieces fit
 
@@ -321,6 +323,61 @@ policy per account in real time.
 
 A fighter can use different architectures: Alice an `RLG` file and Bob an `RLP`
 file is fine. The GRU state resets at the start of every round.
+
+## Bundled policies and neural combat
+
+A build with the `neural-combat` cargo feature (off by default; enable it on
+`panel` or `tui`, or on `host-play` and `script-luau` directly) compiles two
+`RLG2` checkpoints into the binary from `crates/host-play/models/`. Each is
+2,785,756 bytes (2.7 MB, `H = 256`, 696,436 parameters). No Python and no
+file path are needed at run time.
+
+| Key | File | Trained for |
+| --- | --- | --- |
+| blank, `pve`, `bundled:pve` | `pve_general_gru.rlg` | The Base-40 quest bosses (v2), the Kalphite Queen team, the King Black Dragon and all seven rev-289 random-event Guardians. |
+| `pvp`, `bundled:pvp` | `pvp_wildy_swarm_gru.rlg` | 1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms. |
+
+Keys are ASCII case-insensitive and ignore surrounding spaces. Any other text
+is read as the path of an `RLG2` or `RLG1` file. A cache shares one decoded
+`GruPolicy` between all bots that use the same checkpoint (keyed by canonical
+path metadata and the SHA-256 of the weights), so a four-bot raid holds one
+2.7 MB weight buffer.
+
+Three places choose a policy:
+
+- **General Config → Combat → Combat engine → Neural policy** (the panel and the
+  terminal app's Settings) saves `combat_engine` with a `neural_policy_path`.
+  A blank path means `pve`. While it is selected, random-event Guardian fights
+  and the Combat seat's fights against one attackable NPC (not PvP, with no
+  area, radius or spell options) run on the policy. A policy that cannot load,
+  or a ripcord, returns the fight to the Guardian escape or the legacy machine.
+- Luau `api.combat.neural({ policy = "pve", ... })` runs one session and
+  returns `{ outcome, ticks, reason?, error? }`. The built-in **Kalphite Queen
+  team** card (`docs/examples/kalphite_queen.luau`) defaults its `policy_path`
+  setting to `pve`.
+- Rust callers use `Play::start_neural_combat_slot` with a `NeuralCombatConfig`.
+
+The policy sees the same `Obs2196` observation and 51-bit mask as the Gym. The
+host builds the mask from `FriendlySet` (your unlocked vault accounts, a
+team's members and the extra friendly names), so a friendly player is never a
+legal target.
+
+`GruPolicy` is safe Rust with no `unsafe`, packs weights for vectorised
+inference and allocates nothing in steady state. In lab runs in release
+builds one bot costs about 26.9 µs a tick, a four-bot raid about 65.7 µs a
+tick and a 100-bot swarm about 1.656 ms a tick, against the 600 ms game tick.
+
+Three deterministic ripcords run in Rust before the policy acts each tick:
+
+| Ripcord | Fires when |
+| --- | --- |
+| `OutOfFood` (`fleeHpPct`) | no edible food is left and Hitpoints are at or below the percentage. |
+| `OutOfPrayer` (`fleeOutOfPrayer`) | no Prayer potion doses are left and Prayer is 5 or lower. Super Restore is not counted. |
+| `EmergencyHp` (`emergencyHp`) | no edible food is left and Hitpoints are at or below the value. |
+
+The session ends with `NeuralOutcome::Flee(reason)`. The ripcords delegated from
+the combat engine scale with maximum Hitpoints, so a low-level account with no
+food does not leave on tick 0.
 
 ## Hard-won lessons
 

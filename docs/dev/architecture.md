@@ -197,16 +197,16 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 
 | Crate | Features |
 | --- | --- |
- | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Path JSON Schema generation; `test-hooks`: integration-only seams. No JS dependencies. |
+ | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Path JSON Schema generation; `neural-combat`: neural combat session types; `test-hooks`: integration-only seams. No JS dependencies. |
  | `script-js` | JS runtime crate: V8 isolate, compat machines, catalog and library, isolate wire schema. `test-hooks`: integration-only isolate seams; `memory-profile`: V8 heap and snapshot counters for the host-play harness. |
- | `script-luau` | Luau script surface. `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
+ | `script-luau` | Luau script surface. `neural-combat`: `api.combat.neural`; `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
 | `api` | `path-schema`, `debug-catalog`, `test-hooks` |
-| `vault` | `test-support` (legacy 0.2.9 vault fixture writers and directory-sync failure hook; dev-only, never production) |
-| `host` | `render-diagnostics`, `performance-profile`, `journal-paint-proof` |
-| `host-play` | `js` and `luau` (default); `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
-| `panel` | `js` and `luau` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
-| `tui` | `js` and `luau` (default, forwarded to `frontend-core`), `memory-profile`, `memory-profile-no-alloc` |
-| `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
+| `vault` | `test-support` (fixture writers over both stores and the directory-sync failure hook; dev-only, never production) |
+| `host` | `render-diagnostics`, `performance-profile`, `journal-paint-proof`, `lockstep` (dev-only `BOT_LOCKSTEP_SOCK` pacing; no frontend enables it) |
+| `host-play` | `js` and `luau` (default); `neural-combat` (off by default; compiles in the two bundled `RLG2` models and the neural combat runtime); `lockstep` (forwards `host/lockstep`); `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
+| `panel` | `js` and `luau` (default, forwarded to `frontend-core`), `neural-combat`, `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
+| `tui` | `js` and `luau` (default, forwarded to `frontend-core`), `neural-combat`, `memory-profile`, `memory-profile-no-alloc` |
+| `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `neural-combat` (off by default; forwards to `host-play`, `script` and `script-luau`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
 | `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau` |
 
 ## Per-crate module ownership
@@ -277,6 +277,7 @@ reasons to change.
 | `bank_memory.rs` | last-seen whole bank of one account | the type alone; the host fills it from the open bank |
 | `stock.rs` | planning kernel over a frame's item pages | one exact-id count, one slot policy, one tri-state |
 | `debug_commands.rs` | content-derived debugproc and engine-cheat metadata | |
+| `recipes.rs`, `recipes/`, `crossing_dialogue.rs` | recipe catalogue and chance-crossing facts | `RecipeCatalog` (an embedded `recipes.json` sidecar with shops, harvests, stations and crafting menu facts, prepared off the pump) and the content-derived dialogue and retry facts of a chance crossing |
 | `catalogue_references.rs` | typed catalogue-reference records and store port | `js-scripts.json`, `rs2b0t-path` and `rs2b0t-import` values and CAS port; storage lives in `host-play` |
 
 Each revision's parsed game facts are shared once per process through `OnceLock`
@@ -798,13 +799,16 @@ the curated JS entry points, not aliases for Core types.
 | `slot/bank.rs`, `bank/seat_open.rs`, `bank/seat_transfer.rs` | native bank seat, opening and transfer continuations | shared `bank/ops.rs` and `bank/npc.rs` kernels; hooks use seat prompts, not a second isolate behavior |
 | `slot/pending.rs` | bank settlement records | host-owned pending accessors |
 | `machine.rs` | step-machine host | one multi-tick behavior in Rust |
-| `acquire/` | shared acquisition planning, typed block evidence and bank/shop execution | `plan.rs` pure per-need and coin decisions; `run.rs` bank, wear and child sequencing; `shop_run.rs` one active vendor route and purchase need; `buy.rs` one in-flight purchase with ordered same-keeper page reconciliation and counted final closure; authored Quester sequences retain their existing order and refusal text |
+| `acquire/` | shared acquisition planning, typed block evidence and bank/shop execution (the recipe-graph planner is `acquire/dag/`) | `plan.rs` pure per-need and coin decisions; `run.rs` bank, wear and child sequencing; `shop_run.rs` one active vendor route and purchase need; `buy.rs` one in-flight purchase with ordered same-keeper page reconciliation and counted final closure; authored Quester sequences retain their existing order and refusal text |
 | `quester/` | Quester card, Path types and compiler, runner, queue, pair and gang, eligibility, provisioning, watchdog, quest handlers and step families | `card.rs` card; `path.rs`, `compile.rs`, `schema.rs` Path values, lazy compile and JSON Schema; `runner.rs` colour-first tick loop with journal evidence; `registry.rs` bundled documents plus optional folder; `families/` one step family each (combat, dialogue, gather, partner, reach, thieve, ...) |
 | `gatherer/` | Gatherer card and runner | woodcutting, mining and fishing from live observation: `select.rs` target choice, `gather.rs` resource actions, `gather_timing.rs` knife-cycle signals and emissions, `runner_timing.rs` parked cycle and run policy, `drop.rs` power drops, `supply.rs`, `recover.rs` death recovery, `area.rs`, `widen.rs`, `settings.rs`, `status.rs`, `oneop.rs` |
 | `combat/` | shared observed-state combat machine | melee, ranged and magic on one planner (`machine.rs`, `style/`); `policy.rs`, `prayer.rs`, `guard.rs` WalkGuard, `threats.rs`, `schedule.rs`, `select.rs`, `tables.rs`, `request.rs` |
 | `combat/risk.rs`, `combat/risk/{facts,geometry,input,replay}.rs` | pure conservative route assessment | shared combat facts and food picker; complete route geometry; persistent poison input; no admission, route-worker or runtime escape wiring |
 | `api_gather.rs`, `api_progress.rs`, `api_session.rs` | Native API session wire and output types | Gatherer sessions and quest progress for native Luau scripts and compat journal |
 | `api_combat.rs`, `combat_session.rs` | Native API combat session wire and its native card | typed request decode and resolve; drives the shared combat machine once per session |
+| `neural_combat.rs` | neural combat session values | `NeuralCombatConfig`, stop reasons and the deterministic `NeuralRipcord` exits; behind `neural-combat` |
+| `team.rs`, `api_world.rs` | in-process script teams and bounded read-only world projections | `TeamHub` (roster of 1 to 8, leader, signals) and the NPC, loc, ground, stat and `walkable` reads that Luau `api.team` and the world reads serve |
+| `acquire/dag/`, `acquire_dag_steps/` | recipe-graph planner and its executor | a bounded, cycle-free plan over the `RecipeCatalog` (depth 4, 32 nodes, exact pack-capacity trips); `DagExecutor` runs its trips inside `AcquireRun` through shop, gather, craft and batch-bank steps whose stations, windmills and harvest sites come from content |
  | `observed.rs` | per-isolate decoded scene (JS runtime) | lives in `script-js` as `src/scene/` materialization; delta-merge, owned rows |
  | `wire/isolate_fb.rs` | isolate wire codec (JS runtime) | lives in `script-js` as `src/wire/isolate_fb.rs`; flatc-generated bindings (`crates/script-js/schema/generated`) plus delta/`IsolateBuf` domain layer; one verified root per message |
  | `tooling/compat_dts.rs` | generated compat declarations (JS runtime) | lives in `script-js`; JS API v1 `.d.ts` from the frozen typed source |
@@ -929,6 +933,10 @@ libtest exception.
 | `audio.rs` | focused-slot speaker gate | at most one speaker |
 | `rss.rs` | process RSS and CPU sample | harness and the core's resource meter |
 | `resource_view.rs` | live-slot facts and the background-bots preference | live worker count/traffic the core meter samples, background count, `background_bots_ack` |
+| `combat_engine.rs` | persisted combat-engine choice | `CombatEnginePreference` (legacy machine or neural policy with a policy key: blank, `pve`, `pvp` or a `.rlg` path) shared by `Play` and its slot workers |
+| `neural_combat.rs`, `neural_combat/{driver,hub,policy_cache}.rs`, `script_neural.rs` | neural combat runtime (feature `neural-combat`) | `NeuralCombatDriver` per slot, `NeuralCombatHub`, the shared `GruPolicy` cache that serves the two compiled-in `RLG2` models (`crates/host-play/models/`), and the `api.combat.neural` seat; delegates Guardian and single-NPC Combat seat fights when the engine preference is neural |
+| `friendly.rs` | friendly-target lockout | `FriendlySet` (vault accounts, team members, extra names) masked out of the neural action mask |
+| `lockstep_gym.rs`, `lockstep_gym/` | RL Gym observation, action and policy runners | `Obs2196`, the 51-bit v3 action mask, `MlpPolicy` and `GruPolicy`; see [RL Gym](rl-gym.md) |
 | `local_state.rs`, `local_state/{files,frontend,sql,bank,catalogue,knowledge,loadouts,maintenance,operator_settings,profiles,runtime_settings,servers}.rs`, `profile_vault.rs` | process local-state service | one writer thread and one SQLite connection per process (injected into `Play` so it opens none of its own); preferences, bank hints, operator loadouts, script settings, server roster, knowledge, profile rows and catalogue references in `state/state.sqlite3` (SQLite WAL, schema version 9, zero lock waits, bounded WAL, idle TRUNCATE; one commit path with one version allocator; seen-preset table for shipped server presets); `profile_vault` joins the credential-only vault with its profile rows (server binding, two-write seal, rename and reset records); `state servers`, `state preferences recover` and `state vault recover --defaults --profile` maintenance commands |
 | `scatter.rs` | seed tiles for the wall | nav world, else Lumbridge |
 | `progress.rs` | preparation progress values | small, copy-free |

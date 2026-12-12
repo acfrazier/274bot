@@ -5,14 +5,63 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ## [Unreleased]
 
+### Neural combat
+
+- A build with the `neural-combat` cargo feature (off by default; add it with
+  `--features neural-combat` to `panel` or `tui`) can fight with a neural
+  policy instead of the scripted combat machine. Two `RLG2` GRU policies of
+  2.7 MB each are compiled in and run in pure safe Rust, with no Python and no
+  per-tick allocation: **pve** (the Base-40 quest bosses, the Kalphite Queen,
+  the King Black Dragon and all seven random-event Guardians) and **pvp**
+  (1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms). In lab runs one bot
+  takes about 26.9 µs a tick, a four-bot raid 65.7 µs a tick and a 100-bot
+  swarm 1.656 ms a tick.
+- **General Config → Combat → Combat engine → Neural policy** needs no file.
+  A blank **Policy** runs the bundled `pve` model; `pvp` runs the bundled PvP
+  model; any other text is the path of your own `.rlg` file. In the panel the
+  **Bundled PvE** and **Bundled PvP** buttons fill the field. The terminal
+  app's Settings has the same row (`e` edits the path). The choice is saved as
+  `combat_engine`; a build without the feature reads a saved neural choice as
+  **Legacy**. See [Fight with a neural
+  policy](docs/manual/neural-combat.md).
+- With the neural engine selected, random-event Guardian fights and the
+  fights a script starts against one attackable NPC (no area, radius or spell
+  options, no player target) run on the policy. A fight returns to the scripted
+  Guardian escape or the legacy machine when the policy cannot load or a
+  safety exit fires.
+- Three deterministic exits run before the policy acts each tick: out of food
+  at or below a Hitpoints percentage, out of Prayer potions with Prayer at 5 or
+  lower, and out of food at or below an absolute Hitpoints value. The delegated
+  exits scale with the account's maximum Hitpoints, so a low-level account with
+  no food does not leave on the first tick.
+- The policy never acts on a friendly player. **Combat** lists the friendly
+  targets: **Treat vault profiles as friendly** (on by default) and **Extra
+  friendly players**; a Luau team's members are friendly too. A friendly
+  player is masked out of the policy's actions before it picks one.
+
 ### Panel
 
-- Visible bots in MultiBox Rail and Grid views render their 3D scenes directly
-  in parallel without cross-slot lease turns or retained-frame lag. The panel
-  window paces active redraws to display VSync and sleeps at near-zero CPU when
-  idle. Unfocused MultiBox cadence is labelled **other slots 50 fps** in
-  **General config** and appears beside **only render focused** on the rail and
-  in Grid mode when multiple bots are rendered.
+- The panel draws each visible bot's 3D scene directly, with no shared-render
+  lease turns and no retained-frame lag, and paces redraws to the display's
+  VSync. MultiBox at 50 fps and an idle panel at about 0% CPU replace the
+  0.3.0–0.3.1 fair-render scheduler, which is gone. Unfocused MultiBox cadence
+  is labelled **other slots 50 fps** in **General config** and sits beside
+  **only render focused** on the rail and in Grid mode.
+- General Config has four collapsible sections: **Global**, **Combat**,
+  **Render** and **Panel**. **Combat** holds **Start fights with players**, the
+  friendly targets and **Combat engine**. **Render** holds **Viewport
+  residency**, the frame-rate boxes and the none / GPU / CPU and
+  lowmem / highmem pickers. **Panel** holds the section toggles and the panel
+  colours.
+- Fleet actions ask for confirmation right under the button row that planned
+  them, not at the bottom of the Fleet section.
+- The one-time walk-permissions notice in Nav config (and its terminal-app
+  twin) is gone. The walk permission switches are unchanged.
+- Clicks no longer get lost when focus moves between the game view and a panel
+  widget, or when two clicks land in the same game tick.
+- In highmem, the panel downloads the `SCC1_Florestan.sf2` SoundFont once from
+  the server's web origin into the client cache; music stays silent while it
+  cannot be fetched.
 
 ### Terminal app
 
@@ -95,11 +144,21 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   has no Luau runtime. The **Use experimental Luau script runtime** checkbox
   and its confirmation are gone from the panel and the terminal app.
 - A build with the `luau` and `neural-combat` cargo features lists the
-  **Kalphite Queen team** script in Script Browse as a **Built in** Luau card.
-  It needs no Load: assign it to bots, change its settings and Start it like
-  any other card. Without `neural-combat` the card is not listed, because the
-  script stops without the neural combat API.
-
+  **Kalphite Queen team** script in Script Browse as a **Built in** Luau card
+  in the panel and the terminal app. It needs no Load and no `.rlg` file: its
+  **policy_path** setting defaults to `pve`, so you assign it to four bots,
+  change its settings and Start it like any other card. Without
+  `neural-combat` the card is not listed, because the script stops without the
+  neural combat API.
+- `api.combat.neural` accepts `pve` and `pvp` as the `policy`, besides the path
+  of an `RLG2` file, and the deterministic exits are the request keys
+  `fleeHpPct`, `fleeOutOfPrayer` and `emergencyHp`. A fight that ends on one
+  of them returns `outcome = "flee"` with the `reason`.
+- New Luau API members: world reads (`api.stat`, inventory, equipment and bank
+  reads, nearby NPCs, locs and ground items, `walkable`), `api.team` for a team
+  of up to eight accounts on one host (join, leave, lead, signals), and
+  `api.shop.buy`. `walk.to` and `walk.near` take `allowDangerZones`. See the
+  [Luau API reference](docs/api/luau-api-v2.md).
 - **Stop** and **Stop all** no longer wait for a running Luau `tick` to
   return. A Stop asks the script to end its running `tick` or `onPaint` at the
   next check and then runs `onStop`. **Stop all** and a fleet Stop ask every
@@ -132,15 +191,39 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   sends manual clicks straight to the game client without pausing running
   scripts or cancelling their walks.
 
-- The one-time walk-permissions notice in Nav config (and its terminal-app
-  twin) is gone. The walk permission switches are unchanged.
-- General Config in the panel has four sections: **Global**, **Combat**,
-  **Render** and **Panel**. **Combat** holds the new **Combat engine**
-  choice (also a row in the terminal app's settings): the legacy state machine,
-  or a neural policy (`RLG2`) with a `.rlg` policy path in a `neural-combat`
-  build. The choice is saved as `combat_engine` in the shared preferences.
-- Fleet actions in the panel ask for confirmation right under the button row
-  that planned them, not at the bottom of the Fleet section.
+### Quester, Gatherer and navigation
+
+- Fixes to 36 revision-289 quest guides (settle, dialogue, loot, supply, route
+  and combat stops). On a local engine in our lab runs, 28 of the 42 guides in
+  the first test tier now play start to finish. They stay drafts until they
+  pass live qualification; run them with **Allow unqualified guides**.
+- The Quester fetches food and cures it needs from the bank, a shop or by
+  gathering and cooking, and stops with a named reason when it cannot get them
+  (#47, #30).
+- Acquisition plans recipes as a bounded graph: it picks a source for each
+  needed item (bank, shop, ground, gathering or crafting), checks levels,
+  quests and members items first, splits a plan that does not fit one pack
+  into trips, and banks what a trip leaves behind. The Quester's supply and
+  provisioning steps use it.
+- The Desert Mining Camp's northern mine (and its minecart crossing) is a
+  Gatherer site (#45).
+- Banks: the Etceteria banker is reachable across the counter (#7), and routes
+  to the Legends Guild bank respect the Legends' Quest door (#40). The
+  Barbarian Outpost gate opens the way to the monastery only after the Barcrawl
+  is complete. The Grand Tree and Phoenix Gang doors no longer show a false
+  quest gate.
+- A low-level walk from Karamja to the mainland takes the Musa Point boat when
+  its zone grants allow it, instead of a Wilderness detour, and the Luthas
+  fare payout settles when he wanders (#27, #28).
+- A walk that **Never** danger routing walls off names the blocking zones
+  instead of reporting a missing route or an unpaid fare.
+
+### Logging
+
+- 274bot no longer masks substrings that look like secrets in log lines. The
+  panel log, the terminal log, the session log file and stderr show lines as
+  written. Passwords and passphrases are still never logged, and a stored
+  credential prints as `<redacted>` in debug output.
 
 ### Added
 
@@ -163,13 +246,28 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Saved data and startup
 
-- Multiple 274bot instances now share one SQLite state root concurrently
-  without `instance.lock`, while a zero-clobber startup guard refuses
-  unupgraded pre-`0.3.0` roots and `0.3.0` schema-8 databases cleanly without
-  writing to them.
-- Retired `0.3.0` schema-8 in-place upgrade and pre-`0.2.8` saved-data
-  migration paths for `0.3.2`; upgrade `0.3.0` state roots through `0.3.1`
-  first.
+- Several panel and terminal instances can use one state root at the same time
+  (SQLite WAL). `instance.lock` is gone.
+- A saved-state folder from before 0.3.0 (loose files, no
+  `state/state.sqlite3`) is refused at startup with "Open it in 274bot 0.3.0
+  and 0.3.1 before upgrading", and a 0.3.0 database (schema 8) with "Open it
+  in 274bot 0.3.1 before upgrading". 274bot writes nothing to either.
+- The in-place 0.3.0 schema-8 upgrade and the pre-0.2.8 saved-data migration
+  code are removed; 0.3.2 opens 0.3.1 state and its sealed vaults.
+
+### Developer tooling
+
+- RL Gym: the `lockstep_gym_server` and `neural_wildy_duel` examples, a
+  five-head v3 action space, `RLP2` / `RLG2` policy files, a four-slot PvM
+  boss arena, the bundled lockstep rev-289 engine patch and the pure-Rust
+  `MlpPolicy` / `GruPolicy` runners are documented in
+  [RL Gym and policy inference](docs/dev/rl-gym.md).
+- The `lockstep` cargo feature paces live cells and quest runs against a
+  lockstep 289 engine through `BOT_LOCKSTEP_SOCK`.
+- Release builds use thin LTO and one codegen unit.
+- Catalog card validation runs on one shared V8 isolate. Gameplay keeps one
+  isolate thread per bot.
+- The release upgrade gate has an automated `auto` mode.
 
 ## [0.3.1] — 2026-12-08 — Beta 3
 

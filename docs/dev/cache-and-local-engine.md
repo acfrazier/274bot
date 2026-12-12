@@ -110,10 +110,9 @@ cargo run --release -p tui --bin tui-play -- --profile local-289 --live script_b
 
 Without `--profile`, plain local still resolves to **274** (legacy default).
 Prefer naming the profile. Profiles come from LocalState's durable server
-roster. A fresh root imports a legacy `servers.json` once, and later edits to
-that file do not change the roster. Manage saved profiles and add shipped
-presets with `state servers show/add/edit/remove` or the panel/TUI **Servers**
-editor.
+roster. A fresh root seeds the shipped presets. Manage saved profiles and add
+shipped presets with `state servers show/add/edit/remove` or the panel/TUI
+**Servers** editor.
 ## rs2b2t (WSS + HTTPS)
 
 After local golds work. Use a real password (not username-as-password). Do

@@ -332,7 +332,7 @@ export type CombatOutcome = {
 -- The policy path, sampling and stop conditions of one neural combat session.
 -- `stochastic` defaults to `true`; `temperature` defaults to `1.0`.
 export type NeuralCombatRequest = {
-    -- Path to an `RLG2` (or `RLG1`) checkpoint. Not empty.
+    -- `"pve"` (bundled PvE model), `"pvp"` (bundled PvP model) or the path to an `RLG2` (or `RLG1`) checkpoint. Not empty.
     policy: string,
     stochastic: boolean?,
     -- Finite and above 0.

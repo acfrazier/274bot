@@ -532,17 +532,8 @@ local-state service into the state database `<state root>/state/state.sqlite3`
 (the state root is `~/.274bot`, resolved once at launch) when the bank closes
 and loaded at login as an advisory hint. Each hint is stored under the account
 and the revision and content it was observed under, so a hint from other
-content is a separate hint: it is neither loaded nor overwritten. A hint file
-of the previous format, `<state root>/bank-hints/<profile>/<account>.json`,
-is imported once, at the account's first read: the rows and their observation
-time become the hint of the launch's content, a file that records another
-content waits for that content, and the original is kept as
-`<account>.json.migrated`. A file the host can't read (a field named twice,
-another account, an old format, broken rows) is refused with one log line that
-names the file, the cause and the remedy, and the memory starts unknown. A file
-carrying a field this build doesn't know imports read-only: its hint loads but
-is never rewritten until `state bank-hints accept-projection` is run for it.
-After the import the files are not read again. After a new login the rows stay but
+content is a separate hint: it is neither loaded nor overwritten.
+After a new login the rows stay but
 count only as that hint until the bank is opened again. A bank never seen costs one scan trip,
 and a shortage that only the saved hint predicts costs one verifying trip. A
 shortage in a bank seen open this login is final: a required provisioning item
@@ -1939,21 +1930,13 @@ database commit: every member it changes or removes lands together, or none
 does. Both frontends refresh a shared durable walk-permission projection for
 danger controls and inherited script rows (re-checked at most once a second),
 and manual admission reads it again; until the database is open, and while it
-is refused, every grant is closed. A first start imports the whole
-`panel-ui.json` once (members this build does not know, a `schema_version`
-among them, are kept) and keeps it as `panel-ui.json.migrated`. An absent
-file defaults to **Always**. The effective legacy danger level follows
+is refused, every grant is closed. An absent preference defaults to
+**Always**. The effective legacy danger level follows
 `allow_danger_zones`: false is **Never**, even when
 `survivable_routing=true`; true is **Always**, including when both legacy bits
 are true. The legacy second bit is retained as stored data but ignored by
-current settings. A file that is not a JSON object is kept as
-`panel-ui.json.corrupt-<time>` and defaults start, with a warning and an
-audit line. A file that is too large, holds a duplicate field, holds a member
-that cannot be a preference row (a name with a `.`, outside `[A-Za-z0-9_-]` or
-longer than 128 bytes, or a value too long even member by member), or that its
-owner or mode makes unsafe is refused, never partly imported, and every grant
-stays closed. A peer frontend's change therefore updates both the warning and
-the next walk's options.
+current settings. A peer frontend's change therefore updates both the warning
+and the next walk's options.
 Danger grants permit a fallback crossing, not a shorter dangerous route:
 the router always tries the filtered safe pass first. Released Cook's
 Assistant mill walks inherit teleport permission, as their frozen callers do.
