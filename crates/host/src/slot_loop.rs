@@ -115,6 +115,9 @@ pub(crate) struct SlotLoop {
     pub(crate) profile: Option<Arc<crate::performance_profile::SlotTiming>>,
     #[cfg(feature = "performance-profile")]
     pub(crate) profile_published_at: Instant,
+    /// Paces this slot against a lockstep engine when `BOT_LOCKSTEP_SOCK` is set.
+    #[cfg(feature = "live-harness")]
+    pub(crate) lockstep: Option<crate::lockstep::Pacer>,
 }
 
 /// The live toggles and policies a slot loop is wired with at construction.
@@ -188,6 +191,8 @@ impl SlotLoop {
             profile: None,
             #[cfg(feature = "performance-profile")]
             profile_published_at: Instant::now(),
+            #[cfg(feature = "live-harness")]
+            lockstep: crate::lockstep::Pacer::from_env(),
         }
     }
 

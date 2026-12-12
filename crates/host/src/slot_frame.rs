@@ -233,6 +233,37 @@ where
     new_busy
 }
 
+/// One frame of a slot paced by a lockstep engine: no 20 ms sleep and no idle park, since the
+/// world only moves when the pacer steps it. `false` leaves the frame to the normal cadence:
+/// no engine, or a client that is not in game.
+#[cfg(feature = "live-harness")]
+fn lockstep_pass<F, K>(ctx: &mut FrameCtx<'_, F, K>) -> bool
+where
+    F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
+    K: RandomClaimSource,
+{
+    let Some(mut pacer) = ctx.slot.lockstep.take() else {
+        return false;
+    };
+    let drives = crate::lockstep::Pacer::drives(ctx.client);
+    if drives {
+        if let Some(ctl) = ctx.ctl {
+            ctl.drain();
+        }
+        *ctx.socket_stalled = false;
+        let (busy, _) = ctx.tick();
+        *ctx.busy = busy;
+        pacer.after_frame(
+            ctx.client,
+            !busy && !slot_cadence::frame_cadence(ctx.client, ctx.input),
+        );
+    } else {
+        pacer.release();
+    }
+    ctx.slot.lockstep = Some(pacer);
+    drives
+}
+
 /// One idle pass: park until a packet, a control kick, or the bound, then
 /// run one tick and re-evaluate. A watch-only sidecar wakes on the 1 s
 /// repaint bound; everything else on the game-tick bound.
@@ -409,6 +440,10 @@ impl Host {
                 socket_stalled: &mut socket_stalled,
                 slept: &mut slept,
             };
+            #[cfg(feature = "live-harness")]
+            if lockstep_pass(&mut ctx) {
+                continue;
+            }
             if slot_cadence::frame_cadence(ctx.client, ctx.input) || *ctx.busy {
                 let new_busy = frame_pass(&mut ctx);
                 *ctx.busy = new_busy;

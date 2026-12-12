@@ -207,6 +207,38 @@ these bounds, so fast runs are throughput/progress checks, not release timing
 qualification. Release qualification must still run at 600 ms. The same Q-only
 guard and cleanup apply to the headed `--live script_quester_path` entry.
 
+### Lockstep quest runs (isolated lockstep engine)
+
+`BOT_LOCKSTEP_SOCK=<control socket>` paces a `live-harness` cell with the
+[lockstep rev-289 engine](rl-gym.md) instead of a clock. The engine runs one
+world cycle per `{"cmd":"step"}` line, so a cell runs as fast as the CPU
+allows: about 100 ticks per second, against 3.3 at Engine Q's 300 ms. Without
+the variable the code is inert, and a build without the `live-harness`
+feature does not contain it. Start the engine with `LOCKSTEP_SOCK` set and
+`LOCKSTEP_NPC_RADIUS=0`, on its own game and web ports and its own player
+saves. A positive radius freezes distant NPCs and changes how long quests
+take, so it is not a drop-in for Engine Q.
+
+- One in-game slot owns the world clock: after each frame it flushes its
+  packets, steps the engine with the byte count it just wrote (so no action
+  lands a tick late) and runs frames until the whole tick has been read. A
+  second paced slot panics; use a single-account cell such as `quester_path`.
+- While no slot owns the clock the engine is cycled only for a login
+  handshake or after a session ends, so a logout and its save finish. A world
+  with a connected player and an idle client is never cycled: the engine drops
+  such a player after 100 silent ticks.
+- `BOT_LOCKSTEP_FRAMES` (default 15, Engine Q's frames per tick) caps client
+  frames per tick; an idle slot steps after two. `BOT_LOCKSTEP_TICK_MS`
+  (default 0) sets the least wall time between ticks.
+
+Script timers that measure wall time (the settle windows and action rounds
+above) see about 30 times as many ticks per wait as on Engine Q, and the engine
+itself costs about 9 ms per tick with every NPC active. A lockstep run
+is therefore a throughput and progress check like a fast Engine Q run. Content
+that races the world's own tick timers, such as guards that respawn while the
+script retries, can behave differently; raise `BOT_LOCKSTEP_TICK_MS` to slow
+the world towards Engine Q's pace.
+
 ## Selected-actor observations
 
 `StepKind::ObserveActor { actor }` sends no input. A top-level actor wait
