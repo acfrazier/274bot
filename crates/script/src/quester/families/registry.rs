@@ -230,7 +230,7 @@ pub fn predicate_handlers() -> &'static [crate::quester::compile::PredicateHandl
             1,
             crate::quester::compile::ProgressRead::None,
             predicate_scene::LevelArg,
-            predicate_player::compile_prayer_points
+            predicate_player::compile_prayer_points_at_least
         ),
         crate::quester::compile::fact!(
             "combat_end",

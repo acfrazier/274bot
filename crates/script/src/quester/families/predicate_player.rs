@@ -247,12 +247,53 @@ impl PredicatePlan for HpBelow {
     }
 }
 
-pub(super) fn compile_prayer_points(
+pub(super) fn compile_prayer_points_at_least(
     arg: LevelArg,
     _cx: &CompileContext<'_>,
 ) -> Result<Arc<dyn PredicatePlan>, CompileError> {
-    Ok(Arc::new(SkillAtLeast {
-        skill: Arc::from("prayer"),
-        level: arg.level,
-    }))
+    Ok(Arc::new(PrayerPointsAtLeast { level: arg.level }))
+}
+
+struct PrayerPointsAtLeast {
+    level: i32,
+}
+
+impl PrayerPointsAtLeast {
+    fn check(&self, stats: &[api::snapshot::StatView]) -> Truth {
+        stats
+            .iter()
+            .find(|stat| stat.name.eq_ignore_ascii_case("prayer"))
+            .map_or(Truth::Unknown, |stat| truth(stat.effective >= self.level))
+    }
+}
+
+impl PredicatePlan for PrayerPointsAtLeast {
+    fn evaluate(&self, cx: &PredicateContext<'_, '_>) -> Truth {
+        cx.cx
+            .snapshot()
+            .stats()
+            .map_or(Truth::Unknown, |stats| self.check(stats.value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use api::snapshot::StatView;
+
+    #[test]
+    fn prayer_points_at_least_tracks_drain_and_recharge() {
+        let threshold = PrayerPointsAtLeast { level: 40 };
+        let mut stats = [StatView {
+            index: 5,
+            name: "Prayer".into(),
+            effective: 5,
+            base: 40,
+            xp: 0,
+            used: true,
+        }];
+        assert_eq!(threshold.check(&stats), Truth::False);
+        stats[0].effective = 40;
+        assert_eq!(threshold.check(&stats), Truth::True);
+    }
 }
