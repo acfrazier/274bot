@@ -4,12 +4,15 @@
 
 pub mod support;
 
+#[cfg(feature = "neural-combat")]
 use script::interact::InteractReq;
 use script::manifest::DeclaredHostCapabilities;
+#[cfg(feature = "neural-combat")]
 use script::native::request::NativeKind;
 use script::native::snapshot_source::{StatInput, TileInput};
 use script::native::SettingsBag;
 use script::surface::LentOutcome;
+#[cfg(feature = "neural-combat")]
 use script::team::TeamOp;
 use script_luau::read_manifest;
 use support::{snapshot, spawn_with, tick};
@@ -72,26 +75,48 @@ fn the_kalphite_queen_example_joins_the_team_and_reaches_its_first_bank_request(
         z: 3120,
         level: 0,
     });
-    assert_eq!(tick(&mut *run, &input), LentOutcome::Accepted);
-    assert_eq!(run.drain_logs(), Vec::<String>::new(), "a clean first tick");
-
+    let outcome = tick(&mut *run, &input);
     let batches = run.drain_seat_batches();
-    let rows: Vec<_> = batches
-        .iter()
-        .flat_map(|batch| batch.batch.reqs.iter().map(|row| &row.request))
-        .collect();
-    assert!(
-        rows.iter()
-            .any(|row| matches!(row, InteractReq::Team(TeamOp::Join { .. }))),
-        "the script joins its team: {rows:?}"
-    );
-    let starts: Vec<_> = batches
-        .iter()
-        .flat_map(|batch| batch.batch.starts.iter().map(|start| start.kind))
-        .collect();
-    assert_eq!(
-        starts,
-        [NativeKind::BankPlan],
-        "the script waits on opening the bank"
-    );
+
+    #[cfg(feature = "neural-combat")]
+    {
+        assert_eq!(outcome, LentOutcome::Accepted);
+        assert_eq!(run.drain_logs(), Vec::<String>::new(), "a clean first tick");
+        let rows: Vec<_> = batches
+            .iter()
+            .flat_map(|batch| batch.batch.reqs.iter().map(|row| &row.request))
+            .collect();
+        assert!(
+            rows.iter()
+                .any(|row| matches!(row, InteractReq::Team(TeamOp::Join { .. }))),
+            "the script joins its team: {rows:?}"
+        );
+        let starts: Vec<_> = batches
+            .iter()
+            .flat_map(|batch| batch.batch.starts.iter().map(|start| start.kind))
+            .collect();
+        assert_eq!(
+            starts,
+            [NativeKind::BankPlan],
+            "the script waits on opening the bank"
+        );
+    }
+
+    #[cfg(not(feature = "neural-combat"))]
+    {
+        assert_eq!(outcome, LentOutcome::Accepted);
+        assert!(run.stopped(), "non-neural build stops on first tick");
+        let receipt = run
+            .script_stop_receipt()
+            .expect("non-neural build records a stop receipt");
+        assert!(
+            receipt.reason.contains("neural-combat"),
+            "unexpected stop reason: {}",
+            receipt.reason
+        );
+        assert!(
+            batches.is_empty(),
+            "no team or bank work emitted: {batches:?}"
+        );
+    }
 }

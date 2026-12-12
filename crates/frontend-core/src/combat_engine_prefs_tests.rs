@@ -27,6 +27,30 @@ fn absent_empty_and_partial_members_read_as_the_legacy_engine() {
 }
 
 #[test]
+fn a_blank_neural_policy_path_means_the_bundled_pve_model() {
+    let mut preference = CombatEnginePreference {
+        mode: CombatEngineMode::Legacy,
+        neural_policy_path: "  ".into(),
+    };
+    assert_eq!(preference.active_neural_policy_path(), None);
+    preference.mode = CombatEngineMode::NeuralPolicy;
+    assert_eq!(
+        preference.active_neural_policy_path(),
+        Some(BUNDLED_PVE_POLICY)
+    );
+    preference.neural_policy_path = " pvp ".into();
+    assert_eq!(
+        preference.active_neural_policy_path(),
+        Some(BUNDLED_PVP_POLICY)
+    );
+    preference.neural_policy_path = "/models/a.rlg".into();
+    assert_eq!(
+        preference.active_neural_policy_path(),
+        Some("/models/a.rlg")
+    );
+}
+
+#[test]
 fn a_saved_choice_survives_a_reopened_store_with_its_policy_path() {
     let root_dir = scratch_root("combat-engine-roundtrip");
     let saved = CombatEnginePreference {

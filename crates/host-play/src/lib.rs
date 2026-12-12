@@ -85,7 +85,10 @@ mod walk_permissions;
 mod walk_plan;
 #[cfg(feature = "memory-profile")]
 pub(crate) mod work_oracle_profile;
-pub use combat_engine::{CombatEngineMode, CombatEnginePreference, COMBAT_ENGINE_KEY};
+pub use combat_engine::{
+    CombatEngineMode, CombatEnginePreference, BUNDLED_PVE_POLICY, BUNDLED_PVP_POLICY,
+    COMBAT_ENGINE_KEY,
+};
 pub use friendly::{
     canonical_friendly_key, normalize_config_name, FriendlyNameError, FriendlySet,
     FriendlyTargetConfig, FRIENDLY_TARGETS_KEY, MAX_EXTRA_FRIENDLY_NAMES, MAX_FRIENDLY_NAME_CHARS,

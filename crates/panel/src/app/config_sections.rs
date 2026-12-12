@@ -382,6 +382,29 @@ fn combat_policy_path_field(
             neural_policy_path: path,
         });
     }
+    for (index, (label, key)) in [
+        (
+            frontend_core::BUNDLED_PVE_LABEL,
+            frontend_core::BUNDLED_PVE_POLICY,
+        ),
+        (
+            frontend_core::BUNDLED_PVP_LABEL,
+            frontend_core::BUNDLED_PVP_POLICY,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if index > 0 {
+            ui.same_line();
+        }
+        if ui.small_button(label) && shown.neural_policy_path.trim() != key {
+            session.set_combat_engine(frontend_core::CombatEnginePreference {
+                mode: shown.mode,
+                neural_policy_path: key.to_owned(),
+            });
+        }
+    }
 }
 
 fn panel_heading_toggles(ui: &Ui, session: &mut Session) {

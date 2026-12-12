@@ -7,6 +7,11 @@ use std::sync::RwLock;
 /// Top-level key in `panel-ui.json` holding [`CombatEnginePreference`].
 pub const COMBAT_ENGINE_KEY: &str = "combat_engine";
 
+/// Policy key naming the bundled general PvE `RLG2` model (`pve_general_gru.rlg`).
+pub const BUNDLED_PVE_POLICY: &str = "pve";
+/// Policy key naming the bundled Wilderness swarm PvP `RLG2` model (`pvp_wildy_swarm_gru.rlg`).
+pub const BUNDLED_PVP_POLICY: &str = "pvp";
+
 /// Which engine plays fights.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -14,7 +19,8 @@ pub enum CombatEngineMode {
     /// The scripted combat state machine.
     #[default]
     Legacy,
-    /// A recurrent neural policy loaded from [`CombatEnginePreference::neural_policy_path`].
+    /// A recurrent neural policy: the bundled PvE model, or the one named by
+    /// [`CombatEnginePreference::neural_policy_path`].
     NeuralPolicy,
 }
 
@@ -25,19 +31,25 @@ pub enum CombatEngineMode {
 pub struct CombatEnginePreference {
     /// The selected engine.
     pub mode: CombatEngineMode,
-    /// The `.rlg` policy checkpoint used while `mode` is [`CombatEngineMode::NeuralPolicy`]. It
-    /// is kept while the legacy engine is selected so switching back does not lose it.
+    /// The policy used while `mode` is [`CombatEngineMode::NeuralPolicy`]: blank for the bundled
+    /// PvE model, [`BUNDLED_PVE_POLICY`] / [`BUNDLED_PVP_POLICY`], or a `.rlg` file path. It is
+    /// kept while the legacy engine is selected so switching back does not lose it.
     pub neural_policy_path: String,
 }
 
 impl CombatEnginePreference {
-    /// Trimmed non-empty `.rlg` policy path when [`CombatEngineMode::NeuralPolicy`] is active.
+    /// Policy key to load when [`CombatEngineMode::NeuralPolicy`] is active: the trimmed
+    /// `neural_policy_path`, or [`BUNDLED_PVE_POLICY`] while it is blank.
     pub fn active_neural_policy_path(&self) -> Option<&str> {
         if self.mode != CombatEngineMode::NeuralPolicy {
             return None;
         }
         let trimmed = self.neural_policy_path.trim();
-        (!trimmed.is_empty()).then_some(trimmed)
+        Some(if trimmed.is_empty() {
+            BUNDLED_PVE_POLICY
+        } else {
+            trimmed
+        })
     }
 }
 

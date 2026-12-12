@@ -1877,6 +1877,7 @@ cells = [
 # Wilderness friend-or-foe action-mask lockout (`FriendlySet`).
 [[cover]]
 globs = [
+  "crates/host-play/models/**",
   "crates/host-play/src/friendly.rs",
   "crates/host-play/src/lockstep_gym.rs",
   "crates/host-play/src/lockstep_gym/**",

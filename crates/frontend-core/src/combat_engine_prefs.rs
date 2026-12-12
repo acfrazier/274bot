@@ -1,22 +1,29 @@
 //! The combat-engine preference (`combat_engine` in `panel-ui.json`), shared by the panel and
 //! the TUI: the legacy combat state machine, or a neural policy (`RLG2`) loaded from a path.
 
-pub use host_play::{CombatEngineMode, CombatEnginePreference, COMBAT_ENGINE_KEY};
+pub use host_play::{
+    CombatEngineMode, CombatEnginePreference, BUNDLED_PVE_POLICY, BUNDLED_PVP_POLICY,
+    COMBAT_ENGINE_KEY,
+};
 
 use crate::prefs::{PreferenceError, UiPreferences, Update};
 
 /// Row label for the engine selector.
 pub const COMBAT_ENGINE_LABEL: &str = "Combat engine";
 /// What the selector means, shown beside it.
-pub const COMBAT_ENGINE_NOTE: &str = "Legacy: the built-in combat state machine. Neural policy: a trained RLG2 policy file plays the fights.";
+pub const COMBAT_ENGINE_NOTE: &str = "Legacy: the built-in combat state machine. Neural policy: a trained RLG2 policy plays the fights; it ships with a PvE model and a PvP model.";
 /// Selector entry for [`CombatEngineMode::Legacy`].
 pub const LEGACY_ENGINE_LABEL: &str = "Legacy state machine";
 /// Selector entry for [`CombatEngineMode::NeuralPolicy`].
 pub const NEURAL_ENGINE_LABEL: &str = "Neural policy (RLG2)";
 /// Label for the policy path field.
-pub const NEURAL_POLICY_PATH_LABEL: &str = "Policy file";
+pub const NEURAL_POLICY_PATH_LABEL: &str = "Policy";
 /// Placeholder shown in an empty policy path field.
-pub const NEURAL_POLICY_PATH_HINT: &str = "path to a .rlg policy file";
+pub const NEURAL_POLICY_PATH_HINT: &str = "blank = bundled PvE; pve, pvp, or a .rlg path";
+/// Quick-pick label for the bundled PvE model.
+pub const BUNDLED_PVE_LABEL: &str = "Bundled PvE";
+/// Quick-pick label for the bundled PvP model.
+pub const BUNDLED_PVP_LABEL: &str = "Bundled PvP";
 /// Why the neural entry cannot be picked in this build.
 pub const NEURAL_UNAVAILABLE_NOTE: &str =
     "This build has no neural combat. Rebuild with --features neural-combat to select it.";

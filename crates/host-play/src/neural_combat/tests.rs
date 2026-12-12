@@ -19,6 +19,7 @@ use script::combat::CombatTables;
 use script::team::{MemberState, TeamHub, TeamOp};
 
 use super::*;
+use crate::combat_engine::BUNDLED_PVP_POLICY;
 
 /// The embedded 289 game data, or `None` where the content is not available (CI without it).
 pub(crate) fn r289_game_data() -> Option<Arc<api::game_data::SelectedGameData>> {
@@ -297,6 +298,37 @@ fn seed_ego_loadout_and_stats(snap: &mut GameSnapshot, ego: WorldTile, ego_hp: i
         weight: 0,
         animation_update: None,
     });
+}
+
+#[test]
+fn bundled_pve_and_pvp_models_decode_resolve_by_alias_and_share_one_arc_each() {
+    let cache = NeuralPolicyCache::new();
+    let pve = cache.load_file("pve").expect("bundled pve");
+    let pvp = cache.load_file("pvp").expect("bundled pvp");
+    for handle in [&pve, &pvp] {
+        let policy = handle.policy();
+        assert_eq!(policy.format_tag(), "RLG2");
+        assert_eq!(policy.param_count(), 696_436);
+        assert_eq!(policy.action_dim(), 51);
+    }
+    assert!(!pve.shares_weights_with(&pvp));
+    assert_ne!(pve.sha256(), pvp.sha256());
+    assert_eq!(cache.cached_policy_count(), 2);
+
+    for alias in ["", "  ", "PVE", " bundled:pve "] {
+        let again = cache.load_file(alias).expect("pve alias");
+        assert!(again.shares_weights_with(&pve), "alias {alias:?}");
+    }
+    let again = cache.load_file("bundled:pvp").expect("pvp alias");
+    assert!(again.shares_weights_with(&pvp));
+    assert_eq!(cache.cached_policy_count(), 2);
+
+    let config = NeuralCombatConfig::new(BUNDLED_PVP_POLICY);
+    let driver = NeuralCombatDriver::from_cache(&cache, config).expect("driver on bundled pvp");
+    assert!(driver.policy_handle().shares_weights_with(&pvp));
+
+    assert!(cache.load_file("/nonexistent/custom.rlg").is_err());
+    assert!(NeuralPolicyHandle::load("pvp").is_ok());
 }
 
 #[test]
