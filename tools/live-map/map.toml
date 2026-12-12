@@ -262,6 +262,7 @@ globs = [
   "crates/host-play/tests/gatherer_live.rs",
   "crates/host-play/tests/sherlock_e2e_live.rs",
   "crates/host-play/tests/gatherer_e2e_live.rs",
+  "crates/host-play/tests/acquire_dag_e2e_live.rs",
   "crates/host-play/tests/combat_wilderness_e2e_live.rs",
   "crates/host-play/tests/lockstep_gym_live.rs",
   "crates/frontend-core/src/**",
@@ -765,6 +766,9 @@ globs = [
   "crates/nav-planner/src/map/services.rs",
   # These modules are explicitly gated to tests or test-support.
   "crates/api/src/test_support.rs",
+  "crates/api/src/snapshot/seed_ui.rs",
+  "crates/script/src/acquire/test_fixture.rs",
+  "crates/script/src/acquire/run/test_sim.rs",
   "crates/host-play/src/tick_engine_test_support.rs",
   "crates/host-play/src/script_server_ordered_tests/gatherer_relog.rs",
   "crates/host-play/src/script_server_ordered_tests/native_relog.rs",
@@ -837,6 +841,7 @@ exceptions = [
   "crates/host-play/tests/gatherer_live.rs",
   "crates/host-play/tests/sherlock_e2e_live.rs",
   "crates/host-play/tests/gatherer_e2e_live.rs",
+  "crates/host-play/tests/acquire_dag_e2e_live.rs",
   "crates/host-play/tests/combat_wilderness_e2e_live.rs",
   "tools/live-map/upstream-cases.json",
   "crates/host-play/tests/upstream_e2e.rs",
@@ -3196,4 +3201,24 @@ cells = [
   "e2e.combat-protection-prayer-potion|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_protection_prayer_and_potion --nocapture --test-threads=1",
   "e2e.combat-low-hp-retreat|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_low_hp_supply_exhaustion_retreat --nocapture --test-threads=1",
   "e2e.combat-wilderness-incursion-escape|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test combat_wilderness_e2e_live -- --ignored --exact combat_e2e_wilderness_incursion_and_escape --nocapture --test-threads=1",
+]
+
+# Real-content E2E self-sufficient recipe-DAG suite (four R289 scenarios).
+[[cover]]
+globs = [
+  "crates/api/src/game_data/selected_core.rs",
+  "crates/api/src/snapshot/decode/widgets.rs",
+  "crates/api/src/snapshot/decode/inventory.rs",
+  "crates/script/src/native_production.rs",
+  "crates/script/src/acquire/**",
+  "crates/script/src/acquire_dag_steps/**",
+  "crates/script/src/quester/provision.rs",
+  "crates/script/src/quester/provision/**",
+  "crates/host-play/tests/acquire_dag_e2e_live.rs",
+]
+cells = [
+  "e2e.acquire-dag-iron-bar-chance|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test acquire_dag_e2e_live -- --ignored --exact acquire_dag_e2e_iron_bar_chance_resilience --nocapture --test-threads=1",
+  "e2e.acquire-dag-dragon-slayer-kit|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test acquire_dag_e2e_live -- --ignored --exact acquire_dag_e2e_dragon_slayer_nails_and_woodplanks --nocapture --test-threads=1",
+  "e2e.acquire-dag-yew-shortbow|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test acquire_dag_e2e_live -- --ignored --exact acquire_dag_e2e_yew_shortbow_fletch_and_spin --nocapture --test-threads=1",
+  "e2e.acquire-dag-missing-skill-negative|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support --test acquire_dag_e2e_live -- --ignored --exact acquire_dag_e2e_missing_skill_fail_fast_negative_proof --nocapture --test-threads=1",
 ]

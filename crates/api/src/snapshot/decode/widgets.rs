@@ -1,5 +1,5 @@
 use super::super::*;
-use super::inventory::read_inv_component;
+use super::inventory::{read_inv_component, read_main_make_obj_ops};
 use super::{children_of, component_slot_count, find_inv_component, non_empty, track};
 
 impl GameSnapshot {
@@ -118,12 +118,17 @@ impl GameSnapshot {
             let Some(com) = client.if_(id as usize) else {
                 continue;
             };
-            if com.r#type == ComponentType::TYPE_INV && has_make_op(&com) {
-                self.main_make.extend(read_inv_component(
-                    &client.cache,
-                    &com,
-                    ItemContainer::MainMake,
-                ));
+            if com.r#type == ComponentType::TYPE_INV {
+                if has_make_op(&com) {
+                    self.main_make.extend(read_inv_component(
+                        &client.cache,
+                        &com,
+                        ItemContainer::MainMake,
+                    ));
+                } else if com.obj_ops {
+                    self.main_make
+                        .extend(read_main_make_obj_ops(&client.cache, &com));
+                }
             }
             queue.extend(children_of(&com));
         }
@@ -694,3 +699,7 @@ fn scan_make_tree(client: &Client, root: i32) -> (Vec<i32>, Vec<MakeButtonView>)
     }
     (objs, buttons)
 }
+
+#[cfg(test)]
+#[path = "widgets_tests.rs"]
+mod widgets_tests;

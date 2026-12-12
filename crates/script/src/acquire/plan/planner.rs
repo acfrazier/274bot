@@ -64,6 +64,7 @@ pub struct UnmetNeed {
 pub struct Planner<'a> {
     pub(super) counts: &'a dyn Counts,
     pub(super) data: Option<&'a SelectedGameData>,
+    pub(super) world: WorldFacts<'a>,
     pub(super) plan: AcquirePlan,
     pub(super) first_withdrawal: Option<NeedObservation>,
     pub(super) scan: Option<NeedObservation>,
@@ -71,6 +72,7 @@ pub struct Planner<'a> {
     pub(super) blocked_reason: Option<BlockReason>,
     pub(super) blocked_vendor_line: Option<Arc<str>>,
     pub(super) child: Option<NeedObservation>,
+    pub(super) dag_detail: Option<NeedObservation>,
     pub(super) next_index: usize,
     pub(super) coin_reserve: i64,
     pub(super) unmet: Vec<UnmetNeed>,
@@ -81,6 +83,7 @@ impl<'a> Planner<'a> {
         Self {
             counts,
             data: world.data,
+            world,
             plan: AcquirePlan::empty(),
             first_withdrawal: None,
             scan: None,
@@ -88,6 +91,7 @@ impl<'a> Planner<'a> {
             blocked_reason: None,
             blocked_vendor_line: None,
             child: None,
+            dag_detail: None,
             next_index: 0,
             coin_reserve: 0,
             unmet: Vec::new(),
@@ -119,6 +123,15 @@ impl<'a> Planner<'a> {
     }
     pub fn blocked(&self) -> Option<&NeedObservation> {
         self.blocked.as_ref()
+    }
+    pub fn blocked_reason(&self) -> Option<&BlockReason> {
+        self.blocked_reason.as_ref()
+    }
+    pub fn dag(&self) -> Option<(&NeedObservation, &Arc<PlannedDag>)> {
+        self.dag_detail.as_ref().zip(self.plan.dag.as_ref())
+    }
+    pub fn take_dag(&mut self) -> Option<(NeedObservation, Arc<PlannedDag>)> {
+        Some((self.dag_detail.take()?, self.plan.dag.take()?))
     }
     pub fn withdrawals(&self) -> impl Iterator<Item = &Withdrawal> {
         self.plan.withdrawals[..self.plan.withdrawal_count]
@@ -162,6 +175,7 @@ impl<'a> Planner<'a> {
         if self.plan.withdrawal_count == 0
             && self.plan.purchase_count == 0
             && self.plan.wear_count == 0
+            && self.plan.dag.is_none()
             && !self.plan.scan
             && self.plan.child.is_none()
             && deposit.is_none()

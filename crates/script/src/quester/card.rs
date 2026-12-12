@@ -404,6 +404,15 @@ fn admit_revision(selected: &api::game_data::SelectedGameData) -> Result<(), Sta
     }
 }
 
+fn prepare_optional_family<T>(
+    result: Result<T, api::selected::FactError>,
+) -> Result<(), StartError> {
+    match result {
+        Ok(_) | Err(api::selected::FactError::FamilyUnavailable(_)) => Ok(()),
+        Err(error) => Err(StartError::Facts(error)),
+    }
+}
+
 fn prepare_from(
     cx: &mut PrepareContext<'_>,
     revision: u64,
@@ -411,6 +420,10 @@ fn prepare_from(
     source: impl FnOnce(&mut PrepareContext<'_>) -> Result<QuesterRegistryReady, StartError>,
 ) -> Result<Arc<PreparedConfig>, StartError> {
     admit_revision(&cx.selected)?;
+    if cx.revision == api::selected::ClientRevision::R289 {
+        prepare_optional_family(cx.selected.prepare_recipes(cx.families))?;
+        prepare_optional_family(cx.selected.prepare_gathering(cx.families))?;
+    }
     let settings = decode_settings(&bag).map_err(StartError::Config)?;
     let gang = gang_setting(settings.gang.as_deref())?;
     let allow_unqualified = settings.include_draft_guides;

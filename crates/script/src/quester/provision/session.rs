@@ -176,7 +176,7 @@ impl Provisioner {
                 let optional_unreachable = self.survival_bank
                     && self
                         .bank_run
-                        .as_ref()
+                        .as_deref()
                         .is_some_and(AcquireRun::bank_unavailable);
                 self.bank_run = None;
                 self.survival_bank = false;
@@ -210,6 +210,9 @@ impl Provisioner {
             Poll::Ready(Ok(AcquireOutcome::Done(receipt))) => {
                 self.bank_run = None;
                 self.survival_bank = false;
+                if self.status.phase == ProvisionPhase::Acquiring {
+                    return Poll::Ready(Ok(ProvisionEvent::Acquired));
+                }
                 let receipt = receipt.last_bank.unwrap_or(BankReceipt {
                     complete: receipt.complete,
                     deposited: receipt.deposited,
@@ -306,12 +309,12 @@ impl Provisioner {
             Arc::from([action]),
             cx.required_after,
         );
-        self.bank_run = Some(AcquireRun::new(
+        self.bank_run = Some(Box::new(AcquireRun::new(
             request,
             crate::acquire::AcquirePlan::authored(),
             cx.banks,
             &cx.tick.cx,
-        ));
+        )));
         self.attempts = self.attempts.saturating_add(1);
         self.bank_starts = self.bank_starts.wrapping_add(1);
         self.set_status(

@@ -184,7 +184,7 @@ struct StagePreparation {
 }
 
 pub struct Provisioner {
-    bank_run: Option<AcquireRun>,
+    bank_run: Option<Box<AcquireRun>>,
     acquire_run: Option<Box<dyn StepRun>>,
     acquire_finished: bool,
     /// The active bank trip serves only automatic stage survival supplies.

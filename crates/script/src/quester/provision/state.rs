@@ -84,7 +84,8 @@ impl Provisioner {
     }
 
     pub(in crate::quester) fn bank_phase(&self) -> Option<ProvisionPhase> {
-        (self.bank_run.is_some() || self.preparation.gear_run.is_some() || self.closer.active())
+        let bank_trip = self.bank_run.is_some() && self.status.phase != ProvisionPhase::Acquiring;
+        (bank_trip || self.preparation.gear_run.is_some() || self.closer.active())
             .then_some(self.status.phase)
     }
 
@@ -167,7 +168,7 @@ impl Provisioner {
 
     pub(in crate::quester) fn transfer_in_flight(&self) -> bool {
         self.bank_run
-            .as_ref()
+            .as_deref()
             .is_some_and(AcquireRun::transfer_in_flight)
             || self
                 .acquire_run

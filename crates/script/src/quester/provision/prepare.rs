@@ -27,18 +27,38 @@ use std::task::Poll;
 /// required items, and the recipe the planned child needs.
 fn build_needs<'s>(
     cx: &ActionContext<'_>,
+    world: WorldFacts<'s>,
     stock: &'s Stock<'_>,
     plan: &CompiledProvisioning,
     current: Option<usize>,
     unmet_gear: Vec<UnmetNeed>,
 ) -> Result<(Planner<'s>, Option<RecipeNeed>), ActionError> {
-    let mut needs = Planner::new(stock, WorldFacts::default());
+    let mut needs = Planner::new(stock, world);
     for need in unmet_gear {
         needs.note_unmet(need);
     }
     add_required_and_tool_needs(cx, stock, plan, current, &mut needs)?;
     let recipe_need = resolve_recipe_need(&needs, plan)?;
     Ok((needs, recipe_need))
+}
+
+fn fallback_selected(cx: &StepContext<'_, '_>) -> Option<Arc<api::game_data::SelectedGameData>> {
+    cx.tick
+        .frame()
+        .compiled()
+        .selected
+        .is_none()
+        .then(|| api::game_data::for_revision(cx.tick.cx.revision()).ok())
+        .flatten()
+}
+
+fn protected_pack_slots(inventory: &[ItemView], safe_slots: i32) -> u8 {
+    u8::try_from(
+        ops::occupied(inventory)
+            .saturating_sub(safe_slots)
+            .clamp(0, 28),
+    )
+    .unwrap_or(28)
 }
 
 /// The banked count of survival food, when a shortfall names that food.
@@ -209,23 +229,58 @@ impl Provisioner {
         &mut self,
         cx: &mut StepContext<'_, 'frame>,
         plan: &CompiledProvisioning,
-        pack: TickPack<'_>,
+        mut pack: TickPack<'_>,
     ) -> Result<Poll<Result<ProvisionEvent, ActionError>>, ActionError> {
-        let (mut needs, recipe_need) = build_needs(
-            &cx.tick.cx,
-            &pack.stock,
-            plan,
-            pack.current,
-            pack.unmet_gear,
-        )?;
-        let active_need = recipe_need.as_ref().filter(|_| needs.blocked().is_none());
-        let active_recipe = resolve_active_recipe(plan, active_need)?;
         let safe_slots = count_safe_slots(
             pack.inventory,
             pack.spillover_keep,
             plan,
             pack.survival.as_ref(),
         );
+        let fallback_data = fallback_selected(cx);
+        let data_ref = cx
+            .tick
+            .frame()
+            .compiled()
+            .selected
+            .or(fallback_data.as_deref());
+        let snapshot = cx.tick.cx.snapshot();
+        let quests = crate::acquire::dag::SnapshotQuests {
+            data: data_ref,
+            statuses: snapshot.quest_statuses().map(|rows| rows.value),
+        };
+        let world = WorldFacts {
+            data: data_ref,
+            owned_data: fallback_data.as_ref(),
+            recipes: None,
+            gather: None,
+            members: snapshot.world().is_some_and(|w| w.value.members),
+            stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
+            quests: Some(&quests),
+            protected_slots: protected_pack_slots(pack.inventory, safe_slots),
+        };
+        let unmet_gear = std::mem::take(&mut pack.unmet_gear);
+        let built = build_needs(
+            &cx.tick.cx,
+            world,
+            &pack.stock,
+            plan,
+            pack.current,
+            unmet_gear,
+        )?;
+        self.dispatch_built_needs(cx, plan, &pack, (safe_slots, built.0, built.1))
+    }
+
+    fn dispatch_built_needs<'frame>(
+        &mut self,
+        cx: &mut StepContext<'_, 'frame>,
+        plan: &CompiledProvisioning,
+        pack: &TickPack<'_>,
+        built: (i32, Planner<'_>, Option<RecipeNeed>),
+    ) -> Result<Poll<Result<ProvisionEvent, ActionError>>, ActionError> {
+        let (safe_slots, mut needs, recipe_need) = built;
+        let active_need = recipe_need.as_ref().filter(|_| needs.blocked().is_none());
+        let active_recipe = resolve_active_recipe(plan, active_need)?;
         let fit = PrepareFitContext {
             inventory: pack.inventory,
             capacity: pack.capacity,

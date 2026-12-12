@@ -13,7 +13,7 @@ use api::service_pick::ServiceKind;
 use std::task::Poll;
 
 impl ShopRun {
-    pub(in crate::acquire) fn poll(
+    pub(crate) fn poll(
         &mut self,
         request: &AcquireRequest,
         tick: &mut NativeTick<'_>,

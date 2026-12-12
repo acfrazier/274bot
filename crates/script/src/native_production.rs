@@ -78,9 +78,7 @@ impl MakeXProduct for ItemView {
     }
 
     fn fixed_quantity_at_most_action(&self, maximum: i32) -> Option<MakeFixedAction> {
-        if self.container != ItemContainer::MainMake
-            || self.action_family != ItemActionFamily::Component
-        {
+        if !is_main_make_row(self) {
             return None;
         }
         let mut selected: Option<(i32, i32)> = None;
@@ -107,10 +105,16 @@ impl MakeXProduct for ItemView {
     }
 }
 
+fn is_main_make_row(item: &ItemView) -> bool {
+    item.container == ItemContainer::MainMake
+        && matches!(
+            item.action_family,
+            ItemActionFamily::Component | ItemActionFamily::Held
+        )
+}
+
 fn main_make_action(item: &ItemView, quantity: i32) -> Option<MakeFixedAction> {
-    if item.container != ItemContainer::MainMake
-        || item.action_family != ItemActionFamily::Component
-    {
+    if !is_main_make_row(item) {
         return None;
     }
     item.actions.iter().enumerate().find_map(|(index, action)| {
@@ -655,3 +659,7 @@ type Step = Option<Poll<Result<MakeReceipt, ActionError>>>;
 fn failed(reason: &'static str) -> Poll<Result<MakeReceipt, ActionError>> {
     Poll::Ready(Err(ActionError::Failed(Arc::from(reason))))
 }
+
+#[cfg(test)]
+#[path = "native_production_tests.rs"]
+mod native_production_tests;

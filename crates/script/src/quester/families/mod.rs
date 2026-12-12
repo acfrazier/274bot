@@ -43,6 +43,7 @@ mod walk;
 pub(crate) use approach::{begin_approach_walk, settle_approach_walk, ApproachRecovery};
 pub(crate) use interact_run::InteractRun;
 pub(crate) use s2::begin_survival_loadout;
+pub(crate) use use_on::UseOnAction;
 
 pub use acquire::{AcquirePlan, CompiledAcquireStep, DEFAULT_ACQUIRE_MAX_RESTARTS};
 pub use predicates::compile_predicate;
@@ -58,4 +59,4 @@ use dialogue_plan::{
     LineRuleDocument,
 };
 use observe::inventory_count;
-use use_on::{resolve_use_on_target, ResolvedUseOnTarget, UseOnAction, UseOnPlan, UseOnTarget};
+use use_on::{resolve_use_on_target, ResolvedUseOnTarget, UseOnPlan, UseOnTarget};

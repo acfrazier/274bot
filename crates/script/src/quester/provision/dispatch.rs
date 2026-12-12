@@ -29,7 +29,11 @@ impl Provisioner {
             return Ok(Some(Poll::Pending));
         }
         if let Some(missing) = needs.blocked() {
-            return Ok(Some(self.dispatch_blocked(cx, missing)));
+            return Ok(Some(self.dispatch_blocked(
+                cx,
+                missing,
+                needs.blocked_reason(),
+            )));
         }
         let survival_only = food_only_withdrawals(&input, needs);
         let required = required_slots(cx, plan, needs, &input);
@@ -47,6 +51,9 @@ impl Provisioner {
                 input.return_to,
                 survival_only,
             )));
+        }
+        if needs.dag().is_some() {
+            return self.dispatch_dag(cx, plan, needs);
         }
         self.dispatch_recipe(cx, &input)
     }
@@ -85,11 +92,12 @@ impl Provisioner {
         &mut self,
         cx: &mut StepContext<'_, '_>,
         missing: &NeedObservation,
+        reason: Option<&crate::acquire::BlockReason>,
     ) -> Poll<Result<ProvisionEvent, ActionError>> {
         if let Some(ended) = self.end_session(cx) {
             return ended;
         }
-        let item = Arc::from(format!("{} x{}", missing.item, missing.need));
+        let item = format_blocked_item(missing, reason);
         self.set_status(
             ProvisionPhase::Blocked,
             Some(Arc::clone(&missing.item)),
@@ -223,6 +231,106 @@ impl Provisioner {
         );
         Ok(Some(Poll::Pending))
     }
+
+    fn dispatch_dag(
+        &mut self,
+        cx: &mut StepContext<'_, '_>,
+        plan: &CompiledProvisioning,
+        needs: &mut Planner<'_>,
+    ) -> Result<Option<Poll<Result<ProvisionEvent, ActionError>>>, ActionError> {
+        let Some((detail, planned)) = needs.take_dag() else {
+            return Ok(None);
+        };
+        if let Some(ended) = self.end_session(cx) {
+            return Ok(Some(ended));
+        }
+        let need = crate::acquire::Need {
+            item: detail.id,
+            name: Arc::clone(&detail.item),
+            target: detail.need,
+            minimum: detail.need,
+            presence: crate::acquire::Presence::Carried,
+            kind: crate::acquire::NeedKind::Required,
+            sources: crate::acquire::SourceSet::SELF_SUFFICIENT,
+            alternatives: Arc::from([]),
+            fetch: crate::acquire::FetchOptions::default(),
+        };
+        let request = crate::acquire::AcquireRequest {
+            needs: Arc::from([need]),
+            deposit: None,
+            bank: crate::acquire::BankChoice {
+                bank: plan.bank,
+                explicit: None,
+                required: plan.bank_required,
+            },
+            stage: crate::acquire::BankStage::Planned,
+            partial_ok: false,
+            close: crate::acquire::CloseBank::Close,
+            vendor: crate::acquire::VendorChoice::Nearest,
+            coins: crate::acquire::CoinPolicy::ForPurchase {
+                sources: crate::acquire::SourceSet::PACK | crate::acquire::SourceSet::BANK,
+            },
+            walk: crate::native::WalkOptions::default(),
+            required_after: cx.required_after,
+        };
+        let mut acquire_plan = crate::acquire::AcquirePlan::empty();
+        acquire_plan.dag = Some(planned);
+        self.bank_run = Some(Box::new(crate::acquire::run::AcquireRun::new(
+            request,
+            acquire_plan,
+            cx.banks,
+            &cx.tick.cx,
+        )));
+        self.attempts = self.attempts.saturating_add(1);
+        self.set_status(
+            ProvisionPhase::Acquiring,
+            Some(Arc::clone(&detail.item)),
+            detail.need,
+            detail.pack,
+            detail.bank,
+            true,
+        );
+        Ok(Some(Poll::Pending))
+    }
+}
+
+fn format_blocked_item(
+    missing: &NeedObservation,
+    reason: Option<&crate::acquire::BlockReason>,
+) -> Arc<str> {
+    use crate::acquire::BlockReason;
+    match reason {
+        Some(BlockReason::MissingSkill {
+            skill,
+            have,
+            need,
+            step_item,
+        }) => Arc::from(format!(
+            "{} x{} (missing-skill: need {skill} {need}, have {have} for {step_item})",
+            missing.item, missing.need
+        )),
+        Some(BlockReason::MissingQuest { quest, step_item }) => Arc::from(format!(
+            "{} x{} (missing-quest: complete {quest} for {step_item})",
+            missing.item, missing.need
+        )),
+        Some(BlockReason::MembersOnlyItem { step_item }) => Arc::from(format!(
+            "{} x{} (members-only-item: {step_item} requires a members world)",
+            missing.item, missing.need
+        )),
+        Some(BlockReason::TooFewCoins {
+            needed,
+            held,
+            banked,
+        }) => Arc::from(format!(
+            "{} x{} (too-few-coins: need {needed} gp, held {held}, banked {banked})",
+            missing.item, missing.need
+        )),
+        Some(BlockReason::NoSpace { slots_needed }) => Arc::from(format!(
+            "{} x{} (no-space: free {slots_needed} pack slots)",
+            missing.item, missing.need
+        )),
+        _ => Arc::from(format!("{} x{}", missing.item, missing.need)),
+    }
 }
 
 /// Every planned withdrawal is the survival food, so the trip serves survival only.
@@ -259,6 +367,19 @@ fn required_slots(
             required = required.max(incoming.required_slots(cx, fit.inventory, immediate, |id| {
                 withdrawal_target(needs, fit.inventory, id)
             }));
+        }
+    }
+    if needs.withdrawal_count() == 0 {
+        if let Some((detail, planned)) = needs.dag() {
+            let held_target_slots = fit
+                .inventory
+                .iter()
+                .filter(|row| row.count > 0 && row.def.id == detail.id)
+                .count() as i32;
+            let dag_slots = ops::occupied(fit.inventory)
+                .saturating_sub(held_target_slots)
+                .saturating_add(i32::from(planned.plan.peak_working_slots));
+            required = required.max(dag_slots);
         }
     }
     required

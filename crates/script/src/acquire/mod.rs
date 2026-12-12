@@ -9,10 +9,13 @@ pub mod dag;
 pub mod flax_pocket;
 pub mod plan;
 pub mod run;
-mod shop_run;
+pub(crate) mod shop_run;
 /// The gathering-tool vendors, prices and planners of `ToolAcquire.ts`.
 pub mod tool;
 pub mod vendor;
+
+#[cfg(test)]
+pub(crate) mod test_fixture;
 
 use crate::bank::ops::{KeepRule, MAX_MEMO};
 use crate::native::{ActionError, WalkOptions};
@@ -76,9 +79,21 @@ impl SourceSet {
     pub const GATHER: Self = Self(64);
     /// Recipe transformations of held ingredients.
     pub const CRAFT: Self = Self(128);
+    /// Every self-sufficient acquisition source outside child recipes.
+    pub const SELF_SUFFICIENT: Self = Self::PACK
+        .or(Self::WORN)
+        .or(Self::BANK)
+        .or(Self::SHOP)
+        .or(Self::GROUND)
+        .or(Self::GATHER)
+        .or(Self::CRAFT);
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
     }
 
     /// The union, usable in constants.
@@ -217,12 +232,26 @@ impl AcquireRequest {
     }
 }
 
-/// Immutable content and the current world's membership gate.
+/// Immutable content and the current world's membership, stat and quest gates.
 #[derive(Clone, Copy, Default)]
 pub struct WorldFacts<'a> {
     /// Bank-only acquisition does not need selected shop facts.
     pub data: Option<&'a SelectedGameData>,
+    pub owned_data: Option<&'a Arc<SelectedGameData>>,
+    pub recipes: Option<&'a Arc<api::recipes::RecipeCatalog>>,
+    pub gather: Option<&'a Arc<api::gather_methods::GatherCatalog>>,
     pub members: bool,
+    pub stats: &'a [api::snapshot::StatView],
+    pub quests: Option<&'a dyn dag::QuestProgress>,
+    pub protected_slots: u8,
+}
+
+/// A planned recipe-DAG run and the immutable catalogs its executor reads.
+pub struct PlannedDag {
+    pub plan: dag::DagPlan,
+    pub data: Option<Arc<SelectedGameData>>,
+    pub recipes: Arc<api::recipes::RecipeCatalog>,
+    pub gather: Option<Arc<api::gather_methods::GatherCatalog>>,
 }
 
 #[expect(
@@ -254,6 +283,7 @@ pub struct AcquirePlan {
     pub(crate) wear_count: usize,
     pub(crate) purchases: [Option<Purchase>; MAX_MEMO],
     pub(crate) purchase_count: usize,
+    pub(crate) dag: Option<Arc<PlannedDag>>,
     pub(crate) scan: bool,
     pub(crate) child: Option<u8>,
     pub(crate) authored: bool,
@@ -269,6 +299,7 @@ impl AcquirePlan {
             wear_count: 0,
             purchases: [None; MAX_MEMO],
             purchase_count: 0,
+            dag: None,
             scan: false,
             child: None,
             authored: false,

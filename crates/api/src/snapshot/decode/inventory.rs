@@ -230,6 +230,44 @@ pub(in crate::snapshot) fn read_inv_component(
     out
 }
 
+/// The `ItemView`s of a main-modal `obj_ops` TYPE_INV grid whose slot items
+/// carry held `Make` ops (`content/scripts/skill_crafting/interfaces/crafting_jewelry.if`).
+/// Non-make items (puzzle tiles, plain backpack rows) are omitted.
+pub(in crate::snapshot) fn read_main_make_obj_ops(
+    cache: &Cache,
+    com: &IfTypeView,
+) -> Vec<ItemView> {
+    let mut out = Vec::new();
+    let Some(ids) = &com.link_obj_type else {
+        return out;
+    };
+    let n = com.link_obj_number.as_ref().map_or(0, |n| n.len());
+    for (slot, stored) in ids.iter().copied().enumerate().take(ids.len().min(n)) {
+        if stored <= 0 {
+            continue;
+        }
+        let actions = cache_held_ops(cache, stored - 1);
+        if !actions
+            .iter()
+            .flatten()
+            .any(|op| op.to_ascii_lowercase().starts_with("make"))
+        {
+            continue;
+        }
+        if let Some(view) = item_view(ItemViewSource {
+            cache,
+            com,
+            slot,
+            container: ItemContainer::MainMake,
+            action_family: ItemActionFamily::Held,
+            actions,
+        }) {
+            out.push(view);
+        }
+    }
+    out
+}
+
 /// The live inv container: the side-tab-3 TYPE_INV container (the same the
 /// `inventory()` family reads); a naive first-TYPE_INV scan can pick an
 /// unrelated empty container (a shop/trade modal) and fail the nav

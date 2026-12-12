@@ -17,11 +17,12 @@ use api::snapshot::ItemView;
 use api::stock::Stock;
 use std::task::Poll;
 
-mod steps;
-use steps::Flow;
-mod counts;
+mod dag_exec;
 mod settle;
-use counts::LiveCounts;
+mod steps;
+pub(crate) use self::settle::{bank_open, plan_current, plan_fresh, resolved_current};
+use self::settle::{plan_tick, withdrawn_count, CountMode};
+use self::steps::Flow;
 
 pub(crate) const MAX_OPEN_ATTEMPTS: u8 = 3;
 pub(crate) const MAX_CLOSE_ATTEMPTS: u8 = 3;
@@ -39,6 +40,7 @@ enum Phase {
     Actions,
     Close,
     Shop,
+    Dag,
     Wear,
     Child,
     Resume,
@@ -105,6 +107,7 @@ pub struct AcquireRun {
     purchases: Option<Arc<[Purchase]>>,
     purchase_index: u8,
     shop: Option<Box<super::shop_run::ShopRun>>,
+    dag: Option<Box<dag_exec::DagExecutor>>,
     bought: u32,
     short_of_target: u8,
     child: Option<u8>,
@@ -127,6 +130,8 @@ pub struct AcquireRun {
     /// The Gatherer's access recovery; absent for owners that bring their own.
     access_recovery: Option<Box<AccessRecovery>>,
 }
+
+const _: () = assert!(std::mem::size_of::<AcquireRun>() <= 1088);
 
 impl AcquireRun {
     pub fn new(
@@ -181,6 +186,7 @@ impl AcquireRun {
             purchases: None,
             purchase_index: 0,
             shop: None,
+            dag: None,
             bought: 0,
             short_of_target: 0,
             child: None,
@@ -318,6 +324,7 @@ impl AcquireRun {
             | Phase::Actions => self.step_bank_phase(tick, gate),
             Phase::Close
             | Phase::Shop
+            | Phase::Dag
             | Phase::Wear
             | Phase::Child
             | Phase::Resume
@@ -340,6 +347,7 @@ impl AcquireRun {
             Phase::Actions => self.step_actions(tick),
             Phase::Close
             | Phase::Shop
+            | Phase::Dag
             | Phase::Wear
             | Phase::Child
             | Phase::Resume
@@ -358,6 +366,7 @@ impl AcquireRun {
         match self.phase {
             Phase::Close => self.step_close(tick),
             Phase::Shop => self.step_shop(tick, gate),
+            Phase::Dag => self.step_dag(tick, gate),
             Phase::Wear => self.step_wear(tick),
             Phase::Child => self.step_child(),
             Phase::Resume => self.step_resume(tick),
@@ -404,7 +413,7 @@ impl AcquireRun {
             Phase::Deposit => "Deposit",
             Phase::Replan | Phase::Resume => "Replan",
             Phase::Actions => "Withdraw",
-            Phase::Close | Phase::Shop | Phase::Wear | Phase::Child | Phase::Done => {
+            Phase::Close | Phase::Shop | Phase::Dag | Phase::Wear | Phase::Child | Phase::Done => {
                 steps::tail_stage(self.phase)
             }
         };
@@ -428,13 +437,19 @@ impl AcquireRun {
             Active::Close(handle) => actions.cancel(handle),
             Active::Wear(handle) => actions.cancel(handle),
         }
-        if let Some(shop) = &mut self.shop {
-            shop.cancel(actions);
-        }
-        self.shop = None;
+        self.cancel_tail_work(actions);
         self.phase = Phase::Done;
         self.cancelled = true;
         self.interrupted = false;
+    }
+
+    fn cancel_tail_work(&mut self, actions: &mut NativeActions) {
+        if let Some(mut shop) = self.shop.take() {
+            shop.cancel(actions);
+        }
+        if let Some(mut dag) = self.dag.take() {
+            dag.cancel(actions);
+        }
     }
 
     pub fn transfer_in_flight(&self) -> bool {
@@ -497,17 +512,10 @@ impl AcquireRun {
         } else {
             None
         };
-        self.purchases = if plan.purchase_count > 0 {
-            Some(
-                (0..plan.purchase_count)
-                    .map(|index| plan.purchases[index].expect("counted purchase"))
-                    .collect(),
-            )
-        } else {
-            None
-        };
+        self.purchases = take_purchases(&plan);
         self.purchase_index = 0;
         self.shop = None;
+        self.install_dag(plan.dag.take());
         self.short_of_target = plan.looked.short_of_target;
         self.child = plan.child;
         self.index = 0;
@@ -518,12 +526,23 @@ impl AcquireRun {
             || (self.request.deposit.is_some() && !self.deposit_done)
     }
 
+    fn install_dag(&mut self, dag: Option<Arc<PlannedDag>>) {
+        self.dag = dag.map(|planned| {
+            Box::new(dag_exec::DagExecutor::new(
+                &self.request,
+                planned,
+                &self.banks,
+            ))
+        });
+    }
+
     fn clear_work(&mut self) {
         self.withdrawals = None;
         self.wears = None;
         self.purchases = None;
         self.purchase_index = 0;
         self.shop = None;
+        self.dag = None;
         self.child = None;
         self.index = 0;
         self.wear_index = 0;
@@ -573,8 +592,12 @@ impl AcquireRun {
         }
     }
 
-    fn replan(&self, tick: &NativeTick<'_>, live: bool) -> Result<AcquireVerdict, ActionError> {
-        plan_frame(&self.request, &tick.cx, live)
+    fn replan(
+        &self,
+        tick: &NativeTick<'_>,
+        mode: CountMode,
+    ) -> Result<AcquireVerdict, ActionError> {
+        plan_tick(&self.request, tick, mode)
     }
 
     fn refuse(&mut self, block: AcquireBlock) -> Poll<Result<AcquireOutcome, ActionError>> {
@@ -695,87 +718,13 @@ impl AcquireRun {
     }
 }
 
-/// An open bank is fresher than remembered rows when a consumer chains requests.
-pub(crate) fn plan_current(
-    request: &AcquireRequest,
-    cx: &ActionContext<'_>,
-) -> Result<AcquireVerdict, ActionError> {
-    plan_frame(request, cx, bank_open(cx))
-}
-
-/// Plan from the pack and the bank memory alone, whatever the bank modal
-/// shows: for the first acquisition after a session change, whose open page
-/// (if any) belongs to the old session.
-pub(crate) fn plan_fresh(
-    request: &AcquireRequest,
-    cx: &ActionContext<'_>,
-) -> Result<AcquireVerdict, ActionError> {
-    plan_frame(request, cx, false)
-}
-
-/// A parked consumer reads only observed inventory and session bank memory.
-/// This query neither loads content nor creates another plan.
-pub(crate) fn resolved_current(
-    block: &AcquireBlock,
-    request: &AcquireRequest,
-    cx: &ActionContext<'_>,
-) -> bool {
-    plan::resolved(
-        block,
-        request,
-        &cx.snapshot().stock(),
-        WorldFacts::default(),
-        cx.evidence().tick,
+fn take_purchases(plan: &AcquirePlan) -> Option<Arc<[Purchase]>> {
+    if plan.purchase_count == 0 {
+        return None;
+    }
+    Some(
+        (0..plan.purchase_count)
+            .map(|index| plan.purchases[index].expect("counted purchase"))
+            .collect(),
     )
-}
-
-fn plan_frame(
-    request: &AcquireRequest,
-    cx: &ActionContext<'_>,
-    live: bool,
-) -> Result<AcquireVerdict, ActionError> {
-    let snapshot = cx.snapshot();
-    let data = api::game_data::for_revision(cx.revision())
-        .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?;
-    let world = WorldFacts {
-        data: Some(&data),
-        members: snapshot.world().is_some_and(|world| world.value.members),
-    };
-    let stock = snapshot.stock();
-    if live {
-        let rows = snapshot
-            .bank()
-            .ok_or_else(|| ActionError::Unavailable(Arc::from("bank item table unavailable")))?;
-        plan::plan(
-            request,
-            &LiveCounts {
-                stock,
-                rows: rows.value,
-            },
-            world,
-        )
-    } else {
-        plan::plan(request, &stock, world)
-    }
-}
-
-pub(crate) fn bank_open(cx: &ActionContext<'_>) -> bool {
-    cx.snapshot()
-        .bank_session()
-        .is_some_and(|session| session.value.open)
-}
-
-fn withdrawn_count(action: &BankAction, stock: &Stock<'_>) -> i64 {
-    match action {
-        BankAction::Withdraw { item, .. } => i64::from(stock.held(item.id).unwrap_or(0)),
-        BankAction::WithdrawAny { items, .. } => items
-            .iter()
-            .map(|item| i64::from(stock.held(item.id).unwrap_or(0)))
-            .sum(),
-        BankAction::WithdrawTo { withdrawals } => withdrawals
-            .iter()
-            .map(|item| i64::from(stock.held(item.id).unwrap_or(0)))
-            .sum(),
-        _ => 0,
-    }
 }

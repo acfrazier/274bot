@@ -383,15 +383,9 @@ impl Grinch {
             walk: WalkOptions::default(),
             required_after: tick.cx.evidence(),
         };
-        let world = WorldFacts {
-            data: Some(&self.prepared.selected),
-            members: tick
-                .cx
-                .snapshot()
-                .world()
-                .is_some_and(|world| world.value.members),
-        };
-        let plan = acquire::plan::plan(&request, &tick.cx.snapshot().stock(), world)
+        let snapshot = tick.cx.snapshot();
+        let world = grinch_bank_world(&self.prepared.selected, snapshot);
+        let plan = acquire::plan::plan(&request, &snapshot.stock(), world)
             .map_err(|error| self.action_failure(error))?;
         let AcquireVerdict::Plan(plan) = plan else {
             return Err(self.fail(
@@ -446,4 +440,16 @@ fn item_label(id: i32) -> &'static str {
         .iter()
         .find(|(known, _)| *known == id)
         .map_or("Selected item", |(_, label)| *label)
+}
+
+fn grinch_bank_world<'a>(
+    selected: &'a Arc<api::game_data::SelectedGameData>,
+    snapshot: SnapshotView<'_>,
+) -> WorldFacts<'a> {
+    WorldFacts {
+        data: Some(selected),
+        owned_data: Some(selected),
+        members: snapshot.world().is_some_and(|w| w.value.members),
+        ..WorldFacts::default()
+    }
 }

@@ -6,6 +6,21 @@ impl GameSnapshot {
         self.trade = trade;
     }
 
+    /// Offline fixture observation of a shop page; production uses decoded widgets.
+    pub fn seed_shop(&mut self, shop: ShopView) {
+        self.shop = shop;
+    }
+
+    /// Offline fixture seed for chat or main modal make-product rows.
+    pub fn seed_make_products(&mut self, rows: Vec<MakeProductView>) {
+        self.make_products = rows;
+    }
+
+    /// Offline fixture seed for main-modal make-panel rows.
+    pub fn seed_main_make(&mut self, rows: Vec<ItemView>) {
+        self.main_make = rows;
+    }
+
     /// Offline fixture observation of a bank modal and its two containers.
     /// `None` means the bank table is unread, not loaded empty stock.
     /// An open fixture bank raises a side root as the real opening does

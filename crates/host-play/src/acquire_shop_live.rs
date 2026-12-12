@@ -870,7 +870,9 @@ impl AcquireShopScript {
             &stock,
             WorldFacts {
                 data: Some(&self.selected),
+                owned_data: Some(&self.selected),
                 members,
+                ..WorldFacts::default()
             },
         )
         .map_err(|error| format!("acquisition planning failed: {error:?}"))?

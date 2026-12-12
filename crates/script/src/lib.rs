@@ -6,6 +6,7 @@
 
 /// Inventory-first acquisition shared by native consumers.
 pub mod acquire;
+pub(crate) mod acquire_dag_steps;
 pub mod api_combat;
 pub mod api_gather;
 pub mod api_progress;
