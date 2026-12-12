@@ -47,6 +47,10 @@ pub fn prepare(
     data: &SelectedGameData,
     _worker: &mut FamilyPreparation,
 ) -> Result<Arc<GatherCatalog>, FactError> {
+    #[cfg(any(test, feature = "test-hooks"))]
+    if let Some(catalog) = data.test_gathering_catalog() {
+        return Ok(catalog);
+    }
     CACHE.prepare(data, &GATHERING_FAMILY, embedded, wire::decode)
 }
 

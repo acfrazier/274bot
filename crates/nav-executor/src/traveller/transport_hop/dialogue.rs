@@ -1,5 +1,26 @@
 use super::*;
 
+/// Maximum total attempts (initial send + retries) for a dialogue crossing
+/// with a content-derived `stat_random` failure arm.
+const MAX_CHANCE_DIALOGUE_TRIES: u32 = 16;
+
+/// Hitpoints skill slot index (`Skill::Hitpoints`).
+const HITPOINTS_STAT_INDEX: i32 = 3;
+
+fn safe_for_chance_damage(snapshot: &GameSnapshot, damage: u8) -> bool {
+    if damage == 0 {
+        return true;
+    }
+    let Some(hp) = snapshot
+        .stats()
+        .iter()
+        .find(|stat| stat.index == HITPOINTS_STAT_INDEX && stat.base > 0)
+    else {
+        return true;
+    };
+    hp.effective > i32::from(damage)
+}
+
 /// The edge and its chosen crossing-dialogue answer, for the choice-page helper.
 struct ChoiceState<'a> {
     edge: &'a TransportEdge,
@@ -288,5 +309,68 @@ impl FollowRun {
             answer.then.extra_clicks()
         );
         Some(Poll::Watching)
+    }
+
+    /// Retry a same-click crossing dialogue whose content-derived `stat_random`
+    /// failure arm printed a fresh failure chat line and left the player on the
+    /// send tile. Strictly bounded by [`MAX_CHANCE_DIALOGUE_TRIES`] and live
+    /// hitpoints safety when the failure arm deals damage.
+    pub(crate) fn poll_chance_dialogue_retry<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        options: &mut TravelOptions<'_>,
+    ) -> Option<Poll> {
+        let Leg::Transport { edge } = &hop.leg else {
+            return None;
+        };
+        let here = here(snapshot);
+        if hop.approach.is_some() || hop.sent_tile != Some(here) || snapshot.modals().chat != -1 {
+            return None;
+        }
+        let dialogue = crossing_dialogue(edge, options)?;
+        let prefer = options
+            .crossing_dialogue_prefer
+            .as_deref()
+            .map_or(&[][..], |prefer| &prefer[..]);
+        let answer = crossing_answer(Some(dialogue), true, prefer)?;
+        let retry = answer.retry.as_ref()?;
+        if !answer.matches_failure_line(snapshot.chat_lines(), hop.chat_seq) {
+            return None;
+        }
+        let edge = edge.clone();
+        let tries = hop.tries.max(1);
+        if tries >= MAX_CHANCE_DIALOGUE_TRIES
+            || !safe_for_chance_damage(snapshot, retry.failure_damage)
+        {
+            fire_leg(options, &hop.leg, LegPhase::Failed);
+            return Some(Poll::Terminal(hop_stalled(here, hop)));
+        }
+        let target = find_transport_target_instance(snapshot, &edge, hop.npc_index)?;
+        hop.dialog_page = None;
+        self.dialogue.finished = false;
+        let poll = self.resend_transport(
+            d,
+            snapshot,
+            hop,
+            options,
+            ResendOp {
+                target,
+                action: &edge,
+            },
+        );
+        if matches!(poll, Poll::Watching) {
+            hop.ticks_waited = TickCount::sent_at(snapshot.tick());
+            api::host_log!(
+                Category::NavEvent,
+                Level::Info,
+                "retrying chance crossing loc {} after observed failure ({}/{})",
+                edge.loc_id,
+                hop.tries,
+                MAX_CHANCE_DIALOGUE_TRIES
+            );
+        }
+        Some(poll)
     }
 }

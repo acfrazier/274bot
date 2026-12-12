@@ -53,7 +53,7 @@ impl<'a> Motion<'a> {
             name if name.starts_with('~')
                 && !matches!(name, "~check_axis" | "~check_axis_locactive") =>
             {
-                Some(self.entrance_proc_value(name, args, env))
+                Some(self.entrance_tilde_value(name, args, env))
             }
             _ => None,
         }
@@ -138,6 +138,15 @@ impl<'a> Motion<'a> {
         let value = self.returned.take();
         self.returned = saved;
         (end != End::Refused).then_some(value).flatten()
+    }
+
+    fn entrance_tilde_value(&mut self, name: &str, args: &[Expr], env: &Env) -> Option<Val> {
+        if self.obstacle == Some(obstacles::Class::Cart) {
+            if let Some(value) = self.choice_proc_call(name, args, env) {
+                return Some(value);
+            }
+        }
+        self.entrance_proc_value(name, args, env)
     }
 
     pub(in super::super) fn entrance_compare(

@@ -7,7 +7,7 @@
 //! caller chooses ([`CrossingDialogue::answer_for`]), and several answers with no choice are an error.
 //! A row is data, never a script: the navigation executor answers the dialogue it describes and clicks again.
 
-use crate::snapshot::ChatOptionView;
+use crate::snapshot::{ChatLineView, ChatOptionView};
 use serde::Deserialize;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -156,6 +156,20 @@ pub struct Write {
     pub source: Arc<str>,
 }
 
+/// Content-derived retry facts for an answer whose crossing includes a chance
+/// roll (`stat_random(...) = false`) that fails in place.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChanceRetry {
+    /// Chat lines printed by the failed chance roll arm (`mes("...")`).
+    pub failure_messages: Arc<[Arc<str>]>,
+    /// Hitpoint damage dealt by a failed roll (`~damage_self(n)`), or 0 when none.
+    #[serde(default)]
+    pub failure_damage: u8,
+    /// Content line (`file:line`) of the chance roll.
+    pub source: Arc<str>,
+}
+
 /// One way of answering the dialogue that lets the crossing happen.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -170,6 +184,10 @@ pub struct Answer {
     pub unless: Arc<[Arc<[Condition]>]>,
     /// What follows the dialogue.
     pub then: Then,
+    /// Chance-roll failure retry facts when the crossing rolls `stat_random`
+    /// and may fail in place after the dialogue completes.
+    #[serde(default)]
+    pub retry: Option<ChanceRetry>,
 }
 
 /// One loc op handler arm that plays a dialogue instead of crossing.
@@ -245,6 +263,22 @@ fn validate_answers(row: &CrossingDialogue) -> Result<(), InvalidCrossingDialogu
                     ));
                 }
                 _ => {}
+            }
+        }
+        if let Some(retry) = &answer.retry {
+            if answer.then != Then::Crosses {
+                return Err(invalid_row(
+                    row,
+                    "chance retry is only valid on a same-click crossing answer",
+                ));
+            }
+            if retry.failure_messages.is_empty()
+                || retry.failure_messages.iter().any(|msg| msg.is_empty())
+            {
+                return Err(invalid_row(
+                    row,
+                    "chance retry requires non-empty failure messages",
+                ));
             }
         }
     }
@@ -387,6 +421,17 @@ impl Answer {
         matches!(self.steps.last(), Some(Step::Choice { .. }))
     }
 
+    /// Whether a chat line newer than `after` matches one of this answer's
+    /// content-derived chance-roll failure messages.
+    pub fn matches_failure_line(&self, lines: &[ChatLineView], after: i32) -> bool {
+        let Some(retry) = &self.retry else {
+            return false;
+        };
+        lines.iter().any(|line| {
+            line.sequence > after && line_matches_any(&line.text, &retry.failure_messages)
+        })
+    }
+
     /// Whether a preference fragment names an option this answer picks.
     fn picks(&self, fragment: &str) -> bool {
         self.steps.iter().any(|step| choice_picks(step, fragment))
@@ -423,6 +468,10 @@ impl Answer {
         }
         text
     }
+}
+
+fn line_matches_any(text: &str, messages: &[Arc<str>]) -> bool {
+    messages.iter().any(|message| text == message.as_ref())
 }
 
 impl CrossingDialogue {

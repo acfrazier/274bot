@@ -109,7 +109,7 @@ function dedupeGaps(gaps: Gap[]) {
 type EntityKind = 'loc' | 'npc' | 'obj';
 class Entities {
     private readonly rows = new Map<string, { kind: EntityKind; id: number; alias: string; width: number; length: number }>();
-    constructor(private readonly idx: ContentIndex) {}
+    constructor(private readonly idx: ContentIndex) { }
     /** Join an alias to its pack id; the row is published with its footprint (locs only). */
     id(kind: EntityKind, alias: string, label: string) {
         const id = this.idx.packs[kind].get(alias);
@@ -2059,6 +2059,19 @@ export const SITE_OVERRIDES: readonly SiteOverride[] = [
         banking_unavailable: 'No bank route returns from the lower mine. The mine requires the slave kit, but the camp exit rejects worn kit pieces.',
         cite: 'quests/quest_desertrescue/scripts/quest_desertrescue.rs2:110-117,402-488,465-469',
     },
+    {
+        id: 'mining.desert_mining_camp.underground.n',
+        action: 'name',
+        name: 'Desert Mining Camp (northern mine)',
+        requires: [
+            { kind: 'worn', item: 1844, name: 'Slave shirt' },
+            { kind: 'worn', item: 1845, name: 'Slave robe' },
+            { kind: 'worn', item: 1846, name: 'Slave boots' },
+            { kind: 'quest', name: 'The Tourist Trap' },
+        ],
+        banking_unavailable: 'No bank route returns from the northern mine. The mine requires the slave kit, but the camp exit rejects worn kit pieces.',
+        cite: 'quests/quest_desertrescue/scripts/quest_desertrescue.rs2:110-117,402-488,465-469,808-835,861-866',
+    },
     { id: 'fishing.dark_wizards_tower.underground.nw', action: 'name', name: 'Taverley Dungeon', requires: [], cite: 'skill_fishing/configs/fishing_movement.enum:328-337; areas/area_taverly/dungeon/scripts/jail_doors.rs2:8-12,21-35; maps/m45_153.jm2:6707' },
 
     // ---- Hidden: the route finder has no way in yet. Each reason names the entrance it lacks and keeps two kinds of statement apart:
@@ -2107,7 +2120,6 @@ export const SITE_OVERRIDES: readonly SiteOverride[] = [
     ]),
     ...hide('Wilderness agility course', 'content: the course entry needs Agility 52 and its ridge movements are forced; nav: not a transport on the pack', 'skill_agility/scripts/wilderness_course.rs2:1-46', ['woodcutting.agility_training_area.4']),
     ...hide('Demonic Ruins (fenced charcoal pocket)', 'nav: no route on the 289 pack (guard test) and no player entrance found; content: railing locs are placed around the pocket (m51_60.jm2:6075,6111)', 'maps/m51_60.jm2:6075,6111', ['woodcutting.demonic_ruins.ne']),
-    ...hide('Desert Mining Camp (northern mine)', 'content: the intervening minecart requires a dialogue choice and a chance check; failure damages the player and leaves them in place; nav: no crossing between the lower and upper mines until prerequisite steps supports that outcome and bounded retry', 'quests/quest_desertrescue/scripts/quest_desertrescue.rs2:808-834,861-866', ['mining.desert_mining_camp.underground.n']),
     ...hide('Hemenster fishing contest enclosure', 'content: the contest gates need the fishing pass and Morris\'s dialogue; nav: not a transport on the pack', 'quests/quest_fishingcompo/scripts/quest_fishingcompo.rs2:22-68; maps/m41_53.jm2:5083-5084', ['fishing.hemenster.w']),
     ...hide('Waterfall ledge (plane 1)', 'content: one tree on the ledge by the Waterfall barrel, reached by rope, ledge and barrel movements; nav: none is a transport on the pack', 'maps/m39_54.jm2:6416; quests/quest_waterfall/scripts/quest_waterfall.rs2:154-184,213-242,254-262,291-297', ['woodcutting.grand_tree.e']).map((row): SiteOverride => ({ ...row, optional: true })),
     ...hide('Fremennik mining enclosure', 'content: a fenced mine whose gates change and teleport a player who completed the quest; nav: not a transport on the pack', 'maps/m41_57.jm2:8858,8924; quests/quest_viking/scripts/quest_viking.rs2:1-23', ['mining.rellekka.ne']),

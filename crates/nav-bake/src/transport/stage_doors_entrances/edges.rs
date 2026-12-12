@@ -123,6 +123,7 @@ impl EntranceProducer<'_> {
                 TransportKind::Ladder
             },
             obstacle,
+            choice_values: analysis.choice_values,
             handler,
         };
         for placement in self.positions[&id].iter() {
@@ -153,12 +154,18 @@ impl EntranceProducer<'_> {
             self.skip_bounded();
             return None;
         }
+        let choice_values = if obstacle == Some(obstacles::Class::Cart) {
+            obstacles::choice_return_values(handler, self.src)?
+        } else {
+            Vec::new()
+        };
         let stage_variants = stage_dimensions.as_deref().map(stage_variants);
         Some(EntranceAnalysis {
             reads,
             above,
             stage_variants,
             paired_gate,
+            choice_values,
         })
     }
 
@@ -202,6 +209,7 @@ impl EntranceProducer<'_> {
                 complete: true,
                 stage_ranges: None,
                 above_mask: 0,
+                choice_value: None,
             };
             self.admit_paths(entrance, &trajectory_inputs, at, stand);
         }
@@ -226,7 +234,9 @@ impl EntranceProducer<'_> {
                 absent: &absent,
                 ..*trajectory_inputs
             };
-            let candidates = if let Some(variants) = &entrance.stage_variants {
+            let candidates = if entrance.obstacle == Some(obstacles::Class::Cart) {
+                cart_candidates(entrance, &trajectory_inputs)
+            } else if let Some(variants) = &entrance.stage_variants {
                 let paths: Vec<_> = variants
                     .iter()
                     .map(|stage_ranges| {
@@ -341,6 +351,7 @@ struct EntranceOption<'a> {
     member_path: bool,
     kind: TransportKind,
     obstacle: Option<obstacles::Class>,
+    choice_values: Vec<i32>,
     handler: &'a Block,
 }
 
@@ -378,7 +389,7 @@ fn collect_reads(obstacle: Option<obstacles::Class>, handler: &Block, src: &Sour
         stage_partitionable: true,
         skip_rolls: matches!(
             obstacle,
-            Some(obstacles::Class::Rocks | obstacles::Class::Log)
+            Some(obstacles::Class::Rocks | obstacles::Class::Log | obstacles::Class::Cart)
         ),
         skip_dialogue_guards: obstacle == Some(obstacles::Class::Gate),
         valid: true,
@@ -572,6 +583,39 @@ fn above_candidates(
     candidates
 }
 
+fn cart_candidates(
+    entrance: &EntranceOption<'_>,
+    trajectory_inputs: &TrajectoryInputs<'_>,
+) -> Vec<Trajectory> {
+    let mut moved: Vec<Trajectory> = Vec::new();
+    for &choice in &entrance.choice_values {
+        let input = TrajectoryInputs {
+            choice_value: Some(choice),
+            ..*trajectory_inputs
+        };
+        let found = if let Some(variants) = &entrance.stage_variants {
+            variants
+                .iter()
+                .filter_map(|stage_ranges| {
+                    trajectory(TrajectoryInputs {
+                        stage_ranges: Some(stage_ranges),
+                        ..input
+                    })
+                })
+                .collect::<Vec<_>>()
+        } else {
+            above_candidates(entrance, &input)
+        };
+        moved.extend(found);
+    }
+    if let Some(first) = moved.first() {
+        if moved.iter().any(|other| other.to != first.to) {
+            return Vec::new();
+        }
+    }
+    moved
+}
+
 fn dominates_complete(complete: &Option<Trajectory>, candidate: &Trajectory) -> bool {
     complete.as_ref().is_some_and(|other| {
         other.to == candidate.to && weaker_than(&other.needs, &candidate.needs)
@@ -583,4 +627,5 @@ struct EntranceAnalysis {
     above: Vec<String>,
     stage_variants: Option<Vec<Vec<StagePartition>>>,
     paired_gate: bool,
+    choice_values: Vec<i32>,
 }

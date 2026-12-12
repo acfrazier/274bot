@@ -275,6 +275,9 @@ impl FollowRun {
         if let Some(poll) = self.poll_slashable_web_retry(d, snapshot, hop, options) {
             return Some(poll);
         }
+        if let Some(poll) = self.poll_chance_dialogue_retry(d, snapshot, hop, options) {
+            return Some(poll);
+        }
         if let Some(poll) = self.recover_occupied(d, snapshot, hop, options) {
             return Some(poll);
         }

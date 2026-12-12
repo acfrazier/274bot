@@ -36,6 +36,7 @@ export type Step =
     | { kind: 'page'; page: Page }
     | { kind: 'choice'; options: string[]; pick: number; value: number; source: string };
 export type Write = { varp: string; value: number | null; source: string };
+export type ChanceRetry = { failure_messages: string[]; failure_damage: number; source: string };
 export type Poison = { source: string; reason: string };
 
 /** One way a handler can run, from its first statement to its end. */
@@ -1353,6 +1354,7 @@ export type Answer = {
     unless: Atom[][];
     /** `crosses`: the same click crosses. `click_again`: the next click does, as the facts after the answer show. */
     then: 'crosses' | 'click_again';
+    retry?: ChanceRetry;
 };
 
 export type Arm = {
@@ -1368,6 +1370,199 @@ const split = (atoms: readonly Atom[]) => ({
     unless: atoms.flatMap((atom) => (atom.kind === 'not' ? [atom.all] : [])),
 });
 
+
+const CHANCE_ROLL = /^stat_random\s*\(\s*[a-z_]+\s*,\s*-?\d+\s*,\s*-?\d+\s*\)\s*=\s*(?:false|\^false)$/;
+const HELD_EXCLUSION = /^inv_total\s*\(\s*inv\s*,\s*[A-Za-z0-9_]+\s*\)\s*>\s*0$/;
+const PROGRESS_GUARD = /^%([A-Za-z0-9_]+)\s*=\s*(?:\^[A-Za-z0-9_]+|-?\d+)$/;
+const PROGRESS_WRITE = /^%([A-Za-z0-9_]+)\s*=\s*(?:\^[A-Za-z0-9_]+|-?\d+)$/;
+const CHANCE_PRESENTATION = /^(?:mes|say|anim|sound_synth|facesquare|p_delay)\s*\(|^p_arrivedelay$|^p_stopaction$/;
+const CHANCE_MOVE = /^(?:p_teleport|p_telejump|p_exactmove|~forcemove)\s*\(/;
+
+function extractChanceRetry(node: Extract<Tree, { kind: 'if' }>, block: Rs2Block): ChanceRetry | null {
+    if (node.els.length > 0 || !CHANCE_ROLL.test(node.cond.trim()) || node.then.length === 0) return null;
+    const last = node.then.at(-1);
+    if (!last || last.kind !== 'stmt' || !/^return\b/.test(last.text)) return null;
+    const messages: string[] = [];
+    let damage = 0;
+    for (const stmt of node.then.slice(0, -1)) {
+        if (stmt.kind !== 'stmt') return null;
+        const mes = /^mes\s*\(\s*"([^"\\]*)"\s*\)$/.exec(stmt.text);
+        if (mes) {
+            if (mes[1].length > 0) messages.push(mes[1]);
+            continue;
+        }
+        const dmg = /^~damage_self\s*\(\s*(\d+)\s*\)$/.exec(stmt.text);
+        if (dmg) {
+            damage = Math.max(damage, Number(dmg[1]));
+            continue;
+        }
+        if (CHANCE_PRESENTATION.test(stmt.text)) continue;
+        return null;
+    }
+    if (messages.length === 0) return null;
+    return { failure_messages: messages, failure_damage: damage, source: here(block, node.line) };
+}
+
+function isHeldExclusion(node: Extract<Tree, { kind: 'if' }>, index: Rs2Index): boolean {
+    if (node.els.length > 0 || !HELD_EXCLUSION.test(node.cond.trim()) || node.then.length === 0) return false;
+    const last = node.then.at(-1);
+    return !!last && last.kind === 'stmt' && /^return\b/.test(last.text) && treeMove(index, node.then).kind === 'none';
+}
+
+function isProgressWrite(node: Extract<Tree, { kind: 'if' }>): boolean {
+    const guard = PROGRESS_GUARD.exec(node.cond.trim());
+    if (!guard || node.els.length > 0 || node.then.length === 0) return false;
+    return node.then.every((stmt) => stmt.kind === 'stmt' && PROGRESS_WRITE.exec(stmt.text)?.[1] === guard[1]);
+}
+
+function branchMovesCleanly(nodes: readonly Tree[], index: Rs2Index): boolean {
+    let moved = false;
+    for (const node of nodes) {
+        if (node.kind !== 'stmt') return false;
+        if (CHANCE_MOVE.test(node.text)) {
+            moved = true;
+            continue;
+        }
+        if (CHANCE_PRESENTATION.test(node.text)) continue;
+        const call = /^~(\.?[A-Za-z0-9_]+)\s*\(/.exec(node.text);
+        if (moved && call && index.dialogue.get(call[1])?.kind === 'page') continue;
+        return false;
+    }
+    return moved;
+}
+
+type ChanceState = { steps: Step[]; vars: Map<string, Value>; retry: ChanceRetry | null; moved: boolean };
+
+/**
+ * Unconditional same-click dialogue crossings guarded by a `stat_random` failure arm
+ * that prints failure text and returns without moving (e.g. `touristtrap_minecart`).
+ */
+function analyzeChanceCrossing(index: Rs2Index, block: Rs2Block): Arm[] {
+    let tree: Tree[];
+    try {
+        tree = parseTree(block.span.file, block.body);
+    } catch {
+        return [];
+    }
+    const finished: ChanceState[] = [];
+    const step = (nodes: readonly Tree[], states: ChanceState[]): ChanceState[] => {
+        let live = states;
+        for (const node of nodes) {
+            if (live.length === 0) return live;
+            if (node.kind === 'while') return [];
+            if (node.kind === 'if') {
+                const concrete = live.map((state) => evalConcrete(node.cond, index, state.vars));
+                if (concrete.every((value) => value !== null)) {
+                    const yes = step(node.then, live.filter((_, at) => concrete[at] === true));
+                    const no = step(node.els, live.filter((_, at) => concrete[at] === false));
+                    live = [...yes, ...no];
+                    continue;
+                }
+                const retry = extractChanceRetry(node, block);
+                if (retry) {
+                    if (live.some((state) => state.retry !== null)) return [];
+                    live = live.map((state) => ({ ...state, retry }));
+                    continue;
+                }
+                if (isHeldExclusion(node, index) || isProgressWrite(node)) continue;
+                if (node.els.length > 0 && branchMovesCleanly(node.then, index) && branchMovesCleanly(node.els, index)) {
+                    live = live.map((state) => ({ ...state, moved: true }));
+                    continue;
+                }
+                return [];
+            }
+            if (node.kind === 'switch') {
+                const next: ChanceState[] = [];
+                for (const state of live) {
+                    const value = intValue(node.subject, index.consts, state.vars);
+                    if (value === undefined) return [];
+                    const wanted = node.cases.find((entry) => entry.labels.some((label) => intValue(label, index.consts) === value))
+                        ?? node.cases.find((entry) => entry.labels.includes('default'));
+                    next.push(...(wanted ? step(wanted.body, [state]) : [state]));
+                }
+                live = next;
+                continue;
+            }
+            const text = node.text;
+            if (/^return\b/.test(text)) {
+                finished.push(...live);
+                return [];
+            }
+            if (CHANCE_MOVE.test(text)) {
+                live = live.map((state) => ({ ...state, moved: true }));
+                continue;
+            }
+            if (CHANCE_PRESENTATION.test(text)) continue;
+            const choiceAssign = /^(?:def_[a-z]+\s+)?(\$[A-Za-z0-9_]+)\s*=\s*~(\.?[A-Za-z0-9_]+)\s*\((.*)\)$/s.exec(text);
+            if (choiceAssign && index.dialogue.get(choiceAssign[2])?.kind === 'choice') {
+                const spec = index.dialogue.get(choiceAssign[2])!;
+                if (spec.kind !== 'choice') return [];
+                const args = splitArgs(choiceAssign[3]);
+                const next: ChanceState[] = [];
+                for (const state of live) {
+                    const options: string[] = [];
+                    const values: number[] = [];
+                    for (let at = 0; at < spec.options; at += 1) {
+                        const opt = stringValue(args[2 * at] ?? '', state.vars);
+                        const val = intValue(args[2 * at + 1] ?? '', index.consts, state.vars);
+                        if (opt === null || val === undefined) return [];
+                        options.push(pageLines(opt).join(' '));
+                        values.push(val);
+                    }
+                    for (let pick = 0; pick < options.length; pick += 1) {
+                        const vars = new Map(state.vars);
+                        vars.set(choiceAssign[1], values[pick]);
+                        next.push({
+                            steps: [...state.steps, { kind: 'choice', options, pick, value: values[pick], source: here(block, node.line) }],
+                            vars,
+                            retry: state.retry,
+                            moved: false,
+                        });
+                    }
+                }
+                live = next;
+                continue;
+            }
+            const pageCall = /^~(\.?[A-Za-z0-9_]+)\s*\((.*)\)$/s.exec(text);
+            if (pageCall && index.dialogue.get(pageCall[1])?.kind === 'page') {
+                const spec = index.dialogue.get(pageCall[1])!;
+                if (spec.kind !== 'page') return [];
+                const args = splitArgs(pageCall[2]);
+                const next: ChanceState[] = [];
+                for (const state of live) {
+                    if (state.moved) {
+                        next.push(state);
+                        continue;
+                    }
+                    const lineText = stringValue(args[spec.textArg] ?? '', state.vars);
+                    if (lineText === null) return [];
+                    next.push({
+                        ...state,
+                        steps: [...state.steps, { kind: 'page', page: { speaker: spec.speaker, lines: pageLines(lineText), source: here(block, node.line) } }],
+                    });
+                }
+                live = next;
+                continue;
+            }
+            return [];
+        }
+        return live;
+    };
+    const rest = step(tree, [{ steps: [], vars: new Map(), retry: null, moved: false }]);
+    const answers: Answer[] = [];
+    const seen = new Set<string>();
+    for (const state of [...finished, ...rest]) {
+        if (!state.moved || !state.retry || state.steps.length === 0) continue;
+        const answer: Answer = { steps: state.steps, writes: [], when: [], unless: [], then: 'crosses', retry: state.retry };
+        const key = JSON.stringify(answer);
+        if (!seen.has(key)) {
+            seen.add(key);
+            answers.push(answer);
+        }
+    }
+    if (answers.length === 0) return [];
+    return [{ when: [], unless: [], arm: `${block.span.file}:${block.span.first}-${block.span.last}`, answers }];
+}
 /**
  * The dialogues `block` plays instead of its own work, one entry per arm (a distinct condition and place), with
  * every answer that ends in the crossing. Only an arm whose condition tests a variable is analysed (any other arm
@@ -1404,5 +1599,6 @@ export function analyzeHandler(index: Rs2Index, block: Rs2Block): Arm[] {
         }
         arms.push({ when, unless, arm: first.arm, answers });
     }
+    if (arms.length === 0) arms.push(...analyzeChanceCrossing(index, block));
     return arms;
 }

@@ -288,3 +288,358 @@ fn npc_approach_budget_freezes_once_the_interaction_is_sent() {
         "the approach clock stayed frozen"
     );
 }
+
+#[derive(Default)]
+struct RecordingDriver {
+    menu_actions: Vec<(i32, i32, i32, i32)>,
+    native_dispatches: Vec<i32>,
+}
+
+impl Driver for RecordingDriver {
+    fn set_menu(&mut self, _slot: i32, action: i32, a: i32, b: i32, c: i32) {
+        self.menu_actions.push((action, a, b, c));
+    }
+    fn do_action(&mut self, _slot: i32) -> bool {
+        true
+    }
+    fn dispatch_native_menu(
+        &mut self,
+        _snapshot: &GameSnapshot,
+        target: api::interact::NativeMenuTarget<'_>,
+    ) -> Result<(), SendReason> {
+        if let api::interact::NativeMenuTarget::Component { widget, .. } = target {
+            self.native_dispatches.push(widget.component_id);
+        }
+        Ok(())
+    }
+    fn try_move(&mut self, _request: api::interact::TryMoveRequest) -> bool {
+        true
+    }
+    fn local_route(&self) -> Option<(i32, i32)> {
+        None
+    }
+    fn build_base(&self) -> (i32, i32) {
+        (3264, 9376)
+    }
+    fn loc_typecode(&self, _scene_x: i32, _scene_z: i32) -> Option<i32> {
+        Some(1)
+    }
+    fn send_packet(&mut self, _packet: &api::prot::Send) -> Result<(), api::prot::PacketError> {
+        Ok(())
+    }
+    fn login(&mut self, _username: &str, _password: &str, _reconnect: bool) -> bool {
+        false
+    }
+}
+
+fn chat_widget(root_id: i32, component_id: i32, button_type: i32) -> api::snapshot::WidgetView {
+    api::snapshot::WidgetView {
+        kind: api::snapshot::WidgetKind::Widget,
+        component_id,
+        layer_id: root_id,
+        parent_id: -1,
+        root_component_id: root_id,
+        root: api::snapshot::WidgetRoot::Chat,
+        type_: 4,
+        button_type,
+        client_code: 0,
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 20,
+        scroll_height: 0,
+        scroll_position: 0,
+        inventory_ready: false,
+        hidden: false,
+        text: None,
+        alternate_text: None,
+        button_text: None,
+        target_verb: None,
+        target_base: None,
+        target_mask: 0,
+        model_type: 0,
+        model_id: 0,
+        alternate_model_type: 0,
+        alternate_model_id: 0,
+        scripts: None,
+        script_comparators: None,
+        script_operands: None,
+        varp_bindings: Vec::new(),
+        colour: 0,
+        actions: Vec::new(),
+        items: Vec::new(),
+    }
+}
+
+fn chance_dialogue_edge() -> TransportEdge {
+    let at = WorldTile {
+        x: 3303,
+        z: 9417,
+        level: 0,
+    };
+    let takeoff = WorldTile {
+        x: 3302,
+        z: 9417,
+        level: 0,
+    };
+    let to = WorldTile {
+        x: 3319,
+        z: 9431,
+        level: 0,
+    };
+    TransportEdge {
+        kind: TransportKind::Ladder,
+        at,
+        to,
+        loc_id: 2684,
+        option: 2,
+        ticks: 4,
+        takeoff: Some(takeoff),
+        ..cart_shape()
+    }
+}
+
+fn chance_dialogue_rows() -> Arc<[api::crossing_dialogue::CrossingDialogue]> {
+    use api::crossing_dialogue::*;
+    Arc::from([CrossingDialogue {
+        loc: Arc::from("chance_cart"),
+        loc_id: 2684,
+        op: 2,
+        source: Arc::from("scripts/fixture.rs2:1-20"),
+        when: Arc::from([]),
+        unless: Arc::from([]),
+        answers: Arc::from([Answer {
+            steps: Arc::from([
+                Step::Page {
+                    speaker: Speaker::Box,
+                    lines: Arc::from([Arc::from("Inspecting cart.")]),
+                    source: Arc::from("scripts/fixture.rs2:2"),
+                },
+                Step::Choice {
+                    options: Arc::from([Arc::from("Yes, board."), Arc::from("No thanks.")]),
+                    pick: 0,
+                    source: Arc::from("scripts/fixture.rs2:3"),
+                },
+            ]),
+            writes: Arc::from([]),
+            when: Arc::from([]),
+            unless: Arc::from([]),
+            then: Then::Crosses,
+            retry: Some(ChanceRetry {
+                failure_messages: Arc::from([Arc::from("You slip back off the cart.")]),
+                failure_damage: 2,
+                source: Arc::from("scripts/fixture.rs2:10"),
+            }),
+        }]),
+    }])
+}
+
+fn chance_snapshot(tick: u32, tile: WorldTile, hp_effective: i32) -> GameSnapshot {
+    let mut snap = seeded_snapshot(tick);
+    snap.seed_attached(true);
+    snap.seed_tile(tile);
+    snap.seed_scene(api::snapshot::SceneView {
+        available: true,
+        base_x: 3264,
+        base_z: 9376,
+        level: 0,
+        width: 104,
+        height: 104,
+        collision_flags: vec![0; 104 * 104].into(),
+    });
+    snap.seed_locs(vec![api::snapshot::LocView {
+        typecode: 1,
+        info: 10,
+        id: 2684,
+        name: Some("Cart".to_owned()),
+        description: None,
+        actions: vec![Some("Look".to_owned()), Some("Search".to_owned())],
+        tile: WorldTile {
+            x: 3303,
+            z: 9417,
+            level: 0,
+        },
+        distance: 1,
+        layer: api::snapshot::LocLayer::Ground,
+        shape: 10,
+        angle: 0,
+        width: 1,
+        length: 1,
+        footprint_width: 1,
+        footprint_length: 1,
+        block_walk: true,
+        block_range: false,
+        active: true,
+        animation: -1,
+        map_function: -1,
+        map_scene: -1,
+        force_approach: 0,
+    }]);
+    snap.seed_stats(vec![api::snapshot::StatView {
+        index: 3,
+        name: "Hitpoints".to_owned(),
+        effective: hp_effective,
+        base: 10,
+        xp: 1154,
+        used: true,
+    }]);
+    snap
+}
+
+#[test]
+fn chance_dialogue_retries_after_failure_line_and_succeeds_on_second_attempt() {
+    let edge = chance_dialogue_edge();
+    let takeoff = edge.takeoff.expect("takeoff");
+    let mut options = TravelOptions {
+        budget_ticks_per_hop: 20,
+        crossing_dialogues: Some(chance_dialogue_rows()),
+        ..TravelOptions::default()
+    };
+    let mut run = FollowRun::start(
+        Route {
+            legs: vec![Leg::Transport {
+                edge: Box::new(edge.clone()),
+            }],
+            dest: edge.to,
+            ticks: 4.0,
+        },
+        &options,
+    );
+    let mut driver = RecordingDriver::default();
+    let mut essence = None;
+
+    let s1 = chance_snapshot(1, takeoff, 10);
+    assert!(run
+        .step(&mut driver, &s1, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(driver.menu_actions.len(), 1, "initial cart op2 sent");
+
+    let mut s2 = chance_snapshot(2, takeoff, 10);
+    s2.seed_main_modal(-1, vec![chat_widget(100, 101, 6)]);
+    s2.seed_chat_modal(100, vec!["Inspecting cart.".to_owned()]);
+    s2.seed_chat_options(Vec::new(), 101);
+    assert!(run
+        .step(&mut driver, &s2, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(driver.native_dispatches, vec![101], "mesbox continued");
+
+    let mut s3 = chance_snapshot(3, takeoff, 10);
+    s3.seed_main_modal(-1, vec![chat_widget(200, 201, 6), chat_widget(200, 202, 6)]);
+    s3.seed_chat_modal(200, Vec::new());
+    s3.seed_chat_options(
+        vec![
+            api::snapshot::ChatOptionView {
+                component_id: 201,
+                text: "Yes, board.".to_owned(),
+            },
+            api::snapshot::ChatOptionView {
+                component_id: 202,
+                text: "No thanks.".to_owned(),
+            },
+        ],
+        -1,
+    );
+    assert!(run
+        .step(&mut driver, &s3, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(driver.native_dispatches, vec![101, 201], "choice answered");
+
+    let mut s4 = chance_snapshot(4, takeoff, 8);
+    s4.seed_chat_lines(vec![api::snapshot::ChatLineView {
+        type_: 0,
+        username: None,
+        text: "You slip back off the cart.".to_owned(),
+        sequence: 1,
+    }]);
+    assert!(run
+        .step(&mut driver, &s4, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(
+        driver.menu_actions.len(),
+        2,
+        "cart op2 resent after chance failure"
+    );
+
+    let mut s5 = chance_snapshot(5, takeoff, 8);
+    s5.seed_main_modal(-1, vec![chat_widget(200, 201, 6), chat_widget(200, 202, 6)]);
+    s5.seed_chat_modal(200, Vec::new());
+    s5.seed_chat_options(
+        vec![
+            api::snapshot::ChatOptionView {
+                component_id: 201,
+                text: "Yes, board.".to_owned(),
+            },
+            api::snapshot::ChatOptionView {
+                component_id: 202,
+                text: "No thanks.".to_owned(),
+            },
+        ],
+        -1,
+    );
+    s5.seed_chat_lines(vec![api::snapshot::ChatLineView {
+        type_: 0,
+        username: None,
+        text: "You slip back off the cart.".to_owned(),
+        sequence: 1,
+    }]);
+    assert!(run
+        .step(&mut driver, &s5, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(
+        driver.native_dispatches,
+        vec![101, 201, 201],
+        "choice re-answered on retry"
+    );
+
+    let s6 = chance_snapshot(6, edge.to, 8);
+    match run.step(&mut driver, &s6, &mut options, &mut essence) {
+        Some(TravelOutcome::Arrived { at }) => assert_eq!(at, edge.to),
+        other => panic!("expected Arrived after successful retry, got {other:?}"),
+    }
+}
+
+#[test]
+fn chance_dialogue_stops_retrying_when_hitpoints_would_not_survive_failure_damage() {
+    let edge = chance_dialogue_edge();
+    let takeoff = edge.takeoff.expect("takeoff");
+    let mut options = TravelOptions {
+        budget_ticks_per_hop: 20,
+        crossing_dialogues: Some(chance_dialogue_rows()),
+        ..TravelOptions::default()
+    };
+    let mut run = FollowRun::start(
+        Route {
+            legs: vec![Leg::Transport {
+                edge: Box::new(edge.clone()),
+            }],
+            dest: edge.to,
+            ticks: 4.0,
+        },
+        &options,
+    );
+    let mut driver = RecordingDriver::default();
+    let mut essence = None;
+
+    let s1 = chance_snapshot(1, takeoff, 4);
+    assert!(run
+        .step(&mut driver, &s1, &mut options, &mut essence)
+        .is_none());
+    assert_eq!(driver.menu_actions.len(), 1);
+
+    let mut s2 = chance_snapshot(2, takeoff, 2);
+    s2.seed_chat_lines(vec![api::snapshot::ChatLineView {
+        type_: 0,
+        username: None,
+        text: "You slip back off the cart.".to_owned(),
+        sequence: 1,
+    }]);
+    match run.step(&mut driver, &s2, &mut options, &mut essence) {
+        Some(TravelOutcome::Stalled { .. }) => {}
+        other => panic!("expected Stalled on low HP, got {other:?}"),
+    }
+    assert_eq!(
+        driver.menu_actions.len(),
+        1,
+        "must not resend when HP <= damage"
+    );
+}

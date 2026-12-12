@@ -100,6 +100,13 @@ impl SelectedGameData {
         self.test_gathering = gathering;
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub(crate) fn test_gathering_catalog(
+        &self,
+    ) -> Option<Arc<crate::gather_methods::GatherCatalog>> {
+        self.test_gathering.as_ref().map(Arc::clone)
+    }
+
     pub(super) fn decode(
         reader: impl Read,
         selected_revision: ClientRevision,
