@@ -21,7 +21,7 @@ pub(in crate::local_state) fn open_connection(root: &StateRoot) -> Result<Connec
             ),
         )
     };
-    refuse_loose_root(root)?;
+    refuse_unsupported_root(root)?;
     vault::create_private_dir(&dir).map_err(|error| io_refusal(&dir, error))?;
     check_private(&dir, vault::PrivateKind::Dir)?;
     match vault::create_private_file(&path, b"") {

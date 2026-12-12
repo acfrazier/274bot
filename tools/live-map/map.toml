@@ -310,11 +310,13 @@ globs = [
   "crates/build-stamp/build.rs",
   "crates/build-stamp/build_support/source_identity.rs",
   "crates/build-stamp/src/lib.rs",
-  # Deleted instance.lock / RootUse / InstancePermit modules; kept so a diff
-  # across their removal resolves cleanly.
+  # Deleted instance.lock / RootUse / InstancePermit and 0.3.0 schema-v8 upgrade
+  # modules; kept so a diff across their removal resolves cleanly.
   "crates/frontend-core/src/launch/instance.rs",
   "crates/host-play/src/instance_lock.rs",
+  "crates/host-play/src/local_state/profiles/schema_upgrade.rs",
   "crates/host-play/src/local_state/root_use.rs",
+  "crates/host-play/src/local_state/version_eight.sql",
   # Removed renderer fork; window.rs selects the headed render cell for the replacement.
   "vendor/dear-imgui-wgpu-0.15.1/**",
   # Release-time check program, not a live path. It reads staged package data.
@@ -906,6 +908,7 @@ globs = [
   "crates/host-play/src/local_state/files/**",
   "crates/host-play/src/local_state/frontend/**",
   "crates/host-play/src/local_state/maintenance.rs",
+  "crates/host-play/src/local_state/profiles.rs",
   "crates/host-play/src/local_state/servers/edit.rs",
   "crates/host-play/src/local_state/sql.rs",
   "crates/host-play/src/local_state/sql/**",

@@ -17,9 +17,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import upgrade_test as upgrade
 
-V8 = Path(__file__).resolve().parents[3] / 'crates/host-play/src/local_state/version_eight.sql'
+V9 = Path(__file__).resolve().parents[1] / 'fixtures/version_nine.sql'
 SQLITE_RECEIPT = 'bank hints: saved rows=1 why=close path=/home/x/.274bot/state/state.sqlite3\n'
-LEGACY_RECEIPT = 'bank hints: saved rows=1 why=close to bank-hints/local-289/alice.json\n'
 OPENED = 'bank memory observed rows=1\n'
 BANK_ROWS = bytes.fromhex('0000017b00000007')
 
@@ -35,19 +34,18 @@ class ScopedWriterState(unittest.TestCase):
         (self.state / upgrade.VAULT).write_bytes(b'274VAULT\x02' + b'v' * 80)
         self.db = sqlite3.connect(path)
         self.addCleanup(self.db.close)
-        self.db.executescript(V8.read_text())
+        self.db.executescript(V9.read_text())
         self.db.executescript('''
             INSERT INTO server_profile VALUES ('local-289', 'local-289', 0, 289, 'tcp',
                 CAST('"served"' AS BLOB), 'vault-289', NULL, 0);
-            INSERT INTO import_ledger VALUES ('server-presets', 'local-289', NULL, 'removed', 'none', '');
-            INSERT INTO vault_binding VALUES ('local-289', 'vault-289', 'import', 1, 0, 274000001);
-            INSERT INTO profile_row VALUES (1, 'local-289', 'alice', 'alice', 1, 'active', 274000001);
+            INSERT INTO seen_preset VALUES ('local-289');
+            INSERT INTO vault_binding VALUES ('local-289', 'vault-289', 0, 274000001, NULL, NULL, NULL);
             INSERT INTO loadout_head VALUES ('operator-presets', x'0000000000000001', NULL, 0, 0);
         ''')
-        self.db.executemany('INSERT INTO profile_setting VALUES (1, ?, ?, ?)', [
-            ('', 0, b'{"auto_'), ('', 1, b'login":true}'),
-            ('bag:probe', 0, b'{"mode":'), ('bag:probe', 1, b'"saved"}'),
-        ])
+        self.db.execute(
+            "INSERT INTO profile_row VALUES ('local-289', 'alice', 'alice', 274000001, ?)",
+            (json.dumps({'auto_login': True, 'script_settings': {'probe': {'mode': 'saved'}}}).encode(),),
+        )
         self.db.execute('INSERT INTO preference_document VALUES (1, ?)', (json.dumps({
             'nav': {'pause_script_on_manual_walk_abort': False}, 'session_log_file': True,
         }).encode(),))
@@ -65,7 +63,7 @@ class ScopedWriterState(unittest.TestCase):
         logs = self.state / 'logs'
         logs.mkdir()
         self.log = logs / 'session-test.log'
-        self.log.write_text(OPENED + LEGACY_RECEIPT)
+        self.log.write_text(OPENED + SQLITE_RECEIPT)
 
     def set_carry(self, body):
         self.db.execute("DELETE FROM loadout_row")
@@ -99,11 +97,10 @@ class CarryAndBankFormats(ScopedWriterState):
         self.assertEqual(upgrade.check_database(self.state, 'local-289', 'alice', 100, shared_card=False),
                          (BANK_ROWS, 101))
 
-    def test_sqlite_and_legacy_close_receipts_are_both_accepted(self):
-        cases = [(OPENED + SQLITE_RECEIPT, (True, True)), (OPENED + LEGACY_RECEIPT, (True, True)),
+    def test_sqlite_close_receipts_are_validated(self):
+        cases = [(OPENED + SQLITE_RECEIPT, (True, True)),
                  (OPENED, (True, False)), (SQLITE_RECEIPT, (False, True)),
-                 (OPENED + LEGACY_RECEIPT.replace('alice', 'bob'), (True, False)),
-                 (OPENED + LEGACY_RECEIPT.replace(' why=close ', ' why=open '), (True, False)),
+                 (OPENED + SQLITE_RECEIPT.replace(' why=close ', ' why=open '), (True, False)),
                  (OPENED + 'bank hints: saved rows=1 why=close path=/x/other.sqlite3\n', (True, False))]
         for text, expected in cases:
             with self.subTest(text=text):
@@ -111,11 +108,11 @@ class CarryAndBankFormats(ScopedWriterState):
 
     def test_writer_gate_passes_on_the_sqlite_close_receipt(self):
         self.log.write_text(OPENED + SQLITE_RECEIPT)
-        self.assertEqual(upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=8),
+        self.assertEqual(upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=9),
                          'bank hints: loaded rows=1 observed_at_unix=101')
         self.log.write_text(OPENED)
         with self.assertRaisesRegex(upgrade.Failure, 'durable close observation'):
-            upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=8)
+            upgrade.check_writer(self.state, 'local-289', 'alice', 100, schema=9)
 
 
 class ProbeSentinel(unittest.TestCase):
@@ -148,7 +145,7 @@ class ProbeSentinel(unittest.TestCase):
 class AutoArguments(unittest.TestCase):
     BASE = ['auto', '--shipped', 'old-tui', '--candidate', 'new-tui', '--shipped-sha256', 'a' * 64,
             '--cache', 'cache', '--work', 'work']
-    VERSIONS = ['--writer-version', '0.3.0', '--reader-version', '0.3.1']
+    VERSIONS = ['--writer-version', '0.3.1', '--reader-version', '0.3.2']
 
     def test_auto_needs_no_accounts_panel_or_engine_path_on_the_command_line(self):
         args = upgrade.parser().parse_args([*self.BASE, *self.VERSIONS])
@@ -169,7 +166,7 @@ class AutoArguments(unittest.TestCase):
         self.assertEqual((control.mode, control.account), ('control', 'alice'))
         live = upgrade.parser().parse_args([
             'live', '--shipped', 'o', '--shipped-panel', 'p', '--candidate', 'n', '--shipped-sha256', 'x',
-            '--writer-version', '0.3.0', '--reader-version', '0.3.1',
+            '--writer-version', '0.3.1', '--reader-version', '0.3.2',
             '--panel-sha256', 'y', '--account', 'a', '--shared-account', 'b', '--cache', 'k', '--work', 'w'])
         self.assertEqual((live.mode, live.shared_account), ('live', 'b'))
 
@@ -199,7 +196,7 @@ def sweep(pane):
 
 
 class ReleaseKeys(unittest.TestCase):
-    PAIRS = (('0.3.0', '0.3.1'), ('0.3.1', '0.3.2'))
+    PAIRS = (('0.3.1', '0.3.2'),)
 
     def parse(self, writer, reader):
         return upgrade.parser().parse_args([*AutoArguments.BASE, '--writer-version', writer,
@@ -240,11 +237,11 @@ class ReleaseKeys(unittest.TestCase):
         self.assertEqual(args.writer.schema, args.reader.schema)
 
     def test_an_unknown_or_missing_release_is_refused(self):
-        for extra in (['--writer-version', '0.2.9', '--reader-version', '0.3.2'], ['--writer-version', '0.3.1']):
+        for extra in (['--writer-version', '0.3.0', '--reader-version', '0.3.2'], ['--writer-version', '0.3.1']):
             with self.subTest(extra=extra), contextlib.redirect_stderr(io.StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     upgrade.parser().parse_args([*AutoArguments.BASE, *extra])
-                self.assertRegex(stderr.getvalue(), r'unknown release 0\.2\.9|--reader-version')
+                self.assertRegex(stderr.getvalue(), r'unknown release 0\.3\.0|--reader-version')
 
 
 class ProducerAndEnvironment(unittest.TestCase):

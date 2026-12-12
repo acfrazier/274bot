@@ -21,7 +21,7 @@ pub fn check_state_root_format(root: &StateRoot) -> Result<(), StateRootFormatEr
     }
 }
 
-pub(in crate::local_state) fn refuse_loose_root(root: &StateRoot) -> Result<(), SqlFailure> {
+fn refuse_loose_root(root: &StateRoot) -> Result<(), SqlFailure> {
     if fs::symlink_metadata(root.database_file()).is_ok_and(|meta| meta.len() > 0) {
         return Ok(());
     }
@@ -42,7 +42,7 @@ pub(in crate::local_state) fn refuse_loose_root(root: &StateRoot) -> Result<(), 
             return Err(SqlFailure::refused(
                 FailureReason::UnsupportedSavedFormat,
                 format!(
-                    "Saved state at {:?} has no SQLite database. Open it in 274bot 0.3.0 before upgrading.",
+                    "Saved state at {:?} has no SQLite database. Open it in 274bot 0.3.0 and 0.3.1 before upgrading.",
                     entry.path(),
                 ),
             ));
@@ -113,7 +113,7 @@ pub(in crate::local_state) fn older_database(path: &Path, version: i32) -> SqlFa
     SqlFailure::refused(
         FailureReason::UnsupportedSavedFormat,
         format!(
-            "State database {:?} uses schema {version}. Open it in 274bot 0.3.0 before upgrading.",
+            "State database {:?} uses schema {version}. Open it in 274bot 0.3.1 before upgrading.",
             path.display().to_string(),
         ),
     )
@@ -141,7 +141,9 @@ pub(in crate::local_state) fn refuse_older_database(path: &Path) -> Result<(), S
         .map_err(|error| refused_by(error, "reading the state database header"))?;
     let found = read_header_ids(&conn);
     match found {
-        Ok((APPLICATION_ID, version)) if version < 8 => Err(older_database(path, version)),
+        Ok((APPLICATION_ID, version)) if version < USER_VERSION => {
+            Err(older_database(path, version))
+        }
         _ => Ok(()),
     }
 }

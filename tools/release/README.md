@@ -505,13 +505,13 @@ driver as listed above; `tui-play` needs neither.
 ## Saved-data upgrade gate
 
 Run the offline control on a disposable snapshot written and closed by the
-shipped 0.3.0 release. Include the revision-289 SQLite database (and any WAL)
+shipped 0.3.1 release. Include the revision-289 SQLite database (and any WAL)
 and its sealed vault. Use the test account and passphrase, never operator data.
 The snapshot must contain a saved preference, loadout, scoped bank hint,
 server roster, shared script setting and scoped runtime setting.
 
 ```sh
-python3 upgrade_test.py control --binary "$NEW_TUI" --snapshot "$SNAPSHOT_030" \
+python3 upgrade_test.py control --binary "$NEW_TUI" --snapshot "$SNAPSHOT_031" \
   --pass-file "$TEST_PASSPHRASE_FILE" --account "$TEST_ACCOUNT" --cache "$CACHE" \
   --crc-file "$ARCHIVED_CRC" --work "$NEW_DIR"
 ```
@@ -520,11 +520,11 @@ Supply the complete revision-289 cache and its original 40-byte `/crc` response.
 The tool copies committed SQLite data, serves those archived bytes on loopback,
 and runs the candidate with all saved users and then an absent user. The final
 lookup proves the candidate unlocked the vault and found the earlier users.
-The control compares the v8 and v9 data, including reassembled profile settings,
+The control compares the v9 saved data, including profile settings,
 seen presets, and the original sealed vault bytes. A mismatch or an inconclusive
 startup fails the gate. This control does not qualify a live login or bank visit.
 
-For the live gate, use the **full shipped release package** (0.3.0 or 0.3.1), not a source
+For the live gate, use the **full shipped release package** (0.3.1), not a source
 build. Verify the package against its published checksum. Obtain both
 executable checksums from that verified package. Start from an interactive
 terminal outside tmux. The tool requires tmux, a display, and the release
@@ -541,11 +541,10 @@ python3 upgrade_test.py live --shipped "$OLD_TUI" --shipped-panel "$OLD_PANEL" \
 
 `--writer-version` names the release of `--shipped` and `--reader-version` the
 release of `--candidate`; both are required. The gate takes each binary's pane
-F-keys and the saved-data schema its writer writes from these (`0.3.0` and
-`0.3.1` share the F2–F7 sweep; `0.3.2` moved to F2 Fleet, F3 View, F4 Bot,
-F5 Script, F6 Map, F7 Chat, F8 Config, F9 Log). A release the gate does not
-list is refused. The writer keeps its own sweep, so `0.3.0 → 0.3.1` and
-`0.3.1 → 0.3.2` both run.
+F-keys and the saved-data schema its writer writes from these (`0.3.1` uses the
+F2–F7 sweep; `0.3.2` moved to F2 Fleet, F3 View, F4 Bot, F5 Script, F6 Map,
+F7 Chat, F8 Config, F9 Log). A release the gate does not list is refused. The
+writer keeps its own sweep, so `0.3.1 → 0.3.2` runs cleanly.
 
 1. The tool renames the shipped loopback entry to `upgrade-289` with the
    shipped version's `state servers edit` command before that entry binds a vault.
@@ -591,7 +590,7 @@ disposable accounts from `--account-prefix` (default random), skips the tutorial
 and teleports with the TUI's built-in commands, and runs a temporary native
 `BankTouch.luau` for a real bank visit. It seeds `UpgradeProbe.ts`, configures
 the four native cards, imports `upgrade-catalog` in the shipped TUI, and then
-checks the candidate's saved data byte for byte (v8 → v9 from a 0.3.0 writer, v9 → v9 from 0.3.1).
+checks the candidate's saved data byte for byte (v9 → v9 from 0.3.1).
 
 ```sh
 ENGINE_DIR=/path/to/lostcity-289/engine python3 upgrade_test.py auto \

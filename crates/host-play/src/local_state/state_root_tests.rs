@@ -270,3 +270,34 @@ fn sqlite_030_loadout_row_with_empty_unassigned_array_hydrates() {
         }]
     );
 }
+
+#[test]
+fn sqlite_030_schema_v8_database_is_refused_without_in_place_migration() {
+    let dir = PrivateDir::new("schema-v8");
+    let root = StateRoot::new(dir.path().to_path_buf());
+    vault::create_private_dir(&root.state_dir()).expect("create private state dir");
+    vault::create_private_file(&root.database_file(), b"").expect("create private db file");
+    let conn = rusqlite::Connection::open(root.database_file()).expect("open v8 db");
+    conn.execute_batch(
+        "PRAGMA application_id = 0x32373453;
+         PRAGMA user_version = 8;
+         CREATE TABLE sentinel (id INTEGER PRIMARY KEY);",
+    )
+    .expect("seed v8 header");
+    drop(conn);
+
+    let before = fs::read(root.database_file()).expect("read v8 bytes before");
+    let before_entries = snapshot_tree(dir.path());
+    let err = check_state_root_format(&root).expect_err("expected schema v8 db to be refused");
+    assert!(
+        err.to_string().contains("uses schema 8") && err.to_string().contains("0.3.1"),
+        "unexpected refusal message: {err}"
+    );
+    let service = LocalStateService::open_process(root.clone());
+    assert!(service.preferences().reload().is_err());
+    drop(service);
+
+    let after = fs::read(root.database_file()).expect("read v8 bytes after");
+    assert_eq!(after, before);
+    assert_eq!(snapshot_tree(dir.path()), before_entries);
+}

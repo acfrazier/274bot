@@ -111,27 +111,14 @@ def sealed_image(state):
     path = state / VAULT
     require(path.is_file() and not path.is_symlink(), 'missing sealed vault or vault is a link')
     image = path.read_bytes()
-    require(image.startswith(b'274VAULT\x02') and len(image) >= 59, 'expected a 0.3.0 sealed vault')
+    require(image.startswith(b'274VAULT\x02') and len(image) >= 59, 'expected a v2 sealed vault')
     return image
 
 
-def profile_rows(db, version):
-    if version == 9:
-        return [(server, account, username, uid, json.loads(settings)) for
-                server, account, username, uid, settings in db.execute(
-                    'SELECT server, account, username, uid, settings FROM profile_row ORDER BY server, account')]
-    profiles = []
-    for row, server, account, username, uid in db.execute('''
-        SELECT p.id, p.server, p.account, p.username, p.uid FROM profile_row p
-        JOIN vault_binding b ON b.server=p.server AND b.generation=p.generation
-        WHERE p.state='active' ORDER BY p.server, p.account'''):
-        parts = {}
-        for part, body in db.execute('SELECT part, body FROM profile_setting WHERE row=? ORDER BY part, chunk', (row,)):
-            parts.setdefault(part, bytearray()).extend(body)
-        settings = json.loads(parts.pop(''))
-        settings['script_settings'] = {part.removeprefix('bag:'): json.loads(body) for part, body in parts.items()}
-        profiles.append((server, account, username, uid, settings))
-    return profiles
+def profile_rows(db):
+    return [(server, account, username, uid, json.loads(settings)) for
+            server, account, username, uid, settings in db.execute(
+                'SELECT server, account, username, uid, settings FROM profile_row ORDER BY server, account')]
 
 
 PRESERVED_TABLES = (
@@ -141,24 +128,19 @@ PRESERVED_TABLES = (
 )
 
 
-def saved_snapshot(state, version):
+def saved_snapshot(state, version=9):
     image = sealed_image(state)
     with closing(database(state)) as db:
         require(db.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID, 'incorrect SQLite application ID')
         require(db.execute('PRAGMA user_version').fetchone()[0] == version, f'expected SQLite user_version {version}')
-        profiles = profile_rows(db, version)
+        profiles = profile_rows(db)
         require(profiles, 'no joined profile settings in the snapshot')
         saved = {table: sorted(db.execute(f'SELECT * FROM {table}').fetchall()) for table in PRESERVED_TABLES}
         saved['vault bindings'] = db.execute(
             'SELECT server, component, absent_ok, uid_high FROM vault_binding ORDER BY server').fetchall()
         saved['profiles'] = profiles
         saved['vault'] = image
-        preset_sql = ("SELECT lower(source) FROM import_ledger WHERE domain='server-presets' ORDER BY 1"
-                      if version == 8 else 'SELECT key FROM seen_preset ORDER BY key')
-        saved['seen presets'] = db.execute(preset_sql).fetchall()
-        if version == 8:
-            require(db.execute('SELECT count(*) FROM vault_pending').fetchone()[0] == 0,
-                    'settle pending vault writes with 0.3.0 before the upgrade gate')
+        saved['seen presets'] = db.execute('SELECT key FROM seen_preset ORDER BY key').fetchall()
         return saved
 
 
@@ -175,10 +157,10 @@ def startup_result(code, out, missing, lane):
 def offline_upgrade(args, work, port):
     state = fresh_home(work)
     copy_stores(args.snapshot, state)
-    before = saved_snapshot(state, 8)
+    before = saved_snapshot(state, 9)
     for table in ('preference_document', 'server_profile', 'bank_hint', 'loadout_row',
                   'operator_script_card', 'script_runtime_settings'):
-        require(before[table], f'use a 0.3.0 writer snapshot populated with {table}')
+        require(before[table], f'use a 0.3.1 writer snapshot populated with {table}')
     users = [row[2] for row in before['profiles'] if row[0] == 'local-289']
     require(args.account in users, 'snapshot does not contain the requested account')
     password = args.pass_file.read_bytes().rstrip(b'\r\n')
@@ -232,9 +214,9 @@ class Release(NamedTuple):
     keys: Keys
 
 
-SWEEP_030 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
+SWEEP_031 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
 SWEEP_032 = Keys(fleet='F2', bot='F4', map='F6', script='F5', chat='F7', log='F9')
-RELEASES = {'0.3.0': Release(8, SWEEP_030), '0.3.1': Release(9, SWEEP_030), '0.3.2': Release(9, SWEEP_032)}
+RELEASES = {'0.3.1': Release(9, SWEEP_031), '0.3.2': Release(9, SWEEP_032)}
 
 
 def release_for(version):
@@ -292,13 +274,11 @@ def session_lines(state):
 
 
 def bank_receipts(lines, profile, account):
-    # 0.3.0 wrote bank hints to bank-hints/<profile>/<account>.json; the current
-    # writer logs the SQLite store path instead.
+    del profile, account
     opened = closed = False
     for line in lines:
         opened |= 'bank memory observed rows=' in line
-        closed |= ('bank hints: saved rows=' in line and ' why=close ' in line
-                   and (f'bank-hints/{profile}/{account}.json' in line or 'state/state.sqlite3' in line))
+        closed |= 'bank hints: saved rows=' in line and ' why=close ' in line and 'state/state.sqlite3' in line
     return opened, closed
 
 
@@ -416,10 +396,10 @@ class Pane:
             self.key('e')
             self.until(idle.search, f'{card}: stop did not settle')
 
-    def saved_ui(self, carry, unassigned=None):
+    def saved_ui(self, carry):
         self.key(self.keys.bot, 'l')
-        self.until(lambda s: 'selected: upgrade' in s and f'carry item:qty: {carry}' in s
-                   and (not unassigned or f'unassigned: {unassigned}' in s), 'loadout not restored')
+        self.until(lambda s: 'selected: upgrade' in s and f'carry item:qty: {carry}' in s,
+                   'loadout not restored')
         self.key('Escape')
         self.until(lambda s: 'carry item:qty:' not in s, 'loadout editor did not close')
         self.key('o')
@@ -802,7 +782,7 @@ def auto_writer(args, state, work, password, sock, since):
 
 
 def import_catalog(args, state, work, password, sock):
-    # Shipped 0.3.0 imports the catalog through the command palette. The shared
+    # Shipped 0.3.1 imports the catalog through the command palette. The shared
     # account stays logged in, so the primary account remains logged out for the reader.
     p = AutoPane(sock, state, args.shipped, PROFILE, args.shared_account, password, work, 'importer',
                  args.cache, cwd=state.parent, release=args.writer)
@@ -826,8 +806,8 @@ def import_catalog(args, state, work, password, sock):
     with closing(database(state)) as db:
         path = db.execute('SELECT body FROM catalogue_piece WHERE component=1 AND position=0').fetchone()
         defer = db.execute('SELECT body FROM catalogue_piece WHERE component=2 AND position=0').fetchone()
-    require(path and b'upgrade-catalog' in path[0], 'catalog root not persisted in 0.3.0 catalogue_piece')
-    require(defer and defer[0] == b'\x00', 'catalog defer flag not cleared in 0.3.0')
+    require(path and b'upgrade-catalog' in path[0], 'catalog root not persisted in shipped catalogue_piece')
+    require(defer and defer[0] == b'\x00', 'catalog defer flag not cleared in shipped writer')
     print('[importer] upgrade-catalog imported in the shipped writer', flush=True)
 
 
@@ -850,7 +830,7 @@ def auto(args, work):
             hint = auto_writer(args, state, work, password, sock, since)
             print(f'[2] Shipped writer verified: {hint}', flush=True)
             deferred_phase(sock, args, state, work, password)
-            print('[3] PASS: deferred catalog preserved across v8 -> v9 on candidate', flush=True)
+            print('[3] PASS: deferred catalog preserved across v9 on candidate', flush=True)
             import_catalog(args, state, work, password, sock)
             reader_phase(sock, args, state, work, password, hint=hint, label=label)
             print(f'writer_sha256={shipped}\ncandidate_sha256={candidate}')
@@ -861,7 +841,7 @@ def auto(args, work):
 def parser():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest='mode', required=True)
-    historical = modes.add_parser('control', help='offline 0.3.0 SQLite and sealed vault upgrade')
+    historical = modes.add_parser('control', help='offline 0.3.1 SQLite and sealed vault upgrade')
     for arg in ('binary', 'snapshot', 'pass-file', 'crc-file'):
         historical.add_argument('--'+arg, type=Path, required=True)
     historical.add_argument('--account', required=True)
