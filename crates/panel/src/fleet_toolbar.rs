@@ -611,8 +611,9 @@ fn action_button(
 /// WalkTo in Group mode; Switch world opens the world picker. The waiting
 /// plan's confirmation row is drawn right under the row of buttons that
 /// holds the button that planned it, so it shows where the click was.
-/// Returns whether that row was drawn here (a plan no button here made is
-/// left to the caller).
+/// Returns whether that row was handled here: drawn, or deferred one frame
+/// because this frame's click just made the plan (a plan no button here
+/// made is left to the caller).
 fn action_bar(ui: &Ui, session: &mut Session) -> bool {
     let scope = ButtonScope {
         own_card: session.fleet_model.card().is_own(),
@@ -650,10 +651,11 @@ fn action_bar(ui: &Ui, session: &mut Session) -> bool {
         plan_row(ui, session);
         plan_drawn = true;
     }
+    let had_plan = session.core.fleet_plan().is_some();
     if let Some(action) = clicked {
         run_toolbar_action(session, action);
     }
-    plan_drawn
+    plan_drawn || (!had_plan && session.core.fleet_plan().is_some())
 }
 
 /// Run the clicked button: plan a fleet action, open WalkTo, or open the world picker.

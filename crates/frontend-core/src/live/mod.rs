@@ -3,6 +3,7 @@
 //! This module is available only with `live-harness`. It owns scenario and
 //! fixture adapter values so the UI crates can keep only surface state.
 
+#[cfg(feature = "js")]
 use std::path::PathBuf;
 use std::time::Duration;
 

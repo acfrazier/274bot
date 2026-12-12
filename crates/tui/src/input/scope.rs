@@ -135,7 +135,7 @@ fn popup_hints(app: &TuiApp) -> Option<&'static str> {
 }
 
 fn settings_hints(app: &TuiApp) -> &'static str {
-    if app.settings_state.folder_editing {
+    if app.settings_state.folder_editing || app.settings_state.combat_path_editing {
         return "type path · Backspace erase · Enter/Esc finish editing";
     }
     if app.settings_memory.is_some_and(MemoryNotice::can_relog) {

@@ -1,8 +1,11 @@
 //! The scenario runner, its shared handle, and the staged Start plans.
 use std::time::Duration;
 
+#[cfg(feature = "js")]
 use super::profiles::screen_name;
-use super::{FleetStart, Runner, RunnerHandle, RunnerState, Scenario, ScenarioFrame, StartPlan};
+#[cfg(feature = "js")]
+use super::FleetStart;
+use super::{Runner, RunnerHandle, RunnerState, Scenario, ScenarioFrame, StartPlan};
 use serde_json::{Map, Value};
 
 impl<Tick, Companion> ScenarioFrame<Tick, Companion> {

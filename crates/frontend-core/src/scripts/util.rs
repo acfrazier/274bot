@@ -1,4 +1,3 @@
-#[cfg(any(feature = "js", feature = "luau"))]
 use std::path::Path;
 
 use vault::ScriptAssignment;
@@ -107,7 +106,6 @@ pub(super) fn lookup_name(source: script::ScriptSource, name: &str, path: &Path)
     }
 }
 
-#[cfg(any(feature = "js", feature = "luau"))]
 pub(super) fn is_luau_identity(source: script::ScriptSource, identity: &str) -> bool {
     source == script::ScriptSource::File
         && Path::new(identity)

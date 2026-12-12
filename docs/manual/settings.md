@@ -8,7 +8,10 @@
 ## General config
 
 The **General config** button sits under **WalkTo**. It holds the options
-for the whole app.
+for the whole app, in four collapsible sections: **Global**, **Combat**,
+**Render** and **Panel**.
+
+### Global
 
 **Server** names the server you bound when the app started. While a session
 is bound, the row reads `revision fixed for this session`. Before a
@@ -25,13 +28,25 @@ rise. While it is off, the game view only watches.
 files rotate, and the option starts off. While it is on, the row reads
 `writing <path>`.
 
+### Combat
+
+This section holds the player-fight switch, the friendly-target lockout and
+the **Combat engine** drop-down. **Legacy** is the built-in combat state
+machine. **Neural policy** runs a policy file whose path you type under the
+drop-down. It needs a build that includes the neural engine. A build without
+it reads a saved neural choice as **Legacy**.
+
+### Render
+
 The render boxes set the frame rate. **sidecar 50 fps** paints every shown
 bot at 50 frames per second. **only render focused** paints only the
 focused bot. **focused 50 fps** paints the game view at 50 frames per
 second. **full rate (this run)** appears during a live run and paints every
 drawing slot. It is never saved.
 
-The **Panel** group ticks which strip sections stay visible.
+### Panel
+
+The **Panel** section ticks which strip sections stay visible.
 
 ## Render and memory mode
 
@@ -66,9 +81,6 @@ longer selects another level; if both danger bits are true, **Always** wins.
 
 **Always** lets every walk cross without the survival check. The window warns
 `Global danger-zone override is enabled.`
-
-One notice explains the scope. Read it once, then click **Dismiss walk
-permissions notice**.
 
 **Pause script on manual movement** pauses any running script when you move the
 bot yourself. It starts on. When off, your clicks go straight to the game

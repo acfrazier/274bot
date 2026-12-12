@@ -85,3 +85,43 @@ fn selecting_the_neural_engine_is_refused_without_the_feature() {
     );
     let _ = std::fs::remove_dir_all(&root_dir);
 }
+
+#[cfg(not(feature = "neural-combat"))]
+#[test]
+fn a_stored_neural_choice_reads_as_legacy_without_the_feature_and_stays_stored() {
+    use crate::pref_test_session::BareSurface;
+    use std::time::Duration;
+
+    let root_dir = scratch_root("combat-engine-clamp");
+    {
+        let mut session = open_ready_session(&root_dir);
+        let preferences = session.preferences().expect("bound");
+        write_combat_engine_preference(
+            &preferences,
+            &CombatEnginePreference {
+                mode: CombatEngineMode::NeuralPolicy,
+                neural_policy_path: "/models/duel-v3.rlg".into(),
+            },
+        )
+        .expect("write neural choice");
+        assert!(session.wait_preference_writes_for_test(Duration::from_secs(10)));
+        let _ = session.preferences().expect("bound").reload();
+        session.poll_preferences(&mut BareSurface);
+    }
+    let reopened = open_ready_session(&root_dir);
+    let preferences = reopened.preferences().expect("bound");
+    assert_eq!(
+        reopened.combat_engine_preference(),
+        CombatEnginePreference {
+            mode: CombatEngineMode::Legacy,
+            neural_policy_path: "/models/duel-v3.rlg".into(),
+        }
+    );
+    assert_eq!(
+        combat_engine_preference(&preferences)
+            .expect("stored member")
+            .mode,
+        CombatEngineMode::NeuralPolicy
+    );
+    let _ = std::fs::remove_dir_all(&root_dir);
+}

@@ -11,9 +11,7 @@ use super::luau;
 use super::staging::PendingStartCommand;
 use super::start_admit::QueuedStart;
 use super::start_tally::{Outcome, StartTally};
-#[cfg(any(feature = "js", feature = "luau"))]
-use super::util::is_luau_identity;
-use super::util::{arm_flags, script_active, sel_from_assignment, wall_member};
+use super::util::{arm_flags, is_luau_identity, script_active, sel_from_assignment, wall_member};
 use super::{CompiledCardId, ScriptChoice, Scripts};
 
 /// Which operator action a pending Start came from: it decides where a
@@ -509,8 +507,13 @@ impl Scripts {
                 lookup,
             ),
             #[cfg(not(any(feature = "js", feature = "luau")))]
-            script::ScriptSel::Loaded(..) => {
+            script::ScriptSel::Loaded(source, lookup) => {
                 let _ = catalog_root;
+                if is_luau_identity(*source, lookup) {
+                    return Err(ScriptStartError::refused(
+                        "This build does not include the Luau script runtime.",
+                    ));
+                }
                 Err(
                     script::StartLoadError::Surface(script::surface::SurfaceError::NoFactory(
                         script::surface::SurfaceKind::Js,

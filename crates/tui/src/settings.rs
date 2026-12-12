@@ -325,6 +325,13 @@ impl<'a> SettingsPane<'a> {
         match key.code {
             KeyCode::Enter | KeyCode::Esc => {
                 self.state.combat_path_editing = false;
+                if let Some(engine) = self.combat_engine.as_deref_mut() {
+                    let trimmed = engine.neural_policy_path.trim();
+                    if trimmed.len() != engine.neural_policy_path.len() {
+                        engine.neural_policy_path = trimmed.to_string();
+                        self.state.combat_path_changed = true;
+                    }
+                }
                 if std::mem::take(&mut self.state.combat_path_changed) {
                     SettingsKey::CombatEngine
                 } else {
