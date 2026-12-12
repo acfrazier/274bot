@@ -129,21 +129,33 @@ impl CardEntry {
     /// Whether `card` is still the card this entry was built from, under
     /// category `category` of the menu.
     fn describes(&self, card: BrowseCard<'_>, category: Option<&String>) -> bool {
+        self.is_card(card)
+            && category.is_some_and(|known| known == display_category(card.category()))
+    }
+
+    /// Whether `card` is the card this entry was built from.
+    fn is_card(&self, card: BrowseCard<'_>) -> bool {
+        #[cfg(feature = "luau")]
+        if let Some(identity) = card.luau_identity() {
+            return self.choice.loaded_card() == Some((card.source(), identity));
+        }
         #[cfg(feature = "js")]
-        let same_card = match (card.loaded(), &self.loaded) {
-            (None, None) => {
-                card.compiled_id().is_some() && card.compiled_id() == self.choice.compiled_id()
+        {
+            match (card.loaded(), &self.loaded) {
+                (None, None) => {
+                    card.compiled_id().is_some() && card.compiled_id() == self.choice.compiled_id()
+                }
+                (Some(loaded), Some((source, name, path))) => {
+                    loaded.source() == *source && loaded.name() == name && loaded.path() == path
+                }
+                _ => false,
             }
-            (Some(loaded), Some((source, name, path))) => {
-                loaded.source() == *source && loaded.name() == name && loaded.path() == path
-            }
-            _ => false,
-        };
+        }
         #[cfg(not(feature = "js"))]
-        let same_card = card
-            .compiled_id()
-            .is_some_and(|id| Some(id) == self.choice.compiled_id());
-        same_card && category.is_some_and(|known| known == display_category(card.category()))
+        {
+            card.compiled_id()
+                .is_some_and(|id| Some(id) == self.choice.compiled_id())
+        }
     }
 }
 
@@ -290,3 +302,7 @@ fn card_label(card: BrowseCard<'_>, shared_name: bool) -> std::borrow::Cow<'_, s
         std::borrow::Cow::Borrowed(card.display_name())
     }
 }
+
+#[cfg(all(test, feature = "luau", feature = "neural-combat"))]
+#[path = "cards_tests.rs"]
+mod tests;

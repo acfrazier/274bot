@@ -92,7 +92,7 @@ impl<'a> BrowseCard<'a> {
             #[cfg(feature = "js")]
             BrowseCardKind::Loaded(card, _) => CardSource::from_script(card.source),
             #[cfg(feature = "luau")]
-            BrowseCardKind::Luau(_) => CardSource::File,
+            BrowseCardKind::Luau(card) => CardSource::from_script(card.source()),
         }
     }
 
@@ -157,6 +157,19 @@ impl<'a> BrowseCard<'a> {
         }
     }
 
+    /// The file a settings key is built from: a loaded card's file, or a
+    /// built-in Luau card's id. Never shown; see [`Self::path`].
+    #[cfg(any(feature = "js", feature = "luau"))]
+    pub(crate) fn settings_path(self) -> Option<&'a std::path::Path> {
+        match self.0 {
+            BrowseCardKind::Compiled(_) => None,
+            #[cfg(feature = "js")]
+            BrowseCardKind::Loaded(card, _) => Some(card.path.as_path()),
+            #[cfg(feature = "luau")]
+            BrowseCardKind::Luau(card) => Some(card.path()),
+        }
+    }
+
     /// The compiled card's id, if this is one.
     pub fn compiled_id(self) -> Option<CompiledCardId> {
         match self.0 {
@@ -178,7 +191,7 @@ impl<'a> BrowseCard<'a> {
             }
             #[cfg(feature = "luau")]
             BrowseCardKind::Luau(card) => {
-                script::ScriptSel::Loaded(script::ScriptSource::File, card.identity_id())
+                script::ScriptSel::Loaded(card.source(), card.identity_id())
             }
         })
     }
@@ -192,7 +205,7 @@ impl Scripts {
     }
 
     /// The shared Browse card sequence: compiled registry cards first, then
-    /// loaded JS/catalog cards and imported Luau cards in library order.
+    /// loaded JS/catalog cards, then shipped and imported Luau cards.
     pub fn browse_cards(&self) -> impl Iterator<Item = BrowseCard<'_>> {
         let cards = script::compiled_cards()
             .iter()
@@ -208,7 +221,6 @@ impl Scripts {
         let cards = cards.chain(
             self.luau
                 .visible_cards()
-                .iter()
                 .map(|card| BrowseCard(BrowseCardKind::Luau(card))),
         );
         cards
@@ -227,7 +239,7 @@ impl Scripts {
             }
             #[cfg(feature = "luau")]
             {
-                any_loaded |= !self.luau.visible_cards().is_empty();
+                any_loaded |= !self.luau.imported_cards().is_empty();
             }
             any_loaded
         };

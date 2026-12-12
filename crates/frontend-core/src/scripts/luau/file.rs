@@ -1,6 +1,7 @@
 //! Reading a Luau file off disk and submitting its parse as bounded
 //! preparation work the library polls.
 
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,17 +9,35 @@ use std::sync::Arc;
 use api::identity::Scope;
 use script::preparation::{PreparationError, PreparationInput, PreparationKind, PreparedTask};
 
+use super::builtin::BuiltinLuau;
 use super::card::LuauCard;
 use super::failure::LuauLoadFailure;
+
 pub(in crate::scripts) struct LuauFile {
     path: PathBuf,
-    source: String,
+    source: Cow<'static, str>,
     manifest: script_luau::LuauManifest,
+    builtin: bool,
 }
 
 impl LuauFile {
     pub(in crate::scripts) fn read(path: &Path) -> Result<Self, LuauLoadFailure> {
         Self::read_inner(path)
+    }
+
+    /// A shipped script, read through the same manifest reader as a file.
+    pub(in crate::scripts) fn builtin(
+        entry: &'static BuiltinLuau,
+    ) -> Result<Self, LuauLoadFailure> {
+        let path = Path::new(entry.id);
+        let manifest = script_luau::read_manifest(entry.source)
+            .map_err(|error| LuauLoadFailure::manifest(path, error))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            source: Cow::Borrowed(entry.source),
+            manifest,
+            builtin: true,
+        })
     }
 
     fn read_inner(path: &Path) -> Result<Self, LuauLoadFailure> {
@@ -42,12 +61,17 @@ impl LuauFile {
             .map_err(|error| LuauLoadFailure::manifest(&canonical, error))?;
         Ok(Self {
             path: canonical,
-            source,
+            source: Cow::Owned(source),
             manifest,
+            builtin: false,
         })
     }
 
     pub(in crate::scripts) fn card(&self) -> LuauCard {
+        let manifest = self.manifest.manifest().clone();
+        if self.builtin {
+            return LuauCard::builtin(&self.path.to_string_lossy(), manifest);
+        }
         let name = self
             .path
             .file_stem()
@@ -55,11 +79,7 @@ impl LuauFile {
             .filter(|stem| !stem.is_empty())
             .unwrap_or("Luau script")
             .to_owned();
-        LuauCard {
-            path: self.path.to_string_lossy().into_owned(),
-            name,
-            manifest: self.manifest.manifest().clone(),
-        }
+        LuauCard::file(self.path.to_string_lossy().into_owned(), name, manifest)
     }
 
     pub(in crate::scripts) fn erased_source(&self) -> String {
@@ -76,6 +96,8 @@ pub(super) struct PreparedLuauFile {
 /// prevents an old completion from being consumed by a later enable.
 pub(super) struct FilePreparation {
     pub(super) path: Arc<PathBuf>,
+    /// The shipped script to prepare instead of reading `path`.
+    pub(super) builtin: Option<&'static BuiltinLuau>,
     pub(super) for_start: bool,
     pub(super) task: Option<PreparedTask<Result<PreparedLuauFile, LuauLoadFailure>>>,
 }
@@ -95,9 +117,13 @@ impl FilePreparation {
         let input = PreparationInput::new(1, input_bytes, 256 * limit, 64 * limit)
             .map_err(|error| LuauLoadFailure::read(&self.path, error))?;
         let path = Arc::clone(&self.path);
+        let builtin = self.builtin;
         let for_start = self.for_start;
         match script::preparation::submit(PreparationKind::Card, Scope::Process, input, move |_| {
-            let file = LuauFile::read_inner(&path)?;
+            let file = match builtin {
+                Some(entry) => LuauFile::builtin(entry)?,
+                None => LuauFile::read_inner(&path)?,
+            };
             let prepared = PreparedLuauFile {
                 card: file.card(),
                 source: if for_start {

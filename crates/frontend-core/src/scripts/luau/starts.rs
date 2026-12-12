@@ -10,10 +10,21 @@ use super::super::{
     StartKind,
 };
 use super::file::PreparedLuauFile;
-use super::library::{StartDemand, StartPreparation};
+use super::library::{LuauLibrary, StartDemand, StartPreparation};
 use crate::session::OperatorSession;
 
 impl Scripts {
+    /// The assignment a Luau card `lookup` names saves: imported or shipped.
+    pub(in crate::scripts) fn luau_assignment(
+        &self,
+        lookup: &str,
+    ) -> Result<Option<vault::ScriptAssignment>, String> {
+        self.luau
+            .card(lookup)
+            .map(|card| Some(card.assignment()))
+            .ok_or_else(|| LuauLibrary::missing_message(lookup))
+    }
+
     pub(in crate::scripts) fn luau_start_preparation_pending(&self) -> bool {
         self.luau_start_work
             .iter()
@@ -70,6 +81,7 @@ impl Scripts {
         &mut self,
         core: &mut OperatorSession<Io>,
         profile: &str,
+        source: script::ScriptSource,
         lookup: &str,
         kind: StartKind,
         tallied: bool,
@@ -77,7 +89,7 @@ impl Scripts {
         if !self.luau.enabled() {
             self.restore_luau_from_preferences(core);
         }
-        self.import_gate(lookup)?;
+        self.import_gate(source, lookup)?;
         self.play_gate(core, profile)?;
         if let Some(()) = self.pending_demand_gate(profile, lookup, kind)? {
             return Ok(None);
@@ -87,10 +99,21 @@ impl Scripts {
         Ok(None)
     }
 
-    /// The file must be a known card, or still restoring with no refusal
-    /// of its own.
-    fn import_gate(&self, lookup: &str) -> Result<(), ScriptStartError> {
-        if self.luau.card(lookup).is_none() && !self.luau.restore_pending() {
+    /// The card must be known. An imported file may instead still be
+    /// restoring with no refusal of its own; a shipped script is compiled in
+    /// and never restores, so an unknown one is refused at once.
+    fn import_gate(
+        &self,
+        source: script::ScriptSource,
+        lookup: &str,
+    ) -> Result<(), ScriptStartError> {
+        let shipped = source == script::ScriptSource::Builtin;
+        if self.luau.card(lookup).is_none() && (shipped || !self.luau.restore_pending()) {
+            if shipped {
+                return Err(ScriptStartError::refused(
+                    LuauLibrary::unavailable_builtin_message(lookup),
+                ));
+            }
             if let Some(failure) = self
                 .luau
                 .last_refusal()
@@ -98,8 +121,8 @@ impl Scripts {
             {
                 return Err(script::StartLoadError::RuntimeLoad(failure.named_line()).into());
             }
-            return Err(ScriptStartError::refused(format!(
-                "Luau script is not imported: {lookup}"
+            return Err(ScriptStartError::refused(LuauLibrary::missing_message(
+                lookup,
             )));
         }
         Ok(())
@@ -190,7 +213,7 @@ impl Scripts {
         {
             work.demands.push_back(demand);
         } else {
-            let mut file = self.luau.preparation(Path::new(lookup), true);
+            let mut file = self.luau.preparation(lookup, true);
             file.submit()
                 .map_err(|failure| script::StartLoadError::RuntimeLoad(failure.named_line()))?;
             self.luau_start_work.push(StartPreparation {
@@ -370,8 +393,8 @@ impl Scripts {
         prepared: &PreparedLuauFile,
     ) -> Result<(), ScriptStartError> {
         if self.luau.card(lookup).is_none() {
-            return Err(ScriptStartError::refused(format!(
-                "Luau script is not imported: {lookup}"
+            return Err(ScriptStartError::refused(LuauLibrary::missing_message(
+                lookup,
             )));
         }
         if !prepared.card.identity_matches(lookup) {
@@ -419,7 +442,7 @@ impl Scripts {
         core.start_script(
             &demand.profile,
             ScriptStart::luau(prepared.source.clone(), bag),
-            Some(identity),
+            Some(card.identity_key()),
         )?;
         #[cfg(feature = "js")]
         {

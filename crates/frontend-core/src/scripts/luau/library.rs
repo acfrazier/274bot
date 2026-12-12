@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::builtin::{self, BUILTIN_LUAU_SCRIPTS};
 use super::card::LuauCard;
 use super::failure::LuauLoadFailure;
 use super::file::{FilePreparation, LuauFile, PreparedLuauFile};
@@ -31,18 +32,42 @@ pub(in crate::scripts) struct StartPreparation {
     pub(super) demands: VecDeque<StartDemand>,
 }
 
-#[derive(Default)]
 pub(in crate::scripts) struct LuauLibrary {
     enabled: bool,
+    /// The shipped scripts: always listed and startable, never imported,
+    /// persisted or removed.
+    builtin: Vec<LuauCard>,
+    /// The imported files, listed once the imports are restored.
     cards: Vec<LuauCard>,
     pub(super) last_refusal: Option<LuauLoadFailure>,
     restore: VecDeque<FilePreparation>,
 }
 
 impl LuauLibrary {
-    pub(super) fn preparation(&self, path: &Path, for_start: bool) -> FilePreparation {
+    pub(in crate::scripts) fn new() -> Self {
+        let mut last_refusal = None;
+        let mut builtin = Vec::with_capacity(BUILTIN_LUAU_SCRIPTS.len());
+        for entry in BUILTIN_LUAU_SCRIPTS {
+            match LuauFile::builtin(entry) {
+                Ok(file) => builtin.push(file.card()),
+                Err(error) => last_refusal = Some(error),
+            }
+        }
+        Self {
+            enabled: false,
+            builtin,
+            cards: Vec::new(),
+            last_refusal,
+            restore: VecDeque::new(),
+        }
+    }
+
+    /// The preparation of the card `lookup` names: a shipped script from its
+    /// embedded source, else the file at that path.
+    pub(super) fn preparation(&self, lookup: &str, for_start: bool) -> FilePreparation {
         FilePreparation {
-            path: Arc::new(path.to_path_buf()),
+            path: Arc::new(Path::new(lookup).to_path_buf()),
+            builtin: builtin::find(lookup),
             for_start,
             task: None,
         }
@@ -67,7 +92,13 @@ impl LuauLibrary {
         self.enabled
     }
 
-    pub(in crate::scripts) fn visible_cards(&self) -> &[LuauCard] {
+    /// Every card the library lists: the shipped scripts, then the imports.
+    pub(in crate::scripts) fn visible_cards(&self) -> impl Iterator<Item = &LuauCard> {
+        self.builtin.iter().chain(self.imported_cards())
+    }
+
+    /// The imported files, once restored.
+    pub(in crate::scripts) fn imported_cards(&self) -> &[LuauCard] {
         if self.enabled {
             &self.cards
         } else {
@@ -76,9 +107,24 @@ impl LuauLibrary {
     }
 
     pub(in crate::scripts) fn card(&self, identity: &str) -> Option<&LuauCard> {
-        self.cards
+        self.builtin
             .iter()
+            .chain(&self.cards)
             .find(|card| card.identity_matches(identity))
+    }
+
+    /// Why no card is known for `lookup`.
+    pub(in crate::scripts) fn missing_message(lookup: &str) -> String {
+        if Path::new(lookup).extension().is_none() {
+            Self::unavailable_builtin_message(lookup)
+        } else {
+            format!("Luau script is not imported: {lookup}")
+        }
+    }
+
+    /// The refusal for a shipped script this build does not offer.
+    pub(in crate::scripts) fn unavailable_builtin_message(id: &str) -> String {
+        format!("Built-in Luau script is not available in this build: {id}")
     }
 
     pub(in crate::scripts) fn last_refusal(&self) -> Option<&LuauLoadFailure> {
@@ -105,8 +151,7 @@ impl LuauLibrary {
         };
         for path in paths.iter().filter_map(Value::as_str) {
             if seen.insert(path) {
-                self.restore
-                    .push_back(self.preparation(Path::new(path), false));
+                self.restore.push_back(self.preparation(path, false));
             }
         }
     }
@@ -128,6 +173,9 @@ impl LuauLibrary {
     }
 
     pub(in crate::scripts) fn register(&mut self, card: LuauCard) {
+        if card.is_builtin() {
+            return;
+        }
         if let Some(existing) = self
             .cards
             .iter_mut()

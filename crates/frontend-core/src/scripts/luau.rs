@@ -1,6 +1,9 @@
 //! The Luau runtime integration: cards, load failures, file preparation,
 //! the library of started cards, and the Start queue the scripts drive.
 
+mod builtin;
+#[cfg(test)]
+mod builtin_tests;
 mod card;
 mod failure;
 mod file;

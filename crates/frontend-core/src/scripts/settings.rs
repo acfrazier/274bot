@@ -502,7 +502,7 @@ impl Scripts {
                     .browse_card(selection)
                     .ok_or_else(|| "parameters unavailable".to_string())?;
                 let path = card
-                    .path()
+                    .settings_path()
                     .ok_or_else(|| "parameters unavailable".to_string())?;
                 let name = if card.kind() == CardRuntime::Luau {
                     lookup.as_str()

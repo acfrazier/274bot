@@ -23,6 +23,16 @@ impl<'a> BrowseCard<'a> {
         }
     }
 
+    /// A Luau card's identity token, borrowed: its file path or built-in id.
+    /// Other cards have none to lend.
+    #[cfg(feature = "luau")]
+    pub fn luau_identity(self) -> Option<&'a str> {
+        match self.0 {
+            BrowseCardKind::Luau(card) => Some(card.identity()),
+            _ => None,
+        }
+    }
+
     /// The name a picker shows: a manifest card's manifest name, else the
     /// registry [`Self::name`]. Presentation only; never a lookup key.
     pub fn display_name(self) -> &'a str {
@@ -35,14 +45,14 @@ impl<'a> BrowseCard<'a> {
         }
     }
 
-    /// The source file of a File or Catalog card.
+    /// The source file of a File or Catalog card; a built-in card has none.
     pub fn path(self) -> Option<&'a Path> {
         match self.0 {
             BrowseCardKind::Compiled(_) => None,
             #[cfg(feature = "js")]
             BrowseCardKind::Loaded(card, _) => Some(card.path.as_path()),
             #[cfg(feature = "luau")]
-            BrowseCardKind::Luau(card) => Some(card.path()),
+            BrowseCardKind::Luau(card) => card.file_path(),
         }
     }
 

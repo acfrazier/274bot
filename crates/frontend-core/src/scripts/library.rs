@@ -347,7 +347,7 @@ impl Scripts {
 
     #[cfg(feature = "luau")]
     fn merge_pending_imports(&self, imports: &mut Vec<Value>) {
-        for card in self.luau.visible_cards() {
+        for card in self.luau.imported_cards() {
             let path = card.path().to_string_lossy();
             if !imports
                 .iter()
