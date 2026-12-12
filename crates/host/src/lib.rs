@@ -7,6 +7,8 @@ pub mod capacity;
 pub mod draw_memory_case;
 mod input_observation;
 pub mod lock_order;
+#[cfg(feature = "lockstep")]
+pub mod lockstep;
 pub use input_observation::InputLineageGuard;
 pub mod login_queue;
 #[cfg(feature = "performance-profile")]
