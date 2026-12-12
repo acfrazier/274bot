@@ -114,7 +114,7 @@
       }
     },
     "tools": [
-      "obj:death_climbingboots",
+      "obj:rune_scimitar", "obj:death_climbingboots",
       "obj:maple_logs",
       "obj:iron_bar",
       "obj:tbwt_cooked_karambwan",
@@ -250,6 +250,13 @@
               "comment": "owns_inventory: Troll Stronghold trolls attack on the walk to Ug and Aga and back to Tenzing, and death_sherpa.rs2:18-25 charges 12 coins for Climbing boots.",
               "skip_if": {"Any": [{"All": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 6}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}]}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "lobster", "qty": 6}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "lobster"}}}}]}, {"Any": [{"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "coins", "qty": 12}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "coins"}}}}]}]}]},
               "settle": {"All": []}
+            },
+            {
+              "id": "walk-to-burthorpe", "kind": "walk", "version": 1,
+              "comment": "Wave 10's start talk asked the nav for one route from the Draynor bank (3092,3243) to Ug at 2827,10064 (m44_157.jm2:15967), a trip of several hundred tiles over the Burthorpe road and into the Trollheim caves. That planning slice ran 547-582 ms and the walk receipt then expired ('walk receipt deadline expired before the host reported a terminal result', 60 ticks, deaths 0) in four of four Wave 11 attempts, parking the run at tick 276. Burthorpe lies on that road (the Denulth tent at 2896,3528 is the death.json anchor), so a first leg there splits the plan in two.",
+              "args": {"tile": [2896, 3528, 0], "radius": 8, "source": "content/maps/m45_55.jm2:8215 (death_ig_commander 1060 at 2896,3528, Burthorpe)"},
+              "skip_if": {"Any": [{"Fact": {"kind": "near", "version": 1, "args": {"tile": [2896, 3528, 0], "radius": 12}}}, {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2827, 10064, 1], "radius": 64}}}]},
+              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2896, 3528, 0], "radius": 12}}}
             },
             {
               "id": "start",
@@ -582,47 +589,62 @@
           "required": [],
           "terminal": false,
           "recovery_entry": null,
+          "order": "ordered",
           "steps": [
             {
               "id": "take-swamp-tar", "kind": "interact", "version": 1, "advances": false,
               "args": {"target": {"ground": "swamp_tar"}, "op": "Take", "anchor": {"tile": [3164,3169,0], "source": "content/maps/m49_49.jm2:4870-4871; content/pack/obj.pack:1940"}, "radius": 2, "wait_if_missing": true},
-              "comment": "content/scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:67-82 consumes swamp tar with bucket wax.",
-              "skip_if": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "swamp_tar"}}},
+              "comment": "content/scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:67-82 consumes swamp tar with bucket wax. The sequence is ordered because repel-bees leaves nothing observable (bees.rs2:15-19 sets a varp and keeps the repellent), so authored order re-selected it for ever (Wave 10: 9 repeats, then the no-progress park). A replay after the tar was mixed into wax must not fetch another.",
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "swamp_tar"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "swamp_tar"}}}
             },
             {
               "id": "walk-to-repellent", "kind": "walk", "version": 1, "advances": false,
               "args": {"tile": [2807,3450,0], "radius": 2, "source": "content/maps/m43_53.jm2:7283-7285; content/pack/obj.pack:29"},
               "comment": "The Catherby ground spawn supplies the insect repellent.",
-              "skip_if": {"Any": [{"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}
             },
             {
               "id": "wait-for-repellent", "kind": "wait", "version": 1, "advances": false,
               "args": {"until": {"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, "max_ticks": 200, "park_on_timeout": true},
               "comment": "Allow twice the default respawn interval. content/scripts/areas/area_seers/configs/bees.obj:1-11 has no respawn override.",
-              "skip_if": {"Any": [{"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}
             },
             {
               "id": "take-repellent", "kind": "interact", "version": 1, "advances": false,
               "args": {"target": {"ground": "insect_repellent"}, "op": "Take", "anchor": {"tile": [2807,3450,0], "source": "content/maps/m43_53.jm2:7283-7285; content/pack/obj.pack:29"}, "radius": 2},
               "comment": "content/maps/m43_53.jm2:7283-7285 places the repellent.",
-              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}
+            },
+            {
+              "id": "take-bucket", "kind": "interact", "version": 1, "advances": false,
+              "args": {"target": {"ground": "bucket_empty"}, "op": "Take", "anchor": {"tile": [2766,3441,0], "source": "content/maps/m43_53.jm2:7284 (0 14 49 = 2766,3441); content/pack/obj.pack:1926"}, "radius": 2, "wait_if_missing": true},
+              "comment": "collect-beeswax needs an empty bucket (bees.rs2:1-4,24-36) and nothing earlier in the quest grants one. This Seers ground spawn sits eight tiles from the hive at 2758,3440.",
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_empty"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_empty"}}}
+            },
+            {
+              "id": "buy-cake-tin", "kind": "buy", "version": 1,
+              "comment": "make_sled_wax deletes a cake tin with the wax and tar and refuses without one: 'You need something to put the wax in... like a cake tin.' (quest_troll_love.rs2:63-77). Wave 11's run reached mix-sled-wax holding wax and tar but no tin and timed out five times. Arhein's Catherby store stocks cake_tin (catherby.inv:78, arheinstore) at 2803,3430 (maps/m43_53.jm2:7269); the waxed sled returns the tin (rs2:98).",
+              "args": {"shop": {"npc": "arhein", "anchor": {"tile": [2803, 3430, 0], "source": "content/maps/m43_53.jm2:7269; content/pack/npc.pack:564"}}, "obj": "cake_tin", "qty": 1, "est_gp": 15},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "cake_tin"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
+              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "cake_tin"}}}
             },
             {
               "id": "repel-bees", "kind": "use_on", "version": 1, "advances": false,
               "args": {"item": "insect_repellent", "target": {"loc": "merlin_beehive"}, "anchor": {"tile": [2758,3440,0], "source": "content/maps/m43_53.jm2:4930; content/pack/loc.pack:69"}, "radius": 8},
               "comment": "content/scripts/areas/area_seers/scripts/bees.rs2:8-22 sets the hive repelled state.",
-              "skip_if": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"All": []}
             },
             {
               "id": "collect-beeswax", "kind": "use_on", "version": 1, "advances": false,
               "args": {"item": "bucket_empty", "target": {"loc": "merlin_beehive"}, "anchor": {"tile": [2758,3440,0], "source": "content/maps/m43_53.jm2:4930; content/pack/loc.pack:69"}, "radius": 8, "product": "bucket_wax"},
               "comment": "content/scripts/areas/area_seers/scripts/bees.rs2:24-36 replaces the empty bucket with wax.",
-              "skip_if": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}
             },
             {
@@ -1268,6 +1290,13 @@
           "terminal": false,
           "recovery_entry": null,
           "steps": [
+            {
+              "id": "withdraw-arrg-weapon", "kind": "bank", "version": 1,
+              "comment": "wield-arrg-weapon equips from the pack only, and nothing earlier in the quest carries the scimitar: Wave 11's run reached stage 35 with it still banked ('equipment item is not held', tick 8,625). Arrg's fight needs a weapon in hand (arrg.rs2:48-52,65-96).",
+              "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_scimitar", "qty": 1}], "partial_ok": true},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_scimitar"}}}, {"All": [{"Fact": {"kind": "bank_known", "version": 1, "args": {}}}, {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_scimitar"}}}}]}]},
+              "settle": {"All": []}
+            },
             {
               "id": "wield-arrg-weapon", "kind": "equip", "version": 1, "advances": false,
               "args": {"obj": "rune_scimitar"},
