@@ -54,7 +54,7 @@ enum Active {
     Buy(Box<ActionHandle<BuyMachine>>),
 }
 
-pub(super) enum Outcome {
+pub(crate) enum Outcome {
     Complete {
         bought: u32,
         short: bool,
@@ -63,7 +63,7 @@ pub(super) enum Outcome {
     Blocked(AcquireBlock),
 }
 
-pub(super) struct ShopRun {
+pub(crate) struct ShopRun {
     purchase: Purchase,
     best_item: i32,
     item_name: Arc<str>,
@@ -89,7 +89,7 @@ pub(super) struct ShopRun {
 }
 
 impl ShopRun {
-    pub(in crate::acquire) fn new(
+    pub(crate) fn new(
         request: &AcquireRequest,
         purchase: Purchase,
         cx: &crate::native::ActionContext<'_>,
@@ -205,7 +205,7 @@ impl ShopRun {
         Ok(())
     }
 
-    pub(in crate::acquire) fn cancel(&mut self, actions: &mut NativeActions) {
+    pub(crate) fn cancel(&mut self, actions: &mut NativeActions) {
         match std::mem::take(&mut self.active) {
             Active::None => {}
             Active::Select(mut source) => source.cancel(actions),

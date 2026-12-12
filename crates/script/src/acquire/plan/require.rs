@@ -36,14 +36,32 @@ struct Shortfall {
     banked: i32,
 }
 
+const DAG_SOURCES: SourceSet = SourceSet::GROUND.or(SourceSet::GATHER).or(SourceSet::CRAFT);
+
+struct EmptyQuests;
+
+impl dag::QuestProgress for EmptyQuests {
+    fn complete(&self, _quest: &str) -> Option<bool> {
+        None
+    }
+}
+
 impl Planner<'_> {
     pub fn require(&mut self, need: &Need) -> Result<(), ActionError> {
-        self.require_with_purchase(
-            need,
-            &VendorChoice::None,
-            CoinPolicy::None,
-            WorldFacts::default(),
-        )
+        let world = self.world;
+        if need.sources.intersects(DAG_SOURCES) {
+            let coin_sources = SourceSet(need.sources.0 & SourceSet::PACK.or(SourceSet::BANK).0);
+            self.require_with_purchase(
+                need,
+                &VendorChoice::Nearest,
+                CoinPolicy::ForPurchase {
+                    sources: coin_sources,
+                },
+                world,
+            )
+        } else {
+            self.require_with_purchase(need, &VendorChoice::None, CoinPolicy::None, world)
+        }
     }
 
     pub(super) fn require_with_purchase(
@@ -69,6 +87,9 @@ impl Planner<'_> {
             self.note_child(index, settled.detail);
             return Ok(());
         }
+        if need.sources.intersects(DAG_SOURCES) {
+            return self.require_dag(settled, world);
+        }
         if need.sources.contains(SourceSet::SHOP) {
             let buying = Buying {
                 vendor,
@@ -79,6 +100,106 @@ impl Planner<'_> {
         }
         self.require_unbought(settled);
         Ok(())
+    }
+
+    fn require_dag(&mut self, s: Settled<'_>, world: WorldFacts<'_>) -> Result<(), ActionError> {
+        if s.need.sources.contains(SourceSet::BANK)
+            && self.counts.banked_origin() != Origin::Session
+        {
+            self.mark_scan(s.detail);
+            return Ok(());
+        }
+        let Some(data) = world.data else {
+            self.require_unbought(s);
+            return Ok(());
+        };
+        let recipes = world.recipes.cloned().or_else(|| data.try_recipes());
+        let Some(recipes) = recipes else {
+            self.require_unbought(s);
+            return Ok(());
+        };
+        let gather = world.gather.cloned().or_else(|| data.try_gathering());
+        let supply = dag::CatalogSupply {
+            data,
+            recipes: &recipes,
+            gather: gather.as_deref(),
+        };
+        let skills = dag::StatLevels(world.stats);
+        let empty_quests = EmptyQuests;
+        let quests: &dyn dag::QuestProgress = match world.quests {
+            Some(quests) => quests,
+            None => &empty_quests,
+        };
+        let dag_world = dag::DagWorld {
+            counts: self.counts,
+            skills: &skills,
+            quests,
+            supply: &supply,
+            recipes: &recipes,
+            members: world.members,
+        };
+        let dag_need = dag::DagNeed {
+            item: s.id,
+            target: s.need.target,
+            sources: s.need.sources,
+            protected_slots: world.protected_slots,
+        };
+        match dag::plan_dag(&dag_need, &dag_world) {
+            Ok(dag::DagVerdict::Satisfied) => Ok(()),
+            Ok(dag::DagVerdict::NeedsBankScan) => {
+                self.mark_scan(s.detail);
+                Ok(())
+            }
+            Ok(dag::DagVerdict::Plan(dag_plan)) => {
+                self.install_dag_plan(&s, world, recipes, gather, dag_plan)
+            }
+            Err(reason) => {
+                self.settle_dag_refusal(s, reason);
+                Ok(())
+            }
+        }
+    }
+
+    fn install_dag_plan(
+        &mut self,
+        s: &Settled<'_>,
+        world: WorldFacts<'_>,
+        recipes: Arc<api::recipes::RecipeCatalog>,
+        gather: Option<Arc<api::gather_methods::GatherCatalog>>,
+        dag_plan: dag::DagPlan,
+    ) -> Result<(), ActionError> {
+        for row in dag_plan.initial_withdrawals.iter() {
+            self.add_withdrawal(row.id, row.id, &row.name, row.target)?;
+        }
+        if !dag_plan.initial_withdrawals.is_empty() && self.first_withdrawal.is_none() {
+            self.first_withdrawal = Some(s.detail.clone());
+        }
+        if self.plan.dag.is_none() {
+            self.dag_detail = Some(s.detail.clone());
+            self.plan.dag = Some(Arc::new(PlannedDag {
+                plan: dag_plan,
+                data: world.owned_data.cloned(),
+                recipes,
+                gather,
+            }));
+        }
+        Ok(())
+    }
+
+    fn settle_dag_refusal(&mut self, s: Settled<'_>, reason: BlockReason) {
+        if s.reach >= s.need.minimum || s.need.kind == NeedKind::Optional {
+            self.note_short_target();
+            if s.need.kind == NeedKind::Optional {
+                self.unmet.push(UnmetNeed {
+                    item: Arc::clone(&s.need.name),
+                    need: s.need.target,
+                    have: s.reach,
+                    cause: UnmetCause::NoSupply,
+                });
+            }
+        } else {
+            self.record_block(s.detail, s.need, s.id, reason, None);
+        }
     }
 
     /// Counts what the pack, the worn set and the bank already give toward the

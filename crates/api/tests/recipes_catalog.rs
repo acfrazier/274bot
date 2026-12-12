@@ -110,7 +110,11 @@ fn every_item_a_row_names_exists_in_the_item_table() {
             .chain(recipe.outputs.iter())
             .chain(recipe.returns.iter())
             .map(|q| q.item);
-        for id in ids.chain(recipe.tools.iter().copied()) {
+        for id in ids
+            .chain(recipe.tools.iter().copied())
+            .chain(recipe.burnt_output)
+            .chain(recipe.menu_item)
+        {
             assert!(known(id), "{}: item {id}", recipe.id);
         }
     }
@@ -152,4 +156,28 @@ fn lookups_borrow_and_never_allocate() {
         }
     });
     assert_eq!(count.count_total, 0);
+}
+
+#[test]
+fn stations_windmills_and_menu_metadata_decode_from_content() {
+    let Some((data, recipes)) = catalog() else {
+        return;
+    };
+    assert_eq!(recipes.stations().len(), 7);
+    for st in recipes.stations() {
+        assert!(
+            !st.locs.is_empty() && !st.sites.is_empty(),
+            "{:?}",
+            st.station
+        );
+    }
+    assert!(recipes.windmills().len() >= 4);
+    let sapphire_ring = data.item_by_alias("sapphire_ring").expect("ring").id;
+    let invis_ring1 = data.item_by_alias("invis_ring1").expect("invis_ring1").id;
+    let ring_recipe = recipes
+        .by_output_id(sapphire_ring)
+        .next()
+        .expect("ring recipe");
+    assert_eq!(ring_recipe.ui, api::recipes::RecipeUi::MainMake);
+    assert_eq!(ring_recipe.menu_item, Some(invis_ring1));
 }

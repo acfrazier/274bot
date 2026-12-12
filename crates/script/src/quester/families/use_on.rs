@@ -363,13 +363,13 @@ impl StepPlan for UseOnPlan {
 
 /// One use-on request from send to the host's answer; keeps only the request id, because
 /// `UseOnRun` holds the goal and target inputs.
-pub(super) struct UseOnAction {
+pub(crate) struct UseOnAction {
     pub(super) request: u64,
 }
 
 /// What became of one use-on request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum UseOnDispatch {
+pub(crate) enum UseOnDispatch {
     /// The host sent it and the server accepted it; the chat lines from
     /// `chat_since` on can belong to it.
     Accepted { chat_since: i32 },

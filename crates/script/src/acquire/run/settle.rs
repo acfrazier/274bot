@@ -1,7 +1,194 @@
-//! Settlement of the active bank operation: each poll turns the outcome of
-//! the operation the run is waiting on into the run's next phase or a failure.
+//! Settlement of the active bank operation and live-count frame planning.
 
 use super::*;
+use api::game_data::SelectedGameData;
+
+pub(super) struct LiveCounts<'a> {
+    pub(super) stock: Stock<'a>,
+    pub(super) rows: &'a [ItemView],
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CountMode {
+    Remembered,
+    LiveBank,
+}
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
+impl Counts for LiveCounts<'_> {
+    fn held(&self, id: i32) -> Option<i32> {
+        self.stock.held(id)
+    }
+    fn worn(&self, id: i32) -> Option<i32> {
+        self.stock.worn(id)
+    }
+    fn banked(&self, id: i32) -> Option<i32> {
+        Some(
+            self.rows
+                .iter()
+                .filter(|row| row.def.id == id)
+                .fold(0_i32, |count, row| count.saturating_add(row.count.max(0))),
+        )
+    }
+    fn banked_origin(&self) -> Origin {
+        Origin::Session
+    }
+    fn bank_seen(&self) -> Option<BankSeen> {
+        let observed_at_unix = self
+            .stock
+            .bank
+            .and_then(|bank| bank.observed_at())
+            .map_or_else(now_unix_secs, |at| at.unix_secs);
+        Some(BankSeen {
+            origin: Origin::Session,
+            observed_at_unix,
+            rows: u16::try_from(self.rows.iter().filter(|row| row.count > 0).count())
+                .unwrap_or(u16::MAX),
+            count: 0,
+        })
+    }
+    fn free_slots(&self) -> Option<i32> {
+        self.stock.free_slots()
+    }
+}
+
+/// An open bank is fresher than remembered rows when a consumer chains requests.
+pub(crate) fn plan_current(
+    request: &AcquireRequest,
+    cx: &ActionContext<'_>,
+) -> Result<AcquireVerdict, ActionError> {
+    let mode = if bank_open(cx) {
+        CountMode::LiveBank
+    } else {
+        CountMode::Remembered
+    };
+    plan_frame(request, cx, None, mode)
+}
+
+/// Plan from the pack and the bank memory alone, whatever the bank modal shows.
+pub(crate) fn plan_fresh(
+    request: &AcquireRequest,
+    cx: &ActionContext<'_>,
+) -> Result<AcquireVerdict, ActionError> {
+    plan_frame(request, cx, None, CountMode::Remembered)
+}
+
+/// Replan during a tick, preferring the pinned `SelectedGameData` of the frame.
+pub(super) fn plan_tick(
+    request: &AcquireRequest,
+    tick: &NativeTick<'_>,
+    mode: CountMode,
+) -> Result<AcquireVerdict, ActionError> {
+    plan_frame(request, &tick.cx, tick.frame().compiled().selected, mode)
+}
+
+/// A parked consumer reads only observed inventory, stats and session bank memory.
+pub(crate) fn resolved_current(
+    block: &AcquireBlock,
+    request: &AcquireRequest,
+    cx: &ActionContext<'_>,
+) -> bool {
+    let snapshot = cx.snapshot();
+    let data = api::game_data::for_revision(cx.revision()).ok();
+    let quests = dag::SnapshotQuests {
+        data: data.as_deref(),
+        statuses: snapshot.quest_statuses().map(|rows| rows.value),
+    };
+    let world = WorldFacts {
+        data: data.as_deref(),
+        owned_data: data.as_ref(),
+        members: snapshot.world().is_some_and(|w| w.value.members),
+        stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
+        quests: Some(&quests),
+        ..WorldFacts::default()
+    };
+    plan::resolved(block, request, &snapshot.stock(), world, cx.evidence().tick)
+}
+
+fn plan_frame(
+    request: &AcquireRequest,
+    cx: &ActionContext<'_>,
+    pinned: Option<&SelectedGameData>,
+    mode: CountMode,
+) -> Result<AcquireVerdict, ActionError> {
+    let snapshot = cx.snapshot();
+    let fallback = match pinned {
+        Some(_) => None,
+        None => Some(
+            api::game_data::for_revision(cx.revision())
+                .map_err(|error| ActionError::Unavailable(Arc::from(error.to_string())))?,
+        ),
+    };
+    let data = pinned.or(fallback.as_deref());
+    let quests = dag::SnapshotQuests {
+        data,
+        statuses: snapshot.quest_statuses().map(|rows| rows.value),
+    };
+    let world = WorldFacts {
+        data,
+        owned_data: fallback.as_ref(),
+        recipes: None,
+        gather: None,
+        members: snapshot.world().is_some_and(|w| w.value.members),
+        stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
+        quests: Some(&quests),
+        protected_slots: unbankable_pack_slots(data, snapshot.inventory().map(|r| r.value)),
+    };
+    let stock = snapshot.stock();
+    match mode {
+        CountMode::LiveBank => {
+            let rows = snapshot.bank().ok_or_else(|| {
+                ActionError::Unavailable(Arc::from("bank item table unavailable"))
+            })?;
+            plan::plan(
+                request,
+                &LiveCounts {
+                    stock,
+                    rows: rows.value,
+                },
+                world,
+            )
+        }
+        CountMode::Remembered => plan::plan(request, &stock, world),
+    }
+}
+
+fn unbankable_pack_slots(data: Option<&SelectedGameData>, inv: Option<&[ItemView]>) -> u8 {
+    let (Some(data), Some(rows)) = (data, inv) else {
+        return 0;
+    };
+    let count = rows
+        .iter()
+        .filter(|row| row.count > 0 && super::super::unbankable_index(data, row).is_some())
+        .count();
+    u8::try_from(count.min(28)).unwrap_or(28)
+}
+
+pub(crate) fn bank_open(cx: &ActionContext<'_>) -> bool {
+    cx.snapshot()
+        .bank_session()
+        .is_some_and(|session| session.value.open)
+}
+
+pub(super) fn withdrawn_count(action: &BankAction, stock: &Stock<'_>) -> i64 {
+    match action {
+        BankAction::Withdraw { item, .. } => i64::from(stock.held(item.id).unwrap_or(0)),
+        BankAction::WithdrawAny { items, .. } => items
+            .iter()
+            .map(|item| i64::from(stock.held(item.id).unwrap_or(0)))
+            .sum(),
+        BankAction::WithdrawTo { withdrawals } => withdrawals
+            .iter()
+            .map(|item| i64::from(stock.held(item.id).unwrap_or(0)))
+            .sum(),
+        _ => 0,
+    }
+}
 
 impl AcquireRun {
     /// Poll the active operation and settle what it reports. The run has no

@@ -540,3 +540,9 @@ fn spot_row(catalog: &GatherCatalog, method: &GatherMethod, spot: &GatherSpot) -
     row[if kind == "loc" { "loc_id" } else { "npc_id" }] = json!(id);
     row
 }
+
+/// Decode a gathering catalog from fixture bytes for consumer tests.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn decode_fixture(bytes: &[u8]) -> Result<GatherCatalog, crate::selected::FactError> {
+    wire::decode(bytes)
+}

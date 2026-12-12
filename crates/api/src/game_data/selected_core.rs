@@ -72,12 +72,32 @@ impl SelectedGameData {
 
     /// Cache-only: the prepared gathering catalog after its first process decode. Never decodes.
     pub fn try_gathering(&self) -> Option<Arc<crate::gather_methods::GatherCatalog>> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(catalog) = &self.test_gathering {
+            return Some(Arc::clone(catalog));
+        }
         crate::gather_methods::cached(self)
     }
 
     /// Cache-only: the prepared recipe catalog after its first process decode. Never decodes.
     pub fn try_recipes(&self) -> Option<Arc<crate::recipes::RecipeCatalog>> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(catalog) = &self.test_recipes {
+            return Some(Arc::clone(catalog));
+        }
         crate::recipes::cached(self)
+    }
+
+    /// Binds synthetic recipe and gathering catalogs to an isolated test `SelectedGameData`
+    /// without mutating the process-wide revision family caches.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn bind_test_catalogs(
+        &mut self,
+        recipes: Arc<crate::recipes::RecipeCatalog>,
+        gathering: Option<Arc<crate::gather_methods::GatherCatalog>>,
+    ) {
+        self.test_recipes = Some(recipes);
+        self.test_gathering = gathering;
     }
 
     pub(super) fn decode(

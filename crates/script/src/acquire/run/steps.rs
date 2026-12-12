@@ -168,7 +168,7 @@ impl AcquireRun {
     /// `Phase::Replan`: install the replanned work, or stop when it is
     /// satisfied or blocked.
     pub(super) fn step_replan(&mut self, tick: &mut NativeTick<'_>) -> Turn {
-        match self.replan(tick, true)? {
+        match self.replan(tick, CountMode::LiveBank)? {
             AcquireVerdict::Satisfied => {
                 self.clear_work();
             }
@@ -207,7 +207,9 @@ impl AcquireRun {
 
     /// `Phase::Close`: close the bank when the run asked for it.
     pub(super) fn step_close(&mut self, tick: &mut NativeTick<'_>) -> Turn {
-        if (self.request.close == CloseBank::LeaveOpen && self.purchases.is_none())
+        if (self.request.close == CloseBank::LeaveOpen
+            && self.purchases.is_none()
+            && self.dag.is_none())
             || !bank_open(&tick.cx)
         {
             self.phase = Phase::Shop;
@@ -236,7 +238,7 @@ impl AcquireRun {
             .copied()
         else {
             self.shop = None;
-            self.phase = Phase::Wear;
+            self.phase = Phase::Dag;
             return Poll::Ready(Ok(Flow::Again));
         };
         if self.shop.is_none() {
@@ -278,6 +280,26 @@ impl AcquireRun {
             }
         }
         Poll::Ready(Ok(Flow::Fall))
+    }
+
+    /// `Phase::Dag`: execute the bounded recipe-DAG steps of the plan.
+    pub(super) fn step_dag(&mut self, tick: &mut NativeTick<'_>, gate: OpenGate) -> Turn {
+        let Some(dag) = self.dag.as_mut() else {
+            self.phase = Phase::Wear;
+            return Poll::Ready(Ok(Flow::Again));
+        };
+        match dag.poll(&self.request, tick, gate) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            Poll::Ready(Ok(receipt)) => {
+                self.bought = self.bought.saturating_add(receipt.bought);
+                self.deposited = self.deposited.saturating_add(receipt.deposited);
+                self.withdrew_any |= receipt.withdrew_any;
+                self.dag = None;
+                self.phase = Phase::Wear;
+                Poll::Ready(Ok(Flow::Fall))
+            }
+        }
     }
 
     /// `Phase::Wear`: wield or wear the tool of the next wear step.
@@ -326,8 +348,12 @@ impl AcquireRun {
 
     /// `Phase::Resume`: replan after the child run returned.
     pub(super) fn step_resume(&mut self, tick: &mut NativeTick<'_>) -> Turn {
-        let live = bank_open(&tick.cx);
-        match self.replan(tick, live)? {
+        let mode = if bank_open(&tick.cx) {
+            CountMode::LiveBank
+        } else {
+            CountMode::Remembered
+        };
+        match self.replan(tick, mode)? {
             AcquireVerdict::Satisfied => {
                 self.clear_work();
                 self.phase = Phase::Close;
@@ -516,6 +542,7 @@ pub(super) fn tail_stage(phase: Phase) -> &'static str {
     match phase {
         Phase::Close => "Close",
         Phase::Shop => "Shop",
+        Phase::Dag => "Dag",
         Phase::Wear => "Wear",
         Phase::Child => "Child",
         _ => "Done",
@@ -532,3 +559,7 @@ fn candidate_index(bank: Option<NamedBank>, banks: &NamedBankFacts) -> Option<u1
         .position(|candidate| candidate.tile == bank.tile)?;
     u16::try_from(index).ok()
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

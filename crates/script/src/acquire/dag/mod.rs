@@ -24,7 +24,7 @@ pub use model::{
     DagNeed, DagNodeOp, DagPlan, DagStep, DagVerdict, DagWorld, GatherOption, HarvestOp, ItemFact,
     Process, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply, ToolOption,
 };
-pub use selected::{CatalogSupply, StatLevels};
+pub use selected::{CatalogSupply, SnapshotQuests, StatLevels};
 
 use self::ledger::{label, seed_counts, worn_count, COINS};
 use self::search::{Path, RawStep, Search, State};

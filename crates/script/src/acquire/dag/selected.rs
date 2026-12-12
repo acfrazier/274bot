@@ -1,12 +1,39 @@
 //! The planner's facts read from the selected revision's catalogs.
 
-use super::model::{GatherOption, ItemFact, ShopQuote, SkillGate, SkillLevels, Supply, ToolOption};
+use super::model::{
+    GatherOption, ItemFact, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply, ToolOption,
+};
 use api::game_data::SelectedGameData;
 use api::gather_methods::{known_rows, GatherCatalog, GatherMethod, GatherSkill};
 use api::recipes::{shop_offers, RecipeCatalog};
 use api::selected::{Knowledge, QuestGate, RequirementKind, SkillMinimum};
-use api::snapshot::StatView;
+use api::snapshot::{QuestListStatus, QuestStatusView, StatView};
 use std::sync::Arc;
+
+/// Quest completion read from the quest tab against the selected quest identity table.
+#[derive(Clone, Copy)]
+pub struct SnapshotQuests<'a> {
+    pub data: Option<&'a SelectedGameData>,
+    pub statuses: Option<&'a [QuestStatusView]>,
+}
+
+impl QuestProgress for SnapshotQuests<'_> {
+    fn complete(&self, quest: &str) -> Option<bool> {
+        let rows = self.statuses?;
+        let display = self
+            .data?
+            .quest_identity()?
+            .rows
+            .iter()
+            .find(|row| row.id.eq_ignore_ascii_case(quest))
+            .map(|row| row.display.as_str())?;
+        let status = rows
+            .iter()
+            .find(|row| row.name.trim().eq_ignore_ascii_case(display.trim()))?
+            .status();
+        Some(status == QuestListStatus::Complete)
+    }
+}
 
 /// Supply read from the selected game data and the prepared catalogs.
 #[derive(Clone, Copy)]

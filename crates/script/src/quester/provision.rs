@@ -184,7 +184,7 @@ struct StagePreparation {
 }
 
 pub struct Provisioner {
-    bank_run: Option<AcquireRun>,
+    bank_run: Option<Box<AcquireRun>>,
     acquire_run: Option<Box<dyn StepRun>>,
     acquire_finished: bool,
     /// The active bank trip serves only automatic stage survival supplies.
@@ -223,7 +223,7 @@ pub struct Provisioner {
     closer: BankCloser,
 }
 
-const _: () = assert!(std::mem::size_of::<Provisioner>() <= 1184);
+const _: () = assert!(std::mem::size_of::<Provisioner>() <= 256);
 
 impl Default for Provisioner {
     fn default() -> Self {

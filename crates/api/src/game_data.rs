@@ -251,4 +251,10 @@ pub struct SelectedGameData {
     fixed_food_heal_index: HashMap<u64, Vec<usize>>,
     #[serde(skip)]
     selected_revision: Option<ClientRevision>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[serde(skip)]
+    test_recipes: Option<Arc<crate::recipes::RecipeCatalog>>,
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[serde(skip)]
+    test_gathering: Option<Arc<crate::gather_methods::GatherCatalog>>,
 }

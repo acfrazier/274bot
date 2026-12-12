@@ -219,6 +219,8 @@ fn require_path_items(
         );
         if item.kind == CompiledItemKind::Acquirable && item.acquire.is_some() {
             need.sources = need.sources | SourceSet::CHILD;
+        } else if item.kind == CompiledItemKind::MustHave {
+            need.sources = SourceSet::SELF_SUFFICIENT;
         }
         needs.require(&need)?;
     }
