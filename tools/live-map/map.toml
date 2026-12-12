@@ -1002,7 +1002,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/panel/src/session.rs", "crates/panel/src/session/**", "crates/panel/src/fleet.rs", "crates/panel/src/fleet_actions.rs"]
+globs = ["crates/panel/src/session.rs", "crates/panel/src/session/**", "crates/panel/src/session_catalog.rs", "crates/panel/src/fleet.rs", "crates/panel/src/fleet_actions.rs"]
 cells = [
   "panel.manual-start-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_gatherer_skill_sync_restart_through_panel_fleet_action --nocapture --test-threads=1",
 ]

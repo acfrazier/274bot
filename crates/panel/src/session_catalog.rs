@@ -304,6 +304,6 @@ impl Session {
     }
 }
 
-#[cfg(all(test, feature = "neural-combat"))]
+#[cfg(all(test, feature = "js", feature = "luau", feature = "neural-combat"))]
 #[path = "session_catalog_tests.rs"]
 mod tests;
