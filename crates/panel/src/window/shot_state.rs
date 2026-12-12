@@ -23,6 +23,8 @@ pub struct ShotState {
     pub(super) record_deadline: Option<Instant>,
     /// Next recorder or benchmark UI poll, distinct from readback completion.
     pub(super) ui_work_deadline: Option<Instant>,
+    /// Current UI animation demand used by [`super::config::RedrawMode::VSync`].
+    pub(super) ui_pacing: super::pacing::UiPacing,
     pub(super) record_drops: u64,
     /// Requests pushed by the scenario sink / pair terminal path, drained
     /// by the UI body.

@@ -489,15 +489,23 @@ fn viewport_residency_row(ui: &Ui, session: &mut Session) {
     ui.text_wrapped(current.summary());
 }
 
-/// The cadence rows: sidecar 50 fps, only-render-focused, the live run's
-/// full rate, and focused 50 fps.
+/// The cadence rows: focused 50 fps, other slots 50 fps (rail & Grid),
+/// only-render-focused, and the live run's ephemeral full-rate override.
 fn cadence_rows(ui: &Ui, session: &mut Session) {
-    let mut sidecar = session.draw_shown(DrawSwitch::SidecarFullRate);
-    if ui.checkbox("sidecar 50 fps", &mut sidecar) {
-        session.set_sidecar_50(sidecar);
+    let mut focused_50 = session.draw_shown(DrawSwitch::FocusedFullRate);
+    if ui.checkbox("focused 50 fps", &mut focused_50) {
+        session.set_focused_50(focused_50);
+    }
+    setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::FocusedFullRate));
+    ui.text_wrapped(
+        "Focused slot only (single-bot view or the focused Grid/rail slot; 1 fps watch mode when off).",
+    );
+    let mut other_slots_50 = session.draw_shown(DrawSwitch::SidecarFullRate);
+    if ui.checkbox("other slots 50 fps", &mut other_slots_50) {
+        session.set_sidecar_50(other_slots_50);
     }
     setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::SidecarFullRate));
-    ui.text_wrapped("all rail/grid members; all-or-nothing");
+    ui.text_wrapped("Unfocused MultiBox rail and Grid slots (1 fps watch mode when off).");
     let current = session
         .focus
         .lock()
@@ -517,14 +525,8 @@ fn cadence_rows(ui: &Ui, session: &mut Session) {
         if ui.checkbox("full rate (this run)", &mut full) {
             session.set_live_full_rate(full);
         }
-        ui.text_wrapped("every drawing slot at 50 fps; not sidecar, not capture, not saved");
+        ui.text_wrapped("every drawing slot at 50 fps; ephemeral for this run only");
     }
-    let mut focused_50 = session.draw_shown(DrawSwitch::FocusedFullRate);
-    if ui.checkbox("focused 50 fps", &mut focused_50) {
-        session.set_focused_50(focused_50);
-    }
-    setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::FocusedFullRate));
-    ui.text_wrapped("Game pane only; the focused client on the rail uses the rail cadence.");
 }
 
 #[cfg(feature = "luau")]

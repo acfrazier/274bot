@@ -341,6 +341,8 @@ pub struct Session {
     /// Focused-slot speaker, reconciled from the client's applied memory mode,
     /// never from the queued setting.
     pub(crate) audio: Arc<AudioGate<AudioOut>>,
+    /// First-run background SoundFont fetch-and-preload worker, reaped once finished.
+    pub(crate) soundfont_fetch: Option<std::thread::JoinHandle<()>>,
     /// Mem-popup Relog-now armed for this bot: the first click only arms
     /// (a running script would be interrupted), the second click relogs.
     /// Cleared when the relog starts or the button targets another bot.
@@ -567,6 +569,7 @@ impl Session {
             #[cfg(feature = "js")]
             external_ts: None,
             audio,
+            soundfont_fetch: None,
             mem_relog_armed: None,
             persist_ui: true,
             background_ack_open: false,

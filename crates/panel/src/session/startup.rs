@@ -109,7 +109,16 @@ impl Session {
     /// Start the background SoundFont fetch-and-preload from the bound
     /// profile's web origin. Without a resolvable profile (the legacy local
     /// engine) only the preload of an already cached font runs.
-    fn fetch_sound_font_then_preload(&self) {
+    fn fetch_sound_font_then_preload(&mut self) {
+        if self
+            .soundfont_fetch
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished)
+        {
+            if let Some(done) = self.soundfont_fetch.take() {
+                let _ = done.join();
+            }
+        }
         let origin = self
             .launcher
             .selection(Some(self.ui.server_revision))
@@ -120,8 +129,9 @@ impl Session {
                 port: selection.asset_port(),
             });
         let cache_dir = self.launcher.play_config().cache_dir();
-        if soundfont::preload_or_fetch_sound_font_async(cache_dir, origin).is_err() {
-            client::sound::midi::preload_sound_font_async(cache_dir);
+        match soundfont::preload_or_fetch_sound_font_async(cache_dir, origin) {
+            Ok(handle) => self.soundfont_fetch = Some(handle),
+            Err(_) => client::sound::midi::preload_sound_font_async(cache_dir),
         }
     }
 }

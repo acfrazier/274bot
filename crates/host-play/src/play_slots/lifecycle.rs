@@ -448,8 +448,7 @@ impl Play {
             .arms
             .insert(profile.username.clone(), Arc::clone(&arm));
         let (wake, park) = wake_channel();
-        let slot_render =
-            mailbox.map(|mailbox| SlotRender::new(slot_key, mailbox, Arc::new(wake.clone())));
+        let slot_render = mailbox.map(|mailbox| SlotRender::new(slot_key, mailbox));
         #[cfg(feature = "render-test-hooks")]
         let slot_render = self.attach_render_test_control(slot_render, &profile.username);
         let worker_wake = wake.clone();

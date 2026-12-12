@@ -81,40 +81,23 @@ impl FrameBuf {
         }
     }
 
-    /// The latest fixed-size sample for this mailbox's render generation.
+    /// The latest fixed-size draw sample for this mailbox's render generation.
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub fn fair_stats(&self) -> Option<crate::render_head::HeadFairStats> {
+    pub fn draw_stats(&self) -> Option<crate::render_head::HeadDrawStats> {
         self.inner
             .lock()
             .expect("frame mailbox lock is never poisoned")
-            .fair_stats
-    }
-
-    /// Start diagnostic gap accounting without changing the actual consume timestamp.
-    #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub fn begin_scene_gap_window(&self, start: std::time::Instant) -> bool {
-        let mut inner = self
-            .inner
-            .lock()
-            .expect("frame mailbox lock is never poisoned");
-        let Some(sample) = inner.fair_stats.as_mut() else {
-            return false;
-        };
-        sample.begin_scene_gap_window(start);
-        true
+            .draw_stats
     }
 
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-    pub(crate) fn publish_fair_stats(&self, mut sample: crate::render_head::HeadFairStats) {
+    pub(crate) fn publish_draw_stats(&self, sample: crate::render_head::HeadDrawStats) {
         let mut inner = self
             .inner
             .lock()
             .expect("frame mailbox lock is never poisoned");
         if inner.head == Some(sample.identity()) {
-            if let Some(previous) = inner.fair_stats {
-                sample.inherit_scene_gap_window(previous);
-            }
-            inner.fair_stats = Some(sample);
+            inner.draw_stats = Some(sample);
         }
     }
 }

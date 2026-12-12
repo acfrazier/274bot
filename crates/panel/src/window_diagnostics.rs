@@ -491,6 +491,7 @@ fn redraw_mode_name(mode: RedrawMode) -> &'static str {
         RedrawMode::Poll => "Poll",
         RedrawMode::Wait => "Wait",
         RedrawMode::WaitUntil { .. } => "WaitUntil",
+        RedrawMode::VSync => "VSync",
     }
 }
 

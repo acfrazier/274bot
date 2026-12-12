@@ -306,6 +306,16 @@ globs = [
   "crates/build-stamp/src/lib.rs",
   # Removed renderer fork; window.rs selects the headed render cell for the replacement.
   "vendor/dear-imgui-wgpu-0.15.1/**",
+  # Removed Fair-Render lease/pump/calibration modules; surviving render heads
+  # and VSync panel pacing map to panel.headed-render and t44_draw_memory cells.
+  "crates/host/src/render/identity.rs",
+  "crates/host/src/render/protocol.rs",
+  "crates/host/src/render/service.rs",
+  "crates/host/src/render_head/fair.rs",
+  "crates/host/src/render_head/fair/**",
+  "crates/host/src/render_head/stats.rs",
+  "crates/host/src/render_head/wake.rs",
+  "crates/host-play/src/render_calibration.rs",
   # Release-time check program, not a live path. It reads staged package data.
   "crates/host-play/examples/release_map_catalogue.rs",
   # Deleted offline admission comparison; keep its removal classified as non-live.
@@ -514,7 +524,6 @@ globs = [
   "crates/frontend-core/src/bulk.rs",
   "crates/frontend-core/src/driver.rs",
   "crates/frontend-core/src/error_expiry.rs",
-  "crates/frontend-core/src/frame_watch.rs",
   "crates/frontend-core/src/luau_prefs.rs",
   "crates/frontend-core/src/marked.rs",
   "crates/frontend-core/src/profile_draft.rs",
@@ -904,7 +913,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/frontend-core/src/scripts/**", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/bin_tests.rs"]
+globs = ["crates/frontend-core/src/quester_paths.rs", "crates/frontend-core/src/scripts/**", "crates/tui/src/bin.rs", "crates/tui/src/bin/**", "crates/tui/src/bin_tests.rs"]
 cells = [
   "panel.manual-start-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip MANUAL_LIVE_EVIDENCE=${LIVE_EVIDENCE_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_NAV_PACK=${NAV_PACK_289:?} ISOHOME_DIR=${PANEL_LIVE_HOME:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p panel --lib -- --ignored --exact manual_click_live_tests::live_gatherer_skill_sync_restart_through_panel_fleet_action --nocapture --test-threads=1",
 ]
@@ -949,7 +958,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "vendor/fr-client-rust/crates/client/Cargo.toml", "vendor/fr-client-rust/crates/client/src/render/**", "vendor/fr-client-rust/crates/client/src/client/client.rs", "vendor/fr-client-rust/crates/client/src/client/actor_289.rs"]
+globs = ["crates/frontend-core/src/frame_watch.rs", "crates/panel/src/frame_watch.rs", "crates/panel/src/game_view.rs", "crates/panel/src/nav_paint_cache.rs", "crates/panel/src/paint.rs", "crates/panel/src/theme.rs", "crates/panel/src/window.rs", "crates/panel/src/window/**", "crates/panel/assets/**", "vendor/fr-client-rust", "vendor/fr-client-rust/Cargo.toml", "vendor/fr-client-rust/crates/client/Cargo.toml", "vendor/fr-client-rust/crates/client/src/render/**", "vendor/fr-client-rust/crates/client/src/client/client.rs", "vendor/fr-client-rust/crates/client/src/client/actor_289.rs"]
 cells = [
   "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib"
 ]
@@ -965,14 +974,15 @@ cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
 ]
 
-# Feature-only prototype inputs are supplied by the fixture receipt, never
-# inferred production fairness or byte-budget constants.
+# Draw-memory cells supply explicit thirteen-limit byte budgets via T44_RENDER_BUDGET_LIMITS_JSON.
 [[cover]]
 globs = [
   "crates/host/src/render.rs",
   "crates/host/src/draw_memory_case.rs",
   "crates/host/src/render_head.rs",
   "crates/host/src/render_head/**",
+  "crates/host/src/slot_frame.rs",
+  "crates/host/src/slot_phases.rs",
   "crates/host/src/slot_io.rs",
   "crates/host/src/slot_io/**",
   "crates/host-play/src/play_slots.rs",
@@ -983,30 +993,27 @@ globs = [
   "crates/panel/src/app/**",
   "crates/panel/src/game_view.rs",
   "crates/panel/src/window.rs",
+  "crates/panel/src/window/**",
   "crates/panel/src/headed_record.rs",
-  "crates/panel/tests/t44_headed_live.rs",
   "crates/api/src/hostlog.rs",
   "crates/frontend-core/src/log.rs",
   "crates/frontend-core/src/log/**",
   "vendor/fr-client-rust/crates/client/src/render/**",
 ]
 cells = [
-  "panel.render-fair-wait-live|env -u BOT_CPU LIVE=1 T44_HEADED_LIVE=1 T44_HEADED_REDRAW=wait HEADED_RECORD=1 BOT_MEMORY_N=10 BOT_MEMORY_WORKLOAD=idle BOT_MEMORY_RENDER_POLICY=rotating-all BOT_MEMORY_WARMUP_S=10 BOT_MEMORY_OBSERVE_S=30 BOT_MEMORY_TEARDOWN_S=60 BOT_MEMORY_OUTPUT=${LIVE_EVIDENCE_DIR:?}/headed-memory.jsonl T44_HELD_SLOT=${T44_HELD_SLOT:?} T44_HELD_LEASE_MS=${T44_HELD_LEASE_MS:?} T44_HELD_READBACK=${T44_HELD_READBACK:?} M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" T44_RETAINED_PRESENT_CAP=${T44_RETAINED_PRESENT_CAP:?} T44_CAPTURE_METADATA_BYTES=${T44_CAPTURE_METADATA_BYTES:?} T44_CAPTURE_READBACK_TIMEOUT_MS=${T44_CAPTURE_READBACK_TIMEOUT_MS:?} T44_RECORD_FINISH_TIMEOUT_MS=${T44_RECORD_FINISH_TIMEOUT_MS:?} T44_HEADED_RUN_TIMEOUT_MS=${T44_HEADED_RUN_TIMEOUT_MS:?} BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p panel --features memory-profile,render-test-hooks --test t44_headed_live -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?}|--locked -p panel --features memory-profile,render-test-hooks --lib",
-  "panel.render-fair-cpu-freeze-live|env -u T44_HELD_SLOT -u T44_HELD_LEASE_MS -u T44_HELD_READBACK LIVE=1 BOT_CPU=1 T44_HEADED_LIVE=1 T44_HEADED_REDRAW=normal HEADED_RECORD=1 BOT_MEMORY_N=10 BOT_MEMORY_WORKLOAD=idle BOT_MEMORY_RENDER_POLICY=rotating-all BOT_MEMORY_WARMUP_S=10 BOT_MEMORY_OBSERVE_S=30 BOT_MEMORY_TEARDOWN_S=60 BOT_MEMORY_OUTPUT=${LIVE_EVIDENCE_DIR:?}/headed-memory.jsonl T44_LOADING_AFTER_MS=${T44_LOADING_AFTER_MS:?} T44_LOADING_FOR_MS=${T44_LOADING_FOR_MS:?} M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" T44_RETAINED_PRESENT_CAP=${T44_RETAINED_PRESENT_CAP:?} T44_CAPTURE_METADATA_BYTES=${T44_CAPTURE_METADATA_BYTES:?} T44_CAPTURE_READBACK_TIMEOUT_MS=${T44_CAPTURE_READBACK_TIMEOUT_MS:?} T44_RECORD_FINISH_TIMEOUT_MS=${T44_RECORD_FINISH_TIMEOUT_MS:?} T44_HEADED_RUN_TIMEOUT_MS=${T44_HEADED_RUN_TIMEOUT_MS:?} BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p panel --features memory-profile,render-test-hooks --test t44_headed_live -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?}|--locked -p panel --features memory-profile,render-test-hooks --lib",
-  "host.render-fair-drawing-n1|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip M3_N=1 M3_BACKEND=cpu M3_POLICIES=full,focus1 M3_WARMUP_S=10 M3_OBSERVE_S=30 M3_OUT=${LIVE_EVIDENCE_DIR:?}/drawing-n1 M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory t44_cpu_draw_memory_ab -- --ignored --exact --nocapture --test-threads=1",
-  "host.render-fair-drawing-n10|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip M3_N=10 M3_BACKEND=cpu M3_POLICIES=full,focus1 M3_WARMUP_S=10 M3_OBSERVE_S=30 M3_OUT=${LIVE_EVIDENCE_DIR:?}/drawing-n10 M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory t44_cpu_draw_memory_ab -- --ignored --exact --nocapture --test-threads=1",
-  "host.render-fair-region-cross-live|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 ENGINE_DIR=${ENGINE_L_DIR:?} NAV_PACK=${NAV_PACK_289:?} M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" T44_REGION_CROSS_OUT=${LIVE_EVIDENCE_DIR:?}/region-crossing.json LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory real_region_crossing_draws_loading_splash_and_current_overlays -- --ignored --exact --nocapture --test-threads=1",
+  "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
+  "host.render-drawing-n1|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip M3_N=1 M3_BACKEND=cpu M3_POLICIES=full,focus1 M3_WARMUP_S=10 M3_OBSERVE_S=30 M3_OUT=${LIVE_EVIDENCE_DIR:?}/drawing-n1 T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory t44_cpu_draw_memory_ab -- --ignored --exact --nocapture --test-threads=1",
+  "host.render-drawing-n10|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip M3_N=10 M3_BACKEND=cpu M3_POLICIES=full,focus1 M3_WARMUP_S=10 M3_OBSERVE_S=30 M3_OUT=${LIVE_EVIDENCE_DIR:?}/drawing-n10 T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory t44_cpu_draw_memory_ab -- --ignored --exact --nocapture --test-threads=1",
+  "host.render-region-cross-live|LIVE=1 BOT_CPU=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=47594 BOT_HTTP_PORT=3080 ENGINE_DIR=${ENGINE_L_DIR:?} NAV_PACK=${NAV_PACK_289:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" T44_REGION_CROSS_OUT=${LIVE_EVIDENCE_DIR:?}/region-crossing.json LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --release --locked -p host-play --features draw-memory-profile --test t44_draw_memory real_region_crossing_draws_loading_splash_and_current_overlays -- --ignored --exact --nocapture --test-threads=1",
 ]
 
-# Hook-free timing binaries are built separately on the assigned build host.
-# The supplied executable and both source heads are recorded by the lab receipt.
-# Functional focus/wake proof deliberately uses test hooks, not timing samples.
+# Headed rendering, diagnostics, and benchmark sampling run through the live
+# panel GPU render path.
 [[cover]]
 globs = [
   "crates/host/src/lib.rs",
   "crates/host/src/render.rs",
   "crates/host/src/render_head.rs",
-  "crates/host/src/render_head/fair.rs",
   "crates/host/src/slot_io.rs",
   "crates/host/src/slot_io/**",
   "crates/host-play/src/lib.rs",
@@ -1015,7 +1022,6 @@ globs = [
   "crates/host-play/src/memory/**",
   "crates/host-play/src/play_slots.rs",
   "crates/host-play/src/play_slots/**",
-  "crates/host-play/src/render_calibration.rs",
   "crates/frontend-core/src/bench.rs",
   "crates/frontend-core/src/surface.rs",
   "crates/scenario/src/shot.rs",
@@ -1023,6 +1029,7 @@ globs = [
   "crates/panel/src/app.rs",
   "crates/panel/src/app/**",
   "crates/panel/src/window.rs",
+  "crates/panel/src/window/**",
   "crates/panel/src/window_diagnostics.rs",
   "crates/panel/src/headed_record.rs",
   "vendor/fr-client-rust/crates/client/src/render/budget.rs",
@@ -1056,7 +1063,7 @@ globs = [
   "vendor/fr-client-rust/crates/client/src/graphics/pix3d.rs",
 ]
 cells = [
-  "panel.render-calibration-live|env -u BOT_CPU LIVE=1 ISOHOME_INTERACTIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip M3_FAIR_PROBE=1 M3_GRANT_TTL_MS=${M3_GRANT_TTL_MS:?} M3_SCENE_QUANTUM_MS=${M3_SCENE_QUANTUM_MS:?} T44_RETAINED_PRESENT_CAP=${T44_RETAINED_PRESENT_CAP:?} T44_RENDER_BUDGET_LIMITS_JSON=\"${T44_RENDER_BUDGET_LIMITS_JSON:?}\" T44_HEADED_REDRAW=${T44_HEADED_REDRAW:?} T44_CAPTURE_METADATA_BYTES=${T44_CAPTURE_METADATA_BYTES:?} T44_CAPTURE_READBACK_TIMEOUT_MS=${T44_CAPTURE_READBACK_TIMEOUT_MS:?} T44_RECORD_FINISH_TIMEOUT_MS=${T44_RECORD_FINISH_TIMEOUT_MS:?} HEADED_RECORD=${HEADED_RECORD:?} BOT_MEMORY_N=10 BOT_MEMORY_WORKLOAD=idle BOT_MEMORY_RENDER_POLICY=stress50 BOT_MEMORY_WARMUP_S=10 BOT_MEMORY_OBSERVE_S=30 BOT_MEMORY_TEARDOWN_S=60 BOT_MEMORY_OUTPUT=${LIVE_EVIDENCE_DIR:?}/panel-calibration.jsonl LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 ${PANEL_TIMING_EXE:?} --profile local-289 --revision 289 --host 127.0.0.1 --port ${RENDER_GAME_PORT:?} --asset-host 127.0.0.1 --http-port ${RENDER_HTTP_PORT:?} --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?}|--locked -p panel --features memory-profile,render-diagnostics --lib",
+  "panel.headed-render|env -u BOT_CPU LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib",
 ]
 
 [[cover]]

@@ -86,7 +86,7 @@ use api::snapshot::GameSnapshot;
 use client::client::Client;
 use client::render::backend::{BackendKind, FrameOutput, SceneProgress};
 use client::render::budget::RenderBytes;
-use host::render_head::test_hooks::{RenderTestControl, RenderTestEvent};
+use host::render_head::test_hooks::RenderTestControl;
 use host::{render_head, FrameBuf, Pump, SlotInput};
 use host_play::walk_map::{ActionKind, FocusToken, MapContext, MapModel};
 use host_play::{
@@ -276,7 +276,7 @@ impl OutputProbe {
             }
             _ => (None, None, None),
         };
-        let scene_stats = mailbox.fair_stats().filter(|stats| {
+        let scene_stats = mailbox.draw_stats().filter(|stats| {
             mailbox
                 .head()
                 .is_some_and(|head| head_key(head) == head_key(stats.identity()))
@@ -286,7 +286,7 @@ impl OutputProbe {
                 (
                     Some(format!("{:?}", stats.scene_progress())),
                     Some(stats.has_valid_scene()),
-                    Some(stats.scene_consumes()),
+                    Some(stats.scene_paints()),
                 )
             });
         let mut trace = region_trace.lock().expect("region trace lock poisoned");
@@ -349,21 +349,9 @@ struct DrawingBudgetInputs {
 }
 
 fn configure_drawing_fixture() {
-    let grant_ttl_ms = required("M3_GRANT_TTL_MS")
-        .parse::<u64>()
-        .expect("M3_GRANT_TTL_MS is a positive fixture duration");
-    let quantum_ms = required("M3_SCENE_QUANTUM_MS")
-        .parse::<u64>()
-        .expect("M3_SCENE_QUANTUM_MS is a positive fixture duration");
-    assert!(grant_ttl_ms > 0 && quantum_ms > 0);
     let budgets: DrawingBudgetInputs =
         serde_json::from_str(&required("T44_RENDER_BUDGET_LIMITS_JSON"))
             .expect("all thirteen explicit fixture byte ceilings are required");
-    render_head::test_hooks::configure_process(render_head::test_hooks::ProcessFixture {
-        grant_ttl: Duration::from_millis(grant_ttl_ms),
-        quantum: Duration::from_millis(quantum_ms),
-    })
-    .expect("configure drawing fixture before creating any renderer");
     render_head::test_hooks::configure_render_budgets(
         client::render::budget::RenderBudgetLimits::new(
             budgets.capture,
@@ -391,10 +379,6 @@ struct PaintControl {
 }
 
 impl RenderTestControl for PaintControl {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-
     fn loading_paint(&self) -> bool {
         let loading = self.loading.load(Ordering::SeqCst);
         if loading {
@@ -402,8 +386,6 @@ impl RenderTestControl for PaintControl {
         }
         loading
     }
-
-    fn at(&self, _event: RenderTestEvent) {}
 }
 
 #[derive(Clone, Copy)]
@@ -1269,7 +1251,7 @@ fn observation_for(
 ) -> DrawingHeadObservation {
     let status = statuses.iter().find(|status| status.username == head.name);
     let current_identity = head.mailbox.head().map(head_key);
-    let raw_stats = head.mailbox.fair_stats();
+    let raw_stats = head.mailbox.draw_stats();
     let last_stats_identity = raw_stats.map(|stats| head_key(stats.identity()));
     let active_stats =
         raw_stats.filter(|stats| Some(head_key(stats.identity())) == current_identity);
@@ -1279,12 +1261,12 @@ fn observation_for(
     let paint_delta = prior.map_or(frame_generation, |prior| {
         frame_generation.saturating_sub(prior.frame_generation)
     });
-    let scene_consumes = active_stats.map_or(0, |stats| stats.scene_consumes());
+    let scene_consumes = active_stats.map_or(0, |stats| stats.scene_paints());
     let scene_consumes_delta = match (active_stats, prior) {
         (Some(_), Some(prior)) if prior.stats_identity == stats_identity => {
             Some(scene_consumes.saturating_sub(prior.scene_consumes))
         }
-        (Some(stats), None) => Some(stats.scene_consumes()),
+        (Some(stats), None) => Some(stats.scene_paints()),
         _ => None,
     };
     DrawingHeadObservation {
@@ -1435,7 +1417,7 @@ fn wait_live_heads(play: &Play, heads: &[HeadProbe], old: Option<&[DrawingHeadOb
                 .find(|status| status.username == head.name)
                 .is_some_and(|status| status.connected && status.ingame && status.scene_state == 2);
             let identity = head.mailbox.head().map(head_key);
-            let stats = head.mailbox.fair_stats();
+            let stats = head.mailbox.draw_stats();
             let complete = identity.is_some()
                 && stats.is_some_and(|stats| {
                     Some(head_key(stats.identity())) == identity
@@ -1978,7 +1960,6 @@ fn t44_cpu_draw_memory_ab() {
                         output.observe(mailbox, &frame);
                     }
                 }
-                render_head::pump(Instant::now());
                 thread::sleep(CONSUMER_PERIOD);
             }
         });
@@ -2296,7 +2277,6 @@ fn t44_gpu_retained_live() {
                         }
                     }
                 }
-                render_head::pump(Instant::now());
                 thread::sleep(CONSUMER_PERIOD);
             }
         })),
@@ -2305,7 +2285,7 @@ fn t44_gpu_retained_live() {
     let wait_gpu = || {
         let deadline = Instant::now() + Duration::from_secs(60);
         while !probes.iter().all(|head| {
-            head.mailbox.fair_stats().is_some_and(|s| {
+            head.mailbox.draw_stats().is_some_and(|s| {
                 s.backend() == BackendKind::Gpu
                     && s.has_valid_scene()
                     && head.mailbox.head().map(head_key) == Some(head_key(s.identity()))
@@ -3342,7 +3322,6 @@ fn real_region_crossing_draws_loading_splash_and_current_overlays() {
                 if let Some(frame) = consumer_mailbox.take() {
                     consumer_output.observe(&consumer_mailbox, &frame);
                 }
-                render_head::pump(Instant::now());
                 thread::sleep(CONSUMER_PERIOD);
             }
         });

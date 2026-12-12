@@ -15,6 +15,10 @@ impl ShotState {
         self.ui_work_deadline = deadline;
     }
 
+    pub fn set_ui_pacing(&mut self, pacing: super::pacing::UiPacing) {
+        self.ui_pacing = pacing;
+    }
+
     /// Drop pending work for `labels` and retain a terminal failure so a
     /// later unready buffer cannot write after the drain/error.
     pub fn fail_labels(&mut self, labels: &[impl AsRef<str>], error: &str) {

@@ -1772,42 +1772,34 @@ overflow count, observation-window mean and the maximum of the interval maxima
 rather than presenting 250 ms as an exact slow-frame duration. Requested
 rendering metadata does not prove the observed backend or cadence.
 
-Fair-render qualification uses one native panel window and one shared native
-pump. The sidecar is its docked ImGui rail, not a second operating-system
-window. Record main-view and rail paint surfaces separately. A policy name
-does not prove that the rail was visible or painted.
+Headed qualification uses one native panel window. The sidecar is its docked
+ImGui rail, not a second operating-system window. Record main-view and rail
+paint surfaces separately; a policy name does not prove that the rail was
+visible or painted.
 
-In 0.3.0, default/release and `draw-memory-case` builds use fair admission,
-CPU retained-scene overlays, consumed-lease monitoring and all thirteen
-`RenderBudgetLimits` without render test hooks or diagnostic logging/sidecars.
-The launch ceiling is `RENDER_HEAD_CAP = 128`; `q = 10` is the M3-qualified
-supported head count. `RENDER_GRANT_TTL = 100 ms`,
-`RENDER_SCENE_QUANTUM = 1000 ms` and `RETAINED_PRESENT_CAP = 50` are production
-defaults. The exact thirteen byte ceilings are in
+Default/release and `draw-memory-case` builds render each attached GPU head
+directly (`SceneAdmission::Standalone`) and each CPU head over its clean
+retained-3D scene under all thirteen `RenderBudgetLimits` without render test
+hooks or diagnostic logging/sidecars. The launch ceiling is
+`RENDER_HEAD_CAP = 128` and `RETAINED_PRESENT_CAP = 50`. The exact thirteen
+byte ceilings are in
 [Production render limits](architecture.md#production-render-limits-030).
-Diagnostic/calibration/test harnesses may supply their existing explicit
-`M3_*`/`T44_*` overrides before initialization.
 
 Capture, journal proofs and headed recording each use one bounded production
-path without calibration inputs.
-Capture metadata defaults to 64 MiB; all three readback timeouts default to
-10 seconds. Journal queues hold up to 256 records, and recorder finalization
+path. Capture metadata defaults to 64 MiB; all three readback timeouts default
+to 10 seconds. Journal queues hold up to 256 records, and recorder finalization
 defaults to 30 seconds. Direct setters and optional environment inputs may
-override these default limits. `render_calibration_configured()` is only for explicit
-pre-init harness overrides such as `run_panel_calibrated`, not feature gating.
-The `t44_memory_case` samples come from the fair paint path and record the
-observed budget scope, CPU retained-3D storage and budget peaks separately
-from the common owner census.
-
+override these default limits. The `t44_memory_case` samples record the
+observed budget scope, CPU retained-3D storage and budget peaks separately from
+the common owner census.
 
 In `render-diagnostics` builds, `render_heads` entries identify the actual
-slot incarnation and head generation. GPU `scene_consumes` and CPU
-`rebuilt_scenes` count real scene work; mailbox generation counts published
-frames. Busy and granted paint counters do not form a total overlay-paint
-count. Join the original memory and diagnostic sidecar rows by their shared
-run clock. Use the existing process epoch and run-start offset to compare
-them with native-window events. Bind every original log to one source-bound
-execution receipt and retain its complete hash.
+slot incarnation, head generation, backend, `scene_paints`, `scene_progress`,
+and retained storage counters; mailbox generation counts published frames. Join
+the original memory and diagnostic sidecar rows by their shared run clock. Use
+the existing process epoch and run-start offset to compare them with
+native-window events. Bind every original log to one source-bound execution
+receipt and retain its complete hash.
 
 
 Every sample row also carries run metadata, each field a JSON `null` when it does

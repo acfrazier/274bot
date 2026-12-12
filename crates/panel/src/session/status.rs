@@ -44,6 +44,7 @@ impl Session {
 
     /// Poll slot statuses and log transitions. Call once per UI frame.
     pub fn pump_status(&mut self) {
+        self.reap_finished_soundfont_fetch();
         self.expire_error(Instant::now());
         self.clear_resolved_error();
         self.core.advance_removals(Instant::now());
@@ -72,6 +73,64 @@ impl Session {
                 self.audio.release(&owner);
             }
         }
+    }
+
+    fn reap_finished_soundfont_fetch(&mut self) {
+        if self
+            .soundfont_fetch
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished)
+        {
+            if let Some(done) = self.soundfont_fetch.take() {
+                let _ = done.join();
+            }
+        }
+    }
+
+    /// Whether background UI tasks (script reload/transpile/catalog/Luau prep,
+    /// Quester Paths reload, profile writes, rs2b0t import report, or SoundFont
+    /// fetch) still need low-rate UI polling to settle while idle.
+    pub(crate) fn background_ui_work_pending(&self) -> bool {
+        if self.scripts.has_pending_work()
+            || self.quester_paths.is_running()
+            || self.core.profile_writes_pending()
+            || self
+                .soundfont_fetch
+                .as_ref()
+                .is_some_and(|handle| !handle.is_finished())
+        {
+            return true;
+        }
+        #[cfg(feature = "js")]
+        if self.profile_import_open
+            && matches!(
+                self.profile_import.stage(),
+                frontend_core::rs2b0t_import::Stage::Report
+            )
+            && !self.profile_import_settled
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Earliest wall-clock expiry among the banner error, retained core setting
+    /// failures, and panel preference write errors, so sleeping modes wake on
+    /// time to clear expired error lines.
+    pub(crate) fn next_error_expiry_deadline(&self) -> Option<Instant> {
+        let panel_error_due = self
+            .preference_write_errors
+            .iter()
+            .map(|error| error.since + frontend_core::ERROR_MESSAGE_TIMEOUT)
+            .min();
+        [
+            self.error_expiry.expires_at(),
+            self.core.next_setting_expiry(),
+            panel_error_due,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// A locked-down session still settles its profile writes and

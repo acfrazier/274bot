@@ -11,16 +11,13 @@ fn frame_pumps(
 ) -> bool {
     let exit = frame_pumps_inner(state, terminal_failure);
     let now = Instant::now();
-    let deadline = state.record.next_ui_deadline(now);
+    let deadline = earliest_deadline(
+        state.record.next_ui_deadline(now),
+        state.session.next_error_expiry_deadline(),
+    );
     #[cfg(feature = "memory-profile")]
     let deadline = match state.memory.as_ref() {
-        Some(run) => {
-            let benchmark_due = run.next_poll_deadline(now);
-            Some(match deadline {
-                Some(due) => due.min(benchmark_due),
-                None => benchmark_due,
-            })
-        }
+        Some(run) => earliest_deadline(deadline, Some(run.next_poll_deadline(now))),
         None => deadline,
     };
     state
@@ -29,6 +26,13 @@ fn frame_pumps(
         .expect("shot_state lock is never poisoned")
         .set_ui_work_deadline(deadline);
     exit
+}
+
+fn earliest_deadline(first: Option<Instant>, second: Option<Instant>) -> Option<Instant> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 fn frame_pumps_inner(
@@ -271,4 +275,70 @@ fn overlay_windows(ui: &Ui, session: &mut Session, panel_dock_node: Option<Id>) 
     crate::servers::window(ui, session);
     render_all_warn_window(ui, session);
     background_ack_window(ui, session);
+}
+
+/// Publish this frame's UI animation demand for [`window::RedrawMode::VSync`].
+pub(super) fn publish_ui_pacing(state: &PanelState, startup_active: bool) {
+    let pacing = compute_ui_pacing(state, startup_active);
+    state
+        .shot_state
+        .lock()
+        .expect("shot_state lock is never poisoned")
+        .set_ui_pacing(pacing);
+}
+
+fn compute_ui_pacing(state: &PanelState, startup_active: bool) -> window::UiPacing {
+    if startup_active
+        || state.live.is_some()
+        || state.shot_write.is_some()
+        || state.record.is_finalizing()
+        || state.session.preferences_pending()
+        || state.session.startup_focus_pending.is_some()
+        || (state.session.walkto_open && picker::pack().is_none())
+    {
+        return window::UiPacing::VSync;
+    }
+    #[cfg(feature = "memory-profile")]
+    if state.memory.is_some() {
+        return window::UiPacing::VSync;
+    }
+    let pacing = slot_ui_pacing(&state.session);
+    if state.session.background_ui_work_pending() {
+        return match pacing {
+            window::UiPacing::VSync => window::UiPacing::VSync,
+            window::UiPacing::Idle => window::UiPacing::Watch { fps: 2.0 },
+            window::UiPacing::Watch { fps } => window::UiPacing::Watch { fps: fps.max(2.0) },
+        };
+    }
+    pacing
+}
+
+fn slot_ui_pacing(session: &Session) -> window::UiPacing {
+    if session.core.slots().is_empty() {
+        return window::UiPacing::Idle;
+    }
+    let focus = session.focus.lock().expect("focus lock is never poisoned");
+    let fleet = session.core.fleet_view();
+    let mut any_drawing = false;
+    for name in session.core.slots().keys() {
+        if !draw_for_slot(&focus, name) {
+            continue;
+        }
+        any_drawing = true;
+        if full_rate_for(&focus, name) {
+            return window::UiPacing::VSync;
+        }
+        let phase = fleet.row(name).map(FleetRow::phase);
+        if matches!(
+            phase,
+            Some(Phase::Preparing | Phase::Connecting | Phase::Loading)
+        ) {
+            return window::UiPacing::VSync;
+        }
+    }
+    if any_drawing {
+        window::UiPacing::Watch { fps: 2.0 }
+    } else {
+        window::UiPacing::Watch { fps: 1.0 }
+    }
 }

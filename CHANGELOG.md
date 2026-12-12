@@ -5,6 +5,15 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ## [Unreleased]
 
+### Panel
+
+- Visible bots in MultiBox Rail and Grid views render their 3D scenes directly
+  in parallel without cross-slot lease turns or retained-frame lag. The panel
+  window paces active redraws to display VSync and sleeps at near-zero CPU when
+  idle. Unfocused MultiBox cadence is labelled **other slots 50 fps** in
+  **General config** and appears beside **only render focused** on the rail and
+  in Grid mode when multiple bots are rendered.
+
 ### Terminal app
 
 - The Fleet pane has an action bar (`[+New N] [Login m] [Logout U] [Start T]

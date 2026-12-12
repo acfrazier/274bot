@@ -77,6 +77,23 @@ pub fn beat(frame: &'static str) {
     }
 }
 
+/// Pause the debug watcher for `frame` before entering an intentional idle or
+/// multi-second sleep (`ControlFlow::Wait`), resuming on the next [`beat`].
+pub fn park(frame: &'static str) {
+    #[cfg(debug_assertions)]
+    {
+        production(frame).with(|watch| {
+            if let Some(watch) = watch.get() {
+                watch.park();
+            }
+        });
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = frame;
+    }
+}
+
 #[cfg(debug_assertions)]
 fn production(frame: &'static str) -> &'static std::thread::LocalKey<OnceCell<FrameWatch>> {
     thread_local! {
@@ -144,12 +161,16 @@ impl FrameWatch {
     }
 
     fn beat(&self) {
-        if self.heart.last_ns.load(Ordering::Relaxed) == 0 {
+        if self.heart.thread.load(Ordering::Relaxed) == 0 {
             self.heart.thread.store(current_thread(), Ordering::Relaxed);
         }
         self.heart
             .last_ns
             .store(mono_ns().max(1), Ordering::Release);
+    }
+
+    fn park(&self) {
+        self.heart.last_ns.store(0, Ordering::Release);
     }
 }
 

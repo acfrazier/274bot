@@ -25,11 +25,11 @@ rise. While it is off, the game view only watches.
 files rotate, and the option starts off. While it is on, the row reads
 `writing <path>`.
 
-The render boxes set the frame rate. **sidecar 50 fps** paints every shown
-bot at 50 frames per second. **only render focused** paints only the
-focused bot. **focused 50 fps** paints the game view at 50 frames per
-second. **full rate (this run)** appears during a live run and paints every
-drawing slot. It is never saved.
+The render boxes set the frame rate. **focused 50 fps** paints the focused
+bot at 50 frames per second. **other slots 50 fps** paints unfocused MultiBox
+rail and Grid bots at 50 frames per second. **only render focused** paints
+only the focused bot. **full rate (this run)** appears during a live run and
+paints every drawing slot; it is never saved.
 
 The **Panel** group ticks which strip sections stay visible.
 

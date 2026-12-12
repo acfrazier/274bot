@@ -116,11 +116,9 @@ pub(super) fn only_render_selected_clicked(session: &mut Session, checked: bool)
     }
 }
 
-/// The render gate at the top of the rail's tiles region: the
-/// only-render-selected checkbox. Unchecking does not write `false` until
-/// the render-all warning is accepted; re-checking on is immediate (slot
-/// threads apply `set_draw` from it every frame).
-fn render_gate(ui: &Ui, session: &mut Session) {
+/// MultiBox render-gate and unfocused-slot 50 fps toggle shared by the rail
+/// and the side panel when MultiBox Grid hides the rail.
+pub(super) fn multibox_cadence_strip(ui: &Ui, session: &mut Session) {
     let current = session
         .focus
         .lock()
@@ -130,6 +128,23 @@ fn render_gate(ui: &Ui, session: &mut Session) {
     if ui.checkbox("only render focused", &mut only) {
         only_render_selected_clicked(session, only);
     }
+    ui.set_item_tooltip(
+        "Checked: render only the focused slot. Unchecked: render visible MultiBox rail and Grid slots too.",
+    );
+    if !current {
+        let mut other_50 = session.draw_shown(DrawSwitch::SidecarFullRate);
+        if ui.checkbox("other slots 50 fps", &mut other_50) {
+            session.set_sidecar_50(other_50);
+        }
+        ui.set_item_tooltip(
+            "Render unfocused MultiBox rail and Grid slots at full 50 fps instead of 1 fps watch mode.",
+        );
+        setting_feedback_line(ui, session, Setting::Draw(DrawSwitch::SidecarFullRate));
+    }
+}
+
+fn render_gate(ui: &Ui, session: &mut Session) {
+    multibox_cadence_strip(ui, session);
 }
 
 /// One tile per shown wall member, in the fleet model's order and filter

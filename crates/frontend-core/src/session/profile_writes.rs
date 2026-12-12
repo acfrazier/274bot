@@ -485,6 +485,11 @@ impl<Io> OperatorSession<Io> {
         self.saves.in_flight()
     }
 
+    /// Whether any form save or vault profile write is still settling on disk.
+    pub fn profile_writes_pending(&self) -> bool {
+        !self.saves.in_flight().is_empty() || !self.durable.is_empty()
+    }
+
     /// The form saves settled since the last take, in the order they
     /// settled.
     pub fn take_settled_saves(&mut self) -> Vec<SaveSettled> {

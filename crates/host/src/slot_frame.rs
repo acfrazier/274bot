@@ -580,15 +580,14 @@ struct PaintDecision<'a> {
     t_loop: Instant,
 }
 
-/// Retire a stale head, decide the cadence and scene grant, reconcile scene
-/// eligibility, and paint the frame. Returns the frame output (or `None`).
+/// Retire a stale head, decide the cadence gate, and paint the frame directly
+/// when due. Returns the frame output (or `None`).
 fn run_paint(mut dec: PaintDecision<'_>) -> Option<client::render::backend::FrameOutput> {
     let zap = dec.client.ingame && dec.client.scene_state != 2;
     let full_rate = dec.input.map(|i| i.full_rate()).unwrap_or(false);
     let title_fast = dec.input.map(|i| i.enabled()).unwrap_or(false) || full_rate;
     let nav_overlay_refresh = retire_head(&mut dec);
-    let (paced_at, can_scene) =
-        scene_reconcile(dec.client, dec.slot, dec.render, dec.input, dec.t_loop);
+    let paced_at = dec.slot.pacing_now(dec.t_loop);
     let cadence = phases::cadence_paint(
         dec.client,
         dec.slot,
@@ -600,26 +599,14 @@ fn run_paint(mut dec: PaintDecision<'_>) -> Option<client::render::backend::Fram
             title_dirty: dec.title_dirty,
         },
     );
-    let demand = phases::PaintDemand {
-        ordinary: nav_overlay_refresh || cadence,
-        grant: can_scene
-            && dec
-                .slot
-                .head
-                .as_ref()
-                .is_some_and(|head| head.has_grant(paced_at)),
-    };
     phases::paint_frame(
         dec.client,
         dec.slot,
         phases::PaintArgs {
             username: dec.username,
             render: dec.render,
-            input: dec.input,
             want_cpu: dec.want_cpu,
-            can_scene,
-            demand,
-            paced_at,
+            paint: nav_overlay_refresh || cadence,
         },
     )
 }
@@ -648,33 +635,6 @@ fn retire_head(dec: &mut PaintDecision<'_>) -> bool {
     phases::detach_head_phase(dec.client, dec.slot, dec.render, backend_flip);
     dec.slot.draw_was_on = dec.client.draw;
     nav_overlay_refresh
-}
-
-/// Resolve this tick's pacing instant and scene eligibility, reconcile the
-/// attached head against them, and return the pacing instant and scene grant.
-fn scene_reconcile(
-    client: &mut Client,
-    slot: &mut SlotLoop,
-    _render: Option<&SlotRender>,
-    input: Option<&SlotInput>,
-    t_loop: Instant,
-) -> (Instant, bool) {
-    let paced_at = slot.pacing_now(t_loop);
-    #[cfg(feature = "render-test-hooks")]
-    let paced_at = _render.map_or(paced_at, |render| render.render_now(paced_at));
-    let can_scene = client.draw && client.ingame && client.scene_state == 2;
-    #[cfg(feature = "render-test-hooks")]
-    let can_scene = can_scene && !_render.is_some_and(SlotRender::loading_paint);
-    if let Some(head) = slot.head.as_mut() {
-        head.reconcile_scene_eligibility(
-            crate::render::SceneEligibility {
-                can_scene,
-                focused: input.is_some_and(SlotInput::render_focused),
-            },
-            paced_at,
-        );
-    }
-    (paced_at, can_scene)
 }
 
 /// Publish the whole `FrameOutput` into the head's mailbox (accepted only

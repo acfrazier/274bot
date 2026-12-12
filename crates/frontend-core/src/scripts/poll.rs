@@ -182,6 +182,46 @@ impl Scripts {
         self.poll_with_profile(core, None);
     }
 
+    /// Whether asynchronous script validation, transpile, catalog, Luau prep,
+    /// or settings persistence work is still in flight for the UI poll loop.
+    pub fn has_pending_work(&self) -> bool {
+        if !self.pending_application_commands.is_empty()
+            || !self.pending_assignment_writes.is_empty()
+            || !self.pending_start_commands.is_empty()
+            || !self.starts.is_empty()
+            || !self.admit.is_empty()
+        {
+            return true;
+        }
+        #[cfg(any(feature = "js", feature = "luau"))]
+        if !self.operator_setting_saves.is_empty() {
+            return true;
+        }
+        #[cfg(feature = "luau")]
+        if !self.luau_import_updates.is_empty() || !self.luau_start_work.is_empty() {
+            return true;
+        }
+        #[cfg(feature = "js")]
+        if self.has_pending_js_work() {
+            return true;
+        }
+        false
+    }
+
+    #[cfg(feature = "js")]
+    fn has_pending_js_work(&self) -> bool {
+        self.reload_validation_pending()
+            || self.catalog_work_pending()
+            || self.transpile_pending()
+            || self.external_loader_transpile_pending()
+            || self.start_preparation_pending()
+            || self.async_work.catalog_persist_pending()
+            || self.pending_catalog_deferred_save.is_some()
+            || self.pending_file_cards_persist.is_some()
+            || !self.transpile_queue.is_empty()
+            || !self.pending_catalog_assignment_commands.is_empty()
+    }
+
     pub fn poll_with_profile<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,

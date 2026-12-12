@@ -25,6 +25,7 @@ mod font;
 mod frame;
 mod gpu;
 mod gpu_state;
+mod pacing;
 mod shot_state;
 mod shot_state_actor;
 mod shot_state_readback;
@@ -41,6 +42,7 @@ pub use clamp::{clamp_inner_size, clamp_outer_position};
 pub use config::{DockingConfig, PanelConfig, RedrawMode, Theme};
 pub use error::PanelError;
 pub use gpu::Gpu;
+pub use pacing::UiPacing;
 pub use shot_state::ShotState;
 
 #[cfg(test)]

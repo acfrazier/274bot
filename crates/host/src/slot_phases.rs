@@ -15,7 +15,6 @@ use client::render::backend::{BackendKind, FrameOutput};
 #[cfg(feature = "observe-cost-profile")]
 use crate::capacity;
 use crate::random::{GuardianLiveContext, LiveTick, RandomClaimSource, RandomStatus};
-use crate::render;
 use crate::render_head::{self, Head, HeadBuild, SlotRender};
 use crate::script_policy::ScriptRunPolicy;
 use crate::slot_cadence;
@@ -38,17 +37,13 @@ pub(crate) fn frame_input(client: &mut Client, input: Option<&SlotInput>) {
     }
 }
 
-/// Wake the attached head, recover entity cycles, run one `mainloop` pass and
-/// advance hosted animations.
+/// Recover entity cycles, run one `mainloop` pass, and advance hosted animations.
 pub(crate) fn run_mainloop(
     client: &mut Client,
     slot: &mut SlotLoop,
     t_loop: Instant,
     input: Option<&SlotInput>,
 ) {
-    if let Some(head) = slot.head.as_mut() {
-        head.slot_woke(t_loop);
-    }
     slot.recover_entity_cycles(client, slot.pacing_now(t_loop));
     client.mainloop();
     if !client.ingame {
@@ -57,10 +52,6 @@ pub(crate) fn run_mainloop(
         }
     }
     client.advance_hosted_animations(false);
-    #[cfg(feature = "render-test-hooks")]
-    if let Some(head) = slot.head.as_ref() {
-        head.observe_client_cycle(client);
-    }
 }
 
 /// Refresh the guardian's cloned settings from the live atomics.
@@ -179,7 +170,7 @@ where
     F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
 {
     #[cfg(feature = "render-test-hooks")]
-    let _budget_scope = slot.head.as_ref().and_then(Head::budget_scope);
+    let _budget_scope = slot.head.as_ref().map(Head::budget_scope);
     #[cfg(feature = "observe-cost-profile")]
     let busy = {
         let window = if crate::performance_profile::observe_cost_profile_enabled() {
@@ -197,33 +188,18 @@ where
     busy
 }
 
-/// What the paint decision resolved to: the cadence gate and the scene grant.
-#[derive(Clone, Copy)]
-pub(crate) struct PaintDemand {
-    /// The ordinary cadence paint (nav overlay refresh or raster cadence).
-    pub(crate) ordinary: bool,
-    /// A scene-eligible head holds a present grant for this tick.
-    pub(crate) grant: bool,
-}
-
 /// The paint phase's inputs, bundled so the frame orchestrator passes one
-/// struct instead of seven positional arguments.
+/// struct instead of four positional arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct PaintArgs<'a> {
     /// Slot log label.
     pub(crate) username: &'a str,
     /// The slot's render head source.
     pub(crate) render: Option<&'a SlotRender>,
-    /// Optional captured input.
-    pub(crate) input: Option<&'a SlotInput>,
     /// The CpuPix3D build request for a freshly attached head.
     pub(crate) want_cpu: bool,
-    /// Whether a scene-eligible head may present this tick.
-    pub(crate) can_scene: bool,
-    /// The cadence gate and the scene grant.
-    pub(crate) demand: PaintDemand,
-    /// The frame's pacing instant.
-    pub(crate) paced_at: Instant,
+    /// Whether this tick owes a paint.
+    pub(crate) paint: bool,
 }
 
 /// Attach a render head on the first paint tick when the slot has none, then
@@ -236,13 +212,9 @@ pub(crate) fn paint_frame(
     let PaintArgs {
         username,
         render,
-        input,
         want_cpu,
-        can_scene,
-        demand,
-        paced_at,
+        paint,
     } = args;
-    let paint = demand.ordinary || demand.grant;
     if !paint {
         slot.skip_n = slot.skip_n.wrapping_add(1);
         return None;
@@ -255,22 +227,6 @@ pub(crate) fn paint_frame(
     }
     let mut frame = None;
     if let Some(head) = slot.head.as_mut() {
-        head.reconcile_scene_eligibility(
-            render::SceneEligibility {
-                can_scene,
-                focused: input.is_some_and(SlotInput::render_focused),
-            },
-            paced_at,
-        );
-        if demand.ordinary && can_scene {
-            if let Err(error) = head.note_due(paced_at) {
-                host_log!(
-                    Category::Lifecycle,
-                    Level::Warn,
-                    "render due opportunity: {error}"
-                );
-            }
-        }
         frame = Some(head.paint(client));
         slot.raster_ns = slot.raster_ns.wrapping_add(t_r.elapsed().as_nanos() as u64);
         slot.paint_n = slot.paint_n.wrapping_add(1);
