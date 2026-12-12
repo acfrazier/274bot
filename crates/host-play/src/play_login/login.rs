@@ -154,7 +154,7 @@ impl SlotLogin<'_> {
         self.client.set_login_deadline(deadline);
         self.client.set_login_cancel(cancel.clone());
         let result = {
-            #[cfg(feature = "live-harness")]
+            #[cfg(feature = "lockstep")]
             let _lockstep_drive = host::lockstep::login_drive();
             self.client
                 .login(self.username, self.password, self.reconnect)

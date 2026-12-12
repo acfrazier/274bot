@@ -38,8 +38,9 @@ live-probe = []
 # Debug lock-order checker. Off in default and release builds: `Mutex` stays
 # `std::sync::Mutex` and the tracker is not on the product lock path.
 lock-order = []
-# Live-harness cells paced by a lockstep 289 engine (`BOT_LOCKSTEP_SOCK`); never production.
-live-harness = ["dep:serde_json"]
+# Live-harness cells paced by a lockstep 289 engine (`BOT_LOCKSTEP_SOCK`). Dev-only: no shipping
+# frontend enables it, so product builds carry none of `lockstep.rs`.
+lockstep = ["dep:serde_json"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

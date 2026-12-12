@@ -10,7 +10,7 @@
 //! logins, logouts and their saves finish.
 //!
 //! Scope: one in-game slot per process (a second pacing slot panics). Compiled only with the
-//! `live-harness` feature, so production builds carry none of it.
+//! `lockstep` feature, so production builds carry none of it.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Write};
@@ -32,6 +32,7 @@ const DEFAULT_FRAMES_PER_TICK: u32 = 15;
 /// observer answer them.
 const QUIET_FRAMES: u32 = 2;
 /// The engine waits for `expectedBytes`; a dead client must not hang the run forever.
+#[cfg(unix)]
 const RPC_TIMEOUT: Duration = Duration::from_secs(120);
 /// An idle free-runner re-checks its demand this often.
 const IDLE_POLL: Duration = Duration::from_millis(2);
@@ -152,6 +153,8 @@ pub struct Link {
     /// player whose client is not reading would time it out (100 silent ticks), so a world
     /// with a live session is only cycled by its pacer, a login or this drain.
     draining: AtomicBool,
+    /// A step failed: the control socket is dead and nothing cycles the world any more.
+    closed: AtomicBool,
     frames_per_tick: u32,
     /// Least wall time between paced steps: `0` runs flat out, `300` reproduces Engine Q's
     /// pace. Waits the scripts measure in wall time (settle windows, retry rounds) are 30x
@@ -160,19 +163,41 @@ pub struct Link {
 }
 
 impl Link {
+    fn new(writer: Sock, reader: Sock, frames_per_tick: u32, min_tick: Duration) -> Self {
+        Self {
+            conn: Mutex::new(Conn {
+                writer,
+                reader: BufReader::new(reader),
+                line: String::new(),
+                latest: BTreeMap::new(),
+                tick: 0,
+            }),
+            paced: AtomicBool::new(false),
+            logins: AtomicU32::new(0),
+            online: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            frames_per_tick,
+            min_tick,
+        }
+    }
+
     fn conn(&self) -> MutexGuard<'_, Conn> {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn step(&self, conn: &mut Conn, expected: Option<(i32, u64)>) {
+    /// One step round trip. An error closes the link: the engine is gone or out of sync.
+    fn step(&self, conn: &mut Conn, expected: Option<(i32, u64)>) -> io::Result<()> {
         if let Err(error) = conn.step(expected) {
-            panic!("lockstep step failed ({SOCK_ENV}): {error}");
+            self.closed.store(true, Ordering::Release);
+            return Err(error);
         }
         let online = !conn.latest.is_empty();
         self.online.store(online, Ordering::Release);
         if !online {
             self.draining.store(false, Ordering::Release);
         }
+        Ok(())
     }
 
     fn free_run_wanted(&self) -> bool {
@@ -182,6 +207,8 @@ impl Link {
     }
 }
 
+/// Cycles the world while a login or a drain needs it. A dead control socket ends the thread
+/// with a log line and marks the link closed; the pacer then fails loudly on its next step.
 fn free_run(link: &Link) {
     loop {
         if !link.free_run_wanted() {
@@ -190,7 +217,14 @@ fn free_run(link: &Link) {
         }
         let mut conn = link.conn();
         if !link.paced.load(Ordering::Acquire) {
-            link.step(&mut conn, None);
+            if let Err(error) = link.step(&mut conn, None) {
+                host_log!(
+                    Category::Lifecycle,
+                    Level::Error,
+                    "lockstep free-runner stopping ({SOCK_ENV}): {error}"
+                );
+                return;
+            }
         }
     }
 }
@@ -214,21 +248,7 @@ fn min_tick() -> Duration {
 fn open_link(path: &str) -> Arc<Link> {
     let (writer, reader) =
         connect(path).unwrap_or_else(|error| panic!("{SOCK_ENV}={path} is unreachable: {error}"));
-    let link = Arc::new(Link {
-        conn: Mutex::new(Conn {
-            writer,
-            reader: BufReader::new(reader),
-            line: String::new(),
-            latest: BTreeMap::new(),
-            tick: 0,
-        }),
-        paced: AtomicBool::new(false),
-        logins: AtomicU32::new(0),
-        online: AtomicBool::new(false),
-        draining: AtomicBool::new(false),
-        frames_per_tick: frames_per_tick(),
-        min_tick: min_tick(),
-    });
+    let link = Arc::new(Link::new(writer, reader, frames_per_tick(), min_tick()));
     let runner = Arc::clone(&link);
     thread::Builder::new()
         .name("lockstep-free-run".into())
@@ -256,7 +276,7 @@ pub fn link() -> Option<&'static Arc<Link>> {
 }
 
 /// While alive, the engine is cycled freely so a login handshake can complete.
-pub struct LoginDrive(&'static Link);
+pub struct LoginDrive(Arc<Link>);
 
 impl Drop for LoginDrive {
     fn drop(&mut self) {
@@ -265,11 +285,11 @@ impl Drop for LoginDrive {
 }
 
 /// Hold the world cycling for the duration of a login handshake; `None` without a lockstep
-/// engine.
+/// engine, or once its control socket has died.
 pub fn login_drive() -> Option<LoginDrive> {
-    let link = link()?;
+    let link = link().filter(|link| !link.closed.load(Ordering::Acquire))?;
     link.logins.fetch_add(1, Ordering::AcqRel);
-    Some(LoginDrive(link))
+    Some(LoginDrive(Arc::clone(link)))
 }
 
 fn bytes_in(client: &Client) -> u64 {
@@ -284,15 +304,17 @@ fn bytes_out(client: &Client) -> u64 {
 }
 
 /// Write the pending packets now, as `game_loop` would on its next pass, so the next step's
-/// `expectedBytes` covers every action already issued.
-fn flush_out(client: &mut Client) {
+/// `expectedBytes` covers every action already issued. `false` when the write failed.
+fn flush_out(client: &mut Client) -> bool {
     if client.out.pos == 0 {
-        return;
+        return true;
     }
     client.out.finish_packet();
     let pos = client.out.pos;
+    let mut flushed = true;
     if let Some(stream) = client.stream.as_mut() {
         if let Err(error) = stream.write(client.out.data(), pos) {
+            flushed = false;
             host_log!(
                 Category::Lifecycle,
                 Level::Warn,
@@ -302,6 +324,7 @@ fn flush_out(client: &mut Client) {
     }
     client.out.pos = 0;
     client.last_outbound = Instant::now();
+    flushed
 }
 
 /// The server slot this client is, once the engine reports it.
@@ -317,7 +340,7 @@ fn server_slot(client: &Client, latest: &BTreeMap<i32, u64>) -> Option<i32> {
 
 /// One in-game slot's ownership of the world clock.
 pub struct Pacer {
-    link: &'static Link,
+    link: Arc<Link>,
     owns: bool,
     frames: u32,
     ticks: u64,
@@ -335,8 +358,12 @@ pub struct Pacer {
 impl Pacer {
     /// A pacer when `BOT_LOCKSTEP_SOCK` is set.
     pub fn from_env() -> Option<Self> {
-        Some(Self {
-            link: link()?,
+        Some(Self::with_link(Arc::clone(link()?)))
+    }
+
+    fn with_link(link: Arc<Link>) -> Self {
+        Self {
+            link,
             owns: false,
             frames: 0,
             ticks: 0,
@@ -346,7 +373,7 @@ impl Pacer {
             last_step: Instant::now(),
             engine_time: Duration::ZERO,
             started: Instant::now(),
-        })
+        }
     }
 
     /// Whether this client is in a session the pacer should drive.
@@ -381,7 +408,10 @@ impl Pacer {
     /// Run after every in-game frame: let the client finish reading the last tick, then once a
     /// frame budget has passed, flush and step the world. A `quiet` slot (observer idle, nothing
     /// forcing frame cadence) is one the production loop would park until the next tick's
-    /// packet, so it steps after [`QUIET_FRAMES`] instead of the full budget.
+    /// packet, so it steps after [`QUIET_FRAMES`] instead of the full budget. The pacing floor
+    /// (`BOT_LOCKSTEP_TICK_MS`) is slept out here, before the step: returning to the frame loop
+    /// instead would run extra client frames, so `BOT_LOCKSTEP_FRAMES` would stop bounding the
+    /// frames per world tick.
     pub fn after_frame(&mut self, client: &mut Client, quiet: bool) {
         if !self.owns {
             self.acquire(client);
@@ -399,27 +429,33 @@ impl Pacer {
             (true, false) => self.link.frames_per_tick,
         };
         if self.frames >= due {
-            if self.last_step.elapsed() < self.link.min_tick {
-                thread::sleep(Duration::from_millis(1));
-                return;
+            let remaining = self.link.min_tick.saturating_sub(self.last_step.elapsed());
+            if !remaining.is_zero() {
+                thread::sleep(remaining);
             }
             self.step_world(client);
         }
     }
 
+    /// Flush, step the engine once and note what the client must read before the next step. A
+    /// failed flush steps without `expectedBytes`: a dead client socket never delivers them and
+    /// the engine would stall until its own timeout. The slot is looked up again after the step
+    /// because the first tick of a session may be the first to identify it.
     fn step_world(&mut self, client: &mut Client) {
-        flush_out(client);
+        let flushed = flush_out(client);
         let written = bytes_out(client);
         let sent = written.saturating_sub(self.out_base);
         self.out_base = written;
         let mut conn = self.link.conn();
-        let slot = server_slot(client, &conn.latest);
+        let expected = server_slot(client, &conn.latest)
+            .filter(|_| flushed && sent > 0)
+            .map(|slot| (slot, sent));
         let engine_started = Instant::now();
-        self.link.step(
-            &mut conn,
-            slot.filter(|_| sent > 0).map(|slot| (slot, sent)),
-        );
+        if let Err(error) = self.link.step(&mut conn, expected) {
+            panic!("lockstep step failed ({SOCK_ENV}): {error}");
+        }
         self.engine_time += engine_started.elapsed();
+        let slot = server_slot(client, &conn.latest);
         self.awaiting = slot.and_then(|slot| conn.latest.get(&slot).copied());
         self.awaiting_since = Instant::now();
         self.last_step = self.awaiting_since;
@@ -447,3 +483,7 @@ impl Drop for Pacer {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "lockstep_tests.rs"]
+mod tests;

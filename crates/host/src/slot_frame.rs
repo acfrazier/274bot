@@ -236,7 +236,7 @@ where
 /// One frame of a slot paced by a lockstep engine: no 20 ms sleep and no idle park, since the
 /// world only moves when the pacer steps it. `false` leaves the frame to the normal cadence:
 /// no engine, or a client that is not in game.
-#[cfg(feature = "live-harness")]
+#[cfg(feature = "lockstep")]
 fn lockstep_pass<F, K>(ctx: &mut FrameCtx<'_, F, K>) -> bool
 where
     F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
@@ -440,7 +440,7 @@ impl Host {
                 socket_stalled: &mut socket_stalled,
                 slept: &mut slept,
             };
-            #[cfg(feature = "live-harness")]
+            #[cfg(feature = "lockstep")]
             if lockstep_pass(&mut ctx) {
                 continue;
             }

@@ -281,7 +281,11 @@ memory-profile-no-alloc = ["memory-profile"]
 
 # The live harness's fleet launch (`live_start::fleet_catalog_starts`),
 # shared by panel-play and tui-play.
-live-harness = ["dep:scenario", "host/live-harness"]
+live-harness = ["dep:scenario"]
+
+# `BOT_LOCKSTEP_SOCK` pacing of live-harness cells against a lockstep 289 engine. Never enabled by
+# `frontend-core`, `panel` or `tui`.
+lockstep = ["host/lockstep"]
 
 # Test-only Play fixtures. Enabled from frontend dev-dependencies, never
 # production builds.

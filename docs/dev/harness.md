@@ -212,9 +212,12 @@ guard and cleanup apply to the headed `--live script_quester_path` entry.
 `BOT_LOCKSTEP_SOCK=<control socket>` paces a `live-harness` cell with the
 [lockstep rev-289 engine](rl-gym.md) instead of a clock. The engine runs one
 world cycle per `{"cmd":"step"}` line, so a cell runs as fast as the CPU
-allows: about 100 ticks per second, against 3.3 at Engine Q's 300 ms. Without
-the variable the code is inert, and a build without the `live-harness`
-feature does not contain it. Start the engine with `LOCKSTEP_SOCK` set and
+allows: about 100 ticks per second, against 3.3 at Engine Q's 300 ms. Build
+the cell with the dedicated `lockstep` feature, for example
+`cargo test -p host-play --test quester_path_live --features "live-harness test-support lockstep"`.
+No shipping frontend (`panel`, `tui`) enables it, so their builds do not
+contain the pacing code, and without the variable it is inert. Start the
+engine with `LOCKSTEP_SOCK` set and
 `LOCKSTEP_NPC_RADIUS=0`, on its own game and web ports and its own player
 saves. A positive radius freezes distant NPCs and changes how long quests
 take, so it is not a drop-in for Engine Q.
@@ -228,8 +231,9 @@ take, so it is not a drop-in for Engine Q.
   with a connected player and an idle client is never cycled: the engine drops
   such a player after 100 silent ticks.
 - `BOT_LOCKSTEP_FRAMES` (default 15, Engine Q's frames per tick) caps client
-  frames per tick; an idle slot steps after two. `BOT_LOCKSTEP_TICK_MS`
-  (default 0) sets the least wall time between ticks.
+  frames per tick, exactly; an idle slot steps after two.
+  `BOT_LOCKSTEP_TICK_MS` (default 0) sets the least wall time between ticks,
+  slept out before the step without running extra client frames.
 
 Script timers that measure wall time (the settle windows and action rounds
 above) see about 30 times as many ticks per wait as on Engine Q, and the engine
