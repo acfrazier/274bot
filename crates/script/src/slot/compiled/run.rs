@@ -50,13 +50,6 @@ pub(crate) fn frame_context<'a>(
         eligible: !ctx.compiled.hold,
         wilderness: ctx.compiled.wilderness,
         observed_walk_outcome_seq: runtime.observed_walk_outcome.seq(),
-        observed_walk_cancel_reason: if runtime.observed_walk_outcome.seq()
-            == runtime.takeover_consumed_seq
-        {
-            crate::native::WalkCancelReason::None
-        } else {
-            runtime.observed_walk_outcome.cancel_reason()
-        },
     }
 }
 

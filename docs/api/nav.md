@@ -1465,38 +1465,30 @@ walk guard that blocks it) ends the walk.
 Quester Stops with a `needs-evidence` failure; it does not retain an unused
 copy of the gates after reporting that terminal block.
 
-Manual movement takes ownership before frontend or script follow. A matching
-native walk completes once with the normal `WalkEnd::UserInput` receipt
-(`blocked=None`), ahead of arrival, deadline and evidence checks. The slot
-detail says “cancelled by user input” (not an action error) and clears when a
-later walk is armed or another walk outcome is published. Cancellation
-invalidates the old route generation and clears pending route/bank work and
-cancelled carry.
-Requests queued from an older observed walk-outcome sequence cannot restart that
-owner, and live route-less walking composers stop through the shared intent
-sequence. Already operator-paused or reconnect-carried script work keeps its
-existing Resume behavior.
-
 The shared navigation preference `nav.pause_script_on_manual_walk_abort`,
 displayed as “Pause script on manual movement,” defaults to ON. With it ON,
-manual movement pauses a running script that owns an active walk, a live
-native action, or a live `api.gather` or `api.combat` session. Native actions
-count even while fighting or gathering in place. Any running Load script
-(including rs2b0t scripts) pauses, even without a walk, session, or native action.
-A built-in script between actions does not pause unless it still owns a walk.
-The preference never gates intent detection, cancellation, or the posted
-outcome. With it OFF, walks and API sessions still end normally, including
-compat `false` and the v2 `user-input` reason. Other in-place work can continue
-unless its native family handles takeover, as Quester fights do. A native
-script may make a new decision after an explicit Resume, but the cancelled
-request, host carry, queued pre-takeover walking work, and watchdog recovery
-are not replayed.
-For compat walks, watchdog-owned replacement routes retain the original
-request, key and generation for this terminal; their internal zero id does not
-replace the caller's receipt. Native-owned recovery ends its typed walk to its
-owner instead of carrying a receipt-only compat identity. Takeover also
-restamps gameplay progress, so leaving pause OFF does not immediately trigger
-a stale WedgeWalk recovery.
+manual movement takes ownership before frontend or script follow on any running
+script (file, catalog, or built-in, whether walking, acting in place, or
+between actions) or active neural combat session: any active walk completes
+once with the normal `WalkEnd::UserInput` receipt (`blocked=None`) ahead of
+arrival, deadline and evidence checks, pending route/bank work, cancelled carry
+and watchdog recovery are cleared, any active neural combat session stops, and
+the running script pauses. The slot detail says “cancelled by user input” (not
+an action error) and clears when a later walk is armed or another walk outcome
+is published. After an explicit Resume, a native script may make a new
+decision, while interrupted surface walks settle with their `UserInput` receipt
+(`false` in compat v1) and cancelled routes, host carry, and watchdog recovery
+are not replayed. For compat walks, watchdog-owned replacement routes retain
+the original request, key and generation for this terminal; their internal zero
+id does not replace the caller's receipt. Native-owned recovery ends its typed
+walk to its owner instead of carrying a receipt-only compat identity. Already
+operator-paused or reconnect-carried script work keeps its existing Resume
+behavior.
+
+With the preference OFF, manual movement passes straight through to the game
+client as raw user input without cancelling script walks, pausing running
+scripts, or stopping neural combat sessions; an independent manual WalkTo arm
+without a running script still cancels through `cancel_walk_arm_on_manual_input`.
 
 The detector classifies movement intent, not successful displacement. It accepts
 user-owned viewport and minimap clicks, qualifying world-menu actions, and

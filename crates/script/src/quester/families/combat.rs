@@ -284,7 +284,6 @@ struct CombatRun {
     /// end discards it.
     stand_walk_failures: u8,
     raised_prayers: RaisedPrayers,
-    manual_takeover_watch: crate::native::ManualTakeoverWatch,
     finish: Option<FinishConfig>,
     finish_target_index: Option<usize>,
     finish_ticks_elapsed: u64,

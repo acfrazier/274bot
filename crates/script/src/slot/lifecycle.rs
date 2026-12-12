@@ -37,6 +37,16 @@ impl SlotScript {
     /// it to Resume; a watchdog recovery walk is re-armed on Resume instead
     /// ([`ProgressWatchdog::defer_recovery`]).
     pub fn pause(&mut self) {
+        self.pause_with_walk_carry(true);
+    }
+
+    /// Pause triggered by manual movement when `pause_owner` is enabled:
+    /// active walks were already cancelled and must not rebaseline on Resume.
+    pub fn pause_after_manual_move(&mut self) {
+        self.pause_with_walk_carry(false);
+    }
+
+    fn pause_with_walk_carry(&mut self, preserve_walks: bool) {
         self.guardian_revoke(FightCancel::Paused);
         self.want_run = false;
         self.evidence_wait_run = None;
@@ -55,7 +65,11 @@ impl SlotScript {
         }
         if self.has_instance() && matches!(self.state, RunState::Running | RunState::Starting) {
             if let Some(isolate) = &self.surface {
-                isolate.pause();
+                if preserve_walks {
+                    isolate.pause();
+                } else {
+                    isolate.pause_after_manual_move();
+                }
             }
             {
                 let _ = self.watchdog.defer_recovery();
@@ -73,7 +87,6 @@ impl SlotScript {
         if self.state == RunState::Error {
             return;
         }
-        self.native_runtime.consume_manual_takeover();
 
         self.interrupt_compiled(Interrupt::Resume);
 

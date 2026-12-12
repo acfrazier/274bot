@@ -61,8 +61,6 @@ pub trait Script: Send {
         })
     }
     fn interrupt(&mut self, _event: Interrupt) {}
-    /// Manual movement took over this card's foreground, whether or not a walk was in flight.
-    fn user_input(&mut self) {}
     /// Accepted Combat raises still owed when the host retires this fight.
     fn prayer_cleanup(&self) -> crate::combat::RaisedPrayers {
         crate::combat::RaisedPrayers::empty()

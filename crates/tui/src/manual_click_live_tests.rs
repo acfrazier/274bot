@@ -310,7 +310,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
             .core
             .play_for_test()
             .ok_or("Play disappeared")?
-            .manual_click_live_probe(&name);
+            .live_nav_script_probe(&name);
         let moved = app.here.is_some_and(|tile| tile != here);
         if moved
             && proof["nav"]["route"] == true
@@ -342,13 +342,13 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
                 .core
                 .play_for_test()
                 .ok_or("Play disappeared")?
-                .manual_click_live_age_gameplay(&name, here)?;
+                .live_age_watchdog(&name, here)?;
             session.pump(&mut app);
             let proof = session
                 .core
                 .play_for_test()
                 .ok_or("Play disappeared")?
-                .manual_click_live_probe(&name);
+                .live_nav_script_probe(&name);
             if proof["script"]["recovering_anchor"].is_array()
                 && proof["nav"]["route"] == true
                 && proof["nav"]["request_id"] == 0
@@ -389,7 +389,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
                 .core
                 .play_for_test()
                 .ok_or("Play disappeared")?
-                .manual_click_live_probe(&name);
+                .live_nav_script_probe(&name);
             if proof["script"]["run_state"] == "Paused" && proof["nav"]["reason"] == "UserInput" {
                 assert_correlated_user_input(&before, &proof);
                 assert!(proof["script"]["recovering_anchor"].is_null());
@@ -423,7 +423,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
             .core
             .play_for_test()
             .ok_or("Play disappeared")?
-            .manual_click_live_probe(&name);
+            .live_nav_script_probe(&name);
         if proof["script"]["walk_result"] == false && proof["script"]["terminal_count"] == 1 {
             break proof;
         }
@@ -444,7 +444,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
         .core
         .play_for_test()
         .ok_or("Play disappeared")?
-        .manual_click_live_probe(&name);
+        .live_nav_script_probe(&name);
     assert_eq!(
         settled["nav"], after["nav"],
         "stale follow changed after takeover"
@@ -603,14 +603,14 @@ pub(super) fn capture(
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_tui_120x40() {
-    run_manual_click(120, 40, false, false).unwrap();
+    run_manual_click(120, 40, true, false).unwrap();
 }
 
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_tui_80x24() {
-    run_manual_click(80, 24, false, false).unwrap();
+    run_manual_click(80, 24, true, false).unwrap();
 }
 
 #[cfg(feature = "js")]

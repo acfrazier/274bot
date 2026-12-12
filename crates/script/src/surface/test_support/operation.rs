@@ -86,8 +86,6 @@ pub enum StubSurfaceOperation {
     RequestRecoveryAnchor,
     /// The slot queried the live walking-operation state.
     LiveWalkingOperation,
-    /// The slot recorded a manual walk takeover.
-    NoteManualWalkTakeover { user_move_intent_seq: u64 },
     /// The slot queried the paint frame.
     Paint,
     /// The slot sent a paint click.

@@ -14,7 +14,6 @@ pub(super) struct SteppingRow {
     pub(super) family: &'static str,
     pub(super) handle: Handle,
     pub(super) walking: bool,
-    pub(super) baseline: u64,
     pub(super) lineage: CapturedLineage,
     pub(super) seat_parent: Option<RequestId>,
     pub(super) native_kind: Option<native::request::NativeKind>,
@@ -96,8 +95,6 @@ pub(super) struct Row {
     pub(super) authority_revoked: bool,
     /// Current truthful phase reported for this request.
     pub(super) phase: native::NativePhase,
-    /// ManualWalk publishes a Done terminal before this local row settles.
-    pub(super) manual_walk_event_sent: bool,
     /// The outer walking intent baseline carried through nested rows.
     pub(super) intent_baseline: u64,
     /// This row belongs to an outer walking operation or owns one.
@@ -159,7 +156,6 @@ impl Row {
             family: self.family,
             handle: self.handle,
             walking: self.walking_operation,
-            baseline: self.intent_baseline,
             lineage: self.capture(),
             seat_parent: self.seat_parent,
             native_kind: self.native_kind,

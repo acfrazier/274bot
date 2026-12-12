@@ -211,11 +211,4 @@ impl StubSurfaceHandle {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         )
     }
-
-    /// Return the manual-movement sequence most recently passed to the run.
-    pub fn manual_walk_intent_sequence(&self) -> u64 {
-        self.state
-            .manual_walk_intent_sequence
-            .load(Ordering::Acquire)
-    }
 }

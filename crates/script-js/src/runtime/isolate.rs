@@ -205,9 +205,9 @@ enum RunCmd {
     /// The owner is ready after a kept boundary: re-stamp pending starts with its session without
     /// resetting retained work.
     AlignExecution(api::identity::ExecutionId),
-    /// Latch manual movement before a queued Pause, even if the snapshot is pending.
-    ManualWalkTakeover(u64),
-    Pause,
+    Pause {
+        preserve_walks: bool,
+    },
     Resume,
     /// Isolate teardown; `invoke_hook` is true for operator join and self-stop, false for raw Drop.
     Stop {

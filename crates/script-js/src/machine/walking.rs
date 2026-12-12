@@ -2,25 +2,15 @@
 
 use super::host::{HOST, WALK_BASELINE};
 
-/// Live walking ownership copied from machine rows; the takeover watermark is shared with the host
-/// so a callback cannot republish an interrupted operation.
+/// Live walking ownership copied from machine rows.
 #[derive(Default)]
 pub(crate) struct WalkingOwnership {
     pub(super) live: std::sync::atomic::AtomicBool,
-    pub(super) baseline: std::sync::atomic::AtomicU64,
-    pub(super) takeover: std::sync::atomic::AtomicU64,
 }
 
 impl WalkingOwnership {
     pub(crate) fn live(&self) -> bool {
         self.live.load(std::sync::atomic::Ordering::Acquire)
-            && self.baseline.load(std::sync::atomic::Ordering::Acquire)
-                >= self.takeover.load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    pub(crate) fn note_takeover(&self, seq: u64) {
-        self.takeover
-            .fetch_max(seq, std::sync::atomic::Ordering::AcqRel);
     }
 }
 
@@ -51,5 +41,5 @@ pub(super) fn observed_user_move_intent_seq() -> u64 {
 }
 
 pub(crate) fn user_move_intent_seq() -> u64 {
-    observed_user_move_intent_seq().max(HOST.with(|host| host.borrow().takeover_seq()))
+    observed_user_move_intent_seq()
 }

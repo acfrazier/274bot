@@ -412,7 +412,7 @@ fn real_engine_a_compat_inspect_route_and_traversal_cross_heroes_guild() {
         assert!(failure.is_none(), "{failure:?}");
         let script_error = play.script_last_error(&account);
         assert!(script_error.is_none(), "{script_error:?}");
-        let probe = play.manual_click_live_probe(&account);
+        let probe = play.live_nav_script_probe(&account);
         if probe["script"]["terminal_count"].as_u64() == Some(1) {
             break probe;
         }

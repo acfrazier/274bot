@@ -93,15 +93,11 @@ minimap counts as movement. Choosing an entry such as Walk or Talk-to from the
 world menu also counts. Choosing **Examine** or **Cancel** from that menu does
 not. In the terminal app, a manual step counts.
 
-With **Pause script on manual movement** on (the default), such a click pauses
-any running file script or catalog script. It also pauses a built-in script
-while that script walks or acts, for example when it fights or gathers. Click
-**Resume** to continue. With the setting off, your click still cancels the walk
-of the script, but some scripts that act in place carry on. The
-[known issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue) name the scripts this affects.
-
-To take over by hand, click **Pause** before you move the bot, then click
-**Resume**.
+With **Pause script on manual movement** on (the default), such a click cancels
+any active walk and pauses any running script. File scripts, catalog scripts
+and built-in scripts all pause, even between actions. Click **Resume** when you
+are ready for the script to continue. With the setting off, your click goes
+straight to the game without pausing the script or cancelling its walk.
 
 Find the setting in the **Nav config** window of the panel. In the terminal app,
 press `o` on the Overview screen to open the settings.

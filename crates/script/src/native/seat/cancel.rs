@@ -3,36 +3,6 @@
 use super::*;
 
 impl<R> GameplaySeat<R> {
-    pub fn manual_walk(&mut self, id: RequestId) -> Result<(), SeatError> {
-        if self.held || self.entry(id).is_none() {
-            return Ok(());
-        }
-        let mut children = [None; MAX_LIVE];
-        let mut count = 0;
-        self.subtree_leaf_first(id, &mut children, &mut count);
-        for child in children.into_iter().flatten() {
-            let at = self
-                .live
-                .iter()
-                .position(|entry| entry.id == child)
-                .expect("walk descendant live");
-            let kind = self.live[at].kind;
-            let session = self.captured_session(child);
-            let parent = self.live.remove(at).parent;
-            self.clear_request_state(child);
-            self.revoke_leases(child);
-            self.publish_live(
-                child,
-                SeatTerminal::Aborted(AbortReason::ParentAborted),
-                parent,
-                session,
-                true,
-            )?;
-            self.retire_walk_terminal(child, kind);
-        }
-        self.complete_entry(id, SeatTerminal::Done, true)
-    }
-
     pub fn cancel(&mut self, id: RequestId, reason: CallbackCancelReason) -> Result<(), SeatError> {
         if self.held {
             return Ok(());

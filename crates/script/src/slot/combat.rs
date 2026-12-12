@@ -21,7 +21,6 @@ use crate::native::{PreparedConfig, Script};
 pub(super) enum Cancel {
     Pause,
     Reconnect,
-    UserInput,
 }
 
 impl Cancel {
@@ -29,7 +28,6 @@ impl Cancel {
         match self {
             Self::Pause => InterruptCause::Pause,
             Self::Reconnect => InterruptCause::Reconnect,
-            Self::UserInput => InterruptCause::UserInput,
         }
     }
 }
@@ -492,7 +490,6 @@ impl SlotScript {
         let signal = || match cancel {
             Cancel::Pause => run.script.interrupt(Interrupt::Pause),
             Cancel::Reconnect => run.script.interrupt(Interrupt::SessionEnded),
-            Cancel::UserInput => run.script.user_input(),
         };
         if let Err(payload) = catch_unwind(AssertUnwindSafe(signal)) {
             let CombatSeat::Running { run, .. } = std::mem::take(&mut seat.combat) else {

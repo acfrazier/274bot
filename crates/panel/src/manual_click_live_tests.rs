@@ -337,7 +337,7 @@ fn current_probe(session: &Session, name: &str) -> Result<serde_json::Value, Str
         .core
         .play_for_test()
         .ok_or("Play disappeared")?
-        .manual_click_live_probe(name);
+        .live_nav_script_probe(name);
     let tile = player_tile(session, name)?;
     proof["player_tile"] = serde_json::json!([tile.x, tile.z, tile.level]);
     session.core.with_slot_snapshot(name, |snapshot| {
@@ -605,9 +605,9 @@ fn prepare_evidence(
 }
 
 #[cfg(feature = "js")]
-fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
+fn run_manual_click(recovery: bool) -> Result<(), String> {
     let inputs = live_inputs()?;
-    let (mut session, name) = prepare_session(&inputs, pause_owner)?;
+    let (mut session, name) = prepare_session(&inputs, true)?;
     let initial = player_tile(&session, &name)?;
     let world = session
         .core
@@ -629,8 +629,7 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
     let (stamp, dir) = prepare_evidence(
         &inputs,
         &format!(
-            "panel-{}-{}-compat",
-            if pause_owner { "on" } else { "off" },
+            "panel-on-{}-compat",
             if recovery { "recovery" } else { "walk" },
         ),
         &name,
@@ -670,7 +669,7 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
                 .core
                 .play_for_test()
                 .ok_or("Play disappeared")?
-                .manual_click_live_age_gameplay(
+                .live_age_watchdog(
                     &name,
                     api::snapshot::WorldTile {
                         x: here.x,
@@ -710,7 +709,7 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
         }
     }
     send_minimap_click(&mut session)?;
-    if pause_owner {
+    {
         let deadline = Instant::now() + TERMINAL_WAIT;
         loop {
             session.pump_status();
@@ -751,212 +750,16 @@ fn run_manual_click(pause_owner: bool, recovery: bool) -> Result<(), String> {
     assert_eq!(settled["script"]["rearm_pending"], false);
     assert!(settled["script"]["recovering_anchor"].is_null());
     capture(&session, &dir, &stamp, "06-settled", &settled)?;
-    println!("PASS panel pause={pause_owner} recovery={recovery} account={name} before={before} after={after} settled={settled}");
+    println!("PASS panel pause=true recovery={recovery} account={name} before={before} after={after} settled={settled}");
     stop_script(&mut session, &name);
     session.core.set_play(None);
     Ok(())
 }
 
 #[cfg(feature = "js")]
-fn hover_frame(session: &mut Session, x: i32, y: i32) -> Result<(), String> {
-    let frame = session
-        .focused_pixels()
-        .ok_or("panel CPU frame mailbox")?
-        .generation();
-    session.map_desk.begin_game_input_frame();
-    stage_capture_event(session, InputEv::Move { x, y })?;
-    submit_capture_frame(session)?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while session
-        .focused_pixels()
-        .is_none_or(|pixels| pixels.generation() < frame + 2)
-    {
-        session.pump_status();
-        if Instant::now() >= deadline {
-            return Err("hover paint deadline".into());
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    session.pump_status();
-    Ok(())
-}
-
-#[cfg(feature = "js")]
-fn target_menu_matches(proof: &serde_json::Value, target: &str) -> bool {
-    let Some(entries) = proof["menu_entries"].as_array() else {
-        return false;
-    };
-    if target == "npc" {
-        proof["npcs"].as_array().into_iter().flatten().any(|npc| {
-            npc["name"].as_str().is_some_and(|name| {
-                !name.is_empty()
-                    && entries
-                        .iter()
-                        .any(|entry| entry.as_str().is_some_and(|text| text.contains(name)))
-            })
-        })
-    } else {
-        entries
-            .iter()
-            .any(|entry| entry.as_str().is_some_and(|text| text.contains("Bush")))
-    }
-}
-
-#[cfg(feature = "js")]
-fn scene_candidate_points(proof: &serde_json::Value, target: &str) -> Vec<(i32, i32)> {
-    if target != "npc" {
-        return [180, 220, 140, 260, 100, 300, 60]
-            .into_iter()
-            .flat_map(|y| {
-                [128, 208, 88, 168, 248, 328, 408, 488, 48, 288, 368, 448]
-                    .into_iter()
-                    .map(move |x| (x, y))
-            })
-            .collect();
-    }
-    let mut boxes = Vec::new();
-    for bounds in proof["script"]["npc_boxes"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        let mut rect: Option<(i32, i32, i32, i32)> = None;
-        for point in bounds["points"].as_array().into_iter().flatten() {
-            let (Some(x), Some(y)) = (point["x"].as_i64(), point["y"].as_i64()) else {
-                continue;
-            };
-            let (x, y) = (x as i32, y as i32);
-            rect = Some(match rect {
-                Some((x0, x1, y0, y1)) => (x0.min(x), x1.max(x), y0.min(y), y1.max(y)),
-                None => (x, x, y, y),
-            });
-        }
-        if let Some((x0, x1, y0, y1)) = rect {
-            let (x0, x1, y0, y1) = (x0.max(4), x1.min(515), y0.max(4), y1.min(337));
-            if x0 < x1 && y0 < y1 {
-                boxes.push((x0, x1, y0, y1));
-            }
-        }
-    }
-    boxes.sort_by_key(|&(x0, x1, y0, y1)| std::cmp::Reverse((x1 - x0) * (y1 - y0)));
-    let mut points = Vec::new();
-    for (x0, x1, y0, y1) in boxes {
-        for dy in [1, 2, 3] {
-            for dx in [1, 2, 3] {
-                points.push((x0 + (x1 - x0) * dx / 4, y0 + (y1 - y0) * dy / 4));
-            }
-        }
-    }
-    points
-}
-
-#[cfg(feature = "js")]
-fn run_scene_target_capture(target: &str) -> Result<(), String> {
-    let inputs = live_inputs()?;
-    let (mut session, name) = prepare_session(&inputs, false)?;
-    let initial = player_tile(&session, &name)?;
-    start_walk(&session, &name)?;
-    let before = wait_for_armed(&mut session, &name, initial)?;
-    let (stamp, dir) = prepare_evidence(&inputs, &format!("panel-{target}"), &name)?;
-    capture(&session, &dir, &stamp, "01-armed", &before)?;
-    let mut selected = None;
-    let deadline = Instant::now() + Duration::from_secs(25);
-    for attempt in 0..32 {
-        let proof = current_probe(&session, &name)?;
-        let candidates = scene_candidate_points(&proof, target);
-        let Some(&(x, y)) = candidates.get(attempt % candidates.len().max(1)) else {
-            return Err(format!(
-                "no projected {target} candidate in the live scene: {proof}"
-            ));
-        };
-        hover_frame(&mut session, x, y)?;
-        let hovered = current_probe(&session, &name)?;
-        assert_eq!(hovered["nav"]["route"], true, "hover must not cancel");
-        assert_eq!(
-            hovered["nav"]["user_move_intent_seq"],
-            before["nav"]["user_move_intent_seq"]
-        );
-        send_click(&mut session, 2, x, y)?;
-        hover_frame(&mut session, x, y)?;
-        std::thread::sleep(Duration::from_millis(650));
-        session.pump_status();
-        let menu = current_probe(&session, &name)?;
-        assert_eq!(menu["nav"]["route"], true, "right-click must not cancel");
-        assert_eq!(
-            menu["nav"]["user_move_intent_seq"],
-            before["nav"]["user_move_intent_seq"]
-        );
-        if target_menu_matches(&menu, target) {
-            selected = Some((x, y, menu));
-            break;
-        }
-        hover_frame(&mut session, 750, 480)?;
-        if Instant::now() >= deadline {
-            break;
-        }
-    }
-    let (x, y, menu) = selected.ok_or_else(|| {
-        format!(
-            "no real {target} world menu in the live scene: {}",
-            current_probe(&session, &name).expect("current_probe succeeds in the live scenario")
-        )
-    })?;
-    assert_eq!(menu["nav"]["route"], true, "right-click must not cancel");
-    capture(&session, &dir, &stamp, "03-target-world-menu", &menu)?;
-    let entries = menu["menu_entries"].as_array().ok_or("open menu rows")?;
-    let count = entries.len() as i32;
-    let row = entries
-        .iter()
-        .position(|entry| {
-            entry.as_str().is_some_and(|text| match target {
-                "cancel" => text == "Cancel",
-                "npc" => {
-                    text.starts_with("Examine")
-                        && menu["npcs"].as_array().into_iter().flatten().any(|npc| {
-                            npc["name"]
-                                .as_str()
-                                .is_some_and(|name| !name.is_empty() && text.contains(name))
-                        })
-                }
-                _ => text.starts_with("Examine") && text.contains("Bush"),
-            })
-        })
-        .ok_or("selected actor/loc/conservative menu row")? as i32;
-    let top = (y - 4).min(334 - (count * 15 + 21));
-    send_click(&mut session, 1, x, top + 4 + 31 + (count - 1 - row) * 15)?;
-    let after = wait_for_user_input(&mut session, &name)?;
-    assert_correlated_user_input(&before, &after);
-    assert_eq!(after["script"]["run_state"], "Running");
-    capture(&session, &dir, &stamp, "04-user-input", &after)?;
-    let stable_until = Instant::now() + SETTLE_WAIT;
-    while Instant::now() < stable_until {
-        session.pump_status();
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let settled = current_probe(&session, &name)?;
-    assert_eq!(settled["nav"], after["nav"], "no old target walk replay");
-    assert_eq!(settled["script"]["terminal_count"], 1);
-    assert_eq!(settled["script"]["rearm_pending"], false);
-    capture(&session, &dir, &stamp, "05-stable", &settled)?;
-    println!("PASS scene target={target} account={name} before={before} menu={menu} after={after} settled={settled}");
-    session.core.set_play(None);
-    Ok(())
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
-fn live_manual_click_panel_npc_loc_and_cancel() {
-    for target in ["npc", "loc", "cancel"] {
-        run_scene_target_capture(target)
-            .expect("run_scene_target_capture succeeds in the live scenario");
-    }
-}
-
-#[cfg(feature = "js")]
 fn run_pause_click_resume() -> Result<(), String> {
     let inputs = live_inputs()?;
-    let (mut session, name) = prepare_session(&inputs, false)?;
+    let (mut session, name) = prepare_session(&inputs, true)?;
     let (stamp, dir) = prepare_evidence(&inputs, "panel-f2-pause-carry", &name)?;
 
     let initial = player_tile(&session, &name)?;
@@ -974,21 +777,18 @@ fn run_pause_click_resume() -> Result<(), String> {
     assert_eq!(paused["script"]["walk_result"], serde_json::Value::Null);
     assert_eq!(paused["script"]["terminal_count"], 0);
     capture(&session, &dir, &stamp, "02-paused-carry", &paused)?;
+    let paused_tile = player_tile(&session, &name)?;
 
     send_minimap_click(&mut session)?;
     let deadline = Instant::now() + TERMINAL_WAIT;
     let paused_click = loop {
         session.pump_status();
         let proof = current_probe(&session, &name)?;
-        if proof["nav"]["user_move_intent_seq"].as_u64()
-            == paused["nav"]["user_move_intent_seq"]
-                .as_u64()
-                .map(|seq| seq + 1)
-        {
+        if player_tile(&session, &name)? != paused_tile {
             break proof;
         }
         if Instant::now() >= deadline {
-            return Err(format!("paused manual-input observation deadline: {proof}"));
+            return Err(format!("paused manual-input movement deadline: {proof}"));
         }
         std::thread::sleep(Duration::from_millis(20));
     };
@@ -1107,7 +907,7 @@ fn run_pause_click_resume() -> Result<(), String> {
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_cpu() {
-    run_manual_click(false, false).expect("run_manual_click succeeds in the live scenario");
+    run_manual_click(false).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
@@ -1120,22 +920,8 @@ fn live_pause_manual_click_resume_carry() {
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
-fn live_manual_click_panel_pause_on() {
-    run_manual_click(true, false).expect("run_manual_click succeeds in the live scenario");
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_recovery_pause_resume() {
-    run_manual_click(true, true).expect("run_manual_click succeeds in the live scenario");
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
-fn live_manual_click_panel_recovery_pause_off() {
-    run_manual_click(false, true).expect("run_manual_click succeeds in the live scenario");
+    run_manual_click(true).expect("run_manual_click succeeds in the live scenario");
 }
 
 #[cfg(feature = "js")]
@@ -1330,10 +1116,10 @@ fn live_manual_click_panel_group_capture() {
 }
 
 #[cfg(feature = "js")]
-fn run_route_less_resilient(pause_owner: bool) {
+fn run_route_less_resilient() {
     let inputs = live_inputs().expect("live_inputs succeeds in the live scenario");
-    let (mut session, name) = prepare_session(&inputs, pause_owner)
-        .expect("prepare_session succeeds in the live scenario");
+    let (mut session, name) =
+        prepare_session(&inputs, true).expect("prepare_session succeeds in the live scenario");
     let here = player_tile(&session, &name).expect("player_tile succeeds in the live scenario");
     let world = session
         .core
@@ -1364,12 +1150,7 @@ fn run_route_less_resilient(pause_owner: bool) {
         vec![],
     )
     .expect("play_start_load succeeds");
-    let scenario = if pause_owner {
-        "panel-route-less-resilient-pause-resume"
-    } else {
-        "panel-route-less-resilient"
-    };
-    let (stamp, dir) = prepare_evidence(&inputs, scenario, &name)
+    let (stamp, dir) = prepare_evidence(&inputs, "panel-route-less-resilient-pause-resume", &name)
         .expect("prepare_evidence succeeds in the live scenario");
     let deadline = Instant::now() + TERMINAL_WAIT;
     let before = loop {
@@ -1400,7 +1181,7 @@ fn run_route_less_resilient(pause_owner: bool) {
     )
     .expect("capture succeeds");
     send_minimap_click(&mut session).expect("send_minimap_click succeeds in the live scenario");
-    if pause_owner {
+    {
         let expected_intent = before["nav"]["user_move_intent_seq"]
             .as_u64()
             .map(|seq| seq + 1);
@@ -1446,10 +1227,6 @@ fn run_route_less_resilient(pause_owner: bool) {
     };
     assert_eq!(after["script"]["run_state"], "Running");
     assert_eq!(
-        after["nav"]["takeover_watermark"],
-        after["nav"]["outcome_seq"]
-    );
-    assert_eq!(
         after["nav"]["user_move_intent_seq"].as_u64(),
         before["nav"]["user_move_intent_seq"]
             .as_u64()
@@ -1494,15 +1271,8 @@ fn run_route_less_resilient(pause_owner: bool) {
 #[cfg(feature = "js")]
 #[test]
 #[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
-fn live_manual_click_panel_route_less_resilient() {
-    run_route_less_resilient(false);
-}
-
-#[cfg(feature = "js")]
-#[test]
-#[ignore = "requires LIVE=1, local R289 engine/nav pack and a throwaway HOME"]
 fn live_manual_click_panel_route_less_resilient_pause_resume() {
-    run_route_less_resilient(true);
+    run_route_less_resilient();
 }
 
 #[test]

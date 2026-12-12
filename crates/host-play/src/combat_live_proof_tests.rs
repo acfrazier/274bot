@@ -194,14 +194,9 @@ enum Case {
     M4,
     M5,
     M5Stop,
-    /// M0, "Pause script on manual movement" off: one manual step during the
-    /// `farm-imps` fight ends the step once with `manual-movement`.
-    M0Manual,
-    /// M0, the setting on: the step pauses; after Resume it restarts.
+    /// M0, "Pause script on manual movement" on: the step pauses; after Resume it restarts.
     M0ManualPaused,
-    /// S2: an engaged combat step without any registered walk.
-    S2InPlace,
-    /// S2: the same in-place step with Pause on and an explicit Resume.
+    /// S2: an engaged combat step in place with Pause on and an explicit Resume.
     S2InPlacePaused,
     M6,
     R1,
@@ -222,9 +217,7 @@ impl Case {
             Self::M4 => "M4",
             Self::M5 => "M5",
             Self::M5Stop => "M5-Stop",
-            Self::M0Manual => "M0-manual",
             Self::M0ManualPaused => "M0-manual-paused",
-            Self::S2InPlace => "S2-inplace",
             Self::S2InPlacePaused => "S2-inplace-paused",
             Self::M6 => "M6",
             Self::R1 => "R1",
@@ -245,9 +238,7 @@ impl Case {
             Self::M4 => "combat_m4_unattackable_tree",
             Self::M5 => "combat_m5_raised_prayer_interrupt_hygiene",
             Self::M5Stop => "combat_stop_owned_prayer_cleanup",
-            Self::M0Manual => "combat_m0_manual_movement_cancels_combat_step",
             Self::M0ManualPaused => "combat_m0_manual_movement_pause_restarts_combat_step",
-            Self::S2InPlace => "s2_inplace_manual_takeover",
             Self::S2InPlacePaused => "s2_inplace_manual_takeover_paused",
             Self::M6 => "combat_m6_melee_combo_eat",
             Self::R1 => "combat_r1_ranged_rapid",
@@ -264,19 +255,15 @@ impl Case {
     }
 
     fn is_m0(self) -> bool {
-        matches!(self, Self::M0Manual | Self::M0ManualPaused)
+        matches!(self, Self::M0ManualPaused)
     }
 
     fn is_s2(self) -> bool {
-        matches!(self, Self::S2InPlace | Self::S2InPlacePaused)
+        matches!(self, Self::S2InPlacePaused)
     }
 
     fn is_manual_cell(self) -> bool {
         self.is_m0() || self.is_s2()
-    }
-
-    fn pause_on_takeover(self) -> bool {
-        matches!(self, Self::M0ManualPaused | Self::S2InPlacePaused)
     }
 
     fn path_relative(self) -> &'static str {
@@ -285,9 +272,7 @@ impl Case {
             | Self::M1HandIn
             | Self::M5
             | Self::M5Stop
-            | Self::M0Manual
             | Self::M0ManualPaused
-            | Self::S2InPlace
             | Self::S2InPlacePaused => "imp.json",
             Self::M2 | Self::R1 | Self::R2 | Self::R3 => "fixtures/combat_melee_upkeep.json",
             Self::M3 | Self::M6 => "fixtures/combat_melee_food_only.json",
@@ -300,11 +285,7 @@ impl Case {
 
     fn items(self) -> &'static [(&'static str, i32)] {
         match self {
-            Self::M1
-            | Self::M0Manual
-            | Self::M0ManualPaused
-            | Self::S2InPlace
-            | Self::S2InPlacePaused => M1_ITEMS,
+            Self::M1 | Self::M0ManualPaused | Self::S2InPlacePaused => M1_ITEMS,
             Self::M1HandIn => &[
                 ("bronze_scimitar", 1),
                 ("red_bead", 1),
@@ -331,9 +312,7 @@ impl Case {
             Self::M1HandIn | Self::M5 | Self::M5Stop => Duration::from_secs(1_200),
             Self::M2 | Self::M3 | Self::M6 | Self::R1 | Self::R3 => Duration::from_secs(900),
             Self::M4 | Self::R2 => Duration::from_secs(300),
-            Self::M0Manual | Self::M0ManualPaused | Self::S2InPlace | Self::S2InPlacePaused => {
-                Duration::from_secs(600)
-            }
+            Self::M0ManualPaused | Self::S2InPlacePaused => Duration::from_secs(600),
             Self::MageAuto | Self::MageManualFallback | Self::MageManualNoFallback => {
                 Duration::from_secs(900)
             }
@@ -343,8 +322,8 @@ impl Case {
     fn stand(self, world: &nav_planner::world::NavWorld) -> Result<WorldTile, String> {
         match self {
             Self::M1 | Self::M5 | Self::M5Stop => Ok(IMP_START),
-            Self::M0Manual | Self::M0ManualPaused => standable_neighbor(world, M0_START_ANCHOR),
-            Self::S2InPlace | Self::S2InPlacePaused => Ok(IMP_START),
+            Self::M0ManualPaused => standable_neighbor(world, M0_START_ANCHOR),
+            Self::S2InPlacePaused => Ok(IMP_START),
             // COMBAT-S3A-2 operator-authorized hand-in-only staging: this
             // cell does not qualify the Ardougne approach for a CB46 seed.
             // Start on the Wizard Tower ground floor, not at the farm.
@@ -1028,12 +1007,7 @@ fn preparation_steps(
     capture: Arc<Mutex<CombatCapture>>,
 ) -> Vec<Step> {
     let stats: &[(&'static str, i32, i32)] = match case {
-        Case::M1
-        | Case::M1HandIn
-        | Case::M0Manual
-        | Case::M0ManualPaused
-        | Case::S2InPlace
-        | Case::S2InPlacePaused => &[
+        Case::M1 | Case::M1HandIn | Case::M0ManualPaused | Case::S2InPlacePaused => &[
             ("attack", 0, 40),
             ("strength", 2, 40),
             ("defence", 1, 40),
@@ -1089,12 +1063,7 @@ fn preparation_steps(
         })
         .collect::<Vec<_>>();
     match case {
-        Case::M1
-        | Case::M1HandIn
-        | Case::M0Manual
-        | Case::M0ManualPaused
-        | Case::S2InPlace
-        | Case::S2InPlacePaused => {
+        Case::M1 | Case::M1HandIn | Case::M0ManualPaused | Case::S2InPlacePaused => {
             steps.push(wear_step(BRONZE_SCIMITAR_ID));
         }
         Case::M2 => {
@@ -2219,12 +2188,7 @@ fn start_preflight(case: Case, baseline: &Value) -> Option<String> {
         return Some("Start baseline is not an attached in-game scene".to_owned());
     }
     match case {
-        Case::M1
-        | Case::M1HandIn
-        | Case::M0Manual
-        | Case::M0ManualPaused
-        | Case::S2InPlace
-        | Case::S2InPlacePaused => {
+        Case::M1 | Case::M1HandIn | Case::M0ManualPaused | Case::S2InPlacePaused => {
             if stat_pair(baseline, "attack") != Some((40, 40))
                 || stat_pair(baseline, "strength") != Some((40, 40))
                 || stat_pair(baseline, "defence") != Some((40, 40))
@@ -2616,9 +2580,7 @@ fn case_ready(case: Case, capture: &CombatCapture) -> bool {
         Case::M4 => m4_ready(capture),
         Case::M5 => m5_ready(capture),
         Case::M5Stop => stop_ready(capture),
-        Case::M0Manual => m0_manual_ready(capture),
         Case::M0ManualPaused => m0_paused_ready(capture),
-        Case::S2InPlace => manual_ready(capture, s2_takeover_valid),
         Case::S2InPlacePaused => paused_ready(capture, s2_takeover_valid),
         Case::M6 => m6_ready(capture),
         Case::R1 | Case::R2 | Case::R3 => ranged_ready(case, capture),
@@ -5099,13 +5061,6 @@ fn m0_imp_attack(action: &Value) -> bool {
     is_npc_attack(action) && action["request"]["name"] == "Imp" && action_wire_valid(action)
 }
 
-fn m0_manual_failure(status: &Value) -> bool {
-    status["phase"] == "Blocked"
-        && status["failure"].as_str().is_some_and(|failure| {
-            failure.contains("manual-movement") && failure.contains("cancelled by user input")
-        })
-}
-
 fn m0_frame_tick(capture: &CombatCapture) -> Option<i64> {
     capture
         .frames
@@ -5129,9 +5084,7 @@ pub(crate) fn m0_host_state(bot: &crate::script_runtime::NavBot) -> Value {
         "native_walk_live": bot.native_walk.as_ref().is_some_and(|owner| owner.live()),
         "walk_outcome_seq": bot.walk_outcome_seq,
         "walk_outcome_request_id": bot.walk_outcome_request_id,
-        "manual_takeover_watermark": bot.manual_takeover_watermark,
         "posted_cancel_reason": format!("{:?}", bot.walk_outcome_cancel_reason),
-        "compiled_cancel_reason": format!("{:?}", bot.compiled_walk_cancel_reason()),
         "user_move_intent_seq": bot.user_move_intent_seq,
     })
 }
@@ -5183,19 +5136,14 @@ fn s2_takeover_valid(takeover: &Value) -> bool {
     let Some(line) = takeover["decision_line"].as_str() else {
         return false;
     };
-    takeover["slot_live_native_owner"] == true
-        && takeover["slot_api_session"] == false
-        && takeover["slot_live_walking_operation"] == false
+    takeover["slot_live_walking_operation"] == false
         && takeover["host_before"]["native_walk_live"] == false
         && m0_host_gate_open(&takeover["host_before"])
         && takeover["intent_seq"]["after"].as_u64() > takeover["intent_seq"]["before"].as_u64()
         && m0_step_active(&takeover["active_status"])
         && takeover["first_imp_attack"].is_object()
-        && takeover_field(line, "live_native_owner") == Some("true")
-        && takeover_field(line, "live_work") == Some("true")
         && takeover_field(line, "active_walk") == Some("false")
-        && takeover_field(line, "api_session") == Some("false")
-        && takeover_field(line, "live_walking_operation") == Some("false")
+        && takeover_field(line, "pause_owner") == Some("true")
         && takeover_field(line, "native_walk_live") == Some("false")
         && M0_HOST_WALK_WORK
             .iter()
@@ -5230,47 +5178,6 @@ fn m0_host_log_ok(capture: &CombatCapture, expected_roots: usize) -> bool {
         && (expected_roots > 0 || !any_terminal)
         && !repeats
         && lines.iter().any(|line| line.contains(M0_HOST_TAKEOVER))
-}
-
-/// Pause off: exactly one `manual-movement` terminal after the takeover, never
-/// left again, with no later combat report and no Pause.
-fn m0_manual_ready(capture: &CombatCapture) -> bool {
-    manual_ready(capture, m0_takeover_valid)
-}
-
-fn manual_ready(capture: &CombatCapture, valid: fn(&Value) -> bool) -> bool {
-    let Some(takeover) = m0_event(capture, "M0Takeover") else {
-        return false;
-    };
-    let Some(at) = takeover["tick"].as_i64() else {
-        return false;
-    };
-    let after: Vec<&Value> = capture
-        .statuses
-        .iter()
-        .skip(takeover["statuses_before"].as_u64().unwrap_or(0) as usize)
-        .collect();
-    let Some(first) = after.iter().position(|status| m0_manual_failure(status)) else {
-        return false;
-    };
-    let terminal_tick = after[first]["observed_tick"].as_i64();
-    let observed_after = m0_frame_tick(capture)
-        .zip(terminal_tick)
-        .is_some_and(|(now, terminal)| now >= terminal + 10);
-    valid(takeover)
-        && takeover["setting_pause_on_manual_movement"] == false
-        && takeover["state_after"] != "Paused"
-        && m0_event(capture, "M0Paused").is_none()
-        && after[first..]
-            .iter()
-            .all(|status| m0_manual_failure(status))
-        && !after.iter().any(|status| {
-            integer(status, "combat_evidence_tick").is_some_and(|tick| tick > at)
-                && !status["fields"]["combat_end"].is_null()
-        })
-        && observed_after
-        && m0_host_log_ok(capture, 1)
-        && !capture_has_death(capture)
 }
 
 /// Pause on: the takeover pauses the script; after Resume the step restarts
@@ -5344,7 +5251,7 @@ impl M0Drive {
         if !self.injected {
             return self.inject(case, play, account, capture);
         }
-        if case.pause_on_takeover() && !self.resumed {
+        if !self.resumed {
             let tick = m0_frame_tick(&capture.lock().unwrap_or_else(|e| e.into_inner()));
             let state = play.script_state(account);
             if state == script::RunState::Paused {
@@ -5434,24 +5341,10 @@ impl M0Drive {
         if !m0_host_gate_open(&before_host) {
             return Ok(());
         }
-        let (slot_live, native_owner, api_session) =
-            super::script_slot(&play.scripting.scripts, account)
-                .and_then(|slot| {
-                    slot.lock().ok().map(|slot| {
-                        (
-                            slot.live_walking_operation(),
-                            slot.live_native_owner(),
-                            slot.api_session_takes_manual_input(),
-                        )
-                    })
-                })
-                .unwrap_or((false, false, false));
-        if case.is_s2()
-            && (slot_live
-                || !native_owner
-                || api_session
-                || before_host["native_walk_live"] != false)
-        {
+        let slot_live = super::script_slot(&play.scripting.scripts, account)
+            .and_then(|slot| slot.lock().ok().map(|slot| slot.live_walking_operation()))
+            .unwrap_or(false);
+        if case.is_s2() && (slot_live || before_host["native_walk_live"] != false) {
             return Ok(());
         }
         let first_attack = json!({
@@ -5503,7 +5396,7 @@ impl M0Drive {
             .rev()
             .find(|line| line.contains(M0_HOST_TAKEOVER));
         let walking_decision = decision_line.as_deref().is_some_and(|line| {
-            ["live_walking_operation", "native_walk_live", "active_walk"]
+            ["native_walk_live", "active_walk"]
                 .into_iter()
                 .chain(M0_HOST_WALK_WORK.iter().copied())
                 .any(|field| takeover_field(line, field) == Some("true"))
@@ -5518,14 +5411,12 @@ impl M0Drive {
                 "kind": "M0Takeover",
                 "case": case.key(),
                 "tick": tick,
-                "setting_pause_on_manual_movement": case.pause_on_takeover(),
+                "setting_pause_on_manual_movement": true,
                 "active_status": active,
                 "first_imp_attack": first_attack,
                 "step_to": step_to,
                 "intent_seq": {"before": before, "after": after},
                 "slot_live_walking_operation": slot_live,
-                "slot_live_native_owner": native_owner,
-                "slot_api_session": api_session,
                 "decision_line": decision_line,
                 "host_walk_in_flight": !m0_host_gate_open(&before_host),
                 "host_before": before_host,
@@ -8317,7 +8208,7 @@ fn run_case(case: Case) {
     play.focus(&account);
     let m0_sink = case.is_manual_cell() && *M0_HOST_LOG_INSTALLED;
     if case.is_manual_cell() {
-        play.set_pause_script_on_manual_walk_abort(case.pause_on_takeover());
+        play.set_pause_script_on_manual_walk_abort(true);
     }
     let mut m0 = M0Drive::default();
 
@@ -8793,26 +8684,12 @@ fn live_lifecycle_followups_stop_clears_only_combat_raised_protect() {
     run_case(Case::M5Stop);
 }
 
-/// M0, "Pause script on manual movement" off: one manual step during the
-/// `farm-imps` fight ends the Quester combat step once (`manual-movement`).
-#[test]
-#[ignore = "requires LIVE=1 and the shared local R289 engine"]
-fn live_combat_m0_manual_movement_ends_quester_combat_step_once() {
-    run_case(Case::M0Manual);
-}
-
-/// M0, the setting on: the step pauses; after Resume it restarts and attacks
-/// again, and no `manual-movement` terminal follows.
+/// M0, "Pause script on manual movement" on: the step pauses; after Resume it
+/// restarts and attacks again, and no `manual-movement` terminal follows.
 #[test]
 #[ignore = "requires LIVE=1 and the shared local R289 engine"]
 fn live_combat_m0_manual_movement_pause_restarts_quester_combat_step() {
     run_case(Case::M0ManualPaused);
-}
-
-#[test]
-#[ignore = "requires LIVE=1 and Engine A on loopback at 600 ms"]
-fn live_s2_inplace_manual_takeover_ends_step_once() {
-    run_case(Case::S2InPlace);
 }
 
 #[test]
@@ -12208,7 +12085,7 @@ fn combat_fixture_stages_stats_between_relog_and_stand() {
     }
 }
 
-fn m0_oracle_capture(paused: bool) -> CombatCapture {
+fn m0_oracle_capture() -> CombatCapture {
     use client::io::ClientProt289;
     let active = json!({
         "phase": "Working",
@@ -12238,7 +12115,7 @@ fn m0_oracle_capture(paused: bool) -> CombatCapture {
     capture.random_events.push(json!({
         "kind": "M0Takeover",
         "tick": 100,
-        "setting_pause_on_manual_movement": paused,
+        "setting_pause_on_manual_movement": true,
         "active_status": active,
         "first_imp_attack": {"sequence": 1, "run": "run-1", "action_id": 7},
         "step_to": [2633, 3222, 0],
@@ -12246,41 +12123,25 @@ fn m0_oracle_capture(paused: bool) -> CombatCapture {
         "slot_live_walking_operation": true,
         "host_walk_in_flight": false,
         "host_before": host_before,
-        "state_after": if paused { "Paused" } else { "Idle" },
+        "state_after": "Paused",
         "statuses_before": 1,
     }));
-    let mut lines = vec![format!(
+    let lines = vec![format!(
         "{M0_HOST_TAKEOVER} request=3 generation=2 intent_seq=1"
     )];
-    if paused {
-        capture
-            .random_events
-            .push(json!({"kind": "M0Paused", "tick": 100, "state": "Paused"}));
-        capture.random_events.push(json!({
-            "kind": "M0Resume", "tick": 101, "state_after": "Running",
-            "statuses_before": 1, "actions_before": 1,
-        }));
-        let mut restarted = active;
-        restarted["observed_tick"] = json!(104);
-        capture.statuses.push(restarted);
-        let mut again = attack;
-        again["sequence"] = json!(2);
-        capture.actions.push(again);
-    } else {
-        capture.statuses.push(json!({
-            "phase": "Blocked",
-            "fields": {"step_id": "beads-first"},
-            "failure": "ScriptFailure { code: \"manual-movement\", message: \"cancelled by user input\" }",
-            "observed_tick": 101,
-        }));
-        lines.push(
-            "quester imp: stage imp:0 recipe acquire:beads child farm-imps failed: \
-             cancelled by user input"
-                .to_owned(),
-        );
-        lines.push(M0_ROOT_FAILURE.to_owned());
-        lines.push("quester imp: park: cancelled by user input".to_owned());
-    }
+    capture
+        .random_events
+        .push(json!({"kind": "M0Paused", "tick": 100, "state": "Paused"}));
+    capture.random_events.push(json!({
+        "kind": "M0Resume", "tick": 101, "state_after": "Running",
+        "statuses_before": 1, "actions_before": 1,
+    }));
+    let mut restarted = active;
+    restarted["observed_tick"] = json!(104);
+    capture.statuses.push(restarted);
+    let mut again = attack;
+    again["sequence"] = json!(2);
+    capture.actions.push(again);
     capture.random_events.push(json!({
         "kind": "M0HostLog", "sink_installed": true, "lines": lines,
     }));
@@ -12296,98 +12157,10 @@ fn m0_event_mut<'a>(capture: &'a mut CombatCapture, kind: &str) -> &'a mut Value
 }
 
 #[test]
-fn m0_manual_oracle_accepts_one_terminal_and_rejects_each_bad_behaviour() {
-    assert!(m0_manual_ready(&m0_oracle_capture(false)));
-
-    let mut missing = m0_oracle_capture(false);
-    missing.statuses.pop();
-    assert!(!m0_manual_ready(&missing), "no terminal");
-
-    let mut restarted = m0_oracle_capture(false);
-    let active = restarted.statuses[0].clone();
-    let terminal = restarted.statuses[1].clone();
-    restarted.statuses.push(active);
-    restarted.statuses.push(terminal);
-    assert!(!m0_manual_ready(&restarted), "a second terminal");
-
-    let mut other = m0_oracle_capture(false);
-    other.statuses.push(json!({
-        "phase": "Blocked",
-        "failure": "ScriptFailure { code: \"parked\", message: \"step error\" }",
-        "observed_tick": 103,
-    }));
-    assert!(!m0_manual_ready(&other), "a later different failure");
-
-    let mut fought_on = m0_oracle_capture(false);
-    fought_on.statuses[1]["fields"]["combat_end"] = json!("Killed");
-    fought_on.statuses[1]["fields"]["combat_evidence_tick"] = json!(105);
-    assert!(
-        !m0_manual_ready(&fought_on),
-        "a combat report after the takeover"
-    );
-
-    let mut paused = m0_oracle_capture(false);
-    paused
-        .random_events
-        .push(json!({"kind": "M0Paused", "tick": 100}));
-    assert!(!m0_manual_ready(&paused), "Pause off must not pause");
-
-    let mut paused_state = m0_oracle_capture(false);
-    m0_event_mut(&mut paused_state, "M0Takeover")["state_after"] = json!("Paused");
-    assert!(
-        !m0_manual_ready(&paused_state),
-        "Pause off must not leave the script Paused"
-    );
-
-    let mut early = m0_oracle_capture(false);
-    early.frames.truncate(10);
-    assert!(
-        !m0_manual_ready(&early),
-        "fewer than ten ticks after the terminal"
-    );
-
-    let mut ineligible = m0_oracle_capture(false);
-    m0_event_mut(&mut ineligible, "M0Takeover")["slot_live_walking_operation"] = json!(false);
-    assert!(!m0_manual_ready(&ineligible), "an ineligible takeover");
-
-    for fact in M0_HOST_WALK_WORK {
-        let mut in_flight = m0_oracle_capture(false);
-        m0_event_mut(&mut in_flight, "M0Takeover")["host_before"][fact] = json!(true);
-        assert!(
-            !m0_manual_ready(&in_flight),
-            "a takeover with host walking work ({fact})"
-        );
-    }
-
-    let mut unrecorded = m0_oracle_capture(false);
-    m0_event_mut(&mut unrecorded, "M0Takeover")["host_before"] = Value::Null;
-    assert!(
-        !m0_manual_ready(&unrecorded),
-        "a takeover without recorded host state"
-    );
-
-    let mut twice = m0_oracle_capture(false);
-    m0_event_mut(&mut twice, "M0HostLog")["lines"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!(M0_ROOT_FAILURE));
-    assert!(!m0_manual_ready(&twice), "the root trace line twice");
-
-    let mut repeated = m0_oracle_capture(false);
-    m0_event_mut(&mut repeated, "M0HostLog")["lines"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!(format!(
-            "{M0_ROOT_FAILURE} (repeated 2 additional times)"
-        )));
-    assert!(!m0_manual_ready(&repeated), "a repeated trace line");
-}
-
-#[test]
 fn m0_paused_oracle_accepts_a_restart_and_rejects_each_bad_behaviour() {
-    assert!(m0_paused_ready(&m0_oracle_capture(true)));
+    assert!(m0_paused_ready(&m0_oracle_capture()));
 
-    let mut terminal = m0_oracle_capture(true);
+    let mut terminal = m0_oracle_capture();
     terminal.statuses.push(json!({
         "phase": "Blocked",
         "failure": "ScriptFailure { code: \"manual-movement\", message: \"cancelled by user input\" }",
@@ -12396,7 +12169,7 @@ fn m0_paused_oracle_accepts_a_restart_and_rejects_each_bad_behaviour() {
     assert!(!m0_paused_ready(&terminal), "a terminal after Resume");
 
     for fact in ["compact_route", "route_ticket"] {
-        let mut in_flight = m0_oracle_capture(true);
+        let mut in_flight = m0_oracle_capture();
         m0_event_mut(&mut in_flight, "M0Takeover")["host_before"][fact] = json!(true);
         assert!(
             !m0_paused_ready(&in_flight),
@@ -12404,33 +12177,33 @@ fn m0_paused_oracle_accepts_a_restart_and_rejects_each_bad_behaviour() {
         );
     }
 
-    let mut no_attack = m0_oracle_capture(true);
+    let mut no_attack = m0_oracle_capture();
     no_attack.actions.pop();
     assert!(
         !m0_paused_ready(&no_attack),
         "the restarted step never attacks"
     );
 
-    let mut no_restart = m0_oracle_capture(true);
+    let mut no_restart = m0_oracle_capture();
     no_restart.statuses.pop();
     assert!(!m0_paused_ready(&no_restart), "the step does not restart");
 
-    let mut late = m0_oracle_capture(true);
+    let mut late = m0_oracle_capture();
     m0_event_mut(&mut late, "M0Paused")["tick"] = json!(107);
     assert!(!m0_paused_ready(&late), "Paused later than five ticks");
 
-    let mut running = m0_oracle_capture(true);
+    let mut running = m0_oracle_capture();
     m0_event_mut(&mut running, "M0Takeover")["state_after"] = json!("Running");
     assert!(!m0_paused_ready(&running), "the takeover did not pause");
 
-    let mut logged = m0_oracle_capture(true);
+    let mut logged = m0_oracle_capture();
     m0_event_mut(&mut logged, "M0HostLog")["lines"]
         .as_array_mut()
         .unwrap()
         .push(json!(M0_ROOT_FAILURE));
     assert!(!m0_paused_ready(&logged), "a terminal trace line");
 
-    let mut child = m0_oracle_capture(true);
+    let mut child = m0_oracle_capture();
     m0_event_mut(&mut child, "M0HostLog")["lines"]
         .as_array_mut()
         .unwrap()
@@ -12458,15 +12231,13 @@ fn m0_timeout_without_an_eligible_moment_is_invalid_not_fail() {
     );
     assert!(M0_NOT_ELIGIBLE.starts_with("M0 INVALID:"));
 
-    for paused in [false, true] {
-        let mut took_over = m0_oracle_capture(paused);
-        took_over.random_events.push(not_eligible.clone());
-        assert_eq!(
-            m0_timeout_invalid_reason(&took_over),
-            None,
-            "a timeout after a takeover is a FAIL"
-        );
-    }
+    let mut took_over = m0_oracle_capture();
+    took_over.random_events.push(not_eligible);
+    assert_eq!(
+        m0_timeout_invalid_reason(&took_over),
+        None,
+        "a timeout after a takeover is a FAIL"
+    );
 
     assert_eq!(
         m0_timeout_invalid_reason(&CombatCapture::default()),
@@ -12567,7 +12338,7 @@ fn m0_runner_failure_follows_the_recorded_cause_not_the_read_time() {
     let (early, error, _) = m0_failed_runner(Duration::from_secs(600), 1);
     assert_eq!(error, step_error);
     assert_eq!(
-        m0_runner_failure_outcome(Case::M0Manual, &early, &error, &never_eligible),
+        m0_runner_failure_outcome(Case::M0ManualPaused, &early, &error, &never_eligible),
         ("FAIL", format!("ScenarioRunner failed: {step_error}")),
         "a step failure read before the deadline is a FAIL"
     );
@@ -12576,7 +12347,7 @@ fn m0_runner_failure_follows_the_recorded_cause_not_the_read_time() {
     assert_eq!(error, step_error);
     assert!(read_after > expired.deadline(), "read after the deadline");
     assert_eq!(
-        m0_runner_failure_outcome(Case::M0Manual, &expired, &error, &never_eligible),
+        m0_runner_failure_outcome(Case::M0ManualPaused, &expired, &error, &never_eligible),
         ("FAIL", format!("ScenarioRunner failed: {step_error}")),
         "a step failure read after the deadline is still a FAIL with its own error"
     );
@@ -12584,12 +12355,12 @@ fn m0_runner_failure_follows_the_recorded_cause_not_the_read_time() {
     let (timed_out, error, _) = m0_failed_runner(Duration::ZERO, 999);
     assert_eq!(error, "m0-runner-failure: deadline 0ns exceeded");
     assert_eq!(
-        m0_runner_failure_outcome(Case::M0Manual, &timed_out, &error, &never_eligible),
+        m0_runner_failure_outcome(Case::M0ManualPaused, &timed_out, &error, &never_eligible),
         ("INVALID", M0_NOT_ELIGIBLE.to_owned()),
         "the runner's deadline with no eligible moment is INVALID"
     );
 
-    let mut took_over = m0_oracle_capture(true);
+    let mut took_over = m0_oracle_capture();
     took_over
         .random_events
         .extend(never_eligible.random_events.iter().cloned());
@@ -12605,32 +12376,29 @@ fn m0_runner_failure_follows_the_recorded_cause_not_the_read_time() {
 
 #[test]
 fn s2_oracle_requires_in_place_facts_at_the_takeover_decision() {
-    for paused in [false, true] {
-        let mut capture = m0_oracle_capture(paused);
-        assert!(!s2_takeover_valid(
-            m0_event(&capture, "M0Takeover").unwrap()
-        ));
-        let event = m0_event_mut(&mut capture, "M0Takeover");
-        event["slot_live_walking_operation"] = json!(false);
-        event["slot_live_native_owner"] = json!(true);
-        event["slot_api_session"] = json!(false);
-        event["host_before"]["native_walk_live"] = json!(false);
-        let line = format!(
-            "{M0_HOST_TAKEOVER} tick=100 live_work=true active_walk=false live_native_owner=true live_walking_operation=false api_session=false load_active=false pause_owner={paused} native_walk_live=false walk_work_live=false route=false compact_route=false has_route=false pending_route=false route_ticket=false route_work_pending=false bank_fetch=false carried_walk=false"
+    let mut capture = m0_oracle_capture();
+    assert!(!s2_takeover_valid(
+        m0_event(&capture, "M0Takeover").unwrap()
+    ));
+    let event = m0_event_mut(&mut capture, "M0Takeover");
+    event["slot_live_walking_operation"] = json!(false);
+    event["host_before"]["native_walk_live"] = json!(false);
+    let line = format!(
+        "{M0_HOST_TAKEOVER} tick=100 active_walk=false pause_owner=true native_walk_live=false walk_work_live=false route=false compact_route=false has_route=false pending_route=false route_ticket=false route_work_pending=false bank_fetch=false carried_walk=false"
+    );
+    event["decision_line"] = json!(line);
+    assert!(paused_ready(&capture, s2_takeover_valid));
+    for field in M0_HOST_WALK_WORK
+        .iter()
+        .copied()
+        .chain(["native_walk_live", "active_walk"])
+    {
+        m0_event_mut(&mut capture, "M0Takeover")["decision_line"] =
+            json!(line.replace(&format!("{field}=false"), &format!("{field}=true")));
+        assert!(
+            !paused_ready(&capture, s2_takeover_valid),
+            "decision {field}"
         );
-        event["decision_line"] = json!(line);
-        let ready = if paused { paused_ready } else { manual_ready };
-        assert!(ready(&capture, s2_takeover_valid));
-        for field in M0_HOST_WALK_WORK.iter().copied().chain([
-            "live_walking_operation",
-            "native_walk_live",
-            "api_session",
-            "active_walk",
-        ]) {
-            m0_event_mut(&mut capture, "M0Takeover")["decision_line"] =
-                json!(line.replace(&format!("{field}=false"), &format!("{field}=true")));
-            assert!(!ready(&capture, s2_takeover_valid), "decision {field}");
-        }
     }
 }
 
@@ -12652,10 +12420,9 @@ fn s2_oracle_rejects_recorded_m0_walking_receipts() {
             true,
             "the negative receipt must contain a walking takeover"
         );
-        assert!(!manual_ready(&capture, s2_takeover_valid));
         assert!(!paused_ready(&capture, s2_takeover_valid));
         eprintln!("REJECTED walking receipt {}", path.display());
         count += 1;
     }
-    assert!(count >= 2, "supply both Pause settings");
+    assert!(count >= 1, "supply at least one recorded M0 receipt");
 }

@@ -78,8 +78,6 @@ thread_local! {
     pub(super) static TERMINATED: Cell<bool> = const { Cell::new(false) };
     /// The active walking-operation lineage for synchronous nested starts.
     pub(super) static WALK_BASELINE: Cell<Option<u64>> = const { Cell::new(None) };
-    /// Latest takeover sequence delivered through the ordered host queue.
-    pub(super) static TAKEOVER_SEQ: Cell<u64> = const { Cell::new(0) };
     /// Child drops that occur while `HOST` is borrowed are reconciled before
     /// the next seat batch is inspected or encoded.
     pub(super) static DEFERRED_BANK_CANCELS: RefCell<Vec<RequestId>> = const { RefCell::new(Vec::new()) };

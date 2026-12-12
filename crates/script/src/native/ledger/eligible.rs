@@ -67,45 +67,16 @@ impl EligibleTicks {
     }
 }
 
-/// The host walk outcome the slot observed last: its sequence and its cancel
-/// reason, packed in one word so the per-slot runtime keeps its size
-/// (`s2b_admission_per_bot_layouts` pins `SlotScript`). The sequence uses
-/// bits 0-62 (a 63-bit domain, `1..=WALK_OUTCOME_SEQ_MAX`) and the reason
-/// uses bit 63. The host counts the sequence from 1 with a plain increment
-/// and never wraps it, because readers compare sequences in order (the
-/// manual takeover watermark uses `>=`). This relies on a lifetime
-/// assumption: at one outcome per 600 ms tick, the count needs about 175
-/// billion years to reach 2^63, so in practice the sequence never wraps and
-/// never reaches bit 63. A sequence above the domain breaks the host
-/// contract: debug builds panic, and release builds drop bit 63, so the
-/// sequence never changes the reason.
+/// The latest host walk-outcome sequence the slot observed.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ObservedWalkOutcome(u64);
 
 impl ObservedWalkOutcome {
-    const USER_INPUT: u64 = 1 << 63;
-
-    pub fn new(seq: u64, cancel_reason: crate::native::WalkCancelReason) -> Self {
-        debug_assert!(
-            seq <= crate::native::WALK_OUTCOME_SEQ_MAX,
-            "walk outcome sequence above WALK_OUTCOME_SEQ_MAX"
-        );
-        let reason = match cancel_reason {
-            crate::native::WalkCancelReason::None => 0,
-            crate::native::WalkCancelReason::UserInput => Self::USER_INPUT,
-        };
-        Self((seq & crate::native::WALK_OUTCOME_SEQ_MAX) | reason)
+    pub const fn new(seq: u64) -> Self {
+        Self(seq)
     }
 
-    pub fn seq(self) -> u64 {
-        self.0 & !Self::USER_INPUT
-    }
-
-    pub fn cancel_reason(self) -> crate::native::WalkCancelReason {
-        if self.0 & Self::USER_INPUT == 0 {
-            crate::native::WalkCancelReason::None
-        } else {
-            crate::native::WalkCancelReason::UserInput
-        }
+    pub const fn seq(self) -> u64 {
+        self.0
     }
 }

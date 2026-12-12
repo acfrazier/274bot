@@ -65,6 +65,15 @@ impl LoadIsolate {
     /// Park future tick dispatch; Pause shares the execution lock with entry. Healthy work that
     /// already owns execution may finish under its deadline, otherwise it is cut immediately.
     pub fn pause(&self) {
+        self.pause_with_walk_carry(true);
+    }
+
+    /// Park future tick dispatch after manual movement cancelled any active walk.
+    pub fn pause_after_manual_move(&self) {
+        self.pause_with_walk_carry(false);
+    }
+
+    fn pause_with_walk_carry(&self, preserve_walks: bool) {
         let ready = self.poll_ready() == Ready::Ready;
         self.pump_logs();
         self.interrupt_slow_execution(ready);
@@ -74,15 +83,7 @@ impl LoadIsolate {
             .state
             .request_pause();
         self.arm_active_execution_deadline(teardown::ExecutionInterrupt::Pause);
-        self.send(IsolateCmd::Run(RunCmd::Pause));
-    }
-
-    /// Latch manual movement before a queued Pause can resume parked machine rows.
-    pub(crate) fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
-        self.walking_ownership.note_takeover(user_move_intent_seq);
-        self.send(IsolateCmd::Run(RunCmd::ManualWalkTakeover(
-            user_move_intent_seq,
-        )));
+        self.send(IsolateCmd::Run(RunCmd::Pause { preserve_walks }));
     }
 
     /// Re-arm tick dispatch after [`LoadIsolate::pause`].

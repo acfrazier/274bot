@@ -279,6 +279,10 @@ impl SurfaceLifecycle for JsSurfaceRun {
         self.isolate.pause();
     }
 
+    fn pause_after_manual_move(&self) {
+        self.isolate.pause_after_manual_move();
+    }
+
     fn resume(&self) {
         self.isolate.resume();
     }

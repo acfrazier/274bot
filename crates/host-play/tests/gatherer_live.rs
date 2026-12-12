@@ -7951,7 +7951,7 @@ fn run_cell_with_fixture(
             }
             #[cfg(feature = "live-probe")]
             if case.is_named_site() {
-                let probe = play.manual_click_live_probe(&account);
+                let probe = play.live_nav_script_probe(&account);
                 let nav = &probe["nav"];
                 let returning =
                     text_field(&status, "bank").is_some_and(|bank| bank.ends_with("; Return"));
@@ -8037,7 +8037,7 @@ fn run_cell_with_fixture(
                     .script_lifecycle_receipt(&account)
                     .is_some_and(|receipt| receipt.state == script::ScriptTerminalState::Failed);
             #[cfg(feature = "live-probe")]
-            let nav = play.manual_click_live_probe(&account)["nav"].clone();
+            let nav = play.live_nav_script_probe(&account)["nav"].clone();
             #[cfg(not(feature = "live-probe"))]
             let nav = Value::Null;
             let mut slot = state.lock().map_err(|_| "live state poisoned")?;
@@ -8081,7 +8081,7 @@ fn run_cell_with_fixture(
                 && witness.last_recovery_step == retained_step
                 && !witness.death_watchdog_aged
             {
-                let probe = play.manual_click_live_probe(&account);
+                let probe = play.live_nav_script_probe(&account);
                 if probe["script"]["watchdog_state"].as_str() == Some("Armed") {
                     let Some(generation) = probe["script"]["runtime_generation"].as_u64() else {
                         break Err(format!("{cell_name} has no runtime generation to age"));
@@ -8097,11 +8097,9 @@ fn run_cell_with_fixture(
                         .iter()
                         .map(|stat| stat.xp)
                         .collect();
-                    if let Err(error) = play.manual_click_live_age_gameplay_with_xp(
-                        &account,
-                        WorldTile { x, z, level },
-                        &xp,
-                    ) {
+                    if let Err(error) =
+                        play.live_age_watchdog_with_xp(&account, WorldTile { x, z, level }, &xp)
+                    {
                         break Err(format!("{cell_name} watchdog age failed: {error}"));
                     }
                     let mut slot = state.lock().map_err(|_| "live state poisoned")?;
@@ -8110,7 +8108,7 @@ fn run_cell_with_fixture(
                 }
             }
             if witness.death_watchdog_aged {
-                let probe = play.manual_click_live_probe(&account);
+                let probe = play.live_nav_script_probe(&account);
                 if witness
                     .death_watchdog_generation_before
                     .zip(probe["script"]["runtime_generation"].as_u64())

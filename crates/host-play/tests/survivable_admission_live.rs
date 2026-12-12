@@ -468,7 +468,7 @@ fn real_compat_v1_crossing_and_own_sustain_at_45_and_14_hp() {
                 "{:?}",
                 play.script_last_error(&name)
             );
-            let probe = play.manual_click_live_probe(&name);
+            let probe = play.live_nav_script_probe(&name);
             if !probe["nav"].is_null() {
                 assert_eq!(probe["nav"]["guard_active"], false, "{probe}");
                 assert_eq!(probe["nav"]["off_debt"], false, "{probe}");

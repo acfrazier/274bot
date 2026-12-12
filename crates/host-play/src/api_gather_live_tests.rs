@@ -718,7 +718,6 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         },
     );
 
-    play.set_pause_script_on_manual_walk_abort(false);
     let rejected_before_api = live_rejected_rows(&play, &account);
     play.script_start_luau(&account, luau_gather_source(tile), None)
         .expect("start public Gatherer Luau script");
@@ -819,35 +818,9 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
             here.is_some()
         },
     );
-    let here = here.expect("in-game Gather account status");
-    let before_takeover = play
-        .nav
-        .navs
-        .lock()
-        .unwrap()
-        .get(&account)
-        .map_or(0, |bot| bot.user_move_intent_seq);
-    play.queue_wire(
-        &account,
-        WireCmd::Walk {
-            x: here.tile_x + 1,
-            z: here.tile_z,
-            level: here.tile_level,
-        },
-    );
-    wait_until(
-        "manual walk intent reaches the host",
-        Duration::from_secs(10),
-        || {
-            play.nav
-                .navs
-                .lock()
-                .unwrap()
-                .get(&account)
-                .map_or(0, |bot| bot.user_move_intent_seq)
-                > before_takeover
-        },
-    );
+    let _here = here.expect("in-game Gather account status");
+    play.script_api_live_stop_gather(&account, token)
+        .expect("stop active Gather API session");
     let mut logs = Vec::new();
     wait_until(
         "Gather terminal reaches the script",
@@ -865,13 +838,8 @@ fn live_gather_api_receipt_tracks_memory_and_reconnect() {
         .split('\t')
         .collect();
     assert_eq!(
-        terminal[..4],
-        [
-            "done",
-            "blocked",
-            token.to_string().as_str(),
-            "manual-movement"
-        ],
+        terminal[..3],
+        ["done", "stopped", token.to_string().as_str()],
         "the terminal bears the pre-reconnect public token: {terminal:?}"
     );
     let terminal_yielded: i64 = terminal[4].parse().expect("terminal yielded count");

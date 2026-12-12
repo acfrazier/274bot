@@ -314,7 +314,6 @@ impl SlotScript {
                 MachineEventKind::Done => seat.complete(event.id, false),
                 MachineEventKind::Failed => seat.complete(event.id, true),
                 MachineEventKind::Aborted(reason) => seat.revoke(event.id, reason),
-                MachineEventKind::ManualWalk => seat.manual_walk(event.id),
             };
             if let Err(error) = result {
                 self.pending_logs

@@ -5,6 +5,15 @@ use nav_planner::router::FindOptions;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(test)]
+#[path = "walk_ownership_tests.rs"]
+mod walk_ownership_tests;
+
+#[cfg(feature = "neural-combat")]
+pub(crate) type OptionalNeuralHub<'a> = Option<&'a crate::neural_combat::NeuralCombatHub>;
+#[cfg(not(feature = "neural-combat"))]
+pub(crate) type OptionalNeuralHub<'a> = Option<&'a ()>;
+
 /// The takeover facts the slot reports beside its frame.
 pub(crate) struct ManualTakeover {
     pub(crate) client_active: bool,
@@ -12,11 +21,36 @@ pub(crate) struct ManualTakeover {
     pub(crate) pause_owner: bool,
 }
 
-/// The single takeover seam, called before frontend and script consumers.
-/// `hold` freezes automatic follow but never suppresses human intent.
+fn neural_session_running(neural: OptionalNeuralHub<'_>, name: &str) -> bool {
+    #[cfg(feature = "neural-combat")]
+    {
+        neural.is_some_and(|hub| hub.is_running(name))
+    }
+    #[cfg(not(feature = "neural-combat"))]
+    {
+        let _ = (neural, name);
+        false
+    }
+}
+
+fn stop_neural_session(neural: OptionalNeuralHub<'_>, name: &str) {
+    #[cfg(feature = "neural-combat")]
+    if let Some(hub) = neural {
+        let _ = hub.stop_slot(name);
+    }
+    #[cfg(not(feature = "neural-combat"))]
+    let _ = (neural, name);
+}
+
+/// The single manual-movement pause seam, called before frontend and script
+/// consumers. When `pause_owner` is disabled, manual clicks pass straight
+/// through to the client without touching running scripts. When `pause_owner`
+/// is enabled, qualifying manual movement on a running script or neural-combat
+/// session cancels any active walk and pauses the slot cleanly.
 pub(crate) fn take_manual_walk_ownership(
     scripts: &super::super::ScriptWall,
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    neural: OptionalNeuralHub<'_>,
     name: &str,
     frame: crate::SlotFrameInput,
     takeover: ManualTakeover,
@@ -27,106 +61,67 @@ pub(crate) fn take_manual_walk_ownership(
         pause_owner,
     } = takeover;
     let count = frame.manual_move_count();
-    if count == 0 {
+    if !pause_owner || !client_active || count == 0 {
         return false;
     }
     let script = super::super::script_slot(scripts, name);
     let mut slot = script
         .as_ref()
         .map(|slot| slot.lock().expect("slot mutex poisoned"));
-    let mut live = takeover_live(slot.as_deref(), pause_owner);
-    live.eligible &= client_active;
-    live.live_work &= client_active;
-    let mut all = navs.lock().expect("navs mutex poisoned");
-    if !all.contains_key(name) {
-        all.insert(name.to_owned(), NavBot::default());
-    }
-    let bot = all
-        .get_mut(name)
-        .expect("the slot intent counter was inserted");
-    bot.user_move_intent_seq = bot.user_move_intent_seq.saturating_add(count as u64);
-    let walk_work_live = bot.walk_work_live();
-    let native_walk_live = bot.native_walk.as_ref().is_some_and(|owner| owner.live());
-    let active_walk = walk_work_live || native_walk_live;
-    if !live.eligible || !(active_walk || live.live_work) {
+    let slot_running = slot
+        .as_deref()
+        .is_some_and(|slot| slot.want_run && slot.state() == script::RunState::Running);
+    let neural_running = neural_session_running(neural, name);
+    if !slot_running && !neural_running {
         return false;
     }
-    let host_walk_facts = host_walk_facts(bot);
-    bot.cancel_for_manual_input();
-    if let Some(slot) = slot.as_mut() {
-        slot.note_manual_walk_takeover(bot.user_move_intent_seq, tick);
-        let _ = slot.abort_owned_recovery();
+    {
+        let mut all = navs.lock().expect("navs mutex poisoned");
+        if !all.contains_key(name) {
+            all.insert(name.to_owned(), NavBot::default());
+        }
+        let bot = all
+            .get_mut(name)
+            .expect("the slot intent counter was inserted");
+        bot.user_move_intent_seq = bot.user_move_intent_seq.saturating_add(count as u64);
+        let walk_work_live = bot.walk_work_live();
+        let native_walk_live = bot.native_walk.as_ref().is_some_and(|owner| owner.live());
+        let active_walk = walk_work_live || native_walk_live;
+        let host_walk_facts = host_walk_facts(bot);
+        bot.cancel_for_manual_input();
+        api::host_log!(
+            api::hostlog::Category::NavEvent,
+            api::hostlog::Level::Info,
+            slot = name,
+            "walk outcome=cancelled reason=UserInput request={} generation={} intent_seq={} source={:?} manual_steps={} tick={} active_walk={} pause_owner={} native_walk_live={} walk_work_live={} route={} compact_route={} has_route={} pending_route={} route_ticket={} route_work_pending={} bank_fetch={} carried_walk={}",
+            bot.walk_outcome_request_id,
+            bot.walk_outcome_generation,
+            bot.user_move_intent_seq,
+            frame.manual_move_intent,
+            frame.manual_steps,
+            tick,
+            active_walk,
+            pause_owner,
+            native_walk_live,
+            walk_work_live,
+            host_walk_facts[0],
+            host_walk_facts[1],
+            host_walk_facts[2],
+            host_walk_facts[3],
+            host_walk_facts[4],
+            host_walk_facts[5],
+            host_walk_facts[6],
+            host_walk_facts[7],
+        );
     }
-    api::host_log!(
-        api::hostlog::Category::NavEvent,
-        api::hostlog::Level::Info,
-        slot = name,
-        "walk outcome=cancelled reason=UserInput request={} generation={} intent_seq={} source={:?} manual_steps={} tick={} live_work={} active_walk={} live_native_owner={} live_walking_operation={} api_session={} load_active={} pause_owner={} native_walk_live={} walk_work_live={} route={} compact_route={} has_route={} pending_route={} route_ticket={} route_work_pending={} bank_fetch={} carried_walk={}",
-        bot.walk_outcome_request_id,
-        bot.walk_outcome_generation,
-        bot.user_move_intent_seq,
-        frame.manual_move_intent,
-        frame.manual_steps,
-        tick,
-        live.live_work,
-        active_walk,
-        live.live_native_owner,
-        live.live_walking_operation,
-        live.api_session,
-        live.load_active,
-        pause_owner,
-        native_walk_live,
-        walk_work_live,
-        host_walk_facts[0],
-        host_walk_facts[1],
-        host_walk_facts[2],
-        host_walk_facts[3],
-        host_walk_facts[4],
-        host_walk_facts[5],
-        host_walk_facts[6],
-        host_walk_facts[7],
-    );
-    drop(all);
-    if pause_owner {
+    if slot_running {
         if let Some(slot) = slot.as_mut() {
-            pause_script(slot, navs, name);
+            let _ = slot.abort_owned_recovery();
+            pause_script_with_walk_carry(slot, navs, name, false);
         }
     }
+    stop_neural_session(neural, name);
     true
-}
-
-/// The live work a manual step takes over from, read under the slot lock.
-struct TakeoverLive {
-    eligible: bool,
-    live_native_owner: bool,
-    live_walking_operation: bool,
-    api_session: bool,
-    load_active: bool,
-    live_work: bool,
-}
-
-/// Reads the slot's live work for a takeover: the client must be active and
-/// the slot wanted running, and some owner or operation must be live.
-fn takeover_live(slot: Option<&script::SlotScript>, pause_owner: bool) -> TakeoverLive {
-    let eligible =
-        slot.is_some_and(|slot| slot.want_run && slot.state() == script::RunState::Running);
-    let live_native_owner = slot.is_some_and(|slot| slot.live_native_owner());
-    let live_walking_operation = slot.is_some_and(|slot| slot.live_walking_operation());
-    let api_session = slot.is_some_and(|slot| slot.api_session_takes_manual_input());
-    let load_active = slot.is_some_and(|slot| slot.surface_active());
-    let live_work = eligible
-        && (api_session
-            || live_walking_operation
-            || live_native_owner
-            || (pause_owner && load_active));
-    TakeoverLive {
-        eligible,
-        live_native_owner,
-        live_walking_operation,
-        api_session,
-        load_active,
-        live_work,
-    }
 }
 
 /// Which walk owners a bot holds, in the order the takeover log names them.
@@ -158,10 +153,23 @@ pub(crate) fn pause_script(
     navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
     name: &str,
 ) {
+    pause_script_with_walk_carry(slot, navs, name, true);
+}
+
+fn pause_script_with_walk_carry(
+    slot: &mut script::SlotScript,
+    navs: &Arc<crate::SharedMutex<HashMap<String, NavBot>>>,
+    name: &str,
+    preserve_walks: bool,
+) {
     let recovery = slot.watchdog().recovering_anchor().is_some();
     let generation = slot.runtime_generation();
-    slot.pause();
-    if recovery {
+    if preserve_walks {
+        slot.pause();
+    } else {
+        slot.pause_after_manual_move();
+    }
+    if recovery || !preserve_walks {
         abort_script_walk(navs, name);
     } else {
         super::super::hold_script_nav(navs, name, Some(generation));

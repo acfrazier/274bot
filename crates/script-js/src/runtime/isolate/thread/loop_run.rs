@@ -40,12 +40,8 @@ impl LoopState {
                 self.on_client_frame();
                 Flow::Continue
             }
-            RunCmd::ManualWalkTakeover(seq) => {
-                crate::machine::on_manual_walk_takeover(seq);
-                Flow::Continue
-            }
-            RunCmd::Pause => {
-                self.on_pause();
+            RunCmd::Pause { preserve_walks } => {
+                self.on_pause(preserve_walks);
                 Flow::Continue
             }
             RunCmd::Resume => {
@@ -235,11 +231,14 @@ impl LoopState {
         let _ = self.frame_ack_tx.send(());
     }
 
-    fn on_pause(&mut self) {
+    fn on_pause(&mut self, preserve_walks: bool) {
         let just_paused = !self.paused;
         self.paused = true;
         let _ = self.event_producer.set_paused(true);
         sync_work_freeze(&mut self.work_frozen, true);
+        if !preserve_walks {
+            crate::machine::clear_walk_rebaseline();
+        }
         clear_unconsumed_paint_click(&mut self.runtime);
         if self.compat && just_paused {
             let generation = self

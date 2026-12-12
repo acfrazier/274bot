@@ -70,8 +70,9 @@ longer selects another level; if both danger bits are true, **Always** wins.
 One notice explains the scope. Read it once, then click **Dismiss walk
 permissions notice**.
 
-**Pause script on manual movement** holds scripts still while you move the
-bot yourself. It starts on. See
+**Pause script on manual movement** pauses any running script when you move the
+bot yourself. It starts on. When off, your clicks go straight to the game
+without pausing scripts. See
 [Pause, resume and stop](running-scripts.md#pause-resume-and-stop).
 
 The **Display** group holds **show nav path**. The **WalkTo map** group

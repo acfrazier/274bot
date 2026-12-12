@@ -103,6 +103,15 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   cap or the 16 MiB memory limit, and a test fails when a function becomes
   reachable without one.
 
+### Scripts
+
+- **Pause script on manual movement** (on by default) pauses any running script
+  when you move the bot yourself — file scripts, catalog scripts and built-in
+  scripts alike, whether walking, acting in place or between actions — and
+  cancels any active walk until you click **Resume**. Turning the setting off
+  sends manual clicks straight to the game client without pausing running
+  scripts or cancelling their walks.
+
 ### Added
 
 - Experimental `tui-play --tern`: the cockpit over the Tern Surface Protocol.

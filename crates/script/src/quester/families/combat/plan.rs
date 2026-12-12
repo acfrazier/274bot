@@ -326,7 +326,6 @@ impl StepPlan for CombatPlan {
             target_gone_restarts: 0,
             stand_walk_failures: 0,
             raised_prayers: RaisedPrayers::empty(),
-            manual_takeover_watch: crate::native::ManualTakeoverWatch::default(),
             finish_target_index: None,
             finish_ticks_elapsed: 0,
             finish_last_tick: None,
@@ -338,7 +337,6 @@ impl StepPlan for CombatPlan {
         if !run.until_drop_item_held(cx) {
             run.begin_combat(cx)?;
         }
-        run.manual_takeover_watch = crate::native::ManualTakeoverWatch::begin(&cx.tick.cx);
 
         Ok(Box::new(run))
     }

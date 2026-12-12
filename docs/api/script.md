@@ -2050,67 +2050,37 @@ Once the switch is observed, the old protect's off state settles the debt
 without another click. Relog and death discard the obligation because the
 server resets temporary prayer state. The manual WalkTo arm installs no guard.
 
-Manual game movement or a TUI Manual step takes ownership before either follow
-pump. A matching native walk returns a normal `WalkReceipt` with
-`WalkEnd::UserInput` (“cancelled by user input”) and no blocked reason. The host
-invalidates the cancelled operation's route, pending plans, bank work and carry;
-late results and automatic walking requests queued before takeover cannot re-arm
-it. Live walking families inherit one intent baseline through route-less scene,
-door, recovery and follow-up phases, so those phases stop too. The interrupted
-walking composer's next sustain/log callback or stored completion cannot run
-ahead of the takeover check.
-
-Gatherer and Quester publish `manual-movement` as blocked and stop their runs;
-Quester does not advance its current step or charge an attempt or failure streak.
-Compat walking calls settle false without
-internal retries, hunt callers do not re-walk, and ReturnToAnchor settles its void
-call without starting an approach leg. Pause → manual movement → Resume and
-reconnect hold → manual movement → relog both preserve the carried compat walk:
-the same post-hold rebaseline refreshes its intent from the first Running
-observation. Movement during either hold is not a takeover of the idle carry.
-A click after Resume, even before the isolate processes that command, instead
-cancels the carry with one `UserInput` receipt for the original request. A click
-after a completed route does not replace its terminal receipt; retained request
-metadata is only for deduplication. An independent active WalkArm still yields.
-Other slots are unaffected. A fresh top-level decision is admitted only after it
-observes the takeover snapshot. If an in-flight tick sees the atomic takeover
-notice before that snapshot, a new walking operation keeps the tick's observed
-baseline and settles false during admission or its next machine step, rather than
-waiting on a request the host's dispatch fence rejected. Stop/Start clears the prior
-run's cancellation outcome and delivery guard.
-
-A Load script's live `api.gather` or `api.combat` session and a built-in
-script's live native action are owned work even with no walk in flight.
-Manual movement reaches these owners through `note_manual_walk_takeover`
-(`SlotScript::manual_input_owner`). A Gatherer API session gathering in place
-blocks `manual-movement`; Combat's promise settles `aborted` with reason
-`user-input` after its scoped prayer clear. Browse-started native cards also
-receive takeover while a native action is live. With Pause off, other in-place
-native families can continue unless they handle takeover, as Quester fights
-do.
-
 The owner-pause preference is `nav.pause_script_on_manual_walk_abort`,
 displayed as “Pause script on manual movement,” and defaults to ON. With it
-ON, manual movement pauses the running script behind an active walk, native
-action, or API session. It also pauses any running Load script, including an
-rs2b0t script, even without owned work. A built-in script between actions does
-not pause unless it still owns a walk. OFF still cancels walks and API
-sessions without pausing the script. Compat walking settles `false`, while
-v2 can inspect its correlated `walk_outcome_cancel_reason: 'user-input'` and
-make its own decision. The setting does not forbid a fresh script-issued walk
-after the takeover is observed.
+ON, qualifying manual game movement or a TUI Manual step takes ownership before
+either follow pump on any running script (file, catalog, or built-in, whether
+walking, acting in place, or between actions) or active neural combat session:
+any active walk returns a normal `WalkReceipt` with `WalkEnd::UserInput`
+(“cancelled by user input”, `blocked=None`), its route, pending plans, bank
+work, carry and watchdog recovery are cleared, any active neural combat session
+stops, and the running script pauses (`pause_after_manual_move`).
+
+Pause → manual movement → Resume and reconnect hold → manual movement → relog
+both preserve a carried compat walk (`rebaseline_on_resume` refreshes its
+intent baseline from the first Running observation), because movement during an
+existing hold is not a click-to-pause takeover. Conversely, when click-to-pause
+cancels an active walk, `pause_after_manual_move` clears walk rebaselining so
+an explicit Resume settles compat walking calls `false` without internal
+retries (Luau surface walks observe `WalkCancelReason::UserInput`), and native
+scripts may make a fresh decision without replaying the cancelled walk, carry
+or watchdog recovery. Stop/Start clears the prior run's cancellation outcome
+and delivery guard.
+
+With the preference OFF, manual movement passes straight through to the game
+client as raw user input without cancelling script walks, pausing running
+scripts, or stopping neural combat sessions. An independent manual WalkTo arm
+still yields via `cancel_walk_arm_on_manual_input`, and other slots are
+unaffected.
 
 User-owned viewport and minimap clicks, qualifying world-menu actions, and
 TUI Manual steps count as movement intent, even without displacement.
 World-menu Examine and Cancel selections and script-generated input do not.
 See [Nav](nav.md) for other exclusions and the known detector residue.
-
-This differs from movement during work that was already operator-paused or
-reconnect-carried: that idle carry is excluded from cancellation and retains
-its existing Resume behavior. Conversely, after an active walk is cancelled,
-explicit Resume may permit a native script to make a fresh decision, but the
-old cancelled request, host carry, queued work, and watchdog recovery never
-replay automatically.
 
 ## Catalog walking and recovery (compat v1)
 

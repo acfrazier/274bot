@@ -211,9 +211,6 @@ fn dispatch_native_actions(
             refuse_batch_member(frame, snapshot, slot, &authority);
             continue;
         }
-        if !native_action_is_current(frame, &action) {
-            continue;
-        }
         #[cfg(all(
             feature = "scenario-luau",
             any(feature = "live-harness", feature = "test-support")
@@ -348,25 +345,6 @@ fn refuse_batch_member(
                 .map_or(0, |line| line.sequence),
         },
     );
-}
-
-/// Whether an action still applies: a walk or walk-to request is dropped once
-/// its observed walk decision is no longer current.
-fn native_action_is_current(frame: &ObserveFrame<'_>, action: &script::native::HostAction) -> bool {
-    let current = frame
-        .navs
-        .lock()
-        .expect("navs mutex poisoned")
-        .get(frame.name)
-        .is_none_or(|bot| bot.walking_decision_is_current(action.observed_walk_outcome_seq));
-    current
-        || !matches!(
-            &action.effect,
-            script::native::HostEffect::Walk(_)
-                | script::native::HostEffect::Interaction(
-                    script::interact::InteractReq::WalkTo { .. }
-                )
-        )
 }
 
 /// A fenced scenario file refuses the effect it was handed; the caller stops.

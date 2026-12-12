@@ -84,10 +84,4 @@ impl SurfaceExchange for LuauSurfaceRun {
             .client_lock()
             .is_ok_and(|client| client.live_walking_operation())
     }
-
-    fn note_manual_walk_takeover(&self, user_move_intent_seq: u64) {
-        if let Ok(mut client) = self.state.client_lock() {
-            client.note_manual_walk_takeover(user_move_intent_seq);
-        }
-    }
 }
