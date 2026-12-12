@@ -3,22 +3,23 @@
 //! it performs, and the paired-teleport handler tails that justify it.
 use super::*;
 
-/// Prove the complete bounded scenery update used after scripted gate motion.
+/// Prove the complete bounded scenery update used after scripted gate motion
+/// and return the extra delay ticks it adds (`1` for a fence-gate tail ending
+/// in `p_delay`, `0` for the delay-free barbarian outpost gate loop).
 /// This accepts only the two observed zone-search origins and the full
 /// loc-change/loc-add loop; it does not certify arbitrary loc lookups or loops.
-/// The fence-gate loop ends in a `p_delay`; the barbarian outpost gate's
-/// delete-and-restore loop is the script's last statement.
-pub(in super::super) fn scenery_tail(stmts: &[Stmt], src: &Sources) -> bool {
+pub(in super::super) fn scenery_tail(stmts: &[Stmt], src: &Sources) -> Option<i32> {
     let [Stmt::Call(search, origin), Stmt::While(test, loop_body), finalizers @ ..] = stmts else {
-        return false;
+        return None;
     };
     if search != "loc_findallzone" || !zone_search_origin(origin) || !findnext_test(test) {
-        return false;
+        return None;
     }
     if finalizers.is_empty() {
-        return certified_loop_body(loop_body, src, certified_outpost_category_body);
+        return certified_loop_body(loop_body, src, certified_outpost_category_body).then_some(0);
     }
-    certified_loop_body(loop_body, src, certified_category_body) && scenery_finalizers(finalizers)
+    (certified_loop_body(loop_body, src, certified_category_body) && scenery_finalizers(finalizers))
+        .then_some(1)
 }
 
 fn zone_search_origin(origin: &[Expr]) -> bool {
@@ -195,7 +196,7 @@ fn scenery_loc_add(args: &[Expr], origin: &str, dx: i32, src: &Sources) -> bool 
 }
 
 fn contains_scenery_tail(body: &[Stmt], src: &Sources) -> bool {
-    (0..body.len()).any(|start| scenery_tail(&body[start..], src))
+    (0..body.len()).any(|start| scenery_tail(&body[start..], src).is_some())
 }
 
 fn contains_teleport(body: &[Stmt]) -> bool {
