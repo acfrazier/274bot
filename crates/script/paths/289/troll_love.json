@@ -602,21 +602,21 @@
               "id": "walk-to-repellent", "kind": "walk", "version": 1, "advances": false,
               "args": {"tile": [2807,3450,0], "radius": 2, "source": "content/maps/m43_53.jm2:7283-7285; content/pack/obj.pack:29"},
               "comment": "The Catherby ground spawn supplies the insect repellent.",
-              "skip_if": {"Any": [{"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [2807,3450,0], "radius": 2}}}
             },
             {
               "id": "wait-for-repellent", "kind": "wait", "version": 1, "advances": false,
               "args": {"until": {"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, "max_ticks": 200, "park_on_timeout": true},
               "comment": "Allow twice the default respawn interval. content/scripts/areas/area_seers/configs/bees.obj:1-11 has no respawn override.",
-              "skip_if": {"Any": [{"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "ground_item_near", "version": 1, "args": {"obj": "insect_repellent", "radius": 12, "at": [2807,3450,0]}}}
             },
             {
               "id": "take-repellent", "kind": "interact", "version": 1, "advances": false,
               "args": {"target": {"ground": "insect_repellent"}, "op": "Take", "anchor": {"tile": [2807,3450,0], "source": "content/maps/m43_53.jm2:7283-7285; content/pack/obj.pack:29"}, "radius": 2},
               "comment": "content/maps/m43_53.jm2:7283-7285 places the repellent.",
-              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}]},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "insect_repellent"}}}
             },
             {
@@ -637,14 +637,14 @@
               "id": "repel-bees", "kind": "use_on", "version": 1, "advances": false,
               "args": {"item": "insect_repellent", "target": {"loc": "merlin_beehive"}, "anchor": {"tile": [2758,3440,0], "source": "content/maps/m43_53.jm2:4930; content/pack/loc.pack:69"}, "radius": 8},
               "comment": "content/scripts/areas/area_seers/scripts/bees.rs2:8-22 sets the hive repelled state.",
-              "skip_if": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"All": []}
             },
             {
               "id": "collect-beeswax", "kind": "use_on", "version": 1, "advances": false,
               "args": {"item": "bucket_empty", "target": {"loc": "merlin_beehive"}, "anchor": {"tile": [2758,3440,0], "source": "content/maps/m43_53.jm2:4930; content/pack/loc.pack:69"}, "radius": 8, "product": "bucket_wax"},
               "comment": "content/scripts/areas/area_seers/scripts/bees.rs2:24-36 replaces the empty bucket with wax.",
-              "skip_if": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}},
+              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_wax"}}}, {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "trollromance_toboggon_waxed"}}}]},
               "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bucket_wax"}}}
             },
             {
