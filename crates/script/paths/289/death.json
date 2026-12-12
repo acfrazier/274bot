@@ -465,12 +465,12 @@
             "radius": 3,
             "settle_ms": 10000
           },
-          "comment": "Cross-stage override: Harold's bedroom door is a scripted knock door without door categories, so the nav cannot route out of the room. Leaves whenever the current stage has no business inside (stages 20, 40 and 50 talk to Harold; stage 55 talks to him only to reclaim a lost IOU).",
+          "comment": "Cross-stage override: Harold's bedroom door is a scripted knock door without door categories, so the nav cannot route out of the room. Leaves whenever the current stage has no business inside (stages 20, 40 and 50 talk to Harold; stages 55 and 70 talk to him only to reclaim a lost IOU or combination: Harold hands the combination back when neither is owned, death_guard_equiproom.rs2:11-16,340-348; Wave 10 looped leave-harold-room against knock-harold-door-reclaim at 70 for 10,000 ticks).",
           "skip_if": { "Any": [
             { "Not": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "harold_room" } } } },
             { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "death", "any": ["death:20", "death:40", "death:50"] } } },
             { "All": [
-              { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "death", "any": ["death:55"] } } },
+              { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "death", "any": ["death:55", "death:70"] } } },
               { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_iou" } } } },
               { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "death_combination" } } } }
             ] }
@@ -3989,15 +3989,37 @@
                 "radius": 3,
                 "settle_ms": 15000
               },
-              "comment": "Knock from the corridor: 'You knock on the door.' then Harold's 'Come in!' and the door script teleports the player to 2906,3542 inside (quest_death.rs2:9-25). Refused with 'I'd better not go into someone's bedroom' below stage 20. The Toad and Chicken stairs at 2914,3539 are generic nav stairs.",
+              "comment": "Knock from the corridor: 'You knock on the door.' then Harold's 'Come in!' and the door script teleports the player to 2906,3542 inside (quest_death.rs2:9-25). Refused with 'I'd better not go into someone's bedroom' below stage 20. The Toad and Chicken stairs at 2914,3539 are generic nav stairs. The combination in the pack or bank means the corridor is the right place to be: Wave 10 re-knocked here, was sent out again by leave-harold-room and looped for 10,000 ticks, so the knock skips once the combination is owned.",
               "skip_if": {
-                "Fact": {
-                  "kind": "in_area",
-                  "version": 1,
-                  "args": {
-                    "area": "harold_room"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "harold_room"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "bank_has",
+                      "version": 1,
+                      "args": {
+                        "obj": "death_combination"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {

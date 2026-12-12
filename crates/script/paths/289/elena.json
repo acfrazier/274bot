@@ -1074,10 +1074,12 @@
           },
           {
             "id": "walk-to-manhole-return", "kind": "walk", "version": 1,
+            "comment": "Authored order re-selects the first step whose skip_if is false, so a walk that settles must also skip once it holds: Wave 10 re-ran this step nine times from 2526,3299 (Chebyshev 3 of the manhole), never reached open-manhole-return, and the no-progress watchdog parked the run at tick 6,275. The stage-26 walk carries the same near skip.",
             "args": { "tile": [2529, 3302, 0], "source": "289 maps/m39_51.jm2:5828; scripts/areas/area_ardougne_west/configs/manhole.loc:1-15", "radius": 3 },
             "skip_if": { "Any": [
               { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_east_surface" } } },
-              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } }
+              { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "elena_sewer" } } },
+              { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2529, 3302, 0], "radius": 3 } } }
             ] },
             "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2529, 3302, 0], "radius": 3 } } }
           },
