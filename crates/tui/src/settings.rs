@@ -67,7 +67,7 @@ pub struct SettingsState {
     /// 5=teleports, 6=wilderness, 7=bank fetch, 8=danger zones,
     /// 9=prerequisite dialogue, 10=quest start, 11=manual-walk pause,
     /// 12=map bake, 13=memory, 14=folder gate, 15=paths folder, 16=reload
-    /// paths, 17=cure poison, 18=start fights with players, 19=Luau runtime,
+    /// paths, 17=cure poison, 18=start fights with players, 19=combat engine,
     /// 20=viewport residency, 21=treat vault profiles as friendly,
     /// 22=extra friendly players.
     pub row: usize,
@@ -79,6 +79,10 @@ pub struct SettingsState {
     pub folder_changed: bool,
     /// Extra friendly player text input is active on row 22.
     pub friendly_editing: bool,
+    /// The neural policy path text input is active on row 19.
+    pub combat_path_editing: bool,
+    /// Text changed during this policy path edit and needs persistence when closed.
+    pub combat_path_changed: bool,
     /// A process-owned shared-preferences save has not settled yet.
     pub preferences_pending: bool,
     /// Hit targets from the last drawn viewport, including wrapped rows.
@@ -142,8 +146,6 @@ pub enum SettingsKey {
     ViewportResidency,
     /// A durable global walk permission changed.
     WalkGlobal(NavPreference),
-    /// The one-time script-scope notice was dismissed.
-    ScriptScopeNoticeAck,
     /// The global manual-walk pause preference changed and needs persistence.
     PauseScriptOnManualWalkAbort,
     /// The global PvP setting changed; the value is what the row now shows.
@@ -154,10 +156,8 @@ pub enum SettingsKey {
     AddExtraFriendly,
     /// Remove the last extra friendly player name.
     RemoveLastExtraFriendly,
-    /// A prompt for the experimental Luau runtime setting.
-    LuauPrompt(frontend_core::luau_prefs::LuauPrompt),
-    /// A confirmed change to the experimental Luau runtime setting.
-    Luau(frontend_core::luau_prefs::LuauAction),
+    /// The combat engine choice changed and needs shared persistence.
+    CombatEngine,
     /// The Quester folder settings changed and need shared persistence.
     QuesterPathsChanged,
     /// Reload the shared Path registry without starting a Path.
@@ -186,9 +186,8 @@ pub struct SettingsPane<'a> {
     pub pvp_start_fights: Option<&'a mut frontend_core::PvpSettingView>,
     pub friendly_targets: Option<&'a mut frontend_core::FriendlyTargetConfig>,
     pub friendly_edit_buf: Option<&'a mut String>,
-    pub luau_setting: Option<&'a mut frontend_core::luau_prefs::LuauSettingView>,
     pub viewport_residency: Option<&'a mut frontend_core::ViewportResidency>,
-    pub script_scope_notice_ack: Option<&'a mut bool>,
+    pub combat_engine: Option<&'a mut frontend_core::CombatEnginePreference>,
     pub quester_paths: Option<&'a mut QuesterPathsView>,
     pub quester_paths_notice: Option<&'a str>,
     pub quester_paths_notice_error: bool,
@@ -226,19 +225,13 @@ impl<'a> SettingsPane<'a> {
             pvp_start_fights: None,
             friendly_targets: None,
             friendly_edit_buf: None,
-            luau_setting: None,
             viewport_residency: None,
-            script_scope_notice_ack: None,
+            combat_engine: None,
             quester_paths: None,
             quester_paths_notice: None,
             quester_paths_notice_error: false,
             quester_paths_reloading: false,
         }
-    }
-    /// Bind the shared script-scope acknowledgement.
-    pub fn script_scope_notice_ack(mut self, value: &'a mut bool) -> Self {
-        self.script_scope_notice_ack = Some(value);
-        self
     }
 
     /// Bind the shared global pause preference to the settings row.
@@ -263,12 +256,10 @@ impl<'a> SettingsPane<'a> {
         self.friendly_edit_buf = Some(edit_buf);
         self
     }
-    /// Bind the experimental Luau runtime setting.
-    pub fn luau_setting(
-        mut self,
-        value: &'a mut frontend_core::luau_prefs::LuauSettingView,
-    ) -> Self {
-        self.luau_setting = Some(value);
+
+    /// Bind the shared combat engine preference.
+    pub fn combat_engine(mut self, value: &'a mut frontend_core::CombatEnginePreference) -> Self {
+        self.combat_engine = Some(value);
         self
     }
 
@@ -288,7 +279,7 @@ impl<'a> SettingsPane<'a> {
     /// selected setting (with its saved state or failure) is taller than the
     /// viewport they scroll its own lines first. PageUp/PageDown scroll the
     /// notices under the rows when they do not all fit. Enter/Space toggles
-    /// settings, and `d` dismisses the script-scope notice; `r` relogs the bound member
+    /// settings, and `e` edits the neural policy path on the combat engine row; `r` relogs the bound member
     /// only while its login mode differs and no relog is queued. Esc closes.
     pub fn on_key(&mut self, key: KeyEvent) -> SettingsKey {
         if self.state.folder_editing {
@@ -296,6 +287,9 @@ impl<'a> SettingsPane<'a> {
         }
         if self.state.friendly_editing {
             return self.friendly_key(key);
+        }
+        if self.state.combat_path_editing {
+            return self.combat_path_key(key);
         }
         if let Some(result) = self.notice_key(key.code) {
             return result;
@@ -309,15 +303,61 @@ impl<'a> SettingsPane<'a> {
                 Some(SettingsKey::MemoryRelog)
             }
             KeyCode::Char('r') => Some(SettingsKey::Consumed),
-            KeyCode::Char('d')
-                if self
-                    .script_scope_notice_ack
-                    .as_deref()
-                    .is_some_and(|ack| !*ack) =>
-            {
-                Some(SettingsKey::ScriptScopeNoticeAck)
-            }
+            KeyCode::Char('e') if self.state.row == 19 => Some(self.begin_combat_path_edit()),
             _ => None,
+        }
+    }
+
+    /// Start typing the neural policy path, when the neural engine is selected.
+    fn begin_combat_path_edit(&mut self) -> SettingsKey {
+        let neural = self
+            .combat_engine
+            .as_deref()
+            .is_some_and(|engine| engine.mode == frontend_core::CombatEngineMode::NeuralPolicy);
+        if neural {
+            self.state.combat_path_editing = true;
+            self.state.combat_path_changed = false;
+        }
+        SettingsKey::Consumed
+    }
+
+    fn combat_path_key(&mut self, key: KeyEvent) -> SettingsKey {
+        match key.code {
+            KeyCode::Enter | KeyCode::Esc => {
+                self.state.combat_path_editing = false;
+                if let Some(engine) = self.combat_engine.as_deref_mut() {
+                    let trimmed = engine.neural_policy_path.trim();
+                    if trimmed.len() != engine.neural_policy_path.len() {
+                        engine.neural_policy_path = trimmed.to_string();
+                        self.state.combat_path_changed = true;
+                    }
+                }
+                if std::mem::take(&mut self.state.combat_path_changed) {
+                    SettingsKey::CombatEngine
+                } else {
+                    SettingsKey::Consumed
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(engine) = self.combat_engine.as_deref_mut() {
+                    if engine.neural_policy_path.pop().is_some() {
+                        self.state.combat_path_changed = true;
+                    }
+                }
+                SettingsKey::Consumed
+            }
+            KeyCode::Char(character)
+                if !key.modifiers.intersects(
+                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER,
+                ) =>
+            {
+                if let Some(engine) = self.combat_engine.as_deref_mut() {
+                    engine.neural_policy_path.push(character);
+                    self.state.combat_path_changed = true;
+                }
+                SettingsKey::Consumed
+            }
+            _ => SettingsKey::Consumed,
         }
     }
 

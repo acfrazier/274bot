@@ -232,7 +232,7 @@ impl Scripts {
         #[cfg(not(feature = "js"))]
         let _ = profile;
         #[cfg(feature = "luau")]
-        self.refresh_luau_enabled(core);
+        self.restore_luau_when_ready(core);
         #[cfg(feature = "luau")]
         self.poll_luau_import_updates();
         #[cfg(any(feature = "js", feature = "luau"))]

@@ -5,11 +5,8 @@
 use super::super::*;
 
 #[cfg(any(feature = "js", feature = "luau"))]
-fn load_script_tooltip(session: &Session) -> &'static str {
-    match (
-        cfg!(feature = "js"),
-        frontend_core::luau_prefs::enabled(&session.preferences),
-    ) {
+fn load_script_tooltip() -> &'static str {
+    match (cfg!(feature = "js"), cfg!(feature = "luau")) {
         (true, true) => "load a JavaScript, TypeScript, or Luau script file",
         (true, false) => "load an out-of-tree JS bot file (native tick or defineBot)",
         (false, true) => "load an out-of-tree Luau script file",
@@ -116,7 +113,7 @@ fn script_load_button(ui: &Ui, session: &mut Session, w: f32, state: ScriptRunSt
             session.fill_rs2b0t_cards_once();
             session.open_script_load_browser();
         }
-        ui.set_item_tooltip(load_script_tooltip(session));
+        ui.set_item_tooltip(load_script_tooltip());
     }
 }
 

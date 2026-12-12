@@ -61,6 +61,7 @@ impl TuiSession {
         self.project_manual_walk_pause(app);
         self.project_pvp_start_fights(app);
         self.project_friendly_targets(app);
+        self.project_combat_engine(app);
         self.project_quester_paths(app);
         if app.viewport_residency_dirty {
             self.persist_viewport_residency(app);

@@ -96,9 +96,6 @@ impl WalkGlobals {
     }
 }
 
-/// Shared explanation of how the Nav config walk grants apply to scripts.
-pub const SCRIPT_SCOPE_NOTICE: &str = "Teleports and wilderness in Nav config now apply to every walk, including scripts. Bank fetch still applies only to manual WalkTo. rs2b0t-compatible scripts always allow wilderness and bank fetch.";
-
 /// What each danger-routing level does, shared by the panel tooltip and the
 /// TUI settings line.
 pub const fn danger_routing_tooltip(level: DangerLevel) -> &'static str {
@@ -159,26 +156,19 @@ pub const PREREQ_PERMISSION_LABELS: [(&str, &str); 2] = [
 /// narrows it.
 pub const PREREQ_SCOPE_NOTE: &str = "Dialogue and quest-start grants are additive: the global switch or the script's own grant allows the step, and only a per-request Forbid narrows it.";
 
-/// One durable read of all global walk permissions and their notice acknowledgements.
+/// One durable read of all global walk permissions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WalkGlobalsView {
     globals: WalkGlobals,
-    script_scope_notice_ack: bool,
 }
 
 impl WalkGlobalsView {
-    pub const fn new(globals: WalkGlobals, script_scope_notice_ack: bool) -> Self {
-        Self {
-            globals,
-            script_scope_notice_ack,
-        }
+    pub const fn new(globals: WalkGlobals) -> Self {
+        Self { globals }
     }
 
     pub const fn globals(self) -> WalkGlobals {
         self.globals
-    }
-    pub const fn script_scope_notice_ack(self) -> bool {
-        self.script_scope_notice_ack
     }
 
     /// Read the shared preferences once. A missing file is a first-run
@@ -199,16 +189,11 @@ impl WalkGlobalsView {
             Ok(globals) => WalkGlobals::from_host(globals),
             Err(_) => return Self::fail_closed(),
         };
-        Self::new(
-            globals,
-            nav.get("script_scope_notice_ack")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false),
-        )
+        Self::new(globals)
     }
 
     fn fail_closed() -> Self {
-        Self::new(WalkGlobals::fail_closed(), false)
+        Self::new(WalkGlobals::fail_closed())
     }
 
     pub const fn danger_level(self) -> DangerLevel {

@@ -209,6 +209,14 @@ impl<Io> OperatorSession<Io> {
         self.commands.stage_extra_friendly_name(name.into());
     }
 
+    /// Stage the combat-engine choice for [`OperatorCommand::SetCombatEngine`].
+    pub fn stage_combat_engine(
+        &mut self,
+        preference: crate::combat_engine_prefs::CombatEnginePreference,
+    ) {
+        self.commands.stage_combat_engine(preference);
+    }
+
     /// The name Load all prefers to select when nothing is selected (the
     /// surface's remembered last focus). A staged input of `Load`
     /// [`Targets::Everyone`].

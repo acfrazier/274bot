@@ -295,8 +295,96 @@ fn global_capture_section(ui: &Ui, session: &mut Session) {
     });
 }
 
+/// The combat-engine selector: the legacy state machine or a neural policy, with the policy
+/// file path while the neural engine is selected.
+fn combat_engine_section(ui: &Ui, session: &mut Session) {
+    use frontend_core::CombatEngineMode;
+
+    let saved = session.core.combat_engine_preference();
+    let shown = session
+        .setting_drafts
+        .combat_engine
+        .clone()
+        .unwrap_or(saved);
+    ui.text(frontend_core::COMBAT_ENGINE_LABEL);
+    ui.set_next_item_width(-1.0);
+    let neural_available = frontend_core::neural_combat_available();
+    if let Some(_open) = ui.begin_combo(
+        "##combat_engine",
+        frontend_core::engine_mode_label(shown.mode),
+    ) {
+        for mode in [CombatEngineMode::Legacy, CombatEngineMode::NeuralPolicy] {
+            let selected = mode == shown.mode;
+            let _disabled = (mode == CombatEngineMode::NeuralPolicy && !neural_available)
+                .then(|| ui.begin_disabled());
+            if ui
+                .selectable_config(frontend_core::engine_mode_label(mode))
+                .selected(selected)
+                .build()
+                && !selected
+            {
+                session.set_combat_engine(frontend_core::CombatEnginePreference {
+                    mode,
+                    neural_policy_path: shown.neural_policy_path.clone(),
+                });
+            }
+            if selected {
+                ui.set_item_default_focus();
+            }
+        }
+    }
+    if !neural_available {
+        ui.text_wrapped(frontend_core::NEURAL_UNAVAILABLE_NOTE);
+    }
+    if shown.mode == CombatEngineMode::NeuralPolicy {
+        combat_policy_path_field(ui, session, &shown);
+    }
+    setting_feedback_line(ui, session, Setting::CombatEngine);
+}
+
+/// The `.rlg` policy path field: typing is kept locally and saved on Enter or when the field
+/// loses focus after an edit.
+fn combat_policy_path_field(
+    ui: &Ui,
+    session: &mut Session,
+    shown: &frontend_core::CombatEnginePreference,
+) {
+    ui.text(frontend_core::NEURAL_POLICY_PATH_LABEL);
+    if !session.setting_drafts.combat_policy_path_dirty
+        && session.setting_drafts.combat_policy_path_edit != shown.neural_policy_path
+    {
+        session
+            .setting_drafts
+            .combat_policy_path_edit
+            .clone_from(&shown.neural_policy_path);
+    }
+    ui.set_next_item_width(-1.0);
+    let entered = ui
+        .input_text(
+            "##combat_policy_path",
+            &mut session.setting_drafts.combat_policy_path_edit,
+        )
+        .hint(frontend_core::NEURAL_POLICY_PATH_HINT)
+        .enter_returns_true(true)
+        .build();
+    if ui.is_item_edited() {
+        session.setting_drafts.combat_policy_path_dirty = true;
+    }
+    let committed = entered || ui.is_item_deactivated_after_edit();
+    if committed && session.setting_drafts.combat_policy_path_dirty {
+        let path = session
+            .setting_drafts
+            .combat_policy_path_edit
+            .trim()
+            .to_owned();
+        session.set_combat_engine(frontend_core::CombatEnginePreference {
+            mode: shown.mode,
+            neural_policy_path: path,
+        });
+    }
+}
+
 fn panel_heading_toggles(ui: &Ui, session: &mut Session) {
-    ui.text_colored(session.ui.chrome.accent_rgba(), "Panel");
     for id in crate::ui_state::PANEL_SECTION_IDS {
         let mut visible = crate::ui_state::panel_section_visible(&session.ui, id);
         if ui.checkbox(*id, &mut visible) {
@@ -416,12 +504,24 @@ pub(super) fn global_config_section(ui: &Ui, session: &mut Session) {
     session_slot_row(ui, session);
     global_capture_section(ui, session);
     crate::log_pane::session_log_row(ui, session);
+}
+
+/// Combat config body: PvP, friendly targets and the combat engine.
+pub(super) fn combat_config_section(ui: &Ui, session: &mut Session) {
     pvp_start_fights_row(ui, session);
     friendly_targets_section(ui, session);
-    luau_setting_row(ui, session);
+    combat_engine_section(ui, session);
+}
+
+/// Render config body: viewport residency, frame cadence and the raster picker.
+pub(super) fn render_config_section(ui: &Ui, session: &mut Session) {
     viewport_residency_row(ui, session);
     cadence_rows(ui, session);
-    ui.spacing();
+    slot_render_section(ui, session);
+}
+
+/// Panel config body: which panel sections show, and the panel colours.
+pub(super) fn panel_config_section(ui: &Ui, session: &mut Session) {
     panel_heading_toggles(ui, session);
 }
 
@@ -526,133 +626,6 @@ fn cadence_rows(ui: &Ui, session: &mut Session) {
             session.set_live_full_rate(full);
         }
         ui.text_wrapped("every drawing slot at 50 fps; ephemeral for this run only");
-    }
-}
-
-#[cfg(feature = "luau")]
-fn submit_luau_action(session: &mut Session, action: frontend_core::luau_prefs::LuauAction) {
-    use frontend_core::luau_prefs::LuauAction;
-
-    match action {
-        LuauAction::Enable => {
-            let _ = session.submit(OperatorCommand::SetLuauRuntime(true), Targets::Application);
-        }
-        LuauAction::AcknowledgeAndEnable => {
-            session
-                .core
-                .stage_notice(frontend_core::OperatorNotice::ExperimentalLuau);
-            let _ = session.submit(OperatorCommand::AcknowledgeNotice, Targets::Application);
-        }
-        LuauAction::Disable => {
-            let _ = session.submit(OperatorCommand::SetLuauRuntime(false), Targets::Application);
-        }
-    }
-}
-
-#[cfg(feature = "luau")]
-fn luau_setting_row(ui: &Ui, session: &mut Session) {
-    if !session.luau_setting.available() {
-        return;
-    }
-    let mut enabled = session.luau_setting.enabled();
-    if ui.checkbox(frontend_core::luau_prefs::LABEL, &mut enabled) {
-        if let Some(action) = session.luau_setting.request(enabled) {
-            submit_luau_action(session, action);
-        } else {
-            session.luau_confirmation_submitted = false;
-        }
-    }
-    ui.text_wrapped(frontend_core::luau_prefs::HELP);
-    setting_feedback_line(ui, session, Setting::LuauRuntime);
-}
-
-#[cfg(not(feature = "luau"))]
-fn luau_setting_row(ui: &Ui, _session: &mut Session) {
-    ui.text_disabled(frontend_core::luau_prefs::LABEL);
-    ui.same_line();
-    ui.text_disabled(": unavailable");
-    ui.text_wrapped(frontend_core::luau_prefs::HELP);
-}
-
-#[cfg(feature = "luau")]
-pub(super) fn luau_prompt_window(ui: &Ui, session: &mut Session) {
-    use frontend_core::luau_prefs::LuauPrompt;
-
-    let Some(prompt) = session.luau_setting.prompt() else {
-        return;
-    };
-    let submitted = session.luau_confirmation_submitted;
-    let body = match prompt {
-        LuauPrompt::FirstEnable => frontend_core::luau_prefs::WARNING_BODY,
-        LuauPrompt::Disable => frontend_core::luau_prefs::DISABLE_BODY,
-    };
-    let action_label = match prompt {
-        LuauPrompt::FirstEnable => "Enable",
-        LuauPrompt::Disable => "Continue",
-    };
-    let pending = submitted
-        && matches!(
-            session.core.setting_status(match prompt {
-                LuauPrompt::FirstEnable => {
-                    Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau)
-                }
-                LuauPrompt::Disable => Setting::LuauRuntime,
-            }),
-            SettingStatus::Pending
-        );
-    let mut open = true;
-    let draw = || luau_prompt_draw(ui, session, prompt, body, action_label, pending);
-    let window = ui
-        .window(frontend_core::luau_prefs::WARNING_TITLE)
-        .flags(WindowFlags::NO_COLLAPSE)
-        .size(scale_size(ui, [440.0, 240.0]), Condition::FirstUseEver);
-    if pending {
-        window.build(draw);
-    } else {
-        window.opened(&mut open).build(draw);
-        if !open {
-            session.luau_setting.cancel();
-            session.luau_confirmation_submitted = false;
-        }
-    }
-}
-
-#[cfg(feature = "luau")]
-/// The prompt window body: the notice's feedback line, the confirm button
-/// (disabled while its setting is pending) and Cancel.
-fn luau_prompt_draw(
-    ui: &Ui,
-    session: &mut Session,
-    prompt: frontend_core::luau_prefs::LuauPrompt,
-    body: &str,
-    action_label: &str,
-    pending: bool,
-) {
-    use frontend_core::luau_prefs::LuauPrompt;
-    ui.text_wrapped(body);
-    ui.spacing();
-    match prompt {
-        LuauPrompt::FirstEnable => setting_feedback_line(
-            ui,
-            session,
-            Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
-        ),
-        LuauPrompt::Disable => setting_feedback_line(ui, session, Setting::LuauRuntime),
-    }
-    let button_w = ui.content_region_avail()[0];
-    let confirm = {
-        let _pending = pending.then(|| ui.begin_disabled());
-        ui.button_with_size(action_label, [button_w, 0.0])
-    };
-    if confirm {
-        if let Some(action) = session.luau_setting.confirm() {
-            session.luau_confirmation_submitted = true;
-            submit_luau_action(session, action);
-        }
-    }
-    if !pending && ui.button_with_size("Cancel", [button_w, 0.0]) {
-        session.luau_setting.cancel();
-        session.luau_confirmation_submitted = false;
     }
 }
 

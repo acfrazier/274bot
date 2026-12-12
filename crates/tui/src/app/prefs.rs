@@ -1,7 +1,5 @@
 use frontend_core::{NavPreference, WalkGlobalsView};
 
-use crate::overlay::Modal;
-
 use super::types::{PendingSettings, SettingFeedback, TuiApp};
 
 impl TuiApp {
@@ -45,7 +43,6 @@ impl TuiApp {
             | NavPreference::AllowPrereqDialogue
             | NavPreference::AllowQuestStart
             | NavPreference::AllowDangerZones => self.walk_pending(preference),
-            NavPreference::ScriptScopeNoticeAck => self.pending.scope_ack,
             NavPreference::ShowSpecialAreas => self.pending.special_areas,
             NavPreference::PauseScriptOnManualWalkAbort => {
                 self.pending.pause || self.pause_script_on_manual_walk_abort_dirty
@@ -100,44 +97,19 @@ impl TuiApp {
         if !(self.pending.all || self.pending.friendly_targets || self.friendly_request.is_some()) {
             self.friendly_targets = frontend_core::load_friendly_target_config(preferences);
         }
+        if !(self.pending.all
+            || self.pending.combat_engine
+            || self.combat_engine_dirty
+            || self.settings_state.combat_path_editing)
+        {
+            self.combat_engine = frontend_core::load_combat_engine_preference(preferences);
+        }
         self.look.follow(
             frontend_core::load_tui_theme(preferences),
             frontend_core::load_tui_simple_mode(preferences),
         );
-        self.follow_luau_drafts(preferences);
         if !self.holds(NavPreference::ShowSpecialAreas) {
             self.map.restore_persisted_wilderness(preferences);
-        }
-    }
-
-    fn follow_luau_drafts(&mut self, preferences: &frontend_core::UiPreferences) {
-        if self.pending.luau_runtime || self.pending.luau_notice {
-            return;
-        }
-        self.luau_setting.follow(preferences);
-        let first_enable_open = matches!(
-            &self.modal,
-            Some(Modal::Confirm(confirm))
-                if confirm.kind == crate::overlay::ConfirmKind::Luau(
-                    frontend_core::luau_prefs::LuauPrompt::FirstEnable
-                )
-        );
-        let disable_open = matches!(
-            &self.modal,
-            Some(Modal::Confirm(confirm))
-                if confirm.kind == crate::overlay::ConfirmKind::Luau(
-                    frontend_core::luau_prefs::LuauPrompt::Disable
-                )
-        );
-        if (first_enable_open && self.luau_setting.enabled())
-            || (disable_open && !self.luau_setting.enabled())
-        {
-            self.luau_setting.cancel();
-            self.modal = None;
-        } else if first_enable_open || disable_open {
-            if let Some(Modal::Confirm(confirm)) = self.modal.as_mut() {
-                confirm.luau_setting_waiting = false;
-            }
         }
     }
 
@@ -156,10 +128,10 @@ impl TuiApp {
                 self.restore_preferences(preferences.share());
             }
         }
-        let view = self.shared_preferences.as_ref().map_or(
-            WalkGlobalsView::new(self.nav, self.script_scope_notice_ack),
-            WalkGlobalsView::read,
-        );
+        let view = self
+            .shared_preferences
+            .as_ref()
+            .map_or(WalkGlobalsView::new(self.nav), WalkGlobalsView::read);
         if let Some(preferences) = self.shared_preferences.as_ref() {
             self.pvp_start_fights
                 .adopt(frontend_core::pvp_start_fights(preferences).ok());
@@ -183,11 +155,6 @@ impl TuiApp {
     pub(crate) fn adopt_walk_permissions(&mut self, view: WalkGlobalsView) {
         let next = view.globals();
         self.nav = self.build_nav(&next);
-        self.script_scope_notice_ack = if self.holds(NavPreference::ScriptScopeNoticeAck) {
-            self.script_scope_notice_ack
-        } else {
-            view.script_scope_notice_ack()
-        };
         self.walk_permissions = view;
         if !view.danger_this_walk(true) {
             self.map_route_through_zones = false;

@@ -38,8 +38,8 @@ pub enum Setting {
     PvpStartFights,
     /// Friend-or-foe combat target lockout (`friendly_targets`).
     FriendlyTargets,
-    /// Whether experimental Luau files may load or start.
-    LuauRuntime,
+    /// Which combat engine runs fights (`combat_engine`): legacy state machine or neural policy.
+    CombatEngine,
     /// The remembered map-bake warning choice.
     MapBake,
     /// The Quester Paths source folder and its switch.
@@ -52,7 +52,7 @@ pub enum Setting {
 
 impl Setting {
     /// Every setting identity, for bounded failure expiry reporting.
-    pub(crate) const ALL: [Self; 25] = [
+    pub(crate) const ALL: [Self; 23] = [
         Self::Draw(DrawSwitch::CaptureInput),
         Self::Draw(DrawSwitch::SidecarFullRate),
         Self::Draw(DrawSwitch::FocusedFullRate),
@@ -65,18 +65,16 @@ impl Setting {
         Self::Nav(NavPreference::AllowDangerZones),
         Self::Nav(NavPreference::AllowPrereqDialogue),
         Self::Nav(NavPreference::AllowQuestStart),
-        Self::Nav(NavPreference::ScriptScopeNoticeAck),
         Self::DangerRouting,
         Self::SessionLog,
         Self::PvpStartFights,
         Self::FriendlyTargets,
-        Self::LuauRuntime,
+        Self::CombatEngine,
         Self::MapBake,
         Self::QuesterPaths,
         Self::Notice(Notice::BackgroundBots),
         Self::Notice(Notice::RenderAllWarning),
         Self::Notice(Notice::QuesterPaths),
-        Self::Notice(Notice::ExperimentalLuau),
         Self::ProfileOrder,
     ];
 
@@ -87,8 +85,9 @@ impl Setting {
             Self::Nav(preference) => preference.setting_identity(),
             Self::DangerRouting => "danger routing",
             Self::SessionLog => "session file setting",
-            Self::PvpStartFights | Self::FriendlyTargets => combat_setting_identity(self),
-            Self::LuauRuntime => "experimental Luau runtime",
+            Self::PvpStartFights | Self::FriendlyTargets | Self::CombatEngine => {
+                combat_setting_identity(self)
+            }
             Self::MapBake => "map bake choice",
             Self::QuesterPaths => "Quest Paths settings",
             Self::Notice(notice) => notice_identity(notice),
@@ -102,6 +101,7 @@ const fn combat_setting_identity(setting: Setting) -> &'static str {
     match setting {
         Setting::PvpStartFights => "start fights with players",
         Setting::FriendlyTargets => "friendly target lockout",
+        Setting::CombatEngine => "combat engine",
         _ => unreachable!(),
     }
 }
@@ -132,7 +132,6 @@ const fn notice_identity(notice: Notice) -> &'static str {
         Notice::BackgroundBots => "background bots notice",
         Notice::RenderAllWarning => "render all warning",
         Notice::QuesterPaths => "Quest Paths notice",
-        Notice::ExperimentalLuau => "experimental Luau notice",
     }
 }
 

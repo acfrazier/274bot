@@ -241,6 +241,17 @@ impl LocalStateService {
             projection.friendly_targets.clone()
         })
     }
+    pub(super) fn preferences_combat_engine(
+        self: &Arc<Self>,
+        identity: &DomainIdentity,
+        freshness: Duration,
+    ) -> Result<crate::combat_engine::CombatEnginePreference, PreferenceError> {
+        self.preferences_projection(
+            identity,
+            freshness,
+            files::PreferenceProjection::combat_engine_owned,
+        )
+    }
     /// One worker-built projection of the cached preferences, read without
     /// waiting for storage; a cold or refused store is a typed error.
     fn preferences_projection<T>(

@@ -147,7 +147,6 @@ fn classify_preferences(command: OperatorCommand) -> Option<CommandRoute> {
         }
         OperatorCommand::SetDangerLevel(level) => Some(CommandRoute::Pref(PrefRow::Danger(level))),
         OperatorCommand::SetSessionLog(on) => Some(CommandRoute::Pref(PrefRow::SessionLog(on))),
-        OperatorCommand::SetLuauRuntime(on) => Some(CommandRoute::Pref(PrefRow::LuauRuntime(on))),
         OperatorCommand::SetMapBakeChoice(choice) => {
             Some(CommandRoute::Pref(PrefRow::MapBake(choice)))
         }
@@ -170,6 +169,7 @@ fn classify_combat_preferences(command: OperatorCommand) -> Option<CommandRoute>
         OperatorCommand::RemoveExtraFriendlyName => {
             Some(CommandRoute::Pref(PrefRow::RemoveExtraFriendly))
         }
+        OperatorCommand::SetCombatEngine => Some(CommandRoute::Pref(PrefRow::CombatEngine)),
         _ => None,
     }
 }

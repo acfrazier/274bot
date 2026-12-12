@@ -675,7 +675,7 @@ def live(args, work):
 
 
 def auto_settings(p):
-    # Options the bank and probe steps depend on: no pause on manual movement, and the Luau runtime.
+    # Option the bank and probe steps depend on: no pause on manual movement.
     p.key(p.keys.bot)
     time.sleep(0.15)
     p.key('o')
@@ -683,16 +683,8 @@ def auto_settings(p):
     p.select_row('Pause script on manual movement:', 15)
     p.key('Space')
     p.until(lambda s: 'Pause script on manual movement: false' in s, 'failed to disable pause on manual movement')
-    p.select_row('Use experimental Luau script runtime:', 15)
-    p.key('Space')
+    p.key('Escape')
     time.sleep(0.2)
-    if 'KEYS Confirm' in p.screen():
-        p.key('y')
-        time.sleep(0.2)
-    if '┌settings' in p.screen():
-        p.until(lambda s: 'Use experimental Luau script runtime: on' in s, 'failed to enable experimental Luau runtime')
-        p.key('Escape')
-        time.sleep(0.2)
 
 
 def auto_loadout(p):

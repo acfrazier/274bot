@@ -38,29 +38,6 @@ impl NoticeArea {
             self.line = self.line.saturating_add(1);
         }
     }
-
-    pub(super) fn parts<const N: usize>(
-        &mut self,
-        buf: &mut Buffer,
-        parts: [&str; N],
-        style: Style,
-    ) {
-        for row in wrapped_parts(parts, self.width) {
-            if let Some(y) = self.row(self.line) {
-                draw_slices(
-                    buf,
-                    RowSpot {
-                        x: self.x,
-                        y,
-                        width: self.width,
-                    },
-                    row,
-                    style,
-                );
-            }
-            self.line = self.line.saturating_add(1);
-        }
-    }
 }
 
 /// A run of columns on one row: where a wrapped row's slices start drawing.

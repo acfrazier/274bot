@@ -109,14 +109,15 @@ fn dialog_side_window(ui: &Ui, session: &mut Session, mode: DialogMode, avail: [
 #[cfg(any(feature = "js", feature = "luau"))]
 /// The dialog's explanatory header line for the current mode.
 fn dialog_header(ui: &Ui, session: &mut Session, mode: DialogMode) {
+    #[cfg(not(feature = "js"))]
+    let _ = session;
     match mode {
         DialogMode::File => {
-            let luau_enabled = frontend_core::luau_prefs::enabled(&session.preferences);
-            ui.text_wrapped(if cfg!(feature = "js") && luau_enabled {
+            ui.text_wrapped(if cfg!(feature = "js") && cfg!(feature = "luau") {
                 "Choose a JavaScript, TypeScript, or Luau file to load as a script."
             } else if cfg!(feature = "js") {
                 "Choose a JavaScript or TypeScript file to load as a script."
-            } else if luau_enabled {
+            } else if cfg!(feature = "luau") {
                 "Choose a Luau file to load as a script."
             } else {
                 "Choose a script file to load as a script."
@@ -215,12 +216,7 @@ fn dialog_rows_sorted(
     mode: DialogMode,
     cwd: &Path,
 ) -> Vec<script_picker::DialogRow> {
-    let mut rows = script_picker::dialog_rows(
-        cwd,
-        mode,
-        &session.script_dialog_search,
-        frontend_core::luau_prefs::enabled(&session.preferences),
-    );
+    let mut rows = script_picker::dialog_rows(cwd, mode, &session.script_dialog_search);
     script_picker::sort_dialog_rows(
         &mut rows,
         session.script_dialog_sort,

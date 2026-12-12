@@ -11,8 +11,6 @@ use super::luau;
 use super::staging::PendingStartCommand;
 use super::start_admit::QueuedStart;
 use super::start_tally::{Outcome, StartTally};
-#[cfg(feature = "luau")]
-use super::util::luau_runtime_enabled;
 use super::util::{arm_flags, is_luau_identity, script_active, sel_from_assignment, wall_member};
 use super::{CompiledCardId, ScriptChoice, Scripts};
 
@@ -47,8 +45,6 @@ pub enum ScriptStartErrorKind {
     Waiting,
     /// The script runtime could not load the card.
     RuntimeLoad,
-    /// The Luau runtime is disabled for this installation.
-    LuauDisabled,
 }
 
 impl ScriptStartError {
@@ -63,14 +59,6 @@ impl ScriptStartError {
         Self {
             kind: ScriptStartErrorKind::Waiting,
             message: message.into(),
-        }
-    }
-
-    #[cfg(feature = "luau")]
-    pub(super) fn luau_disabled() -> Self {
-        Self {
-            kind: ScriptStartErrorKind::LuauDisabled,
-            message: crate::luau_prefs::DISABLED_REFUSAL.into(),
         }
     }
 
@@ -484,33 +472,6 @@ impl Scripts {
         result
     }
 
-    fn luau_start_refusal<Io>(
-        &self,
-        core: &OperatorSession<Io>,
-        sel: &script::ScriptSel,
-    ) -> Option<ScriptStartError> {
-        let script::ScriptSel::Loaded(source, lookup) = sel else {
-            return None;
-        };
-        if !is_luau_identity(*source, lookup) {
-            return None;
-        }
-        #[cfg(feature = "luau")]
-        {
-            if !luau_runtime_enabled(core) {
-                return Some(ScriptStartError::luau_disabled());
-            }
-            None
-        }
-        #[cfg(not(feature = "luau"))]
-        {
-            let _ = core;
-            Some(ScriptStartError::refused(
-                crate::luau_prefs::UNAVAILABLE_REFUSAL,
-            ))
-        }
-    }
-
     fn dispatch_start<Io>(
         &mut self,
         core: &mut OperatorSession<Io>,
@@ -523,9 +484,6 @@ impl Scripts {
             kind,
             tallied,
         } = attempt;
-        if let Some(error) = self.luau_start_refusal(core, sel) {
-            return Err(error);
-        }
         if !wall_member(core, profile) {
             return Err(ScriptStartError::refused(format!(
                 "{profile} is not loaded"
@@ -549,8 +507,13 @@ impl Scripts {
                 lookup,
             ),
             #[cfg(not(any(feature = "js", feature = "luau")))]
-            script::ScriptSel::Loaded(..) => {
+            script::ScriptSel::Loaded(source, lookup) => {
                 let _ = catalog_root;
+                if is_luau_identity(*source, lookup) {
+                    return Err(ScriptStartError::refused(
+                        "This build does not include the Luau script runtime.",
+                    ));
+                }
                 Err(
                     script::StartLoadError::Surface(script::surface::SurfaceError::NoFactory(
                         script::surface::SurfaceKind::Js,
@@ -611,7 +574,7 @@ impl Scripts {
             #[cfg(not(feature = "luau"))]
             {
                 return Err(ScriptStartError::refused(
-                    crate::luau_prefs::UNAVAILABLE_REFUSAL,
+                    "This build does not include the Luau script runtime.",
                 ));
             }
         }

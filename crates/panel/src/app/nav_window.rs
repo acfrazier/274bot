@@ -193,7 +193,6 @@ fn nav_settings_window_body(ui: &Ui, session: &mut Session) {
     let mut changed = false;
     changed |= routing_group(ui, &mut nav);
     routing_feedback(ui, session);
-    changed |= script_scope_notice(ui, session, &mut nav);
     changed |= nav_pause_row(ui, session, &mut nav);
     changed |= nav_display_group(ui, &mut nav);
     changed |= nav_debug_group(ui, &mut nav);
@@ -202,30 +201,6 @@ fn nav_settings_window_body(ui: &Ui, session: &mut Session) {
     if changed {
         commit_nav_feedback(session, &previous_nav, nav);
     }
-}
-
-/// The walk-permissions script-scope notice, dismissed once by the operator.
-fn script_scope_notice(
-    ui: &Ui,
-    session: &mut Session,
-    nav: &mut crate::nav_settings::NavSettings,
-) -> bool {
-    if nav.script_scope_notice_ack {
-        return false;
-    }
-    ui.separator();
-    ui.text_wrapped(frontend_core::SCRIPT_SCOPE_NOTICE);
-    let mut changed = false;
-    if ui.button("Dismiss walk permissions notice") {
-        nav.script_scope_notice_ack = true;
-        changed = true;
-    }
-    setting_feedback_line(
-        ui,
-        session,
-        Setting::Nav(frontend_core::NavPreference::ScriptScopeNoticeAck),
-    );
-    changed
 }
 
 /// The pause toggle: the checked shared-preferences writer also updates the
@@ -393,12 +368,6 @@ fn commit_nav_settings(
             after.allow_quest_start,
         ),
         (
-            P::ScriptScopeNoticeAck,
-            "script_scope_notice_ack",
-            before.script_scope_notice_ack,
-            after.script_scope_notice_ack,
-        ),
-        (
             P::PauseScriptOnManualWalkAbort,
             "pause_script_on_manual_walk_abort",
             before.pause_script_on_manual_walk_abort,
@@ -425,9 +394,8 @@ fn commit_nav_settings(
         );
     }
 
-    session.route_through_zones =
-        frontend_core::WalkGlobalsView::new(after.walk_globals(), after.script_scope_notice_ack)
-            .danger_this_walk(session.route_through_zones);
+    session.route_through_zones = frontend_core::WalkGlobalsView::new(after.walk_globals())
+        .danger_this_walk(session.route_through_zones);
     session.ui.nav = after.clone();
     persist_panel_nav_members(session, &mut failure, before, &after);
 

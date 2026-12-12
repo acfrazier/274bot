@@ -3,8 +3,9 @@
 use super::*;
 
 /// Apply to same-card members: copy the focused profile's parameters for its card to the bots
-/// the fleet buttons cover. Its confirmation and result are the fleet plan row and result line;
-/// with no fleet toolbar on screen they are drawn here, for this action only.
+/// the fleet buttons cover. Its confirmation is the fleet plan row, drawn right under this
+/// button; its result is the fleet result line, drawn here only when no fleet toolbar is on
+/// screen.
 pub(super) fn apply_to_all_section(ui: &Ui, session: &mut Session) {
     ui.separator();
     if ui.button("Apply to same-card members…") {
@@ -14,22 +15,21 @@ pub(super) fn apply_to_all_section(ui: &Ui, session: &mut Session) {
         "copy these parameters to the marked bots (every loaded bot shown when none is marked) \
          assigned this card; a confirmation names them first, and bots on another card are skipped",
     );
-    if !session.fleet_toolbar_shown() {
-        let is_copy = |action| action == frontend_core::FleetAction::CopySettings;
-        if session
-            .core
-            .fleet_plan()
-            .is_some_and(|plan| is_copy(plan.action()))
-        {
-            crate::fleet_toolbar::plan_row(ui, session);
-        }
-        if session
+    let is_copy = |action| action == frontend_core::FleetAction::CopySettings;
+    if session
+        .core
+        .fleet_plan()
+        .is_some_and(|plan| is_copy(plan.action()))
+    {
+        crate::fleet_toolbar::plan_row(ui, session);
+    }
+    if !session.fleet_toolbar_shown()
+        && session
             .core
             .fleet_result()
             .is_some_and(|result| is_copy(result.action()))
-        {
-            crate::fleet_toolbar::result_line(ui, session);
-        }
+    {
+        crate::fleet_toolbar::result_line(ui, session);
     }
 }
 

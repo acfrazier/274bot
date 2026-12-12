@@ -208,52 +208,10 @@ impl TuiApp {
                 let action = self.take_control_and_send(act);
                 (None, action)
             }
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable) => {
-                self.run_luau_enable(confirm)
-            }
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::Disable) => {
-                self.run_luau_disable(confirm)
-            }
-        }
-    }
-
-    fn run_luau_enable(&mut self, mut confirm: Confirm) -> (Option<Modal>, AppAction) {
-        if confirm.luau_setting_waiting {
-            return (Some(Modal::Confirm(confirm)), AppAction::None);
-        }
-        if self.luau_setting.prompt().is_none() {
-            let _ = self.luau_setting.request(true);
-        }
-        match self.luau_setting.confirm() {
-            Some(action) => {
-                confirm.luau_enable_submitted = true;
-                confirm.luau_setting_waiting = true;
-                (Some(Modal::Confirm(confirm)), AppAction::Luau(action))
-            }
-            None => (Some(Modal::Confirm(confirm)), AppAction::None),
-        }
-    }
-
-    fn run_luau_disable(&mut self, mut confirm: Confirm) -> (Option<Modal>, AppAction) {
-        if confirm.luau_setting_waiting {
-            return (Some(Modal::Confirm(confirm)), AppAction::None);
-        }
-        match self.luau_setting.confirm() {
-            Some(action) => {
-                confirm.luau_setting_waiting = true;
-                (Some(Modal::Confirm(confirm)), AppAction::Luau(action))
-            }
-            None => (Some(Modal::Confirm(confirm)), AppAction::None),
         }
     }
 
     pub(super) fn cancel_confirm(&mut self, confirm: Confirm) -> (Option<Modal>, AppAction) {
-        if matches!(&confirm.kind, ConfirmKind::Luau(_)) && confirm.luau_setting_waiting {
-            return (Some(Modal::Confirm(confirm)), AppAction::None);
-        }
-        if matches!(&confirm.kind, ConfirmKind::Luau(_)) {
-            self.luau_setting.cancel();
-        }
         let action = match &confirm.kind {
             ConfirmKind::RestartSettings { .. } => AppAction::ScriptRestartLater,
             ConfirmKind::FleetPlan { .. } => AppAction::CancelFleetPlan,

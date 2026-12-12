@@ -24,8 +24,6 @@ pub enum NavPreference {
     AllowPrereqDialogue,
     /// Global permission for every walk to start quests.
     AllowQuestStart,
-    /// Whether the user dismissed the one-time script-scope notice.
-    ScriptScopeNoticeAck,
 }
 
 impl NavPreference {
@@ -42,7 +40,6 @@ impl NavPreference {
             ),
             Self::AllowPrereqDialogue => ("allow_prereq_dialogue", true),
             Self::AllowQuestStart => ("allow_quest_start", true),
-            Self::ScriptScopeNoticeAck => ("script_scope_notice_ack", false),
         }
     }
 
@@ -57,7 +54,6 @@ impl NavPreference {
             Self::AllowDangerZones => "nav.allow_danger_zones",
             Self::AllowPrereqDialogue => "nav.allow_prereq_dialogue",
             Self::AllowQuestStart => "nav.allow_quest_start",
-            Self::ScriptScopeNoticeAck => "nav.script_scope_notice_ack",
         }
     }
 }

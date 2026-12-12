@@ -53,6 +53,8 @@ pub(in crate::session) struct CommandDesk {
     pub(super) quester_game_data: Option<Arc<api::game_data::SelectedGameData>>,
     /// External friendly player name staged for `AddExtraFriendlyName` / `RemoveExtraFriendlyName`.
     pub(super) extra_friendly_name: Option<String>,
+    /// Combat-engine choice staged for `SetCombatEngine`.
+    pub(super) combat_engine: Option<crate::combat_engine_prefs::CombatEnginePreference>,
     /// The rows the next MarkAll marks (reused buffer).
     pub(super) mark_all: Vec<crate::selection::ProfileIdentity>,
     /// The reorder the next ReorderProfiles applies, and the list it came
@@ -256,6 +258,19 @@ impl CommandDesk {
 
     pub(in crate::session) fn take_extra_friendly_name(&mut self) -> Option<String> {
         self.extra_friendly_name.take()
+    }
+
+    pub(in crate::session) fn stage_combat_engine(
+        &mut self,
+        preference: crate::combat_engine_prefs::CombatEnginePreference,
+    ) {
+        self.combat_engine = Some(preference);
+    }
+
+    pub(in crate::session) fn take_combat_engine(
+        &mut self,
+    ) -> Option<crate::combat_engine_prefs::CombatEnginePreference> {
+        self.combat_engine.take()
     }
 
     /// Settle every SaveLog whose write finished.

@@ -77,10 +77,6 @@ pub struct Session {
     /// local-state service this session opened: the one handle every reader
     /// and writer of the panel's preferences goes through.
     pub(crate) preferences: UiPreferences,
-    #[cfg(feature = "luau")]
-    pub(crate) luau_setting: frontend_core::luau_prefs::LuauSettingView,
-    #[cfg(feature = "luau")]
-    pub(crate) luau_confirmation_submitted: bool,
     /// Whether the process writer has published the first readable cache.
     pub(crate) preferences_ready: bool,
     /// Automatic unlock or saved-profile focus deferred to a preference poll
@@ -459,10 +455,6 @@ impl Session {
             walk_permissions: boot.walk_permissions,
             pvp_start_fights: boot.pvp_start_fights,
             preferences: boot.preferences,
-            #[cfg(feature = "luau")]
-            luau_setting: frontend_core::luau_prefs::LuauSettingView::default(),
-            #[cfg(feature = "luau")]
-            luau_confirmation_submitted: false,
             preferences_ready: boot.preferences_ready,
             startup_focus_pending: None,
             panel_preference_writes: vec![],

@@ -1,8 +1,7 @@
 # Luau API v2 reference
 
-> **Experimental.** The Luau runtime is opt-in and can change in a later
-> release. See [writing-luau-scripts.md](writing-luau-scripts.md) for the
-> warning, the manifest and runnable examples.
+See [writing-luau-scripts.md](writing-luau-scripts.md) for the manifest and
+runnable examples.
 
 This page lists every member of the `api` table in the Luau runtime and every
 table that a member takes or returns. The

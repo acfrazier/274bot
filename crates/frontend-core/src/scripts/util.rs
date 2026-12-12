@@ -113,9 +113,3 @@ pub(super) fn is_luau_identity(source: script::ScriptSource, identity: &str) -> 
             .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|extension| extension.eq_ignore_ascii_case("luau"))
 }
-
-#[cfg(feature = "luau")]
-pub(super) fn luau_runtime_enabled<Io>(core: &OperatorSession<Io>) -> bool {
-    core.preferences()
-        .is_some_and(|preferences| crate::luau_prefs::enabled(&preferences))
-}

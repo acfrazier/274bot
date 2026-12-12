@@ -108,20 +108,18 @@ fn a_notice_adds_no_allocation_to_a_drawn_frame() {
 }
 
 /// Allocation events of one draw of the open popup with the saved
-/// settings' `feedback` beside their rows and the script-scope dismiss line showing,
+/// settings' `feedback` beside their rows,
 /// with the teleport row selected.
 fn draw_feedback(feedback: &[(Setting, SettingFeedback)], area: Rect) -> (usize, Buffer) {
     let settings = SettingsDraft::default();
     let mut nav = WalkGlobals::default();
     let mut bake = MapBakeChoice::Ask;
-    let mut scope_ack = false;
     let mut state = SettingsState {
         open: true,
         row: 5,
         ..Default::default()
     };
     let mut pane = SettingsPane::new(&settings, &mut nav, &mut bake, &mut state);
-    pane.script_scope_notice_ack = Some(&mut scope_ack);
     pane.feedback = feedback;
     let mut buf = Buffer::empty(area);
     let before = events();
@@ -131,7 +129,7 @@ fn draw_feedback(feedback: &[(Setting, SettingFeedback)], area: Rect) -> (usize,
 
 /// A saved setting that is pending or failed adds no allocation to a drawn
 /// frame: its state is drawn from the retained feedback in place, after the
-/// row's text and after a notice's dismiss line, however long it is. The
+/// row's text, however long it is. The
 /// selected setting's failure is drawn to its end, or the frame says that
 /// more of it is below (Down scrolls to it).
 #[test]
@@ -142,12 +140,10 @@ fn a_pending_or_failed_setting_adds_no_allocation_to_a_drawn_frame() {
     );
     let teleports = Setting::Nav(NavPreference::AllowTeleports);
     let bake = Setting::MapBake;
-    let scope = Setting::Nav(NavPreference::ScriptScopeNoticeAck);
     let none: Vec<(Setting, SettingFeedback)> = Vec::new();
     let pending = vec![
         (teleports, SettingFeedback::Pending),
         (bake, SettingFeedback::Pending),
-        (scope, SettingFeedback::Pending),
     ];
     let failed = vec![
         (
@@ -155,7 +151,6 @@ fn a_pending_or_failed_setting_adds_no_allocation_to_a_drawn_frame() {
             SettingFeedback::Failed(long.replace("(end)", "(teleports end)")),
         ),
         (bake, SettingFeedback::Failed("Not saved: busy".into())),
-        (scope, SettingFeedback::Failed(long)),
     ];
     for (w, h) in [(80, 24), (120, 40)] {
         let area = Rect::new(0, 0, w, h);

@@ -1,4 +1,4 @@
--- Luau script API v2: type declarations for the experimental Luau runtime.
+-- Luau script API v2: type declarations for the Luau runtime.
 --
 -- Checked in by hand. `crates/script-luau/tests/type_declarations.rs` compares
 -- the `declare api` block below with the member table of the runtime, member

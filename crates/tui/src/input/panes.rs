@@ -8,7 +8,6 @@ use crate::commands::{
 use crate::fleet::{toggled_mark, FilterEdit};
 use crate::layout::{Pane, Screen, SizeClass};
 use crate::log_pane::{LogKey, LogPaneState};
-use crate::overlay::ConfirmKind;
 use crate::settings::{SettingsKey, SettingsPane};
 
 use super::{is_ctrl, is_text, table_command};
@@ -205,9 +204,8 @@ impl TuiApp {
         .pause_script_on_manual_walk_abort(&mut self.pause_script_on_manual_walk_abort)
         .pvp_start_fights(&mut self.pvp_start_fights)
         .friendly_targets(&mut self.friendly_targets, &mut self.friendly_edit_buf)
-        .luau_setting(&mut self.luau_setting)
         .viewport_residency(&mut self.viewport_residency)
-        .script_scope_notice_ack(&mut self.script_scope_notice_ack)
+        .combat_engine(&mut self.combat_engine)
         .quester_paths(&mut self.quester_paths);
         pane.memory = self.settings_memory;
         let outcome = pane.on_key(key);
@@ -345,10 +343,6 @@ fn apply_settings_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
             AppAction::SettingsDraftEdited(edit)
         }
         SettingsKey::WalkGlobal(preference) => settings_walk_global(app, preference),
-        SettingsKey::ScriptScopeNoticeAck => {
-            settings_scope_notice_ack(app);
-            AppAction::None
-        }
         SettingsKey::MemoryRelog => settings_memory_relog(app),
         SettingsKey::MapBake => {
             app.map_bake_dirty = true;
@@ -363,7 +357,7 @@ fn apply_settings_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
 }
 
 fn settings_walk_global(app: &mut TuiApp, preference: NavPreference) -> AppAction {
-    let pending = frontend_core::WalkGlobalsView::new(app.nav, app.script_scope_notice_ack);
+    let pending = frontend_core::WalkGlobalsView::new(app.nav);
     if preference == NavPreference::AllowDangerZones && !pending.danger_this_walk(true) {
         app.map_route_through_zones = false;
     }
@@ -372,14 +366,6 @@ fn settings_walk_global(app: &mut TuiApp, preference: NavPreference) -> AppActio
         app.refresh_walk_permissions();
     }
     AppAction::None
-}
-
-fn settings_scope_notice_ack(app: &mut TuiApp) {
-    app.script_scope_notice_ack = true;
-    app.queue_nav_preference(NavPreference::ScriptScopeNoticeAck);
-    if app.shared_preferences().is_none() {
-        app.refresh_walk_permissions();
-    }
 }
 
 fn settings_memory_relog(app: &mut TuiApp) -> AppAction {
@@ -399,9 +385,8 @@ fn settings_other_outcome(app: &mut TuiApp, outcome: SettingsKey) -> AppAction {
         | SettingsKey::TreatVaultFriendly(_)
         | SettingsKey::AddExtraFriendly
         | SettingsKey::RemoveLastExtraFriendly => settings_combat_outcome(app, outcome),
-        SettingsKey::Luau(action) => AppAction::Luau(action),
-        SettingsKey::LuauPrompt(prompt) => {
-            app.confirm(ConfirmKind::Luau(prompt));
+        SettingsKey::CombatEngine => {
+            app.combat_engine_dirty = true;
             AppAction::None
         }
         SettingsKey::QuesterPathsChanged => {

@@ -131,7 +131,7 @@ impl OperatorCommand {
         Self::SetTreatVaultProfilesAsFriendly(true),
         Self::AddExtraFriendlyName,
         Self::RemoveExtraFriendlyName,
-        Self::SetLuauRuntime(true),
+        Self::SetCombatEngine,
         Self::SetMapBakeChoice(MapBakeChoice::Ask),
         Self::OpenMapDemand,
         Self::ReleaseMapDemand,
@@ -209,7 +209,7 @@ impl OperatorCommand {
             | Self::SetTreatVaultProfilesAsFriendly(_)
             | Self::AddExtraFriendlyName
             | Self::RemoveExtraFriendlyName
-            | Self::SetLuauRuntime(_)
+            | Self::SetCombatEngine
             | Self::SetMapBakeChoice(_)
             | Self::OpenMapDemand
             | Self::ReleaseMapDemand

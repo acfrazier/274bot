@@ -281,7 +281,6 @@ pub(crate) fn rebased<'a>(
         allow_prereq_dialogue: current.nav.allow_prereq_dialogue,
         allow_quest_start: current.nav.allow_quest_start,
         allow_danger_zones: current.nav.allow_danger_zones,
-        script_scope_notice_ack: current.nav.script_scope_notice_ack,
         show_special_areas: current.nav.show_special_areas,
         pause_script_on_manual_walk_abort: current.nav.pause_script_on_manual_walk_abort,
         ..next.nav

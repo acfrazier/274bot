@@ -23,6 +23,7 @@ pub mod bot_projection;
 pub mod brief;
 pub mod bulk;
 pub mod capacity;
+pub mod combat_engine_prefs;
 pub mod command;
 pub mod driver;
 pub mod error_expiry;
@@ -48,7 +49,6 @@ pub mod lock_order;
 pub mod log;
 pub mod log_file;
 mod login_notice;
-pub mod luau_prefs;
 pub mod map_bake;
 pub mod map_decode;
 pub mod marked;
@@ -88,6 +88,12 @@ pub use bot_projection::{BotProjection, LogoutEligibility, StopEligibility};
 pub use brief::{notice_line, Brief, LogTarget, LINE_MAX, LOG_POINTER, SUMMARY_MAX};
 pub use bulk::{BulkOutcome, BulkReport, BulkRow};
 pub use capacity::{CapacityNotice, CapacityWarning, RenderPolicyLabel};
+pub use combat_engine_prefs::{
+    combat_engine_preference, engine_mode_label, load_combat_engine_preference,
+    neural_combat_available, CombatEngineMode, CombatEnginePreference, COMBAT_ENGINE_KEY,
+    COMBAT_ENGINE_LABEL, COMBAT_ENGINE_NOTE, LEGACY_ENGINE_LABEL, NEURAL_ENGINE_LABEL,
+    NEURAL_POLICY_PATH_HINT, NEURAL_POLICY_PATH_LABEL, NEURAL_UNAVAILABLE_NOTE,
+};
 pub use command::{CommandBook, CommandReport, FleetOrder, OperatorCommand};
 pub use driver::HeadlessDriver;
 pub use error_expiry::{ErrorExpiry, ERROR_MESSAGE_TIMEOUT};
@@ -181,8 +187,9 @@ pub use walk_permissions::{
     danger_routing_tooltip, DangerLevel, WalkGlobals, WalkGlobalsView, BANK_FETCH_PERMISSION_SCOPE,
     DANGER_ROUTING_LEVELS, DANGER_THIS_WALK_LABEL, GLOBAL_DANGER_WARNING, GLOBAL_PERMISSION_LABELS,
     NEVER_DANGER_NOTE, PREREQ_PERMISSION_LABELS, PREREQ_SCOPE_NOTE, ROUTING_SCOPE_NOTE,
-    SCRIPT_SCOPE_NOTICE,
 };
 
+#[cfg(test)]
+mod pref_test_session;
 #[cfg(test)]
 mod survival_live_tests;

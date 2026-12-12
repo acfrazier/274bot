@@ -702,9 +702,10 @@ toggles wrap at a narrow width.
 
 The Scripts window's **Apply to same-card members** button copies the
 focused bot's parameters for its own card through the same plan: it stages
-that card, plans **Copy settings to**, and shows the same confirmation in
-every fleet toolbar on screen; while no toolbar is on screen, the Scripts
-window draws the plan row and result line itself. The copy goes to the
+that card, plans **Copy settings to**, and shows the confirmation row right
+under its own button in the Scripts window; every fleet toolbar on screen
+shows the same confirmation under the button row that holds the button that
+planned it. The copy goes to the
 marked same-card bots, or with no marks to the loaded shown same-card bots;
 the prompt names the skipped bots.
 
@@ -748,10 +749,13 @@ own walks in its Script prefs Walk permissions; a single WalkTo walk is allowed
 with its own checkbox (below). WalkTo map holds **ask before baking terrain**.
 The Quest Paths folder loader (folder, reload) sits under the Quester card's
 parameters in Script prefs and applies to every bot. **General config** (under
-WalkTo, above profile) is
-**slot** (capture), **render** (none/GPU/CPU; click
-the lowmem/highmem button for a sticky picker like Teles), and **global**
-(sidecar 50 / only-render-selected). **Loadouts** is a live window (CRUD
+WalkTo, above profile) has four collapsible sections: **Global** (server,
+slot, capture input, session log file), **Combat** (start fights with players,
+friendly targets, the combat engine: Legacy or Neural policy with its `.rlg`
+policy path; a build without `neural-combat` reads a saved neural choice as
+Legacy), **Render** (none/GPU/CPU; click the lowmem/highmem button for a
+sticky picker like Teles; sidecar 50 / only-render-selected) and **Panel**
+(which panel sections show). **Loadouts** is a live window (CRUD
 presets; `optionsFrom: 'loadouts'` combos in Parameters). It saves through
 the process local-state service, the same writer the bots read: a save is a
 typed edit per changed row against the list it loaded, a change made

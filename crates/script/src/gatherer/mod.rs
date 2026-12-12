@@ -23,6 +23,8 @@ pub use card::CARD;
 /// The real disposal consumer, exposed only for production-drain integration tests.
 #[cfg(feature = "test-hooks")]
 pub use drop::{DropBatch, DropBatchArgs, DropEnd, DropResult, MAX_PROTECTED};
+#[cfg(not(feature = "test-hooks"))]
+pub(crate) use drop::{DropBatch, DropBatchArgs, MAX_PROTECTED};
 pub use runner::Gatherer;
 pub use settings::{GathererSettings, Skill};
 /// Test-only view of the inventory rows Gatherer will deposit at a bank.

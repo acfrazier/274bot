@@ -42,7 +42,7 @@ pub(crate) enum PrefRow {
     TreatVaultFriendly(bool),
     AddExtraFriendly,
     RemoveExtraFriendly,
-    LuauRuntime(bool),
+    CombatEngine,
     MapBake(MapBakeChoice),
     QuesterPaths,
     ReloadQuesterPaths,
@@ -51,8 +51,7 @@ pub(crate) enum PrefRow {
 }
 
 /// The one-time notices [`OperatorCommand::AcknowledgeNotice`] answers
-/// (staged with [`OperatorSession::stage_notice`]). The walk-permission
-/// notice is a navigation preference ([`NavPreference::ScriptScopeNoticeAck`]).
+/// (staged with [`OperatorSession::stage_notice`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
     /// "Other profiles keep running in the background": don't show again.
@@ -61,8 +60,6 @@ pub enum Notice {
     RenderAllWarning,
     /// The Quester Paths status line: dismiss it.
     QuesterPaths,
-    /// The first-enable experimental Luau warning.
-    ExperimentalLuau,
 }
 
 /// Maximum saved-setting transitions kept for a watching front end. If a
@@ -251,13 +248,6 @@ fn saved_bool(preferences: &crate::UiPreferences, key: &str, default: bool) -> b
         .value(key)
         .and_then(|value| value.as_bool())
         .unwrap_or(default)
-}
-
-fn luau_unavailable() -> Applied {
-    Applied::Rejected(
-        Rejection::NotApplicable,
-        Some(crate::luau_prefs::UNAVAILABLE_REFUSAL.into()),
-    )
 }
 
 fn no_store() -> Applied {

@@ -221,16 +221,11 @@ pub fn name_matches_search(name: &str, query: &str) -> bool {
 #[cfg(any(feature = "js", feature = "luau"))]
 /// Directory listing for the shared dialog. File mode: dirs + the enabled script extensions.
 /// Folder mode: dirs only. Dotfiles skipped.
-pub fn dialog_rows(
-    dir: &Path,
-    mode: DialogMode,
-    search: &str,
-    luau_enabled: bool,
-) -> Vec<DialogRow> {
+pub fn dialog_rows(dir: &Path, mode: DialogMode, search: &str) -> Vec<DialogRow> {
     let mut rows = Vec::new();
     let runtimes = paths::LoadRuntimes {
         js: cfg!(feature = "js"),
-        luau: cfg!(feature = "luau") && luau_enabled,
+        luau: cfg!(feature = "luau"),
     };
     let Ok(read) = std::fs::read_dir(dir) else {
         return rows;

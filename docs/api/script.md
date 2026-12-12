@@ -57,13 +57,13 @@ builds. In a build without JS, Start returns the typed
 `SurfaceError::NoFactory(SurfaceKind::Js)` refusal. The saved identity is
 not rejected as malformed or replaced with another card.
 
-## Luau scripts (experimental)
+## Luau scripts
 
-`script-luau` is a second, experimental script runtime. A `.luau` file starts
+`script-luau` is a second script runtime. A `.luau` file starts
 with a literal `manifest { ... }` statement that the host reads without a VM,
 and returns a table with `tick`, and optionally `onPaint` and `onStop`. The
-operator apps load it only after the operator turns on **Use experimental Luau
-script runtime** in Settings. It runs in a sandbox with no file, process or
+operator apps load it in every build that includes the `luau` feature; there
+is no Settings switch. It runs in a sandbox with no file, process or
 network access, under a memory cap and a CPU watchdog. See
 [writing-luau-scripts.md](writing-luau-scripts.md) for the authoring guide and
 [luau-api-v2.md](luau-api-v2.md) for the API reference.
