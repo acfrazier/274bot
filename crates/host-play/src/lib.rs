@@ -8,6 +8,7 @@ pub mod admission;
 pub mod audio;
 pub mod cache;
 pub mod catalog_core;
+pub mod combat_engine;
 pub mod engine_speed;
 pub mod evidence_writer;
 pub mod external_loader;
@@ -85,6 +86,7 @@ mod walk_permissions;
 mod walk_plan;
 #[cfg(feature = "memory-profile")]
 pub(crate) mod work_oracle_profile;
+pub use combat_engine::{CombatEngineMode, CombatEnginePreference, COMBAT_ENGINE_KEY};
 pub use friendly::{
     canonical_friendly_key, normalize_config_name, FriendlyNameError, FriendlySet,
     FriendlyTargetConfig, FRIENDLY_TARGETS_KEY, MAX_EXTRA_FRIENDLY_NAMES, MAX_FRIENDLY_NAME_CHARS,

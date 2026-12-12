@@ -23,13 +23,6 @@ use super::{
     NOTICES_ABOVE_AND_BELOW, NOTICES_BELOW, NOTICES_CUT, PREFERENCES_NOT_LOADED,
 };
 
-/// The Luau runtime row's settings: the durable preference and its
-/// first-run notice.
-const LUAU_SETTINGS: [Setting; 2] = [
-    Setting::LuauRuntime,
-    Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
-];
-
 /// Number of rows in the settings popup.
 const ROWS: usize = 23;
 
@@ -59,7 +52,7 @@ const ROW_SETTINGS: [Option<&'static [Setting]>; ROWS] = [
     None,
     None,
     Some(&[Setting::PvpStartFights]),
-    Some(&LUAU_SETTINGS),
+    Some(&[Setting::CombatEngine]),
     Some(&[Setting::ViewportResidency]),
     Some(&[Setting::FriendlyTargets]),
     Some(&[Setting::FriendlyTargets]),
@@ -94,17 +87,6 @@ fn feedback_parts(
         })
 }
 
-/// A notice's dismiss line and its setting's pending or failed state, as
-/// the pieces one wrapped line is made of.
-fn dismiss_parts<'a>(
-    text: &'a str,
-    feedback: &'a [(Setting, SettingFeedback)],
-    setting: Setting,
-) -> [&'a str; 3] {
-    let [separator, state] = feedback_parts(feedback, setting).unwrap_or(NO_FEEDBACK);
-    [text, separator, state]
-}
-
 /// What the rows show and what follows them, built once per frame.
 struct Content<'fb, 'hd> {
     texts: [String; ROWS],
@@ -125,20 +107,17 @@ struct RowContext {
     event_label: &'static str,
     event_policy: &'static str,
     memory_note: &'static str,
-    show_scope_notice: bool,
 }
 
 /// The measured heights the layout and the notice column read.
-struct Sizes<'a> {
+struct Sizes {
     row_heights: [u16; ROWS],
     block_heights: [u16; ROWS],
     danger_level: frontend_core::DangerLevel,
     memory_height: u16,
-    scope_height: u16,
     notice_height: u16,
     path_notice_height: u16,
     refused_height: u16,
-    scope_dismiss: [&'a str; 3],
 }
 
 /// The popup's frame and the notice window's place in it, measured from the
@@ -186,10 +165,6 @@ fn row_context(pane: &SettingsPane<'_>) -> RowContext {
         .memory
         .filter(|n| n.differs())
         .map_or(MemoryNotice::NEXT_LOGIN_NOTE, |n| n.notice_text());
-    let show_scope_notice = pane
-        .script_scope_notice_ack
-        .as_deref()
-        .is_some_and(|ack| !*ack);
     RowContext {
         danger_level,
         selected_row,
@@ -201,28 +176,48 @@ fn row_context(pane: &SettingsPane<'_>) -> RowContext {
         event_label,
         event_policy,
         memory_note,
-        show_scope_notice,
     }
 }
 
-/// The Luau runtime row's state label: `on`, `off`, or `unavailable`.
-fn luau_state(pane: &SettingsPane<'_>) -> &'static str {
-    match pane
-        .luau_setting
-        .as_deref()
-        .filter(|setting| setting.available())
-    {
-        Some(setting) => {
-            if setting.enabled() {
-                "on"
+/// The combat engine row: the selected engine, the policy file while the neural engine is
+/// selected, and the keys that change them.
+fn format_combat_engine_row(mark: &str, pane: &SettingsPane<'_>) -> String {
+    use frontend_core::CombatEngineMode;
+
+    let Some(engine) = pane.combat_engine.as_deref() else {
+        return format!("{mark}{}: unavailable", frontend_core::COMBAT_ENGINE_LABEL);
+    };
+    if pane.state.combat_path_editing {
+        return format!(
+            "{mark}{}: {}▍ [Enter/Esc: done]",
+            frontend_core::NEURAL_POLICY_PATH_LABEL,
+            engine.neural_policy_path
+        );
+    }
+    let label = frontend_core::engine_mode_label(engine.mode);
+    match engine.mode {
+        CombatEngineMode::Legacy if frontend_core::neural_combat_available() => format!(
+            "{mark}{}: {label} [Enter: switch to neural]",
+            frontend_core::COMBAT_ENGINE_LABEL
+        ),
+        CombatEngineMode::Legacy => format!(
+            "{mark}{}: {label} ({})",
+            frontend_core::COMBAT_ENGINE_LABEL,
+            frontend_core::NEURAL_UNAVAILABLE_NOTE
+        ),
+        CombatEngineMode::NeuralPolicy => {
+            let path = if engine.neural_policy_path.is_empty() {
+                frontend_core::NEURAL_POLICY_PATH_HINT
             } else {
-                "off"
-            }
+                engine.neural_policy_path.as_str()
+            };
+            format!(
+                "{mark}{}: {label}, {path} [Enter: switch to legacy · e: edit path]",
+                frontend_core::COMBAT_ENGINE_LABEL
+            )
         }
-        None => "unavailable",
     }
 }
-
 /// The rows' text, each with its selection marker.
 fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; ROWS] {
     let marks: [&str; ROWS] = std::array::from_fn(|index| {
@@ -315,12 +310,7 @@ fn row_texts(pane: &SettingsPane<'_>, ctx: &RowContext) -> [String; ROWS] {
                 .as_deref()
                 .is_some_and(frontend_core::PvpSettingView::shown)
         ),
-        format!(
-            "{}{}: {}",
-            marks[19],
-            frontend_core::luau_prefs::LABEL,
-            luau_state(pane)
-        ),
+        format_combat_engine_row(marks[19], pane),
         [
             marks[20],
             "viewport residency: ",
@@ -411,7 +401,7 @@ fn row_headers<'a>(
         None,
         Some(("Survival and supplies", heading_style)),
         Some((combat_note, note_style)),
-        Some((frontend_core::luau_prefs::HELP, note_style)),
+        Some((frontend_core::COMBAT_ENGINE_NOTE, note_style)),
         Some(("3D viewport and world residency across slots", note_style)),
         Some((frontend_core::TREAT_VAULT_FRIENDLY_NOTE, note_style)),
         Some((frontend_core::EXTRA_FRIENDLY_NOTE, note_style)),
@@ -419,12 +409,12 @@ fn row_headers<'a>(
 }
 
 /// The measured heights of the rows, the headers, and every notice.
-fn measure<'a>(
-    pane: &SettingsPane<'a>,
+fn measure(
+    pane: &SettingsPane<'_>,
     content: &Content<'_, '_>,
     ctx: &RowContext,
     area: Rect,
-) -> Sizes<'a> {
+) -> Sizes {
     let width = area.width.min(100);
     let columns = usize::from(width - 2);
     let row_heights = std::array::from_fn(|index| {
@@ -445,17 +435,6 @@ fn measure<'a>(
     }
     let block_heights = std::array::from_fn(|index| header_heights[index] + row_heights[index]);
     let memory_height = wrapped_rows(ctx.memory_note, columns);
-    let scope_dismiss = dismiss_parts(
-        "[d] dismiss this notice",
-        pane.feedback,
-        Setting::Nav(frontend_core::NavPreference::ScriptScopeNoticeAck),
-    );
-    let scope_height = if ctx.show_scope_notice {
-        wrapped_rows(frontend_core::SCRIPT_SCOPE_NOTICE, columns)
-            + wrapped_rows_parts(scope_dismiss, columns)
-    } else {
-        0
-    };
     let notice_height = match pane.notice {
         Some(notice) => match notice.error() {
             Some(reason) => {
@@ -476,23 +455,18 @@ fn measure<'a>(
         block_heights,
         danger_level: ctx.danger_level,
         memory_height,
-        scope_height,
         notice_height,
         path_notice_height,
         refused_height,
-        scope_dismiss,
     }
 }
 
 /// The popup's rect, its inner rect, and the notice window's place under the
 /// rows. Records the scroll the notice window settled on.
-fn footer(state: &mut SettingsState, sizes: &Sizes<'_>, area: Rect) -> Frame {
+fn footer(state: &mut SettingsState, sizes: &Sizes, area: Rect) -> Frame {
     let width = area.width.min(100);
-    let footer_need = sizes.memory_height
-        + sizes.scope_height
-        + sizes.notice_height
-        + sizes.path_notice_height
-        + sizes.refused_height;
+    let footer_need =
+        sizes.memory_height + sizes.notice_height + sizes.path_notice_height + sizes.refused_height;
     let block_height: u16 = sizes.block_heights.iter().sum();
     let height = (block_height + footer_need + 2).min(area.height - 1);
     let popup = Rect {
@@ -599,7 +573,7 @@ fn row_style(index: usize, danger_level: frontend_core::DangerLevel) -> Style {
 fn draw_rows(
     state: &mut SettingsState,
     content: &Content<'_, '_>,
-    sizes: &Sizes<'_>,
+    sizes: &Sizes,
     frame: &Frame,
     buf: &mut Buffer,
 ) {
@@ -621,7 +595,7 @@ fn draw_rows(
 fn draw_selected_row(
     state: &mut SettingsState,
     content: &Content<'_, '_>,
-    sizes: &Sizes<'_>,
+    sizes: &Sizes,
     frame: &Frame,
     buf: &mut Buffer,
 ) {
@@ -666,7 +640,7 @@ fn draw_selected_row(
 fn draw_row_list(
     state: &mut SettingsState,
     content: &Content<'_, '_>,
-    sizes: &Sizes<'_>,
+    sizes: &Sizes,
     frame: &Frame,
     buf: &mut Buffer,
 ) {
@@ -708,13 +682,7 @@ fn draw_row_list(
 
 /// The notices under the rows, in order, as one column of lines of which the
 /// area shows the window `notice_first` lines above its end.
-fn draw_notices<'a>(
-    pane: &SettingsPane<'a>,
-    sizes: &Sizes<'a>,
-    frame: &Frame,
-    ctx: &RowContext,
-    buf: &mut Buffer,
-) {
+fn draw_notices(pane: &SettingsPane<'_>, frame: &Frame, ctx: &RowContext, buf: &mut Buffer) {
     let yellow = Style::default().fg(Color::Yellow);
     let mut notices = NoticeArea {
         x: frame.inner.x,
@@ -725,10 +693,6 @@ fn draw_notices<'a>(
         line: 0,
     };
     notices.text(buf, ctx.memory_note, yellow);
-    if ctx.show_scope_notice {
-        notices.text(buf, frontend_core::SCRIPT_SCOPE_NOTICE, yellow);
-        notices.parts(buf, sizes.scope_dismiss, yellow);
-    }
     if let Some(notice) = pane.notice {
         let red = Style::default().fg(Color::Red);
         match notice.error() {
@@ -784,5 +748,5 @@ pub(super) fn render(pane: SettingsPane<'_>, area: Rect, buf: &mut Buffer) {
     draw_frame(&pane, &frame, buf);
     draw_sign(&frame, buf);
     draw_rows(pane.state, &content, &sizes, &frame, buf);
-    draw_notices(&pane, &sizes, &frame, &ctx, buf);
+    draw_notices(&pane, &frame, &ctx, buf);
 }

@@ -31,7 +31,7 @@ tested nor claimed.
 - [vault.md](vault.md) — encrypted profile vault, assignments, passphrase policy and channels
 - [panel.md](panel.md) — native UI (`panel-play`): chrome, MultiBox, Fleet, scripts
 - [script.md](script.md) — compiled `tick` vs Load isolate; assignment, reload, cache
-- [writing-luau-scripts.md](writing-luau-scripts.md) — experimental Luau runtime:
+- [writing-luau-scripts.md](writing-luau-scripts.md) — the Luau runtime:
   `manifest { ... }`, entry functions, sandbox, paint canvas, runnable examples
 - [luau-api-v2.md](luau-api-v2.md) — every Luau `api` member, with its
   [type declarations](luau-api-v2.d.luau)

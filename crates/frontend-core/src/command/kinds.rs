@@ -253,9 +253,8 @@ pub enum OperatorCommand {
     AddExtraFriendlyName,
     /// Remove the staged external friendly player name from `friendly_targets.extra_friendly_names`.
     RemoveExtraFriendlyName,
-    /// Enable or hide experimental Luau cards. The first enable requires the stored
-    /// notice acknowledgement.
-    SetLuauRuntime(bool),
+    /// Persist the staged combat-engine choice (`combat_engine`).
+    SetCombatEngine,
     /// Persist the map-bake choice.
     SetMapBakeChoice(MapBakeChoice),
     /// Open the map demand for the bound profile. It stays catalogue-only until bake

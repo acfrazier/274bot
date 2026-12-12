@@ -516,6 +516,7 @@ globs = [
   "crates/frontend-core/src/frame_watch.rs",
   "crates/frontend-core/src/luau_prefs.rs",
   "crates/frontend-core/src/marked.rs",
+  "crates/frontend-core/src/pref_test_session.rs",
   "crates/frontend-core/src/profile_draft.rs",
   "crates/frontend-core/src/profile_order.rs",
   "crates/frontend-core/src/resources.rs",
@@ -549,6 +550,7 @@ globs = [
   "crates/tui/src/input.rs",
   "crates/tui/src/loadouts.rs",
   "crates/tui/src/overlay.rs",
+  "crates/tui/src/overlay/keys.rs",
   "crates/tui/src/script_failures.rs",
   "crates/tui/src/servers.rs",
   "crates/tui/src/text.rs",
@@ -938,7 +940,7 @@ cells = [
 ]
 
 [[cover]]
-globs = ["crates/panel/src/app.rs", "crates/panel/src/app/**", "crates/panel/src/theme.rs"]
+globs = ["crates/panel/src/app.rs", "crates/panel/src/app/**", "crates/panel/src/fleet_toolbar.rs", "crates/panel/src/nav_settings.rs", "crates/panel/src/theme.rs", "crates/panel/src/ui_state.rs"]
 cells = [
   "panel.headed-nav-script|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_ENGINE_DIR=${ENGINE_A_DIR:?} NAV_PACK=${NAV_PACK_289:?} WORLD_NAV_PACK=${NAV_PACK_289:?} NAV_FLAGS=${NAV_FLAGS_289:?} WORLD_NAV_FLAGS=${NAV_FLAGS_289:?} RS2B0T=${CATALOG_ROOT:?} CATALOG_ROOT=${CATALOG_ROOT:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo run --release -p panel --bin panel-play -- --profile local-289 --revision 289 --host 127.0.0.1 --port 44594 --asset-host 127.0.0.1 --http-port 1080 --engine ${ENGINE_A_DIR:?} --nav-pack ${NAV_PACK_289:?} --nav-flags ${NAV_FLAGS_289:?} --catalog ${CATALOG_ROOT:?} --live script_nav_routes|--locked -p panel --lib"
 ]
@@ -1800,7 +1802,7 @@ cells = [
 # projects them, the shared commands write them, and the panel and TUI show the
 # same rows.
 [[cover]]
-globs = ["crates/frontend-core/src/command.rs", "crates/frontend-core/src/command/**", "crates/frontend-core/src/friendly_prefs.rs", "crates/frontend-core/src/pvp_prefs.rs", "crates/frontend-core/src/session/prefs.rs", "crates/frontend-core/src/setting.rs", "crates/host-play/src/local_state.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/frontend.rs", "crates/host-play/src/local_state/service.rs", "crates/tui/src/settings.rs", "crates/tui/src/settings/**", "crates/tui/src/shell.rs"]
+globs = ["crates/frontend-core/src/command.rs", "crates/frontend-core/src/command/**", "crates/frontend-core/src/combat_engine_prefs.rs", "crates/frontend-core/src/friendly_prefs.rs", "crates/frontend-core/src/pvp_prefs.rs", "crates/frontend-core/src/session/prefs.rs", "crates/frontend-core/src/setting.rs", "crates/host-play/src/combat_engine.rs", "crates/host-play/src/local_state.rs", "crates/host-play/src/local_state/files.rs", "crates/host-play/src/local_state/frontend.rs", "crates/host-play/src/local_state/service.rs", "crates/tui/src/settings.rs", "crates/tui/src/settings/**", "crates/tui/src/shell.rs"]
 cells = [
   "host.api-pvp-global-opt-in|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_GAME_PORT=44594 BOT_HTTP_PORT=1080 BOT_NAV_PACK=${NAV_PACK_289:?} BOT_ENGINE_DIR=${ENGINE_A_DIR:?} BOT_CACHE_DIR=${BOT_CACHE_DIR:?} CLIENT_UNPACK_DIR=${CLIENT_UNPACK_DIR:?} LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness,test-support,live-probe --lib -- --ignored --exact api_combat_live_tests::pvp::live_pvp_the_global_setting_starts_the_same_fight_for_a_script_without_pvp --nocapture --test-threads=1",
 ]

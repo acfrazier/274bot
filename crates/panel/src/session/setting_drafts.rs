@@ -48,6 +48,23 @@ impl Session {
         }
     }
 
+    /// Save the combat-engine choice; the row shows it at once, and a refused or failed save
+    /// shows its reason and the saved choice again.
+    pub(crate) fn set_combat_engine(&mut self, preference: frontend_core::CombatEnginePreference) {
+        self.core.stage_combat_engine(preference.clone());
+        self.setting_drafts.combat_engine = Some(preference);
+        if self
+            .submit(
+                frontend_core::OperatorCommand::SetCombatEngine,
+                frontend_core::Targets::Application,
+            )
+            .is_none()
+        {
+            self.setting_drafts.combat_engine = None;
+        }
+        self.setting_drafts.combat_policy_path_dirty = false;
+    }
+
     /// Stage and submit an external friendly character name.
     pub(crate) fn add_extra_friendly_name(&mut self, raw: String) {
         self.core.stage_extra_friendly_name(raw);
@@ -147,6 +164,9 @@ impl Session {
         }
         if !pending(core, Setting::FriendlyTargets) {
             drafts.treat_vault_friendly = None;
+        }
+        if !pending(core, Setting::CombatEngine) {
+            drafts.combat_engine = None;
         }
         self.prune_pending_nav_members();
     }

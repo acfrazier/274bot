@@ -33,31 +33,21 @@ impl Scripts {
 
     #[cfg(feature = "luau")]
     pub(super) fn restore_luau_from_preferences<Io>(&mut self, core: &OperatorSession<Io>) {
-        let Some(preferences) = core.preferences() else {
-            self.luau.set_disabled();
-            return;
-        };
-        if !crate::luau_prefs::enabled(&preferences) {
-            self.luau.set_disabled();
-            return;
-        }
-        let Ok(document) = preferences.document() else {
+        let Some(document) = core
+            .preferences()
+            .and_then(|preferences| preferences.document().ok())
+        else {
             self.luau.set_disabled();
             return;
         };
         self.luau.restore(document.get(luau::IMPORTS_KEY));
     }
 
+    /// Restore the imported Luau cards once the preferences document can be read.
     #[cfg(feature = "luau")]
-    pub(super) fn refresh_luau_enabled<Io>(&mut self, core: &OperatorSession<Io>) {
-        let enabled = core
-            .preferences()
-            .is_some_and(|preferences| crate::luau_prefs::enabled(&preferences));
-        if enabled && !self.luau.enabled() {
+    pub(super) fn restore_luau_when_ready<Io>(&mut self, core: &OperatorSession<Io>) {
+        if !self.luau.enabled() {
             self.restore_luau_from_preferences(core);
-        } else if !enabled {
-            self.luau.set_disabled();
-            self.refuse_disabled_luau_starts();
         }
     }
 
@@ -297,12 +287,6 @@ impl Scripts {
         core: &OperatorSession<Io>,
         path: &Path,
     ) -> Result<ScriptChoice, String> {
-        if !core
-            .preferences()
-            .is_some_and(|preferences| crate::luau_prefs::enabled(&preferences))
-        {
-            return Err(crate::luau_prefs::DISABLED_REFUSAL.to_owned());
-        }
         if !self.luau.enabled() {
             self.restore_luau_from_preferences(core);
         }

@@ -2,7 +2,7 @@
 //! helper reads the selected row off the pane and returns the key the
 //! application acts on. Profile edits, the Guardian policy cycle, the durable
 //! global walk grants, the shared pause and map-bake rows, the Quester folder
-//! rows, and the optional PvP and Luau rows live here; the dispatcher in
+//! rows, and the optional PvP and combat engine rows live here; the dispatcher in
 //! [`super`] routes a row to its helper.
 
 use frontend_core::{GuardianPolicy, GUARDIAN_EVENTS};
@@ -91,7 +91,7 @@ impl SettingsPane<'_> {
     pub(super) fn activate_optional_row(&mut self) -> SettingsKey {
         match self.state.row {
             18 => self.activate_pvp_row(),
-            19 => self.activate_luau_row(),
+            19 => self.activate_combat_engine_row(),
             20 => self.activate_viewport_residency_row(),
             21 => self.activate_treat_vault_friendly_row(),
             22 => self.activate_extra_friendly_row(),
@@ -135,19 +135,18 @@ impl SettingsPane<'_> {
         }
     }
 
-    fn activate_luau_row(&mut self) -> SettingsKey {
-        let Some(view) = self.luau_setting.as_deref_mut() else {
+    fn activate_combat_engine_row(&mut self) -> SettingsKey {
+        use frontend_core::CombatEngineMode::{Legacy, NeuralPolicy};
+
+        let Some(engine) = self.combat_engine.as_deref_mut() else {
             return SettingsKey::Consumed;
         };
-        if !view.available() {
-            return SettingsKey::Consumed;
-        }
-        match view.request(!view.enabled()) {
-            Some(action) => SettingsKey::Luau(action),
-            None => view
-                .prompt()
-                .map_or(SettingsKey::Consumed, SettingsKey::LuauPrompt),
-        }
+        engine.mode = match engine.mode {
+            Legacy if frontend_core::neural_combat_available() => NeuralPolicy,
+            Legacy => return SettingsKey::Consumed,
+            NeuralPolicy => Legacy,
+        };
+        SettingsKey::CombatEngine
     }
 
     fn cycle_lamp_skill(&mut self) -> SettingsKey {

@@ -664,10 +664,9 @@ fn draw_script_load(app: &mut TuiApp, frame: &mut Frame<'_>, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title("load script");
     let inner = block.inner(area);
     block.render(area, frame.buffer_mut());
-    let luau_enabled = cfg!(feature = "luau") && app.luau_setting.enabled();
     let header = Rect::new(inner.x, inner.y, inner.width, inner.height.min(2));
     Paragraph::new(vec![
-        Line::from(load_help(luau_enabled)),
+        Line::from(load_help()),
         Line::from(app.script_load_dir.to_string_lossy().to_string()),
     ])
     .render(header, frame.buffer_mut());
@@ -683,8 +682,8 @@ fn draw_script_load(app: &mut TuiApp, frame: &mut Frame<'_>, area: Rect) {
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
-fn load_help(luau_enabled: bool) -> &'static str {
-    match (cfg!(feature = "js"), luau_enabled) {
+fn load_help() -> &'static str {
+    match (cfg!(feature = "js"), cfg!(feature = "luau")) {
         (true, true) => "Choose a .ts, .js or .luau bot file (out-of-tree):",
         (true, false) => "Choose a .ts or .js bot file (out-of-tree):",
         (false, true) => "Choose a .luau bot file (out-of-tree):",

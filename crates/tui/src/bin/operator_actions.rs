@@ -66,29 +66,6 @@ impl TuiSession {
         }
     }
 
-    /// Save or acknowledge the experimental Luau setting through core.
-    pub(super) fn set_luau_setting(
-        &mut self,
-        app: &mut TuiApp,
-        action: frontend_core::luau_prefs::LuauAction,
-    ) {
-        let command = match action {
-            frontend_core::luau_prefs::LuauAction::Enable => OperatorCommand::SetLuauRuntime(true),
-            frontend_core::luau_prefs::LuauAction::AcknowledgeAndEnable => {
-                self.core
-                    .stage_notice(frontend_core::OperatorNotice::ExperimentalLuau);
-                OperatorCommand::AcknowledgeNotice
-            }
-            frontend_core::luau_prefs::LuauAction::Disable => {
-                OperatorCommand::SetLuauRuntime(false)
-            }
-        };
-        if let Err(error) = self.submit_with(app, command, Targets::Application) {
-            app.error = Some(error);
-        }
-        self.project_setting_feedback(app);
-    }
-
     fn refresh_ack_cache(&mut self, now: Instant) {
         if self
             .ack_checked_at

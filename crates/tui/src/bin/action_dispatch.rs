@@ -194,7 +194,6 @@ fn dispatch_script_load(session: &mut TuiSession, app: &mut TuiApp, action: &App
     match action {
         #[cfg(any(feature = "js", feature = "luau"))]
         AppAction::ScriptLoad(path) => session.script_load(app, path),
-        AppAction::Luau(action) => session.set_luau_setting(app, *action),
         #[cfg(feature = "js")]
         AppAction::ScriptReload => session.script_reload(app),
         #[cfg(feature = "js")]

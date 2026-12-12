@@ -108,11 +108,6 @@ pub struct Confirm {
     pub note: Option<&'static str>,
     /// First wrapped body row shown in the confirmation.
     pub scroll: u16,
-    /// The first experimental Luau enable was submitted and awaits its
-    /// durable enabled value before the warning can close.
-    pub(crate) luau_enable_submitted: bool,
-    /// A Luau setting save awaits its durable value before the prompt can close.
-    pub(crate) luau_setting_waiting: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -131,8 +126,6 @@ pub enum ConfirmKind {
         action: frontend_core::FleetAction,
         prompt: String,
     },
-    /// Enable the experimental Luau runtime or disable it.
-    Luau(frontend_core::luau_prefs::LuauPrompt),
     /// A game action asked for in WATCH, or the first one while a script
     /// runs. Confirm takes control and runs it.
     TakeControl {
@@ -238,10 +231,6 @@ impl Confirm {
             ConfirmKind::Quit => "Quit tui-play",
             ConfirmKind::MemoryRelog(_) => "Relog now",
             ConfirmKind::FleetPlan { action, .. } => action.verb(),
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable)
-            | ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::Disable) => {
-                frontend_core::luau_prefs::WARNING_TITLE
-            }
             ConfirmKind::RestartSettings { .. } => "Restart script settings",
             ConfirmKind::TakeControl { watch: true, .. } => "Take control",
             ConfirmKind::TakeControl { .. } => "Interrupt the script",
@@ -295,53 +284,7 @@ impl Confirm {
             ConfirmKind::FleetPlan { prompt, .. } => {
                 prompt.split('\n').map(str::to_owned).collect()
             }
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable) => {
-                self.luau_first_enable_lines(app)
-            }
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::Disable) => {
-                self.luau_disable_lines()
-            }
         }
-    }
-
-    fn luau_first_enable_lines(&self, app: &TuiApp) -> Vec<String> {
-        let mut lines = Vec::new();
-        for (index, paragraph) in frontend_core::luau_prefs::WARNING_BODY
-            .split("\n\n")
-            .enumerate()
-        {
-            if index > 0 {
-                lines.push(String::new());
-            }
-            lines.push(paragraph.to_owned());
-        }
-        if self.luau_setting_waiting {
-            lines.push("Saving preferences…".into());
-        } else if self.luau_enable_submitted {
-            self.push_luau_feedback(app, &mut lines);
-        }
-        lines
-    }
-
-    fn push_luau_feedback(&self, app: &TuiApp, lines: &mut Vec<String>) {
-        for setting in [
-            frontend_core::Setting::LuauRuntime,
-            frontend_core::Setting::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
-        ] {
-            if let Some(crate::app::SettingFeedback::Failed(reason)) = app.setting_feedback(setting)
-            {
-                lines.push(reason.clone());
-                break;
-            }
-        }
-    }
-
-    fn luau_disable_lines(&self) -> Vec<String> {
-        let mut lines = vec![frontend_core::luau_prefs::DISABLE_BODY.into()];
-        if self.luau_setting_waiting {
-            lines.push("Saving preferences…".into());
-        }
-        lines
     }
 
     pub(crate) fn yes(&self) -> &'static str {
@@ -350,9 +293,6 @@ impl Confirm {
             ConfirmKind::Quit => "[Quit y]",
             ConfirmKind::MemoryRelog(_) => "[Relog y]",
             ConfirmKind::FleetPlan { .. } => "[Run y]",
-            ConfirmKind::Luau(_) if self.luau_setting_waiting => "[Saving…]",
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::FirstEnable) => "[Enable y]",
-            ConfirmKind::Luau(frontend_core::luau_prefs::LuauPrompt::Disable) => "[Continue y]",
             ConfirmKind::RestartSettings { .. } => "[Restart y]",
             ConfirmKind::TakeControl { watch: true, .. } => "[Take control y]",
             ConfirmKind::TakeControl { .. } => "[Continue y]",
@@ -362,7 +302,6 @@ impl Confirm {
     pub(crate) fn no(&self) -> &'static str {
         match &self.kind {
             ConfirmKind::RestartSettings { .. } => "[Later n]",
-            ConfirmKind::Luau(_) if self.luau_setting_waiting => "[Wait]",
             _ => "[Cancel n]",
         }
     }
@@ -389,8 +328,6 @@ impl TuiApp {
             kind,
             note: None,
             scroll: 0,
-            luau_enable_submitted: false,
-            luau_setting_waiting: false,
         }));
     }
 }

@@ -224,9 +224,8 @@ impl TuiApp {
         .pause_script_on_manual_walk_abort(&mut self.pause_script_on_manual_walk_abort)
         .pvp_start_fights(&mut self.pvp_start_fights)
         .friendly_targets(&mut self.friendly_targets, &mut self.friendly_edit_buf)
-        .luau_setting(&mut self.luau_setting)
         .viewport_residency(&mut self.viewport_residency)
-        .script_scope_notice_ack(&mut self.script_scope_notice_ack)
+        .combat_engine(&mut self.combat_engine)
         .quester_paths(&mut self.quester_paths);
         pane.title = &self.settings_title;
         pane.notice = self.settings_save.notice();

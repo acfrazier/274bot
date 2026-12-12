@@ -60,17 +60,6 @@ impl Scripts {
             .collect()
     }
 
-    pub(in crate::scripts) fn refuse_disabled_luau_starts(&mut self) {
-        for (profile, kind, tallied) in self.cancel_all_luau_start_preparations() {
-            self.report_start_failure(
-                &profile,
-                kind,
-                tallied,
-                ScriptStartError::luau_disabled().to_string(),
-            );
-        }
-    }
-
     pub(in crate::scripts) fn retire_luau_start_cache(&mut self) {
         if self.admit.is_empty() {
             self.luau_start_work.retain(|work| !work.demands.is_empty());
@@ -85,9 +74,6 @@ impl Scripts {
         kind: StartKind,
         tallied: bool,
     ) -> Result<Option<crate::operations::OperationId>, ScriptStartError> {
-        if !super::super::luau_runtime_enabled(core) {
-            return Err(ScriptStartError::luau_disabled());
-        }
         if !self.luau.enabled() {
             self.restore_luau_from_preferences(core);
         }
@@ -219,11 +205,6 @@ impl Scripts {
     }
 
     pub(in crate::scripts) fn poll_luau_work<Io>(&mut self, core: &mut OperatorSession<Io>) {
-        if !super::super::luau_runtime_enabled(core) {
-            self.luau.set_disabled();
-            self.refuse_disabled_luau_starts();
-            return;
-        }
         self.luau.poll_restore();
         let Some(index) = self
             .luau_start_work
@@ -388,9 +369,6 @@ impl Scripts {
         lookup: &str,
         prepared: &PreparedLuauFile,
     ) -> Result<(), ScriptStartError> {
-        if !super::super::luau_runtime_enabled(core) {
-            return Err(ScriptStartError::luau_disabled());
-        }
         if self.luau.card(lookup).is_none() {
             return Err(ScriptStartError::refused(format!(
                 "Luau script is not imported: {lookup}"

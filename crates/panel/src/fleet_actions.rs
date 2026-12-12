@@ -37,7 +37,7 @@ impl Session {
     /// the loaded shown rows when none is marked) to the public world
     /// `world`: stage the one profile, then plan `SwitchWorld` through the
     /// same flow as the fleet buttons. A Switch world plan always asks: its
-    /// plan row with Confirm and Cancel shows in every fleet toolbar, and
+    /// plan row with Confirm and Cancel shows under the Switch world button of every fleet toolbar, and
     /// the Fleet window opens (or comes forward) to show it when no toolbar
     /// is on screen. A refusal ("no bot to act on (alice: queued for
     /// login)") shows its reason on the banner. Nothing runs before

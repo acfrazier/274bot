@@ -1,6 +1,6 @@
 //! Writing the operator preferences: the draw policy, the shared navigation
-//! preferences and danger level, the session log file, PvP, the map-bake
-//! choice and the experimental Luau runtime, each written through the process
+//! preferences and danger level, the session log file, PvP and the map-bake
+//! choice, each written through the process
 //! local-state preferences document and settled by [`OperatorSession::after_write`].
 
 use std::time::Instant;
@@ -9,10 +9,7 @@ use api::identity::RequestId;
 use host_play::local_state::Update;
 
 use super::super::commands::Applied;
-use super::{
-    luau_unavailable, no_model, no_store, not_accepted, DrawPolicy, PrefWriteWatch,
-    SettingEventState,
-};
+use super::{no_model, no_store, not_accepted, DrawPolicy, PrefWriteWatch, SettingEventState};
 use crate::command::{DrawSwitch, Rejection};
 use crate::map_bake::MapBakeChoice;
 use crate::nav_prefs::NavPreference;
@@ -78,6 +75,13 @@ impl<Io> OperatorSession<Io> {
     pub fn pvp_start_fights(&self) -> Option<bool> {
         let preferences = self.preferences()?;
         crate::pvp_prefs::pvp_start_fights(&preferences).ok()
+    }
+
+    /// The saved combat engine; the legacy engine when unbound or cold.
+    pub fn combat_engine_preference(&self) -> crate::combat_engine_prefs::CombatEnginePreference {
+        self.preferences()
+            .map(|prefs| crate::combat_engine_prefs::load_combat_engine_preference(&prefs))
+            .unwrap_or_default()
     }
 
     /// The saved friend-or-foe combat target lockout config; defaults to
@@ -325,26 +329,29 @@ impl<Io> OperatorSession<Io> {
         }
     }
 
-    pub(super) fn set_luau_runtime(&mut self, request: RequestId, on: bool) -> Applied {
-        let setting = Setting::LuauRuntime;
-        let Some(preferences) = self.preferences() else {
-            return self.refused(setting, no_store());
+    pub(super) fn set_combat_engine(&mut self, request: RequestId) -> Applied {
+        let setting = Setting::CombatEngine;
+        let Some(preference) = self.commands.take_combat_engine() else {
+            return self.refused(setting, super::not_staged("combat engine"));
         };
-        if on && !cfg!(feature = "luau") {
-            return self.refused(setting, luau_unavailable());
-        }
-        if on && !crate::luau_prefs::acknowledged(&preferences) {
+        if preference.mode == crate::combat_engine_prefs::CombatEngineMode::NeuralPolicy
+            && !crate::combat_engine_prefs::neural_combat_available()
+        {
             return self.refused(
                 setting,
                 Applied::Rejected(
                     Rejection::NotApplicable,
-                    Some("Read and enable the Experimental Luau scripts warning first.".into()),
+                    Some(crate::combat_engine_prefs::NEURAL_UNAVAILABLE_NOTE.into()),
                 ),
             );
         }
-        match crate::luau_prefs::write_enabled(&preferences, on) {
-            Ok(write) => self.after_write(request, setting, write, "experimental Luau runtime"),
-            Err(error) => self.refused(setting, not_accepted("experimental Luau runtime", &error)),
+        let Some(preferences) = self.preferences() else {
+            return self.refused(setting, no_store());
+        };
+        match crate::combat_engine_prefs::write_combat_engine_preference(&preferences, &preference)
+        {
+            Ok(write) => self.after_write(request, setting, write, "combat engine"),
+            Err(error) => self.refused(setting, not_accepted("combat engine", &error)),
         }
     }
 

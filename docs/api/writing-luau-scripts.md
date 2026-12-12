@@ -1,13 +1,11 @@
 # Writing Luau scripts
 
-> **Experimental.** Luau scripts are off until you turn on **Use experimental
-> Luau script runtime** in Settings. Until then no Luau script appears in the
-> script picker and no Luau code runs. A script runs in a sandbox: it has no
-> file, operating-system, network or process access, only the 274bot script
-> API. 274bot stops a script that uses more than 16 MiB of memory or that does
-> not yield in time, and the card shows the reason. This runtime can change in
-> a later release, and scripts may not behave as expected. A script controls
-> your character, so run only scripts that you wrote or that you trust.
+> **Sandboxed.** A Luau script runs in a sandbox: it has no file,
+> operating-system, network or process access, only the 274bot script API.
+> 274bot stops a script that uses more than 16 MiB of memory or that does not
+> yield in time, and the card shows the reason. This runtime can change in a
+> later release. A script controls your character, so run only scripts that you
+> wrote or that you trust.
 
 Use this guide to write a script for the Luau runtime. It shows the file shape,
 the manifest, the entry functions and five runnable examples. The
@@ -16,30 +14,18 @@ the manifest, the entry functions and five runnable examples. The
 checker. For rs2b0t JavaScript compatibility scripts, see
 [script.md](script.md).
 
-## Turn on the runtime and load a file
+## Load a file
 
-1. Open Settings in the panel or the terminal app.
-2. Turn on **Use experimental Luau script runtime**. A first-use warning
-   appears. Read it and confirm.
-3. In the **Scripts** window, use **Load** and pick your `.luau` file.
+In the **Scripts** window, use **Load** and pick your `.luau` file. A build
+with the Luau runtime always lists `.luau` files; no setting turns them on.
 
 The script appears as a file card beside the JavaScript file cards. The card
 shows the name, description, category and settings from your manifest. The host
-does not load a script whose manifest it refuses. Turn the setting off to hide
-every Luau card. 274bot keeps your file references and settings.
+does not load a script whose manifest it refuses.
 
-Turning the setting off opens a confirmation. It says that this hides all of
-your imported Luau scripts from the card picker, and that nothing is deleted.
-
-Two messages report a missing runtime or a switch that is off:
-
-- A build without the Luau runtime says "this build does not include the Luau
-  runtime" when you load a `.luau` file. It says "This build does not include
-  the Luau script runtime." when you start a saved Luau card or change the
-  setting.
-- With the setting off, starting a saved Luau card says "Luau scripts are turned
-  off. Turn on 'Use experimental Luau script runtime' in Settings to run this
-  script."
+A build without the Luau runtime says "this build does not include the Luau
+runtime" when you load a `.luau` file, and "This build does not include the Luau
+script runtime." when you start a saved Luau card.
 
 ## File shape
 

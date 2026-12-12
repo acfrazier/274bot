@@ -244,6 +244,9 @@ pub(super) struct PreferenceProjection {
     pub(super) pvp_globals: Result<PvpGlobals, Arc<str>>,
     /// The `friendly_targets` member (`treat_vault_profiles_as_friendly`, `extra_friendly_names`).
     pub(super) friendly_targets: Result<crate::friendly::FriendlyTargetConfig, Arc<str>>,
+    /// The `combat_engine` member; a malformed member is a projection error, which readers
+    /// treat as the legacy default.
+    pub(super) combat_engine: Result<Arc<crate::combat_engine::CombatEnginePreference>, Arc<str>>,
 }
 
 impl Default for PreferenceProjection {
@@ -253,7 +256,20 @@ impl Default for PreferenceProjection {
             walk_globals: Ok(WalkGlobals::default()),
             pvp_globals: Ok(PvpGlobals::default()),
             friendly_targets: Ok(crate::friendly::FriendlyTargetConfig::default()),
+            combat_engine: Ok(Arc::default()),
         }
+    }
+}
+
+impl PreferenceProjection {
+    /// The projected combat engine choice as an owned value.
+    pub(super) fn combat_engine_owned(
+        &self,
+    ) -> Result<crate::combat_engine::CombatEnginePreference, Arc<str>> {
+        self.combat_engine
+            .as_ref()
+            .map(|engine| engine.as_ref().clone())
+            .map_err(Arc::clone)
     }
 }
 
@@ -270,11 +286,18 @@ pub(super) fn project_preferences(document: Map<String, Value>) -> PreferencePro
         Some(value) => project_friendly_targets(value).map_err(Arc::<str>::from),
         None => Ok(crate::friendly::FriendlyTargetConfig::default()),
     };
+    let combat_engine = match document.get(crate::combat_engine::COMBAT_ENGINE_KEY) {
+        Some(value) => serde_json::from_value(value.clone())
+            .map(Arc::new)
+            .map_err(|error| Arc::<str>::from(format!("combat_engine preferences: {error}"))),
+        None => Ok(Arc::default()),
+    };
     PreferenceProjection {
         document: Arc::new(document),
         walk_globals,
         pvp_globals,
         friendly_targets,
+        combat_engine,
     }
 }
 

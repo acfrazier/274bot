@@ -36,7 +36,7 @@ impl TuiApp {
     pub(crate) fn load_entries(&self) -> Vec<LoadBrowseEntry> {
         let runtimes = LoadRuntimes {
             js: cfg!(feature = "js"),
-            luau: cfg!(feature = "luau") && self.luau_setting.enabled(),
+            luau: cfg!(feature = "luau"),
         };
         load_browse_entries(&self.script_load_dir, runtimes)
     }

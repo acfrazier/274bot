@@ -11,9 +11,9 @@
 //! own world. The labels are built when the picker opens, never per frame.
 //! Picking the world the bot is on does nothing. Picking another world
 //! plans the switch through the fleet plan flow
-//! ([`Session::plan_world_switch`]); the plan's prompt then shows in the
-//! Fleet window's plan row with **Confirm** and **Cancel**, and nothing runs
-//! before Confirm.
+//! ([`Session::plan_world_switch`]); the plan's prompt then shows with **Confirm**
+//! and **Cancel** right under the fleet toolbar's Switch world button, and
+//! nothing runs before Confirm.
 
 use dear_imgui_rs::Ui;
 

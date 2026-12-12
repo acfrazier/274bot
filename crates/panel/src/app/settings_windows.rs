@@ -4,12 +4,6 @@ use super::*;
 
 pub(super) fn settings_window(ui: &Ui, session: &mut Session) {
     if !session.global_settings_open {
-        #[cfg(feature = "luau")]
-        if session.luau_confirmation_submitted {
-            luau_prompt_window(ui, session);
-        } else {
-            session.luau_setting.cancel();
-        }
         return;
     }
     let mut open = true;
@@ -30,20 +24,17 @@ pub(super) fn settings_window(ui: &Ui, session: &mut Session) {
         )
         .build(|| settings_window_body(ui, session));
     session.global_settings_open = open;
-    #[cfg(feature = "luau")]
-    {
-        if !open && !session.luau_confirmation_submitted {
-            session.luau_setting.cancel();
-        }
-        luau_prompt_window(ui, session);
-    }
 }
 
-/// The settings window body: the Global and render config sections.
+/// The settings window body: the Global, Combat, Render and Panel config sections.
 fn settings_window_body(ui: &Ui, session: &mut Session) {
     config_section(ui, session, "Global", global_config_section);
     ui.spacing();
-    config_section(ui, session, "render", slot_render_section);
+    config_section(ui, session, "Combat", combat_config_section);
+    ui.spacing();
+    config_section(ui, session, "Render", render_config_section);
+    ui.spacing();
+    config_section(ui, session, "Panel", panel_config_section);
 }
 
 pub(super) fn debug_panel_window(ui: &Ui, session: &mut Session) {

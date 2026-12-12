@@ -191,6 +191,12 @@ pub(crate) struct SettingDrafts {
     pub(crate) session_log: Option<bool>,
     pub(crate) treat_vault_friendly: Option<bool>,
     pub(crate) friendly_name_edit: String,
+    /// The combat engine just submitted, shown until its write settles.
+    pub(crate) combat_engine: Option<frontend_core::CombatEnginePreference>,
+    /// The policy path text field; follows the saved path until the operator edits it.
+    pub(crate) combat_policy_path_edit: String,
+    /// Whether `combat_policy_path_edit` holds typing that is not yet saved.
+    pub(crate) combat_policy_path_dirty: bool,
 }
 
 /// The saved setting a shared Nav member belongs to.
@@ -203,7 +209,6 @@ pub(super) fn nav_member_setting(key: &str) -> frontend_core::Setting {
         "allow_prereq_dialogue" => Setting::Nav(N::AllowPrereqDialogue),
         "allow_quest_start" => Setting::Nav(N::AllowQuestStart),
         "allow_danger_zones" => Setting::DangerRouting,
-        "script_scope_notice_ack" => Setting::Nav(N::ScriptScopeNoticeAck),
         "show_special_areas" => Setting::Nav(N::ShowSpecialAreas),
         "pause_script_on_manual_walk_abort" => Setting::Nav(N::PauseScriptOnManualWalkAbort),
         _ => unreachable!("only shared Nav members are retained"),
@@ -237,12 +242,6 @@ pub(super) fn apply_walk_permissions_to_nav(
         globals.allow_danger_zones(),
         pending,
     );
-    apply_walk_permission(
-        nav,
-        "script_scope_notice_ack",
-        view.script_scope_notice_ack(),
-        pending,
-    );
 }
 
 fn apply_walk_permission(
@@ -270,7 +269,6 @@ fn nav_member_mut<'a>(nav: &'a mut NavSettings, key: &'static str) -> &'a mut bo
         "allow_prereq_dialogue" => &mut nav.allow_prereq_dialogue,
         "allow_quest_start" => &mut nav.allow_quest_start,
         "allow_danger_zones" => &mut nav.allow_danger_zones,
-        "script_scope_notice_ack" => &mut nav.script_scope_notice_ack,
         _ => unreachable!("only shared Nav members are refreshed"),
     }
 }
@@ -287,7 +285,6 @@ pub(super) fn apply_pending_nav_members(
             "allow_prereq_dialogue" => nav.allow_prereq_dialogue = *value,
             "allow_quest_start" => nav.allow_quest_start = *value,
             "allow_danger_zones" => nav.allow_danger_zones = *value,
-            "script_scope_notice_ack" => nav.script_scope_notice_ack = *value,
             "show_special_areas" => nav.show_special_areas = *value,
             "pause_script_on_manual_walk_abort" => {
                 nav.pause_script_on_manual_walk_abort = *value;

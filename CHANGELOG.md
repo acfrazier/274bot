@@ -80,6 +80,12 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Luau scripting
 
+- Luau scripts no longer need a Settings switch or a first-use warning. A
+  build with the `luau` cargo feature always lists `.luau` files in Load and
+  runs imported Luau cards; a build without the feature still reports that it
+  has no Luau runtime. The **Use experimental Luau script runtime** checkbox
+  and its confirmation are gone from the panel and the terminal app.
+
 - **Stop** and **Stop all** no longer wait for a running Luau `tick` to
   return. A Stop asks the script to end its running `tick` or `onPaint` at the
   next check and then runs `onStop`. **Stop all** and a fleet Stop ask every
@@ -111,6 +117,16 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   cancels any active walk until you click **Resume**. Turning the setting off
   sends manual clicks straight to the game client without pausing running
   scripts or cancelling their walks.
+
+- The one-time walk-permissions notice in Nav config (and its terminal-app
+  twin) is gone. The walk permission switches are unchanged.
+- General Config in the panel has four sections: **Global**, **Combat**,
+  **Render** and **Panel**. **Combat** holds the new **Combat engine**
+  choice (also a row in the terminal app's settings): the legacy state machine,
+  or a neural policy (`RLG2`) with a `.rlg` policy path in a `neural-combat`
+  build. The choice is saved as `combat_engine` in the shared preferences.
+- Fleet actions in the panel ask for confirmation right under the button row
+  that planned them, not at the bottom of the Fleet section.
 
 ### Added
 

@@ -146,8 +146,6 @@ use catalogue::expected_for_explicit_write;
 pub(crate) use settings::SettingRef;
 #[cfg(any(feature = "js", feature = "luau"))]
 use util::lookup_name;
-#[cfg(feature = "luau")]
-use util::luau_runtime_enabled;
 #[cfg(any(feature = "js", feature = "luau"))]
 use util::script_active;
 #[cfg(feature = "js")]

@@ -9,8 +9,7 @@ use api::identity::RequestId;
 
 use super::super::commands::{Applied, Submitted};
 use super::{
-    luau_unavailable, no_model, no_store, not_accepted, not_staged, write_refused, Notice, PrefRow,
-    RENDER_ALL_WARNING_ACK_KEY,
+    no_model, no_store, not_staged, write_refused, Notice, PrefRow, RENDER_ALL_WARNING_ACK_KEY,
 };
 use crate::command::{FailureKind, OperatorCommand, Rejection, SkipReason};
 use crate::quester_paths::QuesterPathsView;
@@ -30,8 +29,8 @@ fn pref_row_command(row: PrefRow) -> OperatorCommand {
         PrefRow::PvpStartFights(_)
         | PrefRow::TreatVaultFriendly(_)
         | PrefRow::AddExtraFriendly
-        | PrefRow::RemoveExtraFriendly => combat_pref_row_command(row),
-        PrefRow::LuauRuntime(on) => C::SetLuauRuntime(on),
+        | PrefRow::RemoveExtraFriendly
+        | PrefRow::CombatEngine => combat_pref_row_command(row),
         PrefRow::MapBake(choice) => C::SetMapBakeChoice(choice),
         PrefRow::QuesterPaths | PrefRow::ReloadQuesterPaths => quester_row_command(row),
         PrefRow::AcknowledgeNotice => C::AcknowledgeNotice,
@@ -67,6 +66,7 @@ fn combat_pref_row_command(row: PrefRow) -> OperatorCommand {
         PrefRow::TreatVaultFriendly(on) => C::SetTreatVaultProfilesAsFriendly(on),
         PrefRow::AddExtraFriendly => C::AddExtraFriendlyName,
         PrefRow::RemoveExtraFriendly => C::RemoveExtraFriendlyName,
+        PrefRow::CombatEngine => C::SetCombatEngine,
         _ => unreachable!("only combat preference rows reach combat_pref_row_command"),
     }
 }
@@ -194,8 +194,8 @@ impl<Io> OperatorSession<Io> {
             PrefRow::PvpStartFights(_)
             | PrefRow::TreatVaultFriendly(_)
             | PrefRow::AddExtraFriendly
-            | PrefRow::RemoveExtraFriendly => self.apply_combat_pref_row(request, row),
-            PrefRow::LuauRuntime(on) => self.set_luau_runtime(request, on),
+            | PrefRow::RemoveExtraFriendly
+            | PrefRow::CombatEngine => self.apply_combat_pref_row(request, row),
             PrefRow::MapBake(choice) => self.set_map_bake_choice(request, choice),
             PrefRow::AcknowledgeNotice => self.acknowledge_notice(request, surface),
             PrefRow::SaveLog => self.save_log(request),
@@ -238,6 +238,7 @@ impl<Io> OperatorSession<Io> {
             PrefRow::TreatVaultFriendly(on) => self.set_treat_vault_friendly(request, on),
             PrefRow::AddExtraFriendly => self.add_extra_friendly_name(request),
             PrefRow::RemoveExtraFriendly => self.remove_extra_friendly_name(request),
+            PrefRow::CombatEngine => self.set_combat_engine(request),
             _ => unreachable!("only combat preference rows reach apply_combat_pref_row"),
         }
     }
@@ -341,7 +342,6 @@ impl<Io> OperatorSession<Io> {
         };
         let setting = Setting::Notice(notice);
         match notice {
-            Notice::ExperimentalLuau => self.acknowledge_luau(request, setting),
             Notice::BackgroundBots => self.acknowledge_background_bots(request, setting),
             Notice::RenderAllWarning => {
                 match self.write_preference(RENDER_ALL_WARNING_ACK_KEY, true.into()) {
@@ -358,22 +358,6 @@ impl<Io> OperatorSession<Io> {
                 }
                 None => no_model("Quest Paths"),
             },
-        }
-    }
-
-    /// Acknowledging the experimental Luau notice writes the acknowledgement
-    /// through the preferences document; without the Luau feature (or a
-    /// store) it is refused.
-    fn acknowledge_luau(&mut self, request: RequestId, setting: Setting) -> Applied {
-        if !cfg!(feature = "luau") {
-            return self.refused(setting, luau_unavailable());
-        }
-        let Some(preferences) = self.preferences() else {
-            return self.refused(setting, no_store());
-        };
-        match crate::luau_prefs::write_acknowledgement(&preferences) {
-            Ok(write) => self.after_write(request, setting, write, "experimental Luau notice"),
-            Err(error) => self.refused(setting, not_accepted("experimental Luau notice", &error)),
         }
     }
 

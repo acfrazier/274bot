@@ -72,10 +72,6 @@ fn second_walk_command(
         NavPreference::AllowDangerZones => {
             Some(OperatorCommand::SetDangerLevel(now.danger_level()))
         }
-        NavPreference::ScriptScopeNoticeAck => Some(OperatorCommand::SetNavPreference(
-            *preference,
-            after.script_scope_notice_ack(),
-        )),
         NavPreference::PauseScriptOnManualWalkAbort => Some(OperatorCommand::SetNavPreference(
             *preference,
             app.pause_script_on_manual_walk_abort,
@@ -99,16 +95,14 @@ fn project_pending_settings(core: &OperatorSession<()>, persist_ui: bool, app: &
         prereq_dialogue: pending(S::Nav(N::AllowPrereqDialogue)),
         quest_start: pending(S::Nav(N::AllowQuestStart)),
         danger: pending(S::DangerRouting),
-        scope_ack: pending(S::Nav(N::ScriptScopeNoticeAck)),
         pause: pending(S::Nav(N::PauseScriptOnManualWalkAbort)),
         special_areas: pending(S::Nav(N::ShowSpecialAreas)),
         map_bake: pending(S::MapBake),
         viewport_residency: pending(S::ViewportResidency),
         quester: pending(S::QuesterPaths),
         load_order: pending(S::ProfileOrder),
-        luau_runtime: pending(S::LuauRuntime),
-        luau_notice: pending(S::Notice(frontend_core::OperatorNotice::ExperimentalLuau)),
         friendly_targets: pending(S::FriendlyTargets),
+        combat_engine: pending(S::CombatEngine),
     });
 }
 
@@ -224,7 +218,7 @@ impl TuiSession {
     /// durable read: the buffer (`app.nav`, the acknowledgements) against
     /// the projection (`app.walk_permissions`).
     fn persist_walk_globals(&mut self, app: &mut TuiApp, dirty: &[frontend_core::NavPreference]) {
-        let after = frontend_core::WalkGlobalsView::new(app.nav, app.script_scope_notice_ack);
+        let after = frontend_core::WalkGlobalsView::new(app.nav);
         let mut failure = None;
         for preference in dirty {
             let command = walk_setting_command(preference, &after, app);
@@ -450,6 +444,22 @@ impl TuiSession {
         self.project_setting_feedback(app);
     }
 
+    /// Submit the combat engine choice the popup changed (`SetCombatEngine`). A refused save
+    /// shows its reason and the popup shows the saved choice again.
+    pub(super) fn project_combat_engine(&mut self, app: &mut TuiApp) {
+        if !std::mem::take(&mut app.combat_engine_dirty) || !self.persist_ui {
+            return;
+        }
+        self.core.stage_combat_engine(app.combat_engine.clone());
+        if let Err(error) =
+            self.submit_with(app, OperatorCommand::SetCombatEngine, Targets::Application)
+        {
+            app.error = Some(format!("settings: combat engine: {error}"));
+            app.combat_engine = self.core.combat_engine_preference();
+        }
+        self.project_setting_feedback(app);
+    }
+
     /// Persist changed source settings and service the shared Path controller.
     pub(super) fn project_quester_paths(&mut self, app: &mut TuiApp) {
         let selected = self.bound().and_then(|profile| profile.game_data());
@@ -551,7 +561,7 @@ impl TuiSession {
     /// which drafts are still the operator's own change.
     pub(super) fn project_setting_feedback(&mut self, app: &mut TuiApp) {
         use frontend_core::{NavPreference as N, Setting as S};
-        const SHOWN: [frontend_core::Setting; 16] = [
+        const SHOWN: [frontend_core::Setting; 14] = [
             S::Nav(N::AllowTeleports),
             S::Nav(N::AllowWilderness),
             S::Nav(N::AllowBankFetch),
@@ -559,13 +569,11 @@ impl TuiSession {
             S::Nav(N::AllowQuestStart),
             S::DangerRouting,
             S::Nav(N::PauseScriptOnManualWalkAbort),
-            S::Nav(N::ScriptScopeNoticeAck),
             S::Nav(N::ShowSpecialAreas),
             S::MapBake,
             S::ViewportResidency,
             S::QuesterPaths,
-            S::Notice(frontend_core::OperatorNotice::ExperimentalLuau),
-            S::LuauRuntime,
+            S::CombatEngine,
             S::Notice(frontend_core::OperatorNotice::BackgroundBots),
             S::SessionLog,
         ];

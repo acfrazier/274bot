@@ -20,8 +20,6 @@ pub struct NavSettings {
     pub allow_quest_start: bool,
     /// Durable global override for every walk to route through danger zones.
     pub allow_danger_zones: bool,
-    /// The shared one-time script-scope explanation was dismissed.
-    pub script_scope_notice_ack: bool,
     pub show_nav_path: bool,
     pub hop_labels: bool,
     /// 11px default; the settings UI clamps writes to 8..=28.
@@ -57,7 +55,6 @@ impl Default for NavSettings {
             allow_prereq_dialogue: true,
             allow_quest_start: true,
             allow_danger_zones: walk_globals.allow_danger_zones(),
-            script_scope_notice_ack: false,
             show_nav_path: false,
             hop_labels: true,
             hop_label_px: 11,
@@ -111,7 +108,6 @@ impl NavSettings {
         self.allow_prereq_dialogue = globals.allow_prereq_dialogue();
         self.allow_quest_start = globals.allow_quest_start();
         self.allow_danger_zones = globals.allow_danger_zones();
-        self.script_scope_notice_ack = view.script_scope_notice_ack();
         Ok(())
     }
 }

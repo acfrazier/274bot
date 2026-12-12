@@ -215,6 +215,15 @@ impl Preferences {
             .preferences_friendly_targets(&self.shared.identity, PREFERENCES_FRESHNESS)
     }
 
+    /// The worker-projected, cached combat-engine choice.
+    pub fn combat_engine(
+        &self,
+    ) -> Result<crate::combat_engine::CombatEnginePreference, PreferenceError> {
+        self.shared
+            .service
+            .preferences_combat_engine(&self.shared.identity, PREFERENCES_FRESHNESS)
+    }
+
     /// One top-level preference; `None` when it is absent or the store
     /// cannot be read.
     pub fn value(&self, key: &str) -> Option<Value> {

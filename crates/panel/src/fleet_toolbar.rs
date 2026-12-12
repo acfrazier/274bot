@@ -5,8 +5,9 @@
 //!
 //! The toolbar is, in order: the fleet card drop-down, the marks row
 //! (tri-state box over the shown rows, Marks menu, count), the filter and
-//! the sort, the nine action buttons (each names its scope and count), the
-//! waiting plan's prompt with Confirm and Cancel, and the last result. The
+//! the sort, the nine action buttons (each names its scope and count; the waiting
+//! plan's prompt with Confirm and Cancel opens right under the row of buttons
+//! that holds the button that planned it), and the last result. The
 //! rail and the strip draw a fold header above it. Folded, the toolbar
 //! shows one summary line (marks and card), the filter, the waiting plan
 //! and the result.
@@ -289,15 +290,18 @@ pub(crate) fn body(ui: &Ui, session: &mut Session, site: Site, open: bool) {
     session
         .fleet_model
         .sync_card_label(&session.scripts, &session.core);
-    if open {
+    let plan_drawn = if open {
         cards::card_combo(ui, session, site);
         marks_row(ui, session);
         filter_row(ui, session);
-        action_bar(ui, session);
+        action_bar(ui, session)
     } else {
         folded_summary(ui, session);
+        false
+    };
+    if !plan_drawn {
+        plan_row(ui, session);
     }
-    plan_row(ui, session);
     result_line(ui, session);
 }
 
@@ -553,68 +557,129 @@ pub(crate) fn button_rows<const N: usize>(
     rows
 }
 
+/// The toolbar button whose click plans `action`, or `None` for a plan no
+/// button makes (one planned by a key, a menu or another window).
+fn plan_button(action: FleetAction) -> Option<usize> {
+    ACTIONS.iter().position(|button| match *button {
+        ToolbarAction::Plan(plan) => plan == action,
+        ToolbarAction::SwitchWorld => matches!(action, FleetAction::SwitchWorld(_)),
+        ToolbarAction::Walk => false,
+    })
+}
+
+/// What the buttons read off the session, taken once per frame.
+#[derive(Debug, Clone, Copy)]
+struct ButtonScope {
+    /// The fleet card is each bot's own, so a button that needs a card cannot act.
+    own_card: bool,
+    /// Bots are marked (the buttons cover the marks, not the shown rows).
+    marked: bool,
+    /// No bot to act on.
+    nothing: bool,
+    /// The bound server has worlds to switch between.
+    worlds: bool,
+}
+
+/// One toolbar button with its disabled state and tooltip. Returns whether it was clicked.
+fn action_button(
+    ui: &Ui,
+    label: &str,
+    action: ToolbarAction,
+    width: f32,
+    scope: ButtonScope,
+) -> bool {
+    let needs_card =
+        matches!(action, ToolbarAction::Plan(plan) if plan.needs_card()) && scope.own_card;
+    let one_world = action == ToolbarAction::SwitchWorld && !scope.worlds;
+    let tooltip = if needs_card {
+        PICK_A_CARD
+    } else if one_world {
+        NO_WORLDS
+    } else if scope.nothing {
+        NOTHING_TO_ACT_ON
+    } else {
+        action_tooltip(action, scope.marked)
+    };
+    let _disabled = (needs_card || one_world || scope.nothing).then(|| ui.begin_disabled());
+    let clicked = ui.button_with_size(label, [width, 0.0]);
+    ui.set_item_tooltip(tooltip);
+    clicked
+}
+
 /// The nine buttons: each names its verb and how many bots it covers. A
 /// fleet action plans (see [`Session::plan_fleet_action`]); Walk opens
-/// WalkTo in Group mode; Switch world opens the world picker.
-fn action_bar(ui: &Ui, session: &mut Session) {
-    let labels = &session.fleet_labels;
-    let own = session.fleet_model.card().is_own();
-    let marked = labels.marked > 0;
-    let nothing = labels.scope == 0;
-    let worlds = session.can_switch_world();
+/// WalkTo in Group mode; Switch world opens the world picker. The waiting
+/// plan's confirmation row is drawn right under the row of buttons that
+/// holds the button that planned it, so it shows where the click was.
+/// Returns whether that row was drawn here (a plan no button here made is
+/// left to the caller).
+fn action_bar(ui: &Ui, session: &mut Session) -> bool {
+    let scope = ButtonScope {
+        own_card: session.fleet_model.card().is_own(),
+        marked: session.fleet_labels.marked > 0,
+        nothing: session.fleet_labels.scope == 0,
+        worlds: session.can_switch_world(),
+    };
     let widths: [f32; ACTIONS.len()] =
-        std::array::from_fn(|index| button_width(ui, &labels.actions[index]));
+        std::array::from_fn(|index| button_width(ui, &session.fleet_labels.actions[index]));
     let rows = button_rows(
         ui.content_region_avail()[0],
         ui.clone_style().item_spacing()[0],
         widths,
     );
+    let planned_by = session
+        .core
+        .fleet_plan()
+        .and_then(|plan| plan_button(plan.action()));
+    let mut plan_drawn = false;
     let mut clicked = None;
     for (index, action) in ACTIONS.into_iter().enumerate() {
-        let label = labels.actions[index].as_str();
         let (width, same_line) = rows[index];
         if same_line {
             ui.same_line();
+        } else if !plan_drawn && planned_by.is_some_and(|button| button < index) {
+            plan_row(ui, session);
+            plan_drawn = true;
         }
-        let needs_card = matches!(action, ToolbarAction::Plan(plan) if plan.needs_card()) && own;
-        let one_world = action == ToolbarAction::SwitchWorld && !worlds;
-        let tooltip = if needs_card {
-            PICK_A_CARD
-        } else if one_world {
-            NO_WORLDS
-        } else if nothing {
-            NOTHING_TO_ACT_ON
-        } else {
-            action_tooltip(action, marked)
-        };
-        let disabled = needs_card || one_world || nothing;
-        {
-            let _disabled = disabled.then(|| ui.begin_disabled());
-            if ui.button_with_size(label, [width, 0.0]) {
-                clicked = Some(action);
-            }
-            ui.set_item_tooltip(tooltip);
+        let label = session.fleet_labels.actions[index].as_str();
+        if action_button(ui, label, action, width, scope) {
+            clicked = Some(action);
         }
     }
-    match clicked {
-        Some(ToolbarAction::Plan(action)) => session.plan_fleet_action(action),
-        Some(ToolbarAction::Walk) => session.open_walkto_for_fleet(),
-        Some(ToolbarAction::SwitchWorld) => {
+    if !plan_drawn && planned_by.is_some() {
+        plan_row(ui, session);
+        plan_drawn = true;
+    }
+    if let Some(action) = clicked {
+        run_toolbar_action(session, action);
+    }
+    plan_drawn
+}
+
+/// Run the clicked button: plan a fleet action, open WalkTo, or open the world picker.
+fn run_toolbar_action(session: &mut Session, action: ToolbarAction) {
+    match action {
+        ToolbarAction::Plan(action) => session.plan_fleet_action(action),
+        ToolbarAction::Walk => session.open_walkto_for_fleet(),
+        ToolbarAction::SwitchWorld => {
             session.open_world_picker(None);
         }
-        None => {}
     }
 }
 
 /// The waiting plan's confirmation row: the core's prompt, wrapped, with
-/// Confirm and Cancel. Draws nothing while no plan waits. Every toolbar
-/// draws it; the core takes the plan once, so a second toolbar's Confirm
-/// finds nothing to run.
+/// Confirm and Cancel. Draws nothing while no plan waits. The toolbar draws
+/// it under the buttons that planned the action; every surface that can
+/// plan draws it at its own click site, and the core takes the plan once,
+/// so a second surface's Confirm finds nothing to run.
 pub(crate) fn plan_row(ui: &Ui, session: &mut Session) {
     let Some(plan) = session.core.fleet_plan() else {
         return;
     };
-    let prompt_height = scale_px(ui, 136.0);
+    let wrap = ui.content_region_avail()[0] - 2.0 * ui.clone_style().frame_padding()[0];
+    let text_height = ui.calc_text_size_with_opts(plan.prompt(), false, wrap.max(1.0))[1];
+    let prompt_height = (text_height + ui.clone_style().item_spacing()[1])
+        .clamp(scale_px(ui, 48.0), scale_px(ui, 136.0));
     ui.child_window("##fleet-plan-prompt")
         .size([0.0, prompt_height])
         .build(ui, || ui.text_wrapped(plan.prompt()));

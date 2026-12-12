@@ -335,8 +335,6 @@ pub enum AppAction {
     /// Load a local script file into the library and select it.
     #[cfg(any(feature = "js", feature = "luau"))]
     ScriptLoad(std::path::PathBuf),
-    /// Change the experimental Luau runtime preference.
-    Luau(frontend_core::luau_prefs::LuauAction),
     /// Persist the background-bots notice ("Got it, don't show again").
     AckBackground,
     /// Skip the focused bot's tutorial (`OperatorSession::skip_tutorial`).
@@ -473,7 +471,6 @@ pub(crate) struct PendingSettings {
     pub(crate) prereq_dialogue: bool,
     pub(crate) quest_start: bool,
     pub(crate) danger: bool,
-    pub(crate) scope_ack: bool,
     pub(crate) pause: bool,
     pub(crate) special_areas: bool,
     pub(crate) map_bake: bool,
@@ -481,9 +478,8 @@ pub(crate) struct PendingSettings {
     pub(crate) quester: bool,
     /// The saved Load order (it has no popup row: the message line says so).
     pub(crate) load_order: bool,
-    pub(crate) luau_runtime: bool,
-    pub(crate) luau_notice: bool,
     pub(crate) friendly_targets: bool,
+    pub(crate) combat_engine: bool,
 }
 
 /// Staged settings-popup mutation for `friendly_targets`.
@@ -603,8 +599,6 @@ pub struct TuiApp {
     pub walk_permissions: frontend_core::WalkGlobalsView,
     /// Per-Map-open danger permission; never persisted.
     pub map_route_through_zones: bool,
-    /// The shared one-time script-scope notice was dismissed.
-    pub script_scope_notice_ack: bool,
     /// Shared settings writes queued one nested nav preference at a time.
     pub nav_preferences_dirty: Vec<frontend_core::NavPreference>,
     pub settings_state: SettingsState,
@@ -655,8 +649,10 @@ pub struct TuiApp {
     pub friendly_edit_buf: String,
     /// Queued friend-or-foe mutation from the settings popup.
     pub friendly_request: Option<FriendlySettingsRequest>,
-    /// Durable experimental Luau preference and first-run acknowledgement.
-    pub luau_setting: frontend_core::luau_prefs::LuauSettingView,
+    /// Shared combat engine choice (`combat_engine`).
+    pub combat_engine: frontend_core::CombatEnginePreference,
+    /// The popup changed [`Self::combat_engine`]; the session persists it.
+    pub combat_engine_dirty: bool,
     /// The TUI's saved look: colour theme and simple-layout choice.
     pub look: super::Look,
     pub(crate) shared_preferences: Option<frontend_core::UiPreferences>,

@@ -6,13 +6,6 @@ impl Session {
     /// Poll accepted panel writes and adopt the first cached snapshot.
     pub(crate) fn poll_panel_preferences(&mut self) {
         self.follow_core_preferences();
-        #[cfg(feature = "luau")]
-        {
-            self.luau_setting.follow(&self.preferences);
-            if self.luau_setting.prompt().is_none() {
-                self.luau_confirmation_submitted = false;
-            }
-        }
         self.expire_panel_write_errors(Instant::now());
         self.settle_panel_writes();
         self.adopt_document_preferences();
