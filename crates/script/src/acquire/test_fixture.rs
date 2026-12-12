@@ -27,6 +27,10 @@ pub(crate) const UNSTRUNG_YEW_SHORTBOW: i32 = 68;
 pub(crate) const YEW_SHORTBOW: i32 = 857;
 pub(crate) const BOW_STRING: i32 = 1777;
 pub(crate) const FLAX: i32 = 1779;
+pub(crate) const BREAD: i32 = 2309;
+pub(crate) const ANTIPOISON4: i32 = 2446;
+pub(crate) const RAW_LOBSTER: i32 = 377;
+pub(crate) const LOBSTER: i32 = 379;
 
 pub(crate) const SHOPKEEPER_NPC: i32 = 520;
 pub(crate) const IRON_ROCK_LOC: i32 = 2092;
@@ -140,6 +144,22 @@ fn build_game_data() -> Arc<SelectedGameData> {
         item_json(IRON_BAR, "iron_bar", "Iron bar", 28, ItemKind::Plain),
         item_json(STEEL_BAR, "steel_bar", "Steel bar", 200, ItemKind::Plain),
         item_json(NAILS, "nails", "Steel nails", 2, ItemKind::Stack),
+        item_json(BREAD, "bread", "Bread", 12, ItemKind::Plain),
+        item_json(
+            ANTIPOISON4,
+            "4dose_antipoison",
+            "Antipoison(4)",
+            130,
+            ItemKind::Plain,
+        ),
+        item_json(
+            RAW_LOBSTER,
+            "raw_lobster",
+            "Raw lobster",
+            150,
+            ItemKind::Plain,
+        ),
+        item_json(LOBSTER, "lobster", "Lobster", 120, ItemKind::Plain),
     ];
     let payload = json!({
         "schema_version": 5,
@@ -176,6 +196,9 @@ fn build_game_data() -> Arc<SelectedGameData> {
                     {"obj": "hammer", "baseline": 5, "restockTicks": 100},
                     {"obj": "bronze_pickaxe", "baseline": 5, "restockTicks": 100},
                     {"obj": "knife", "baseline": 5, "restockTicks": 100},
+                    {"obj": "bread", "baseline": 10, "restockTicks": 100},
+                    {"obj": "4dose_antipoison", "baseline": 5, "restockTicks": 100},
+                    {"obj": "raw_lobster", "baseline": 10, "restockTicks": 100},
                 ],
             }],
         },
@@ -254,6 +277,14 @@ fn build_recipes() -> RecipeCatalog {
             "quest": null, "source": "fixture",
         }),
         json!({
+            "id": "cook:lobster", "kind": "cook", "skill": "cooking", "level": 40,
+            "members": false, "station": "cooking_range", "station_op": "Cook",
+            "ui": "make_x", "menu_item": LOBSTER,
+            "inputs": [[RAW_LOBSTER, 1]], "tools": [],
+            "outputs": [[LOBSTER, 1]], "returns": [], "chance": null, "stat_roll": false,
+            "quest": null, "source": "fixture",
+        }),
+        json!({
             "id": "spin:bow_string", "kind": "spin", "skill": "crafting", "level": 10,
             "members": true, "station": "spinning_wheel", "station_op": "Spin",
             "ui": "make_x", "menu_item": FLAX,
@@ -275,6 +306,7 @@ fn build_recipes() -> RecipeCatalog {
             }],
             "stations": [
                 {"station": "anvil", "locs": [ANVIL_LOC], "sites": [[3187, 3425, 0]]},
+                {"station": "cooking_range", "locs": [2728], "sites": [[3212, 3217, 0]]},
                 {"station": "furnace", "locs": [FURNACE_LOC], "sites": [[3226, 3255, 0]]},
                 {"station": "spinning_wheel", "locs": [2644], "sites": [[3209, 3213, 1]]},
             ],

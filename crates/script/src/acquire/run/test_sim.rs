@@ -18,9 +18,9 @@ use api::snapshot::{
 
 use crate::acquire::run::AcquireRun;
 use crate::acquire::test_fixture::{
-    fixture_world, FixtureWorld, ANVIL_LOC, BANK_BOOTH_LOC, BRONZE_PICKAXE, COAL, COAL_ROCK_LOC,
-    COINS, FURNACE_LOC, HAMMER, IRON_BAR, IRON_ORE, IRON_ROCK_LOC, NAILS, SHOPKEEPER_NPC,
-    STEEL_BAR,
+    fixture_world, FixtureWorld, ANTIPOISON4, ANVIL_LOC, BANK_BOOTH_LOC, BREAD, BRONZE_PICKAXE,
+    COAL, COAL_ROCK_LOC, COINS, FURNACE_LOC, HAMMER, IRON_BAR, IRON_ORE, IRON_ROCK_LOC, NAILS,
+    RAW_LOBSTER, SHOPKEEPER_NPC, STEEL_BAR,
 };
 use crate::acquire::{
     AcquireOutcome, AcquirePlan, AcquireReceipt, AcquireRequest, BankChoice, BankStage, CloseBank,
@@ -375,7 +375,7 @@ impl SimWorld {
                 player_available: false,
             };
         }
-        let stock = [HAMMER, BRONZE_PICKAXE]
+        let stock = [HAMMER, BRONZE_PICKAXE, BREAD, RAW_LOBSTER, ANTIPOISON4]
             .into_iter()
             .enumerate()
             .map(|(slot, id)| ItemView {

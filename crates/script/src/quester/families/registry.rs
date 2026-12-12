@@ -163,6 +163,13 @@ pub fn predicate_handlers() -> &'static [crate::quester::compile::PredicateHandl
             predicate_scene::compile_modal_open
         ),
         crate::quester::compile::fact!(
+            "chat_page_open",
+            1,
+            crate::quester::compile::ProgressRead::None,
+            common::NoArgs,
+            predicate_scene::compile_chat_page_open
+        ),
+        crate::quester::compile::fact!(
             "members_world",
             1,
             crate::quester::compile::ProgressRead::None,

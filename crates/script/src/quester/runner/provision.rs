@@ -96,7 +96,14 @@ impl Quester {
         let ended = bank_phase.or(started);
         self.trace_bank_events(tick, bank_trace(started, ended, &result));
         self.dirty |= self.provisioner.status_revision() != revision;
-        self.settle_provision(tick, result)
+        let refused = self
+            .provisioner
+            .survival_supply()
+            .filter(|need| food_fetch_refused(*need, &result));
+        match refused {
+            Some(need) => self.fall_back_to_regeneration(tick, need, &result),
+            None => self.settle_provision(tick, result),
+        }
     }
 
     /// Plans the food route and polls the provisioner once with the step's
@@ -191,6 +198,12 @@ impl Quester {
             }
             Poll::Ready(Ok(ProvisionEvent::Blocked { item })) => {
                 self.parked = true;
+                let item = if self.provisioner.survival_supply_wanted() {
+                    self.provisioner.want_survival_supply(None);
+                    Arc::from(format!("survival supply unavailable: {item}"))
+                } else {
+                    item
+                };
                 self.record_failure(ActionError::Blocked(item));
                 Provisioned::Wait
             }
@@ -210,6 +223,33 @@ impl Quester {
                 Provisioned::Wait
             }
         }
+    }
+
+    /// A food fetch that cannot be served (no reachable bank, shop or
+    /// source, or no pack room for it) is not terminal: hit points regenerate
+    /// on their own, so the park keeps waiting for them. The fetch is spent
+    /// for this park so the shrinking food count does not start it again.
+    fn fall_back_to_regeneration(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        need: crate::survival::math::SurvivalNeed,
+        result: &Poll<Result<ProvisionEvent, ActionError>>,
+    ) -> Provisioned {
+        let why = match result {
+            Poll::Ready(Ok(ProvisionEvent::Blocked { item })) => item.to_string(),
+            Poll::Ready(Err(error)) => error.to_string(),
+            _ => String::new(),
+        };
+        self.provisioner.want_survival_supply(None);
+        self.cancel_provisioner_for_survival();
+        self.supply_settled = Some(std::mem::discriminant(&need));
+        self.needs_read = true;
+        self.dirty = true;
+        tick.output.log(
+            api::hostlog::Level::Info,
+            &format!("quester survival food fetch unavailable; waiting on regeneration: {why}"),
+        );
+        Provisioned::Wait
     }
 
     pub(super) fn start_predicate_bank_scan(&mut self, tick: &mut NativeTick<'_>) {
@@ -253,3 +293,32 @@ fn bank_trace(
     };
     [begin, outcome]
 }
+
+/// A survival food fetch the provisioner refused or failed. A cure fetch is
+/// never here: poison outlasts regeneration, so a refused cure stays terminal.
+/// Transient owner errors and the fetch's own interruptions keep their usual
+/// handling.
+fn food_fetch_refused(
+    need: crate::survival::math::SurvivalNeed,
+    result: &Poll<Result<ProvisionEvent, ActionError>>,
+) -> bool {
+    matches!(need, crate::survival::math::SurvivalNeed::Food { .. })
+        && match result {
+            Poll::Ready(Ok(ProvisionEvent::Blocked { .. })) => true,
+            Poll::Ready(Err(error)) => !matches!(
+                error,
+                ActionError::Busy
+                    | ActionError::Held
+                    | ActionError::Stale
+                    | ActionError::Cancelled
+                    | ActionError::BudgetExhausted
+                    | ActionError::CombatInterrupted
+                    | ActionError::UserInput
+            ),
+            _ => false,
+        }
+}
+
+#[cfg(test)]
+#[path = "provision_tests.rs"]
+mod tests;

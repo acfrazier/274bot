@@ -452,6 +452,15 @@ impl SurvivalStep {
             .max()
     }
 
+    /// No live threat row and no overflowed threat window: nothing is attacking
+    /// the player, so a supply trip is not walked into a fight. Poison does not
+    /// count; a cure is fetched while poisoned.
+    pub(crate) fn unthreatened(&self, cx: &ActionContext<'_>) -> bool {
+        Frame::borrow(cx.snapshot()).is_some_and(|frame| {
+            !self.threats.has_overflow(frame.tick) && self.threats.iter(frame.tick).next().is_none()
+        })
+    }
+
     /// A quiet recovery bound excludes live rows, overflow and poison.
     /// The selected step's committed hit may occupy the unknown window.
     pub(crate) fn quiet_hazard_recovery(&self, cx: &ActionContext<'_>) -> bool {

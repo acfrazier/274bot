@@ -29,9 +29,9 @@
       ],
       "gain-misc-approval":[
         {"id":"mine-miscellania-coal","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/areas/area_miscellania/scripts/miner_magnus.rs2:24-32 intercepts mined coal for +1 approval without filling inventory; content/scripts/skill_mining/scripts/mining.rs2:40-48 opens Miner Magnus's thanks modal at 100% approval.",
+         "comment":"content/scripts/areas/area_miscellania/scripts/miner_magnus.rs2:24-32 intercepts mined coal for +1 approval without filling inventory; content/scripts/skill_mining/scripts/mining.rs2:40-48 speaks Miner Magnus's thanks (~chatnpcnoturn chat page) at 100% approval.",
          "args":{"target":{"loc":"coalrock1"},"op":"Mine","anchor":{"tile":[2527,3894,0],"source":"content/maps/m39_60.jm2:6246; content/pack/loc.pack:2096"},"radius":5,"wait_if_missing":true},
-         "skip_if":{"Fact":{"kind":"modal_open","version":1,"args":{}}},"settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["you manage to mine some coal"]}}},{"Fact":{"kind":"modal_open","version":1,"args":{}}}]}}
+         "skip_if":{"Fact":{"kind":"chat_page_open","version":1,"args":{}}},"settle":{"Any":[{"Fact":{"kind":"message","version":1,"args":{"any":["you manage to mine some coal"]}}},{"Fact":{"kind":"chat_page_open","version":1,"args":{}}}]}}
       ]
     },
     "bank":"nearest",
@@ -372,9 +372,9 @@
       {"stage":"misc:90-approval","required":[],"terminal":false,"recovery_entry":null,"order":"ordered",
        "steps":[
          {"id":"earn-population-support","kind":"acquire","version":1,
-          "comment":"Mine coal beside Miner Magnus until his 100% approval dialogue modal opens (content/scripts/skill_mining/scripts/mining.rs2:40-48).",
+          "comment":"Mine coal beside Miner Magnus until his 100% approval chat page opens: mining.rs2:40-48 speaks it with ~chatnpcnoturn, a chat-box page, so chat_page_open (not the main-modal modal_open) sees it.",
           "args":{"recipe":"gain-misc-approval","max_restarts":105},
-          "skip_if":{"Fact":{"kind":"modal_open","version":1,"args":{}}},"settle":{"Fact":{"kind":"modal_open","version":1,"args":{}}}},
+          "skip_if":{"Fact":{"kind":"chat_page_open","version":1,"args":{}}},"settle":{"Fact":{"kind":"chat_page_open","version":1,"args":{}}}},
          {"id":"confirm-population-support","kind":"talk","version":1,"advances":true,
           "comment":"Dismiss Miner Magnus's 100% approval thanks dialogue and refresh the quest journal past the 75% support threshold.",
           "args":{"continue_only":true},

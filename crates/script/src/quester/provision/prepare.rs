@@ -135,6 +135,7 @@ impl Provisioner {
     ) -> Option<Poll<Result<ProvisionEvent, ActionError>>> {
         if !plan.owns_inventory
             || incoming.is_some()
+            || self.supply_want.is_some()
             || plan
                 .survival
                 .as_ref()
@@ -292,6 +293,9 @@ impl Provisioner {
         };
         self.add_optional_carry_needs(plan, pack.active_loadout, &pack.stock, &fit, &mut needs)?;
         add_survival_food_needs(plan, &pack.stock, pack.survival.as_ref(), &fit, &mut needs)?;
+        if let Some((want, survival)) = self.supply_want.zip(plan.survival.as_ref()) {
+            super::needs::add_runtime_supply_need(survival, &pack.stock, want, &mut needs)?;
+        }
         add_recipe_and_acquirable_hints(plan, &pack.stock, &fit, &mut needs)?;
         let dispatched = self.dispatch_prepare_action(
             cx,

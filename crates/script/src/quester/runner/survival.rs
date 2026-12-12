@@ -76,7 +76,7 @@ impl Quester {
 
     /// Drop the Provisioner's runs for survival, keeping the prayers its
     /// acquisition run raised for the owned prayer cleanup.
-    fn cancel_provisioner_for_survival(&mut self) {
+    pub(super) fn cancel_provisioner_for_survival(&mut self) {
         self.prayer_cleanup_owned
             .merge(self.provisioner.prayer_cleanup());
         self.prayer_cleanup_pending = !self.prayer_cleanup_owned.is_empty();

@@ -57,6 +57,7 @@ impl Provisioner {
         self.preparation.survival_refused_stage = usize::MAX;
         self.preparation.food = None;
         self.survival_bank = false;
+        self.supply_want = None;
         self.closer.cancel();
         self.in_session = false;
         self.opening = false;
