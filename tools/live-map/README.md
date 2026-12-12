@@ -711,8 +711,8 @@ state through the real seams after `submit` has returned.
 
 The preferences live in the SQLite WAL state database
 `<root>/state/state.sqlite3` (T5.3-S4). These cells have no game-world
-fixture: the service, its root-use lease and its maintenance commands are
-driven on isolated homes.
+fixture: the service, its state-root format checks and its maintenance commands
+are driven on isolated homes.
 
 | Changed paths | Proof |
 |---|---|

@@ -72,6 +72,9 @@ fn is_disposable_root_entry(entry: &fs::DirEntry) -> bool {
                 | b"smoke"
                 | b"fixtures"
                 | b"274bot.navpack"
+                | b"289"
+                | b"377"
+                | b"quester"
                 | b".DS_Store"
         )
 }

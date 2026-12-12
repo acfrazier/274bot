@@ -244,7 +244,7 @@ struct GearRef<'a> {
 struct Gear {
     worn: BTreeMap<String, String>,
     #[serde(default, rename = "unassigned")]
-    _unassigned: [serde::de::IgnoredAny; 0],
+    _unassigned: Vec<serde::de::IgnoredAny>,
     #[serde(deserialize_with = "deserialize_carry")]
     carry: Vec<CarryEntry>,
 }

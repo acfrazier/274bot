@@ -131,6 +131,16 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   1.99, so the pinned 1.98.1 cannot build it); a build without it says so
   and starts the terminal app.
 
+### Saved data and startup
+
+- Multiple 274bot instances now share one SQLite state root concurrently
+  without `instance.lock`, while a zero-clobber startup guard refuses
+  unupgraded pre-`0.3.0` roots and `0.3.0` schema-8 databases cleanly without
+  writing to them.
+- Retired `0.3.0` schema-8 in-place upgrade and pre-`0.2.8` saved-data
+  migration paths for `0.3.2`; upgrade `0.3.0` state roots through `0.3.1`
+  first.
+
 ## [0.3.1] — 2026-12-08 — Beta 3
 
 ### Saved data and startup

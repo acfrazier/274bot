@@ -1,4 +1,4 @@
-//! State-root format guard, multi-instance WAL concurrency, and 0.3.0 loadout row tests.
+//! State-root format guard, multi-instance WAL concurrency, and 0.3.1 loadout row tests.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -170,6 +170,43 @@ fn disposable_root_entries_and_empty_state_dir_initialize_cleanly() {
 }
 
 #[test]
+fn pre_placed_nav_pack_and_quester_dirs_initialize_cleanly() {
+    let dir = PrivateDir::new("nav-quester");
+    for (subdir, file, bytes) in [
+        ("289", "274bot.navpack", b"nav-289".as_slice()),
+        ("377", "274bot.navpack", b"nav-377".as_slice()),
+        ("quester", "custom.json", b"{}".as_slice()),
+    ] {
+        let path = dir.path().join(subdir);
+        fs::create_dir(&path).expect("seed pre-placed dir");
+        fs::write(path.join(file), bytes).expect("seed pre-placed file");
+    }
+
+    let root = StateRoot::new(dir.path().to_path_buf());
+    assert!(check_state_root_format(&root).is_ok());
+
+    let service = LocalStateService::open_process(root.clone());
+    let doc = service
+        .preferences()
+        .reload()
+        .expect("fresh database initializes with pre-placed nav/quester dirs");
+    assert!(doc.is_empty());
+    assert!(root.database_file().exists());
+    assert_eq!(
+        fs::read(dir.path().join("289/274bot.navpack")).expect("289 pack preserved"),
+        b"nav-289"
+    );
+    assert_eq!(
+        fs::read(dir.path().join("377/274bot.navpack")).expect("377 pack preserved"),
+        b"nav-377"
+    );
+    assert_eq!(
+        fs::read(dir.path().join("quester/custom.json")).expect("quester file preserved"),
+        b"{}"
+    );
+}
+
+#[test]
 fn two_services_share_one_sqlite_wal_root_concurrently() {
     let dir = PrivateDir::new("multi-wal");
     let root = StateRoot::new(dir.path().to_path_buf());
@@ -217,18 +254,24 @@ fn prefs_a_and_b_concurrent(root: &StateRoot, service_a: &std::sync::Arc<LocalSt
 }
 
 #[test]
-fn sqlite_030_loadout_row_with_empty_unassigned_array_hydrates() {
-    let dir = PrivateDir::new("loadout-030");
+fn sqlite_031_loadout_rows_with_empty_and_nonempty_unassigned_hydrate() {
+    let dir = PrivateDir::new("loadout-031");
     let root = StateRoot::new(dir.path().to_path_buf());
     let init = LocalStateService::open_process(root.clone());
     init.preferences().reload().expect("initialize schema");
     drop(init);
 
-    let expected = Loadout::new("melee")
-        .with_slot("righthand", "Rune scimitar")
-        .with_carry("Lobster", 5);
-    let (_, digest) = files::loadouts_fingerprint(std::slice::from_ref(&expected))
-        .expect("compute 0.3.0 loadout digest");
+    let expected = [
+        Loadout::new("melee")
+            .with_slot("righthand", "Rune scimitar")
+            .with_carry("Lobster", 5),
+        Loadout::new("mystery")
+            .with_slot("torso", "Rune platebody")
+            .with_slot("righthand", "Dragon scimitar")
+            .with_carry("Shark", 1)
+            .with_carry("Prayer potion(4)", 2),
+    ];
+    let (_, digest) = files::loadouts_fingerprint(&expected).expect("compute 0.3.1 loadout digest");
     let conn = rusqlite::Connection::open(root.database_file()).expect("open sqlite db");
     conn.execute(
         "INSERT INTO loadout_head (store,version,digest,unreadable,lossy) VALUES (?1,?2,?3,0,0)",
@@ -239,24 +282,34 @@ fn sqlite_030_loadout_row_with_empty_unassigned_array_hydrates() {
         ],
     )
     .expect("insert loadout_head");
-    conn.execute(
-        "INSERT INTO loadout_row (store,position,chunk,name,body) VALUES (?1,0,0,?2,?3)",
-        params![
-            "operator-presets",
+    for (position, name, body) in [
+        (
+            0i64,
             "melee",
             br#"{"worn":{"righthand":"Rune scimitar"},"unassigned":[],"carry":[["Lobster",5]]}"#
-                .as_slice()
-        ],
-    )
-    .expect("insert 0.3.0 loadout_row");
+                .as_slice(),
+        ),
+        (
+            1i64,
+            "mystery",
+            br#"{"worn":{"torso":"Rune platebody","righthand":"Dragon scimitar"},"unassigned":["Mystery cape"],"carry":["Shark",["Prayer potion(4)",2]]}"#
+                .as_slice(),
+        ),
+    ] {
+        conn.execute(
+            "INSERT INTO loadout_row (store,position,chunk,name,body) VALUES (?1,?2,0,?3,?4)",
+            params!["operator-presets", position, name, body],
+        )
+        .expect("insert 0.3.1 loadout_row");
+    }
     drop(conn);
 
     let service = LocalStateService::open_process(root);
     let baseline = service
         .operator_loadouts()
         .load()
-        .expect("load 0.3.0 loadout row");
-    assert_eq!(baseline.rows.len(), 1);
+        .expect("load 0.3.1 loadout rows");
+    assert_eq!(baseline.rows.len(), 2);
     assert_eq!(baseline.rows[0].name, "melee");
     assert_eq!(
         baseline.rows[0].worn.get("righthand").map(String::as_str),
@@ -268,6 +321,28 @@ fn sqlite_030_loadout_row_with_empty_unassigned_array_hydrates() {
             item: "Lobster".to_string(),
             qty: 5,
         }]
+    );
+    assert_eq!(baseline.rows[1].name, "mystery");
+    assert_eq!(
+        baseline.rows[1].worn.get("torso").map(String::as_str),
+        Some("Rune platebody")
+    );
+    assert_eq!(
+        baseline.rows[1].worn.get("righthand").map(String::as_str),
+        Some("Dragon scimitar")
+    );
+    assert_eq!(
+        baseline.rows[1].carry,
+        vec![
+            CarryEntry {
+                item: "Shark".to_string(),
+                qty: 1,
+            },
+            CarryEntry {
+                item: "Prayer potion(4)".to_string(),
+                qty: 2,
+            },
+        ]
     );
 }
 
