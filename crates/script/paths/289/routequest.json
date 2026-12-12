@@ -159,7 +159,7 @@
         {"id":"walk-west-mortton-stage5","kind":"walk","version":1,"advances":false,
          "comment":"Third leg to the west edge of Mort'ton; Cyreg stands at 3522,3284.",
          "args":{"tile":[3424,3301,0],"radius":3,"source":"content/maps/m53_52.jm2, content/maps/m54_52.jm2 (Mort Myre ghast spawns); content/maps/m55_51.jm2:4547 (Cyreg)"},
-         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}}]},
+         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3522,3284,0],"radius":30}}}]},
          "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}}},
         {"id":"persuade-cyreg","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:57-77,89-96,106-111,125-132,134-153,155-157,174-180,188-216; content/maps/m55_51.jm2:4547. Carry all six steel weapons, five pouch charges and six planks.",
@@ -265,7 +265,7 @@
         {"id":"walk-west-mortton-stage10","kind":"walk","version":1,"advances":false,
          "comment":"Third leg to the west edge of Mort'ton; Cyreg stands at 3522,3284.",
          "args":{"tile":[3424,3301,0],"radius":3,"source":"content/maps/m53_52.jm2, content/maps/m54_52.jm2 (Mort Myre ghast spawns); content/maps/m55_51.jm2:4547 (Cyreg)"},
-         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}}]},
+         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3522,3284,0],"radius":30}}}]},
          "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}}},
         {"id":"resume-cyreg-persuasion","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:73-77,89-96,106-111,125-132,134-153,155-157,174-180,188-216. This resumes after an interrupted persuasion conversation.",
@@ -376,7 +376,7 @@
         {"id":"walk-west-mortton-stage15","kind":"walk","version":1,"advances":false,
          "comment":"Third leg to the west edge of Mort'ton; Cyreg stands at 3522,3284.",
          "args":{"tile":[3424,3301,0],"radius":3,"source":"content/maps/m53_52.jm2, content/maps/m54_52.jm2 (Mort Myre ghast spawns); content/maps/m55_51.jm2:4547 (Cyreg)"},
-         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}}]},
+         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3522,3284,0],"radius":30}}}]},
          "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}}},
         {"id":"give-cyreg-planks","kind":"talk","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:75-77,188-216. Five druid pouch charges and three planks are required; keep three more planks for the bridge.",
@@ -482,7 +482,7 @@
         {"id":"walk-west-mortton-stage20","kind":"walk","version":1,"advances":false,
          "comment":"Third leg to the west edge of Mort'ton; Cyreg stands at 3522,3284.",
          "args":{"tile":[3424,3301,0],"radius":3,"source":"content/maps/m53_52.jm2, content/maps/m54_52.jm2 (Mort Myre ghast spawns); content/maps/m55_51.jm2:4547 (Cyreg)"},
-         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}}]},
+         "skip_if":{"Any":[{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3450,3300,0],"radius":60}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[3522,3284,0],"radius":30}}}]},
          "settle":{"Fact":{"kind":"near","version":1,"args":{"tile":[3424,3301,0],"radius":5}}}},
         {"id":"board-mortton-boat","kind":"interact","version":1,"advances":true,
          "comment":"content/scripts/quests/quest_routequest/scripts/routequest_morton.rs2:1-21,34-55; content/maps/m55_51.jm2:4165; content/scripts/_unpack/289/all.loc:1909-1915. The journey contains p_delay(13).",
@@ -553,9 +553,12 @@
          "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:70","routequest:80"]}}}}
       ]},
       {"stage":"routequest:70","required":[],"terminal":false,"recovery_entry":null,"steps":[
+        {"id":"retry-cutscene-level3","kind":"talk","version":1,"advances":true,"comment":"content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:427-429,463-464; content/scripts/quests/quest_routequest/scripts/route_cutscene.rs2:5-11. With all four cutscene rooms occupied the script returns and leaves the player on level 3 beside Veliaf, so the retry talks to him on that level.",
+         "args":{"npc":"route_veliaf_hurtz","anchor":{"tile":[3506,9838,3],"source":"content/maps/m54_153.jm2:9246"},"leash":8,"expect_combat":{"npc":"skeleton_hellhound"}},
+         "skip_if":{"Not":{"Fact":{"kind":"near","version":1,"args":{"tile":[3506,9838,3],"radius":30}}}},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:80"]}}}},
         {"id":"retry-cutscene","kind":"talk","version":1,"advances":true,"comment":"content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:463-464; content/scripts/quests/quest_routequest/scripts/route_cutscene.rs2:1-23,179-188.",
          "args":{"npc":"route_veliaf_hurtz","anchor":{"tile":[3506,9838,0],"source":"content/maps/m54_153.jm2:9241"},"leash":8,"expect_combat":{"npc":"skeleton_hellhound"}},
-         "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:80"]}}}}
+         "skip_if":{"Fact":{"kind":"near","version":1,"args":{"tile":[3506,9838,3],"radius":30}}},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"routequest","any":["routequest:80"]}}}}
       ]},
       {"stage":"routequest:80","required":[],"terminal":false,"recovery_entry":null,"steps":[
         {"id":"fight-hellhound","kind":"combat","version":1,"advances":true,"comment":"content/scripts/quests/quest_routequest/scripts/route_cutscene.rs2:179-188; content/scripts/quests/quest_routequest/scripts/routequest_myreque.rs2:584-615.",

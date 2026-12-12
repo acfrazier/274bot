@@ -747,23 +747,16 @@
               "args": {
                 "op": "withdraw",
                 "at": "nearest",
-                "items": [{ "obj": "coins", "qty": 60 }],
-                "partial_ok": true
+                "items": [{ "obj": "coins", "qty": 60 }]
               },
               "skip_if": {
                 "Any": [
                   { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 60 } } },
                   { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "karamja_trip" } } },
-                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "shipyard" } } },
-                  {
-                    "All": [
-                      { "Fact": { "kind": "bank_known", "version": 1, "args": {} } },
-                      { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "coins", "qty": 1 } } } }
-                    ]
-                  }
+                  { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "shipyard" } } }
                 ]
               },
-              "settle": { "All": [] },
+              "settle": { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "coins", "qty": 30 } } },
               "comment": "owns_inventory: the generic provisioner draws nothing, so coin_float is inert. Stage 90 leaves Karamja by the boat from the Musa Point dock, which charges 30 coins from held coins; a run that reaches the shipyard with an empty pack gets nav search_result=Supply and no route. Sixty are drawn because one lockstep run that withdrew only thirty arrived with an empty pack. The coins are drawn here, at the last bank before the glider, and not at stage 0: a pack that carries coins from the start makes the stage 10 route search to Hazelmere run out of places (search_result=NoPath after 1048576 places). Karamja has no bank."
             },
             {
@@ -1367,6 +1360,33 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "climb-twig-tree-to-trapdoor",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "grandtree_climbtree",
+                  "tile": [2484, 3464, 1],
+                  "source": "content/maps/m38_54.jm2 (loc 2447 at 2484,3464 level 1)"
+                },
+                "op": "Climb-up",
+                "anchor": {
+                  "tile": [2484, 3463, 1],
+                  "source": "content/maps/m38_54.jm2 (loc 2447 at 2484,3464 level 1); the tile south of the tree, the only first-floor tile beside it the nav pack reaches"
+                },
+                "radius": 1
+              },
+              "skip_if": {
+                "Any": [
+                  { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2486, 3466, 2], "radius": 6 } } },
+                  { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2485, 9866, 0], "radius": 30 } } }
+                ]
+              },
+              "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [2486, 3466, 2], "radius": 6 } } },
+              "comment": "content/scripts/quests/quest_grandtree/scripts/quest_grandtree.rs2:23-29. Post-death recovery enters this stage from the ground; the nav pack has no route from the first floor to the level 2 trapdoor except this tree, so climb it before open-trapdoor."
+            },
+            {
               "id": "open-trapdoor",
               "kind": "interact",
               "version": 1,
@@ -1417,7 +1437,7 @@
               "kind": "talk",
               "version": 1,
               "advances": false,
-              "args": { "continue_only": true, "gap_ticks": 30 },
+              "args": { "continue_only": true, "gap_ticks": 30, "expect_combat": { "npc": "grandtree_blackdemon" } },
               "skip_if": {
                 "Any": [
                   { "Fact": { "kind": "npc_present", "version": 1, "args": { "npc": "grandtree_blackdemon" } } },
