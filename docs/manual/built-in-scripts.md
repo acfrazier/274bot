@@ -266,10 +266,13 @@ so you do not load a file. It needs a build with the `luau` and `neural-combat`
 features; other builds do not list it.
 
 The script fetches the kit, ropes the gates and brings the team home. Inside the
-chamber, the neural combat policy fights. Its **policy_path** setting starts as
-`pve`, the bundled PvE model; `pvp` or the path of your own `.rlg` file also
-work. Assign the script to the four bots, change its settings in **Script
-prefs** and click **Start**, as for any other script.
+chamber, the neural combat policy fights.
+
+Set **Team** to the four account names, separated by commas, and use the same
+list on every account. The **Policy** setting (`policy_path`) starts as `pve`,
+the bundled PvE model; `pvp` or the path of your own `.rlg` file also work.
+Assign the script to the four bots, change its settings in **Script prefs** and
+click **Start**, as for any other script.
 
 ## Combat
 

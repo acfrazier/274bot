@@ -38,9 +38,10 @@ with --features neural-combat to select it.` and reads a saved neural choice as
 ## What the policy fights
 
 With the neural engine picked, the policy plays random-event Guardian fights and
-the fights that scripts ask for against one attackable NPC. It does not play
-fights against players that a script starts, or fights with an area, radius or
-spell option. Those use the legacy machine.
+the fights that scripts ask for against one attackable NPC, named by its single
+NPC ID. It does not play fights against players that a script starts, fights
+against NPCs named by name, or fights with an area, radius or spell option.
+Those use the legacy machine.
 
 The Luau script **Kalphite Queen team** fights through the policy. See
 [Kalphite Queen team](built-in-scripts.md#kalphite-queen-team).
@@ -54,12 +55,19 @@ friendly too. The policy never acts on a friendly player.
 
 ## When it leaves a fight
 
-Before each action, 274bot checks three exits and ends the fight when one
+Before each action, 274bot checks up to three exits and ends the fight when one
 fires:
 
 - You have no food and your Hitpoints are at or below a set percentage.
 - You have no Prayer potion and your Prayer is 5 or lower.
 - You have no food and your Hitpoints are at or below a set value.
 
-The fight then goes back to the legacy machine or, for a Guardian, to the
-Guardian's escape. The same happens when the policy file cannot be read.
+A Luau script that calls `api.combat.neural` chooses which of the three are on.
+Guardian fights and fights delegated from the engine setting never use the
+Prayer exit. The Hitpoints exits there scale with your maximum Hitpoints, and a
+fight against an NPC leaves them off when your maximum is too low.
+
+When an exit fires in a Guardian fight, the Guardian's escape takes over. When
+it fires in a delegated NPC fight, the fight ends as aborted and does not
+resume on the legacy machine. When the policy file cannot be read, the fight
+goes to the legacy machine.

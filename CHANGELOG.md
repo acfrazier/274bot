@@ -25,15 +25,18 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   **Legacy**. See [Fight with a neural
   policy](docs/manual/neural-combat.md).
 - With the neural engine selected, random-event Guardian fights and the
-  fights a script starts against one attackable NPC (no area, radius or spell
-  options, no player target) run on the policy. A fight returns to the scripted
-  Guardian escape or the legacy machine when the policy cannot load or a
-  safety exit fires.
-- Three deterministic exits run before the policy acts each tick: out of food
-  at or below a Hitpoints percentage, out of Prayer potions with Prayer at 5 or
-  lower, and out of food at or below an absolute Hitpoints value. The delegated
-  exits scale with the account's maximum Hitpoints, so a low-level account with
-  no food does not leave on the first tick.
+  fights a script starts against one attackable NPC ID (no area, radius or
+  spell options, no player target, no named target) run on the policy. A
+  policy that cannot load sends the fight to the legacy machine. A safety exit
+  hands a Guardian fight to the Guardian escape and ends a delegated NPC fight
+  as aborted.
+- Up to three deterministic exits run before the policy acts each tick: out of
+  food at or below a Hitpoints percentage, out of Prayer potions with Prayer at
+  5 or lower, and out of food at or below an absolute Hitpoints value. A Luau
+  `api.combat.neural` script sets which are on. Guardian and delegated NPC
+  fights never use the Prayer exit, and their Hitpoints exits scale with the
+  account's maximum Hitpoints, so a low-level account with no food does not
+  leave on the first tick.
 - The policy never acts on a friendly player. **Combat** lists the friendly
   targets: **Treat vault profiles as friendly** (on by default) and **Extra
   friendly players**; a Luau team's members are friendly too. A friendly

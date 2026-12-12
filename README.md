@@ -20,7 +20,8 @@ already have.
 A build with the optional `neural-combat` feature adds two bundled neural
 combat policies, a PvE model and a PvP model, that fight for your bots with no
 setup (see [Fight with a neural policy](docs/manual/neural-combat.md)). It also
-lists a **Kalphite Queen team** script that is built in.
+lists a **Kalphite Queen team** script that is built in; that card also needs
+the `luau` feature, which is on by default.
 
 ## Download
 

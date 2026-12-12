@@ -348,9 +348,11 @@ Three places choose a policy:
 - **General Config → Combat → Combat engine → Neural policy** (the panel and the
   terminal app's Settings) saves `combat_engine` with a `neural_policy_path`.
   A blank path means `pve`. While it is selected, random-event Guardian fights
-  and the Combat seat's fights against one attackable NPC (not PvP, with no
-  area, radius or spell options) run on the policy. A policy that cannot load,
-  or a ripcord, returns the fight to the Guardian escape or the legacy machine.
+  and the Combat seat's fights against one attackable NPC ID (not PvP, not a
+  named target, with no area, radius or spell options) run on the policy. A
+  policy that cannot load returns the fight to the legacy machine. A ripcord
+  hands a Guardian fight to the Guardian escape and ends a delegated NPC fight
+  as aborted.
 - Luau `api.combat.neural({ policy = "pve", ... })` runs one session and
   returns `{ outcome, ticks, reason?, error? }`. The built-in **Kalphite Queen
   team** card (`docs/examples/kalphite_queen.luau`) defaults its `policy_path`
@@ -375,9 +377,12 @@ Three deterministic ripcords run in Rust before the policy acts each tick:
 | `OutOfPrayer` (`fleeOutOfPrayer`) | no Prayer potion doses are left and Prayer is 5 or lower. Super Restore is not counted. |
 | `EmergencyHp` (`emergencyHp`) | no edible food is left and Hitpoints are at or below the value. |
 
-The session ends with `NeuralOutcome::Flee(reason)`. The ripcords delegated from
-the combat engine scale with maximum Hitpoints, so a low-level account with no
-food does not leave on tick 0.
+The session ends with `NeuralOutcome::Flee(reason)`. Luau `api.combat.neural`
+sets each ripcord on its own, and an unset one is off. The Guardian and native
+NPC delegations always leave `OutOfPrayer` off. Their Hitpoints ripcords scale
+with maximum Hitpoints, so a low-level account with no food does not leave on
+tick 0, and a native fight skips the percentage ripcord when maximum Hitpoints
+is below 30 or the account starts at half Hitpoints or less.
 
 ## Hard-won lessons
 
