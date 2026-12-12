@@ -285,6 +285,83 @@ fn legacy_rlg1_47_logit_checkpoint_loads_and_evaluates_zero_alloc() {
 }
 
 #[test]
+fn actor_batch_keeps_independent_recurrent_trajectories_and_masks() {
+    for dim in [1, 17, 256] {
+        let raw = build_synthetic_rlg_bytes(dim, deterministic_gru_weight);
+        let policy = GruPolicy::from_bytes(&raw).unwrap();
+        assert_eq!(policy.to_bytes(), raw);
+        assert_eq!(GruPolicy::from_bytes(&policy.to_bytes()).unwrap(), policy);
+        let obs: Vec<_> = (0..13)
+            .map(|i| make_gru_probe_obs([i & 1 != 0, i & 2 != 0, i & 4 != 0]))
+            .collect();
+        let masks: Vec<_> = (0..obs.len())
+            .map(|i| std::array::from_fn(|j| (i + j) % 3 != 0))
+            .collect();
+        let mut states = vec![policy.new_state(); obs.len()];
+        let mut reference = states.clone();
+        let mut work = vec![policy.new_scratch(); obs.len()];
+        let mut scratch = policy.new_scratch();
+        let mut out =
+            vec![policy.eval(&obs[0], &masks[0], &mut policy.new_state(), &mut scratch); obs.len()];
+        for n in [0, 1, 4, 8, 13, 13] {
+            let measured = allocation_counter::measure(|| {
+                policy.eval_actor_batch(
+                    &obs[..n],
+                    &masks[..n],
+                    &mut states[..n],
+                    &mut work[..n],
+                    &mut out[..n],
+                );
+            });
+            assert_eq!(measured.count_total, 0);
+            for i in 0..n {
+                let mut expected = policy.eval(&obs[i], &masks[i], &mut reference[i], &mut scratch);
+                expected.value = 0.0;
+                assert_eq!(out[i], expected);
+                assert_eq!(states[i], reference[i]);
+            }
+        }
+    }
+}
+
+#[test]
+fn actor_sampling_skips_only_the_value_estimate() {
+    let raw = build_synthetic_rlg_bytes(64, deterministic_gru_weight);
+    let policy = GruPolicy::from_bytes(&raw).unwrap();
+    let obs = make_gru_probe_obs([true, false, true]);
+    let mask = [true; ACTION_MASK_LEN];
+    let mut full = policy.new_state();
+    let mut actor = policy.new_state();
+    let mut scratch = policy.new_scratch();
+    let mut full_rng = Xorshift64::from_seed(17);
+    let mut actor_rng = full_rng;
+    let mode = ActionSampling::Stochastic { temperature: 0.7 };
+    let measured = allocation_counter::measure(|| {
+        for _ in 0..4 {
+            let (mut expected, action) = policy.eval_and_sample(
+                &obs,
+                &mask,
+                (&mut full, &mut scratch),
+                (mode, &mut full_rng),
+            );
+            expected.value = 0.0;
+            assert_eq!(
+                policy.eval_actor_and_sample(
+                    &obs,
+                    &mask,
+                    (&mut actor, &mut scratch),
+                    (mode, &mut actor_rng),
+                ),
+                (expected, action)
+            );
+            assert_eq!(actor, full);
+            assert_eq!(actor_rng, full_rng);
+        }
+    });
+    assert_eq!(measured.count_total, 0);
+}
+
+#[test]
 fn steady_state_gru_eval_reset_and_sample_perform_zero_heap_allocations() {
     let raw = build_synthetic_rlg_bytes(GRU_DEFAULT_HIDDEN_DIM as u32, deterministic_gru_weight);
     let policy = GruPolicy::from_bytes(&raw).expect("decode 256-dim GRU policy");
@@ -304,6 +381,7 @@ fn steady_state_gru_eval_reset_and_sample_perform_zero_heap_allocations() {
             }
             let out = policy.eval(&obs, &mask, &mut state, &mut scratch);
             let act = out.sample_action(&mut rng);
+            std::hint::black_box(policy.eval_actor(&obs, &mask, &mut state, &mut scratch));
             std::hint::black_box(act);
         }
     });

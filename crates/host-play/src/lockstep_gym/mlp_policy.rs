@@ -188,14 +188,86 @@ pub(super) struct LinearLayer {
     pub(super) bias: Vec<f32>,
 }
 
+/// Rows in a column-major weight tile. Partial tiles stay row-major.
+const ROWS: usize = 64;
+
 impl LinearLayer {
+    pub(super) fn write_weight(&self, out: &mut Vec<u8>) {
+        let mut tiles = self.weight.chunks_exact(ROWS * self.in_dim);
+        for tile in &mut tiles {
+            for row in 0..ROWS {
+                for col in tile.as_chunks::<ROWS>().0 {
+                    out.extend_from_slice(&col[row].to_le_bytes());
+                }
+            }
+        }
+        write_f32_slice(out, tiles.remainder());
+    }
+
     pub(super) fn forward(&self, input: &[f32], out: &mut [f32]) {
-        debug_assert_eq!(input.len(), self.in_dim);
-        debug_assert_eq!(out.len(), self.out_dim);
-        for (row_idx, (dst, &b)) in out.iter_mut().zip(&self.bias).enumerate() {
-            let row_start = row_idx * self.in_dim;
-            let w_row = &self.weight[row_start..row_start + self.in_dim];
-            *dst = b + dot_f32(w_row, input);
+        self.forward_tile::<1, ROWS>([(input, out)]);
+    }
+
+    pub(super) fn forward_four(&self, batch: [(&[f32], &mut [f32]); 4]) {
+        self.forward_tile::<4, 16>(batch);
+    }
+
+    #[inline]
+    fn accumulate<const N: usize, const LANES: usize>(
+        &self,
+        tile: &[f32],
+        start: usize,
+        batch: &[(&[f32], &mut [f32]); N],
+    ) -> [[f32; LANES]; N] {
+        let mut sums = [[0.0; LANES]; N];
+        for (j, col) in tile.as_chunks::<ROWS>().0.iter().enumerate() {
+            let weights = &col[start..start + LANES];
+            for (sum, (input, _)) in sums.iter_mut().zip(batch) {
+                let x = input[j];
+                if N == 1 && self.in_dim == MLP_INPUT_DIM && x == 0.0 {
+                    continue;
+                }
+                for (acc, &w) in sum.iter_mut().zip(weights) {
+                    *acc = if cfg!(any(target_arch = "aarch64", target_feature = "fma")) {
+                        w.mul_add(x, *acc)
+                    } else {
+                        *acc + w * x
+                    };
+                }
+            }
+        }
+        sums
+    }
+
+    fn forward_tile<const N: usize, const LANES: usize>(
+        &self,
+        mut batch: [(&[f32], &mut [f32]); N],
+    ) {
+        let mut tiles = self.weight.chunks_exact(ROWS * self.in_dim);
+        for (tile_idx, tile) in tiles.by_ref().enumerate() {
+            for start in (0..ROWS).step_by(LANES) {
+                let offset = tile_idx * ROWS + start;
+                let sums = self.accumulate::<N, LANES>(tile, start, &batch);
+                for ((_, output), sum) in batch.iter_mut().zip(sums) {
+                    for ((dst, &bias), v) in output[offset..]
+                        .iter_mut()
+                        .zip(&self.bias[offset..])
+                        .zip(sum)
+                    {
+                        *dst = bias + v;
+                    }
+                }
+            }
+        }
+        let first = self.out_dim / ROWS * ROWS;
+        for (input, output) in batch {
+            for ((dst, &bias), row) in output[first..]
+                .iter_mut()
+                .zip(&self.bias[first..])
+                .zip(tiles.remainder().chunks_exact(self.in_dim))
+            {
+                *dst = bias + dot_f32(row, input);
+            }
         }
     }
 }
@@ -223,9 +295,19 @@ impl LayerNorm1d {
         let inv_std = 1.0 / (var + MLP_LAYERNORM_EPS).sqrt();
         for ((val, &gamma), &beta) in buf.iter_mut().zip(&self.weight).zip(&self.bias) {
             let normed = (*val - mean) * inv_std * gamma + beta;
-            *val = normed.tanh();
+            *val = tanh_f32(normed);
         }
     }
+}
+
+/// Half-angle Padé `p/q` with `tanh(2x) = 2pq / (p² + q²)` and saturation at ±9.
+#[inline]
+pub(super) fn tanh_f32(value: f32) -> f32 {
+    let x = value.clamp(-9.0, 9.0) * 0.5;
+    let s = x * x;
+    let p = x * (135_135.0 + s * (17_325.0 + s * (378.0 + s)));
+    let q = 135_135.0 + s * (62_370.0 + s * (3_150.0 + s * 28.0));
+    (2.0 * p * q / (p * p + q * q)).clamp(-1.0, 1.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -483,12 +565,32 @@ impl<'a> FloatCursor<'a> {
         Ok(table)
     }
 
+    pub(super) fn read_weight(
+        &mut self,
+        in_dim: usize,
+        out_dim: usize,
+    ) -> Result<Vec<f32>, MlpPolicyError> {
+        let mut weight = vec![0.0; in_dim * out_dim];
+        let mut tiles = weight.chunks_exact_mut(ROWS * in_dim);
+        for tile in &mut tiles {
+            for row in 0..ROWS {
+                for col in tile.as_chunks_mut::<ROWS>().0 {
+                    col[row] = self.next_f32()?;
+                }
+            }
+        }
+        for val in tiles.into_remainder() {
+            *val = self.next_f32()?;
+        }
+        Ok(weight)
+    }
+
     pub(super) fn read_linear(
         &mut self,
         in_dim: usize,
         out_dim: usize,
     ) -> Result<LinearLayer, MlpPolicyError> {
-        let weight = self.read_vec(out_dim * in_dim)?;
+        let weight = self.read_weight(in_dim, out_dim)?;
         let bias = self.read_vec(out_dim)?;
         Ok(LinearLayer {
             in_dim,
@@ -531,7 +633,7 @@ pub(super) fn write_f32_slice(out: &mut Vec<u8>, vals: &[f32]) {
 }
 
 pub(super) fn write_linear(out: &mut Vec<u8>, layer: &LinearLayer) {
-    write_f32_slice(out, &layer.weight);
+    layer.write_weight(out);
     write_f32_slice(out, &layer.bias);
 }
 
