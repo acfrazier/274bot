@@ -184,6 +184,7 @@ pub(super) fn request(
             facts: &facts,
             state: &state,
             preferences,
+            selected: None,
         },
         from,
         None,

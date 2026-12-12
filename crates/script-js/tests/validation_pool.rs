@@ -143,6 +143,9 @@ fn verdict<'a>(rows: &'a [(String, Result<(), String>)], name: &str) -> &'a Resu
 /// verdicts from the coordinator's next isolate.
 #[test]
 fn a_failing_card_fails_alone_and_never_changes_the_next_cards_verdict() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let rows = validate(vec![
         prepared("good_a", GOOD),
         prepared("throws", THROWS),
@@ -176,6 +179,9 @@ fn a_failing_card_fails_alone_and_never_changes_the_next_cards_verdict() {
 
 #[test]
 fn a_card_never_sees_what_an_earlier_card_left_in_its_context_or_the_thread() {
+    if !api::test_support::game_data_available() {
+        return;
+    }
     let rows = validate(vec![
         prepared("leaves", LEAVES),
         prepared("watches", WATCHES),
