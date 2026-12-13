@@ -212,11 +212,12 @@ class Release(NamedTuple):
     """What the gate must know about a release: the saved-data schema it writes and its pane keys."""
     schema: int
     keys: Keys
+    luau_opt_in: bool = False
 
 
 SWEEP_031 = Keys(fleet='F2', bot='F3', map='F4', script='F5', chat='F6', log='F7')
 SWEEP_032 = Keys(fleet='F2', bot='F4', map='F6', script='F5', chat='F7', log='F9')
-RELEASES = {'0.3.1': Release(9, SWEEP_031), '0.3.2': Release(9, SWEEP_032)}
+RELEASES = {'0.3.1': Release(9, SWEEP_031, luau_opt_in=True), '0.3.2': Release(9, SWEEP_032)}
 
 
 def release_for(version):
@@ -295,6 +296,7 @@ class Pane:
                  archive_port=None, *, release, new_vault=False, cwd=None):
         self.tmux = ['tmux', '-u', '-f', '/dev/null', '-S', str(socket)]
         self.phase = phase
+        self.release = release
         self.keys = release.keys
         self.status = work / (phase + '.exit')
         self.logs = state / 'logs'
@@ -363,16 +365,15 @@ class Pane:
     def select(self, card, badges='[Compiled] [Builtin]'):
         self.key('b')
         self.until(lambda s: '[Compiled] [Builtin]' in s, 'native picker not visible')
-        selected = re.compile(r'> ' + re.escape(card) + r'\s+' + re.escape(badges))
+        selected = re.compile(r'>\s*(?:✓\s+)?' + re.escape(card) + r'\s+' + re.escape(badges))
         for _ in range(128):
             screen = self.screen()
             if selected.search(screen):
                 self.key('Enter')
                 self.until(lambda s: 'script — browse' not in s, 'picker did not close')
                 return
-            last = re.search(r'script: idle\s+sel: (\S+)', screen)
             self.key('Down')
-            self.until(lambda s: not last or last.group() not in s, 'picker did not advance')
+            self.until(lambda s: s != screen, 'picker did not advance')
         raise Failure(f'{self.phase}: missing {badges} card {card}')
 
     def parameter(self, card, setting):
@@ -655,7 +656,7 @@ def live(args, work):
 
 
 def auto_settings(p):
-    # Option the bank and probe steps depend on: no pause on manual movement.
+    # Options the bank and probe steps depend on: no pause on manual movement, plus Luau opt-in on 0.3.1.
     p.key(p.keys.bot)
     time.sleep(0.15)
     p.key('o')
@@ -663,8 +664,20 @@ def auto_settings(p):
     p.select_row('Pause script on manual movement:', 15)
     p.key('Space')
     p.until(lambda s: 'Pause script on manual movement: false' in s, 'failed to disable pause on manual movement')
-    p.key('Escape')
-    time.sleep(0.2)
+    if p.release.luau_opt_in:
+        p.select_row('Use experimental Luau script runtime:', 15)
+        p.key('Space')
+        time.sleep(0.2)
+        if 'KEYS Confirm' in p.screen():
+            p.key('y')
+            time.sleep(0.2)
+        if '┌settings' in p.screen():
+            p.until(lambda s: 'Use experimental Luau script runtime: on' in s, 'failed to enable experimental Luau runtime')
+            p.key('Escape')
+            time.sleep(0.2)
+    else:
+        p.key('Escape')
+        time.sleep(0.2)
 
 
 def auto_loadout(p):
@@ -791,7 +804,7 @@ def import_catalog(args, state, work, password, sock):
     p.until(lambda s: 'catalog index found' in s and '[Use this folder]' in s, 'upgrade-catalog index not detected')
     p.select_row('[Use this folder]', 20)
     p.key('Enter')
-    p.logged('catalogue edit component=rs2b0t-path')
+    p.logged('catalogue edit component=Root')
     time.sleep(0.5)
     # Escape here would send ScriptDeferCatalog while the modal is open; C-q quits cleanly.
     p.quit()
