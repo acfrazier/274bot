@@ -58,6 +58,7 @@ local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside w
 local QUEEN_STAGE = { x = 3490, z = 9496, level = 0 }   -- 12 tiles from her spawn (3474..3478, 9496..9500, 0) in m54_148.jm2:13023
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5621)
+local CAMELOT_TELEPORT_BUTTON = 1174                    -- magic:camelot_teleport (interface.pack:1174)
 local DUEL_RINGS = {
     "Ring of dueling(8)", "Ring of dueling(7)", "Ring of dueling(6)", "Ring of dueling(5)",
     "Ring of dueling(4)", "Ring of dueling(3)", "Ring of dueling(2)", "Ring of dueling(1)",
@@ -386,8 +387,15 @@ end
 -- ---------------------------------------------------------------------------
 -- The chamber: the policy fights; the script loots, counts and decides
 -- ---------------------------------------------------------------------------
+local function aliveQueen(list)
+    for _, npc in ipairs(list) do
+        if npc.maxHp == 0 or npc.hp > 0 then return npc end
+    end
+    return nil
+end
+
 local function findQueen(api)
-    return api.npcs({ id = QUEEN_GROUND })[1] or api.npcs({ id = QUEEN_FLYING })[1]
+    return aliveQueen(api.npcs({ id = QUEEN_GROUND })) or aliveQueen(api.npcs({ id = QUEEN_FLYING }))
 end
 
 local function hasPrayerPotion(api)
@@ -457,6 +465,7 @@ local function fightOnce(api)
         my.kills += 1
         my.failures = 0
         my.deadSince = api.status.tick()
+        waitUntil(api, 12, function() return #api.npcs({ id = QUEEN_FLYING }) == 0 end)
         loot(api)
     elseif result.outcome == "player_dead" then
         leaveTeam(api)
@@ -504,18 +513,31 @@ local function findDuelRing(api)
     return nil
 end
 
--- Instant teleport out of the chamber via Ring of dueling -> Al Kharid Duel Arena
--- (ring_of_dueling.rs2:7 option 1), so a ripcord flee never walks across the chamber on low HP.
+-- Teleport out of the chamber so a ripcord flee never walks across the chamber on low HP.
+-- Prefers 1-click Camelot teleport if runes are carried (no dialog for KQ's if_close to cancel),
+-- otherwise rubs Ring of dueling -> option 1 ("Al Kharid Duel Arena.", ring_of_dueling.rs2:7)
+-- and polls api.dialog.answer(1) across the p_delay(1) window until the choice lands.
 local function teleportOut(api)
+    if api.stat("magic").level >= 45
+        and api.inventory.count("Air rune") >= 5
+        and api.inventory.count("Law rune") >= 1
+    then
+        for _ = 1, 3 do
+            if not inLair(here(api)) then return true end
+            api.interface.button(CAMELOT_TELEPORT_BUTTON)
+            if waitUntil(api, 6, function() return not inLair(here(api)) end) then return true end
+        end
+    end
     for _ = 1, 3 do
         if not inLair(here(api)) then return true end
         local ring = findDuelRing(api)
         if ring == nil then return false end
         api.interact.heldByName(ring, "Rub")
-        api.wait()
-        api.wait()
-        api.dialog.answer(1)
-        if waitUntil(api, 6, function() return not inLair(here(api)) end) then return true end
+        for _ = 1, 6 do
+            api.wait()
+            if not inLair(here(api)) then return true end
+            api.dialog.answer(1)
+        end
     end
     return not inLair(here(api))
 end
