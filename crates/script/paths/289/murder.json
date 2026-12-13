@@ -779,11 +779,169 @@
               "advances": false
             },
             {
-              "id": "buy-flour-pot", "kind": "buy", "version": 1, "advances": false,
-              "args": { "shop": { "npc": "arhein", "anchor": { "tile": [2803, 3430, 0], "source": "content/maps/m43_53.jm2:7269; pack/npc.pack:564" } }, "obj": "pot_empty", "qty": 1, "est_gp": 3 },
+              "id": "recover-thread",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "loc_2666"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2747,
+                    3577,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:6028; pack/loc.pack:2667"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadg"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadr"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadg"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadr"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadb"
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:228-255",
+              "advances": false
+            },
+            {
+              "id": "buy-flour-pot",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "arhein",
+                  "anchor": {
+                    "tile": [
+                      2803,
+                      3430,
+                      0
+                    ],
+                    "source": "content/maps/m43_53.jm2:7269; pack/npc.pack:564"
+                  }
+                },
+                "obj": "pot_empty",
+                "qty": 1,
+                "est_gp": 3
+              },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-190: the barrel only fills an empty pot ('You need something to put the flour in.' otherwise) and no pot is granted by the quest or spawned beside Sinclair Mansion (pot_empty 1931 has no OBJ spawn in m42_54/m42_55). Catherby's Arhein store stocks it (scripts/areas/area_catherby/configs/catherby.inv:83, owned by arhein at catherby.npc:1-37). Skipped once a pot or its flour is held, or the dusted weapon is.",
-              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "murderweapondust" } } }] },
-              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_empty"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_empty"
+                  }
+                }
+              }
             },
             {
               "id": "fill-flour-pot",
@@ -821,6 +979,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
                       }
                     }
                   }
@@ -864,13 +1040,35 @@
                 }
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderpaper"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -896,13 +1094,35 @@
                 "product": "murderweapondust"
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderweapondust"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -915,6 +1135,2727 @@
               },
               "comment": "content/scripts/skill_cooking/scripts/cooking_inv/scripts/dough/dough.rs2:1-4; scripts/quests/quest_murder/scripts/quest_murder.rs2:310-316",
               "advances": false
+            },
+            {
+              "id": "take-unknown-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murderweapondust"
+                },
+                "product": "murderfingerprint1"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprint1"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] uses flypaper on the floured dagger (category murder_flourobj), removing it and the flypaper and adding murderfingerprint1 (Unknown print).",
+              "advances": false
+            },
+            {
+              "id": "take-anna-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarrela"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2733,
+                    3575,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5373; pack/loc.pack:2657"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdernecklace"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdernecklacedust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murdernecklace"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarrela] gives Anna's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadg crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-anna",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdernecklacedust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-anna-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murdernecklace"
+                },
+                "product": "murdernecklacedust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdernecklacedust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murdernecklacedust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts Anna's item into murdernecklacedust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-anna",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-anna-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murdernecklacedust"
+                },
+                "product": "murderfingerprinta"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprinta"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes Anna's print (murderfingerprinta) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-anna-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprinta"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinta"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinta"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Anna's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprinta and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "take-david-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarreld"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2733,
+                    3578,
+                    1
+                  ],
+                  "source": "content/maps/m42_55.jm2:6229; pack/loc.pack:2660"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbook"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbookdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderbook"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarreld] gives David's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadg crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-david",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbookdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-david-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murderbook"
+                },
+                "product": "murderbookdust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbookdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderbookdust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts David's item into murderbookdust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-david",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-david-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murderbookdust"
+                },
+                "product": "murderfingerprintd"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprintd"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes David's print (murderfingerprintd) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-david-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprintd"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadg"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintd"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintd"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with David's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintd and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "take-bob-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarrelb"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2733,
+                    3578,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:6222; pack/loc.pack:2658"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdercup"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdercupdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murdercup"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarrelb] gives Bob's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadr crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-bob",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdercupdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-bob-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murdercup"
+                },
+                "product": "murdercupdust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdercupdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murdercupdust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts Bob's item into murdercupdust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-bob",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-bob-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murdercupdust"
+                },
+                "product": "murderfingerprintb"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprintb"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes Bob's print (murderfingerprintb) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-bob-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprintb"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintb"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Bob's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintb and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "take-carol-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarrelc"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2733,
+                    3581,
+                    1
+                  ],
+                  "source": "content/maps/m42_55.jm2:5380; pack/loc.pack:2659"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbottle"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbottledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderbottle"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarrelc] gives Carol's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadr crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-carol",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbottledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-carol-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murderbottle"
+                },
+                "product": "murderbottledust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbottledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderbottledust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts Carol's item into murderbottledust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-carol",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-carol-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murderbottledust"
+                },
+                "product": "murderfingerprintc"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprintc"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes Carol's print (murderfingerprintc) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-carol-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprintc"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadr"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintc"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintc"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Carol's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintc and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "take-elizabeth-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarrele"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2747,
+                    3581,
+                    1
+                  ],
+                  "source": "content/maps/m42_55.jm2:6386; pack/loc.pack:2661"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderneedle"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderneedledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderneedle"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarrele] gives Elizabeth's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadb crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-elizabeth",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderneedledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-elizabeth-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murderneedle"
+                },
+                "product": "murderneedledust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderneedledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderneedledust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts Elizabeth's item into murderneedledust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-elizabeth",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-elizabeth-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murderneedledust"
+                },
+                "product": "murderfingerprinte"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprinte"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes Elizabeth's print (murderfingerprinte) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-elizabeth-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprinte"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinte"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinte"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Elizabeth's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprinte and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "take-frank-item",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murderbarrelf"
+                },
+                "op": "Search",
+                "anchor": {
+                  "tile": [
+                    2747,
+                    3577,
+                    1
+                  ],
+                  "source": "content/maps/m42_55.jm2:6378; pack/loc.pack:2662"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpot"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpotdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpot"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:105-175: [oploc2,murderbarrelf] gives Frank's silver item (Search, quest_murder.loc:45-79). Gated by the murderthreadb crime-scene thread.",
+              "advances": false
+            },
+            {
+              "id": "fill-flour-pot-frank",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "flourbarrel"
+                },
+                "op": "Take From",
+                "anchor": {
+                  "tile": [
+                    2735,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5471; pack/loc.pack:2663"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpotdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-200: [oploc2,flourbarrel] 'Take From' fills an empty pot with pot_flour; the pot is returned empty after each dusting, so refilled before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "dust-frank-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "pot_flour",
+                "target": {
+                  "item": "murderpot"
+                },
+                "product": "murderpotdust"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpotdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpotdust"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:292-296,310-316: [opheldu,_murder_proofobj] flour-dusts Frank's item into murderpotdust and returns the empty pot.",
+              "advances": false
+            },
+            {
+              "id": "take-flypaper-frank",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "murdersacks"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2731,
+                    3582,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:5290; pack/loc.pack:2664"
+                },
+                "radius": 12,
+                "dialogue": {
+                  "prefer": [
+                    "Yes, it might be useful."
+                  ],
+                  "strict": true
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderpaper"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:204-215: [oploc2,murdersacks] takes a new flypaper (murderpaper); consumed by each print attempt, so re-acquired before every candidate.",
+              "advances": false
+            },
+            {
+              "id": "print-frank-item",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderpaper",
+                "target": {
+                  "item": "murderpotdust"
+                },
+                "product": "murderfingerprintf"
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "murderfingerprintf"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:298-302,318-324: [opheldu,_murder_flourobj] takes Frank's print (murderfingerprintf) and consumes the flypaper.",
+              "advances": false
+            },
+            {
+              "id": "compare-frank-print",
+              "kind": "use_on",
+              "version": 1,
+              "args": {
+                "item": "murderfingerprint1",
+                "target": {
+                  "item": "murderfingerprintf"
+                }
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderthreadb"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintf"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintf"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Frank's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintf and the chain gate is skipped.",
+              "advances": false
+            },
+            {
+              "id": "accuse-guard",
+              "kind": "talk",
+              "version": 1,
+              "args": {
+                "npc": "murderguard",
+                "anchor": {
+                  "tile": [
+                    2739,
+                    3577,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:6600; pack/npc.pack:813"
+                },
+                "leash": 10,
+                "prefer": [
+                  "I know who did it!"
+                ],
+                "strict": true
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "stage_in",
+                      "version": 1,
+                      "args": {
+                        "quest": "murder",
+                        "any": [
+                          "murder:done"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprint"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "quest_colour",
+                  "version": 1,
+                  "args": {
+                    "quest": "murder",
+                    "is": "complete"
+                  }
+                }
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/murder_guard.rs2:36-53,132-152: with poisonproof=3, the thread and the fingerprints all in hand, 'I know who did it!' takes the conclusive-proof branch, clears the evidence and queues murder_quest_complete (murderquest=2, colour complete).",
+              "advances": true
             }
           ]
         },
