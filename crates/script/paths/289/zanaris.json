@@ -5,6 +5,7 @@
   "display_name": "Lost City",
   "required": [
     "crafting:31",
+    "magic-35",
     "woodcutting:36"
   ],
   "tested_stats": null,
@@ -23,6 +24,17 @@
         },
         "at": "start",
         "source": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:77-87"
+      },
+      {
+        "id": "magic-35",
+        "kind": {
+          "Skill": {
+            "skill": "magic",
+            "level": 35
+          }
+        },
+        "at": "start",
+        "source": "Fire Bolt for the Tree Spirit: scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:136-146 (levelrequired 35)"
       },
       {
         "id": "woodcutting:36",
@@ -1043,7 +1055,7 @@
               "args": {
                 "op": "withdraw",
                 "at": "nearest",
-                "partial_ok": true,
+                "partial_ok": false,
                 "items": [
                   {
                     "obj": "coins",
@@ -1059,7 +1071,7 @@
                   }
                 ]
               },
-              "comment": "Seed banks 20 lobsters and coins. Lobsters (heal 12) and rune money go out after deposit_all, which would otherwise redeposit them. Tree Spirit max hit is 10 (configs/tree_spirit.npc:15-19; npc_combat_melee.rs2:2-9).",
+              "comment": "Lobsters (heal 12), rune money and the knife go out after deposit_all, which would otherwise redeposit them. The withdraw is strict: a bank short of 20 lobsters, the knife or the coins reports the shortage instead of fighting the Tree Spirit without food. Tree Spirit max hit is 10 (configs/tree_spirit.npc:15-19; npc_combat_melee.rs2:2-9).",
               "skip_if": {
                 "Any": [
                   {
@@ -1213,9 +1225,9 @@
                 },
                 "obj": "firerune",
                 "qty": 260,
-                "est_gp": 1900
+                "est_gp": 2300
               },
-              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50).",
+              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67); Fire Bolt needs 1 chaos, 4 fire, 3 air rune (magic_combat_spells.dbrow:136-146). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50). Buying 260 from full stock costs 2,265 gp (shop.rs2:131-147,182-187; Betty shop_sell_multiplier 1000, shop_delta 10, port_sarim.npc:200-216); est_gp covers it.",
               "skip_if": {
                 "Any": [
                   {
@@ -1278,9 +1290,9 @@
                 },
                 "obj": "airrune",
                 "qty": 180,
-                "est_gp": 1100
+                "est_gp": 1300
               },
-              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50).",
+              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67); Fire Bolt needs 1 chaos, 4 fire, 3 air rune (magic_combat_spells.dbrow:136-146). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50). Buying 180 from full stock costs 1,280 gp (shop.rs2:131-147,182-187; Betty shop_sell_multiplier 1000, shop_delta 10, port_sarim.npc:200-216); est_gp covers it.",
               "skip_if": {
                 "Any": [
                   {
@@ -1638,7 +1650,7 @@
                 "spells": [
                   "fire_strike"
                 ],
-                "fallback_spells": false,
+                "fallback_spells": true,
                 "loot": [
                   "bronze_axe"
                 ],

@@ -29,30 +29,39 @@ const BASE40_STATS: [(u8, i32); 7] = [
 // R289 content checks Woodcutting 36 at `scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:28-40`.
 // It checks Crafting 31 at the same file's lines 77-87.
 const ZANARIS_CONTENT_STATS: [(u8, i32); 2] = [(8, 36), (12, 31)];
-// The R289 Path estimates these buys at base stock (`zanaris.json:196-198,289-291`).
+// The R289 Path estimates its buys at base stock (`zanaris.json` buy steps).
 // Shop purchases recalculate each unit at live stock (`shop.rs2:65-75`):
 // axe cost 16, stock 10, multiplier 1000/delta 20
 // (`axes.obj:35-38`, `lumbridge.inv:1-10`, `lumbridge.npc:129-132`);
-// bread cost 12, stock 10, multiplier 1000/delta 20
-// (`dough.obj:39-50`, `ardougne_east.inv:15-24`, `ardougne_east.npc:383-413`).
+// Betty's runes (`port_sarim.inv:36-48`, `[magicshop]` stock 1000 each,
+// `port_sarim.npc:200-216` multiplier 1000/delta 10): mind rune cost 3,
+// fire and air rune cost 4, chaos rune cost 15 (`runes.obj` `[mindrune]`,
+// `[firerune]`, `[airrune]`, `[chaosrune]`).
 // `shop.rs2:131-147,182-187` gives a zero-stock factor of
-// 1000 - ((0 - 10) * 20) = 1200, scaled by base cost.
-// The live route to the Baker uses two Port Sarim/Karamja ferries;
-// `sailors.rs2:10-31` charges 30 coins per trip.
+// 1000 - clamp((0 - stock) * delta, -5000, 1000): 1200 for the axe and
+// 6000 (the clamp floor) for Betty's runes, scaled by base cost.
+// Base40 Magic 40 meets the Path's Magic 35 Fire Bolt requirement
+// (`magic_combat_spells.dbrow:136-146`).
+// The Path withdraws its Entrana lobsters from the bank, so the fixture banks them.
+const ZANARIS_BANKED_LOBSTERS: i32 = 20;
 const ZANARIS_SHOP_SELL_MULTIPLIER: i32 = 1000;
 const ZANARIS_SHOP_DELTA: i32 = 20;
+const ZANARIS_BETTY_DELTA: i32 = 10;
+// Route slack: two ferry fares at 30 coins per trip (`sailors.rs2:10-31`).
 const ZANARIS_ROUTE_FARE_GP: i32 = 30;
 const ZANARIS_ROUTE_FARE_COUNT: i32 = 2;
 const EXTRA_ITEMS: [(&str, i32); 1] = [("knife", 1)];
 type ZanarisFixtureItems = Vec<(&'static str, i32)>;
 
 fn zanaris_max_unit_price_at_zero_stock(obj: &str) -> Option<i32> {
-    let (base_cost, stock_base) = match obj {
-        "bronze_axe" => (16, 10),
-        "bread" => (12, 10),
+    let (base_cost, stock_base, delta) = match obj {
+        "bronze_axe" => (16, 10, ZANARIS_SHOP_DELTA),
+        "mindrune" => (3, 1000, ZANARIS_BETTY_DELTA),
+        "firerune" | "airrune" => (4, 1000, ZANARIS_BETTY_DELTA),
+        "chaosrune" => (15, 1000, ZANARIS_BETTY_DELTA),
         _ => return None,
     };
-    let stock_adjustment = (-(stock_base) * ZANARIS_SHOP_DELTA).clamp(-5000, 1000);
+    let stock_adjustment = (-(stock_base) * delta).clamp(-5000, 1000);
     let price_multiplier = (ZANARIS_SHOP_SELL_MULTIPLIER - stock_adjustment).max(100);
     Some(price_multiplier * base_cost / 1000)
 }
@@ -146,7 +155,23 @@ const STAND: WorldTile = WorldTile {
 };
 
 fn base40_seed_steps() -> Vec<scenario::Step> {
-    let mut steps = Vec::with_capacity(BASE40_STATS.len() + ZANARIS_CONTENT_STATS.len() + 2);
+    let mut steps = Vec::with_capacity(BASE40_STATS.len() + ZANARIS_CONTENT_STATS.len() + 3);
+    steps.push(scenario::Step {
+        name: "seed banked Entrana lobsters",
+        kind: scenario::StepKind::Perform {
+            send: Box::new(|client, _| {
+                api::interact::cheat(
+                    client,
+                    &format!("givebank lobster {ZANARIS_BANKED_LOBSTERS}"),
+                )
+                .is_sent()
+            }),
+        },
+        wait: scenario::Wait {
+            arm: scenario::Proof::Stat { id: 16, min: 0 },
+            budget_ticks: 80,
+        },
+    });
     steps.push(scenario::Step {
         name: "reset stats before explicit Base40 seed",
         kind: scenario::StepKind::Perform {
@@ -436,7 +461,9 @@ mod tests {
                 .expect("every Path buy step has an unsigned est_gp");
             let max_unit_price = match obj {
                 "bronze_axe" => 19,
-                "bread" => 14,
+                "mindrune" => 18,
+                "firerune" | "airrune" => 24,
+                "chaosrune" => 90,
                 other => panic!("add the content-backed zero-stock price for {other}"),
             };
             estimate.max(
@@ -457,7 +484,10 @@ mod tests {
     #[test]
     fn zanaris_zero_stock_prices_match_shop_content() {
         assert_eq!(zanaris_max_unit_price_at_zero_stock("bronze_axe"), Some(19));
-        assert_eq!(zanaris_max_unit_price_at_zero_stock("bread"), Some(14));
+        assert_eq!(zanaris_max_unit_price_at_zero_stock("mindrune"), Some(18));
+        assert_eq!(zanaris_max_unit_price_at_zero_stock("firerune"), Some(24));
+        assert_eq!(zanaris_max_unit_price_at_zero_stock("airrune"), Some(24));
+        assert_eq!(zanaris_max_unit_price_at_zero_stock("chaosrune"), Some(90));
     }
 
     #[test]
