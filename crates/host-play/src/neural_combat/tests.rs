@@ -646,14 +646,32 @@ fn verify_npc_player_and_logout_stops(
     rng: &mut Xorshift64,
 ) {
     let mut npc_cfg = NeuralCombatConfig::new(path_str);
-    npc_cfg.stop_on_npc_dead = Some(1158);
+    npc_cfg.stop_on_npc_dead = Some(1160);
     let mut npc_drv = NeuralCombatDriver::from_cache(cache, npc_cfg).expect("npc driver");
-    let dead_kq = make_npc(10, 1158, WorldTile::new(3135, 3560, 0), 0, 255);
+    // Phase 1->2 transform (`npc_changetype_keepall`, kalphite_queen.rs2:47) can show 0/255
+    // before the target NPC has ever been observed alive; that must not false-trigger a kill.
+    let transform_kq = make_npc(10, 1160, WorldTile::new(3135, 3560, 0), 0, 255);
+    let transform_snap = seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![transform_kq]);
+    assert!(matches!(
+        npc_drv
+            .step(client, &transform_snap, tables, None, rng)
+            .expect("transform hitbar must not false-trigger TargetNpcDead"),
+        NeuralCombatStepOutcome::Stepped { tick: 1, .. }
+    ));
+    let alive_kq = make_npc(10, 1160, WorldTile::new(3135, 3560, 0), 255, 255);
+    let alive_snap = seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![alive_kq]);
+    assert!(matches!(
+        npc_drv
+            .step(client, &alive_snap, tables, None, rng)
+            .expect("alive phase 2"),
+        NeuralCombatStepOutcome::Stepped { tick: 2, .. }
+    ));
+    let dead_kq = make_npc(10, 1160, WorldTile::new(3135, 3560, 0), 0, 255);
     let dead_npc_snap = seed_wildy_combat_snapshot(ego, 99, Vec::new(), vec![dead_kq]);
     assert_eq!(
         npc_drv
             .step(client, &dead_npc_snap, tables, None, rng)
-            .expect("npc dead"),
+            .expect("npc dead after being seen alive"),
         NeuralCombatStepOutcome::Stopped(NeuralCombatStopReason::TargetNpcDead)
     );
 

@@ -262,7 +262,10 @@ impl NeuralCombatDriver {
             }
             any_present = true;
             if npc.total_health > 0 && npc.health <= 0 {
-                return true;
+                if self.target_npc_seen_alive {
+                    return true;
+                }
+                continue;
             }
             self.target_npc_seen_alive = true;
             if npc.total_health > 0 && npc.health.saturating_mul(4) <= npc.total_health {
