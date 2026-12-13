@@ -1,100 +1,6767 @@
 {
-  "$schema": "../path.schema.json",
-  "schema": 3,
-  "id": "ball",
-  "display_name": "Witch's House",
-  "required": [],
-  "tested_stats": null,
-  "partner": null,
-  "quest": {
-    "members": true,
-    "quest_points": 4,
-    "requirements": [],
-    "items": [],
-    "acquire": {},
-    "bank": "nearest",
-    "coin_float": 0,
-    "loadouts": {},
-    "areas": {
-      "house": {"boxes": [[2901,3468,2907,3476,0]], "source":"content/maps/m45_54.jm2:5146-5157,5185,5193,5232,5241,5264,5274,5301,5309,5330,5336,5361-5369; outer walls"},
-      "garden_entry": {"boxes": [[2901,3465,2901,3465,0]], "source":"content/maps/m45_54.jm2:5145; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:125; back-door enter force-move landing"},
-      "cellar_west": {"boxes": [[2898,9870,2902,9877,0]], "source":"content/maps/m45_154.jm2:5968-5969,5681-5688,5735,5744,5962; walls 1658 at x=2897 angle 2, z=9869 angle 1, z=9878 angle 3; wall 997 at x=2902 angle 2; GameMap.ts:27,225-227 and CollisionEngine.ts changeWallStraight: floor and wall flags; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:48-55"},
-      "cellar_gate_east": {"boxes": [[2903,9873,2903,9873,0]], "source":"content/maps/m45_154.jm2:5968; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:46-50; content/scripts/doors/scripts/door_procs.rs2:6"}
+ "$schema": "../path.schema.json",
+ "schema": 3,
+ "id": "ball",
+ "display_name": "Witch's House",
+ "required": [],
+ "tested_stats": null,
+ "partner": null,
+ "quest": {
+  "members": true,
+  "quest_points": 4,
+  "requirements": [],
+  "items": [],
+  "acquire": {},
+  "bank": "nearest",
+  "coin_float": 0,
+  "loadouts": {
+   "melee": {
+    "worn": {
+     "hat": "rune_full_helm",
+     "torso": "rune_chainbody",
+     "legs": "rune_platelegs",
+     "lefthand": "rune_kiteshield",
+     "righthand": "rune_scimitar"
     },
-    "tools": ["obj:witches_doorkey","obj:magnet"],
-    "owns_inventory": true
-  },
-  "roles": [{
-    "role": null,
-    "progress_binding": "journal:ball",
-    "progress": {
-      "colour": {"not_started":"ball:0","in_progress":"ball:1","complete":"ball:7"},
-      "rules": [
-        {"stage":"ball:3","all":["i have worked out how to unlock the back door"],"any":[],"not":[],"varp":3},
-        {"stage":"ball:2","all":["i have found a magnet in a cupboard"],"any":[],"not":["i have worked out how to unlock the back door"],"varp":2},
-        {"stage":"ball:1","all":["i should find a way into the garden"],"any":[],"not":[],"varp":1}
-      ],
-      "flags": [],
-      "monotonic": false
-    },
-    "prelude": [],
-    "sequences": [
-      {"stage":"ball:0","required":[],"terminal":false,"recovery_entry":null,"steps":[
-        {"id":"start-boy","kind":"talk","version":1,"advances":true,
-         "comment":"content/scripts/areas/area_taverly/scripts/boy.rs2:1-15; content/maps/m45_54.jm2:7436-7443",
-         "args":{"npc":"ballboy","anchor":{"tile":[2928,3456,0],"source":"content/maps/m45_54.jm2:7443"},"leash":8,"prefer":["What's the matter?","Ok, I'll see what I can do."]},
-         "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"quest_colour","version":1,"args":{"quest":"ball","is":"in_progress"}}}}
-      ]},
-      {"stage":"ball:1","required":[],"terminal":false,"recovery_entry":null,"steps":[
-        {"id":"buy-cheese","kind":"buy","version":1,"args":{"shop":{"npc":"wydin","anchor":{"tile":[3014,3204,0],"source":"content/maps/m47_50.jm2:10005; content/pack/npc.pack:558"}},"obj":"cheese","qty":1,"est_gp":4},"comment":"content/scripts/areas/area_port_sarim/configs/port_sarim.inv:105-121; content/scripts/areas/area_port_sarim/configs/port_sarim.npc:155-184; content/scripts/skill_cooking/configs/cooking_inv/configs/pizza/pizza.obj:192-195.","skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"cheese"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"cheese"}}}},
-        {"id":"buy-gloves","kind":"buy","version":1,"args":{"shop":{"npc":"thessalia","anchor":{"tile":[3204,3417,0],"source":"content/maps/m50_53.jm2:12897; content/pack/npc.pack:549"}},"obj":"leather_gloves","qty":1,"est_gp":6},"comment":"Thessalia stocks gloves at full-stock price 6: content/scripts/areas/area_varrock/configs/varrock.inv:158-168; content/scripts/areas/area_varrock/configs/varrock.npc:265-298; content/scripts/skill_crafting/configs/leather/leather_gear.obj:1-4; QUEST-CAMPAIGN/triage/review-batch-5.md:105-115.","skip_if":{"Any":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"leather_gloves"}}},{"Fact":{"kind":"worn","version":1,"args":{"obj":"leather_gloves"}}}]},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"leather_gloves"}}}},
-        {"id":"house-key","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:1-8; content/maps/m45_54.jm2:5115",
-         "args":{"target":{"loc":"witchpot"},"op":"Look-under","anchor":{"tile":[2900,3474,0],"source":"content/maps/m45_54.jm2:5115"},"radius":5},
-         "skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_doorkey"}}},"settle":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_doorkey"}}}},
-        {"id":"enter-house","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:10-31; content/maps/m45_54.jm2:5153",
-         "args":{"target":{"loc":"witchhousedoor"},"op":"Open","anchor":{"tile":[2901,3473,0],"source":"content/maps/m45_54.jm2:5153"},"radius":4},
-         "skip_if":{"Any":[{"Fact":{"kind":"in_area","version":1,"args":{"area":"house"}}},{"Fact":{"kind":"near","version":1,"args":{"tile":[2900,9873,0],"radius":15}}}]},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"house"}}}},
-        {"id":"wear-gloves","kind":"equip","version":1,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-38",
-         "args":{"obj":"leather_gloves"},"skip_if":{"Fact":{"kind":"worn","version":1,"args":{"obj":"leather_gloves"}}},"settle":{"Fact":{"kind":"worn","version":1,"args":{"obj":"leather_gloves"}}}},
-        {"id":"open-cellar-gate","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-58; content/maps/m45_154.jm2:5968-5969",
-         "args":{"target":{"loc":"shockgater"},"op":"Open","anchor":{"tile":[2902,9873,0],"source":"content/maps/m45_154.jm2:5968"},"radius":5},
-         "skip_if":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cellar_west"}}},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cellar_west"}}}},
-        {"id":"open-cupboard","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:60-63; content/maps/m45_154.jm2:5739",
-         "args":{"target":{"loc":"magnetcbshut"},"op":"Open","anchor":{"tile":[2898,9873,0],"source":"content/maps/m45_154.jm2:5739"},"radius":6},
-         "skip_if":{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"magnetcbopen"}}},"settle":{"Fact":{"kind":"loc_present","version":1,"args":{"loc":"magnetcbopen"}}}},
-        {"id":"take-magnet","kind":"interact","version":1,"advances":true,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:65-75; content/maps/m45_154.jm2:5739",
-         "args":{"target":{"loc":"magnetcbopen"},"op":"Search","anchor":{"tile":[2898,9873,0],"source":"content/maps/m45_154.jm2:5739"},"radius":6},
-         "skip_if":{"Fact":{"kind":"has_item","version":1,"args":{"obj":"magnet"}}},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"ball","any":["ball:2"]}}}}
-      ]},
-      {"stage":"ball:2","required":[],"terminal":false,"recovery_entry":null,"steps":[
-        {"id":"leave-cellar","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-58; content/maps/m45_154.jm2:5968",
-         "args":{"target":{"loc":"shockgater"},"op":"Open","anchor":{"tile":[2902,9873,0],"source":"content/maps/m45_154.jm2:5968"},"radius":5},
-         "skip_if":{"Not":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cellar_west"}}}},"settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"cellar_gate_east"}}}},
-        {"id":"lure-mouse","kind":"use_on","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:80-93; content/maps/m45_54.jm2:5228",
-         "args":{"item":"cheese","target":{"loc":"witchmousehole"},"anchor":{"tile":[2903,3466,0],"source":"content/maps/m45_54.jm2:5228"},"radius":5},
-         "skip_if":{"Fact":{"kind":"npc_present","version":1,"args":{"npc":"witchrat"}}},"settle":{"Fact":{"kind":"npc_present","version":1,"args":{"npc":"witchrat"}}}},
-        {"id":"unlock-back-door","kind":"use_on","version":1,"advances":true,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:102-115; content/scripts/quests/quest_ball/configs/quest_ball.constant:8",
-         "args":{"item":"magnet","target":{"npc":"witchrat"},"anchor":{"tile":[2903,3466,0],"source":"content/scripts/quests/quest_ball/configs/quest_ball.constant:8"},"radius":5},
-         "skip_if":{"Any":[]},"settle":{"Fact":{"kind":"stage_in","version":1,"args":{"quest":"ball","any":["ball:3"]}}}}
-      ]},
-      {"stage":"ball:3","required":[],"terminal":false,"recovery_entry":null,"steps":[
-        {"id":"enter-garden","kind":"interact","version":1,"advances":false,
-         "comment":"content/scripts/quests/quest_ball/scripts/quest_ball.rs2:119-125; witch detection radius and patrol: content/scripts/quests/quest_ball/scripts/witch.rs2:1-8; content/scripts/quests/quest_ball/configs/witches_house.npc:26-34. Six tiles is an [INFERENCE] safety margin, not a content timer.",
-         "args":{"target":{"loc":"witchbackdoor"},"op":"Open","anchor":{"tile":[2901,3465,0],"source":"content/maps/m45_54.jm2:5145"},"radius":3,
-                 "wait_until":{"Not":{"Fact":{"kind":"npc_near","version":1,"args":{"npc":"nora_t_hagg","radius":6}}}}},
-         "skip_if":{"Fact":{"kind":"in_area","version":1,"args":{"area":"garden_entry"}}},
-         "settle":{"Fact":{"kind":"in_area","version":1,"args":{"area":"garden_entry"}}}}
-      ]},
-      {"stage":"ball:7","required":[],"terminal":true,"recovery_entry":null,"steps":[]}
+    "carry": [
+     {
+      "item": "lobster",
+      "qty": 15
+     }
     ]
-  }]
+   }
+  },
+  "areas": {
+   "house": {
+    "boxes": [
+     [
+      2901,
+      3468,
+      2907,
+      3476,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_54.jm2:5146-5157,5185,5193,5232,5241,5264,5274,5301,5309,5330,5336,5361-5369; outer walls"
+   },
+   "garden_entry": {
+    "boxes": [
+     [
+      2901,
+      3465,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_54.jm2:5145; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:125; back-door enter force-move landing"
+   },
+   "cellar_west": {
+    "boxes": [
+     [
+      2898,
+      9870,
+      2902,
+      9877,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_154.jm2:5968-5969,5681-5688,5735,5744,5962; walls 1658 at x=2897 angle 2, z=9869 angle 1, z=9878 angle 3; wall 997 at x=2902 angle 2; GameMap.ts:27,225-227 and CollisionEngine.ts changeWallStraight: floor and wall flags; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:48-55"
+   },
+   "cellar_gate_east": {
+    "boxes": [
+     [
+      2903,
+      9873,
+      2903,
+      9873,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_154.jm2:5968; content/scripts/quests/quest_ball/scripts/quest_ball.rs2:46-50; content/scripts/doors/scripts/door_procs.rs2:6"
+   },
+   "garden": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2901,
+      3465,
+      0
+     ],
+     [
+      2902,
+      3460,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_54.jm2:5145 back door, hedge rows 3459/3467, east corridor x=2933 (hedge column x=2932 z=3462-3464), fountain nook 2908-2912 x 3467-3475; porch tile 2901,3466 is outside"
+   },
+   "shed": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "content/maps/m45_54.jm2:5146-5148 shed walls x=2934-2937,z=3459-3467; quest_ball.rs2:141-143 zone 0_45_54_54_3..57_11"
+   },
+   "fw_past_2903_3460": {
+    "boxes": [
+     [
+      2903,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2908_2913": {
+    "boxes": [
+     [
+      2908,
+      3462,
+      2913,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2907_3460": {
+    "boxes": [
+     [
+      2907,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2904_2916": {
+    "boxes": [
+     [
+      2904,
+      3462,
+      2916,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2909_3460": {
+    "boxes": [
+     [
+      2909,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2915_3460": {
+    "boxes": [
+     [
+      2915,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2904_2925": {
+    "boxes": [
+     [
+      2904,
+      3462,
+      2925,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2917_3460": {
+    "boxes": [
+     [
+      2917,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2923_3460": {
+    "boxes": [
+     [
+      2923,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2909_2930": {
+    "boxes": [
+     [
+      2909,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2925_3460": {
+    "boxes": [
+     [
+      2925,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2929_3460": {
+    "boxes": [
+     [
+      2929,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2917_2930": {
+    "boxes": [
+     [
+      2917,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2931_3460": {
+    "boxes": [
+     [
+      2931,
+      3460,
+      2933,
+      3460,
+      0
+     ],
+     [
+      2933,
+      3461,
+      2933,
+      3465,
+      0
+     ],
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2933_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2933,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2921_2927": {
+    "boxes": [
+     [
+      2921,
+      3462,
+      2927,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2928_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2928,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2919_2930": {
+    "boxes": [
+     [
+      2919,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2926_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2926,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2921_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2921,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2912_2930": {
+    "boxes": [
+     [
+      2912,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "fw_past_2919_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2919,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "fw_past_2914_3466": {
+    "boxes": [
+     [
+      2912,
+      3466,
+      2914,
+      3466,
+      0
+     ],
+     [
+      2908,
+      3467,
+      2912,
+      3475,
+      0
+     ]
+    ],
+    "source": "forward garden route from the back door to the fountain nook: tiles at or past this stop (content/maps/m45_54.jm2 hedge layout)"
+   },
+   "witch_danger_x_2905_2927": {
+    "boxes": [
+     [
+      2905,
+      3462,
+      2927,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "rt_past_2914_3466": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3465,
+      0
+     ],
+     [
+      2914,
+      3466,
+      2937,
+      3466,
+      0
+     ],
+     [
+      2934,
+      3467,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "rt_past_2919_3466": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3465,
+      0
+     ],
+     [
+      2919,
+      3466,
+      2937,
+      3466,
+      0
+     ],
+     [
+      2934,
+      3467,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "witch_danger_x_2906_2928": {
+    "boxes": [
+     [
+      2906,
+      3462,
+      2928,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "rt_past_2921_3466": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3465,
+      0
+     ],
+     [
+      2921,
+      3466,
+      2937,
+      3466,
+      0
+     ],
+     [
+      2934,
+      3467,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "rt_past_2926_3466": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3465,
+      0
+     ],
+     [
+      2926,
+      3466,
+      2937,
+      3466,
+      0
+     ],
+     [
+      2934,
+      3467,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "witch_danger_x_2913_2930": {
+    "boxes": [
+     [
+      2913,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "rt_past_2928_3466": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3465,
+      0
+     ],
+     [
+      2928,
+      3466,
+      2937,
+      3466,
+      0
+     ],
+     [
+      2934,
+      3467,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "rt_past_2933_3463": {
+    "boxes": [
+     [
+      2934,
+      3459,
+      2937,
+      3462,
+      0
+     ],
+     [
+      2933,
+      3463,
+      2937,
+      3463,
+      0
+     ],
+     [
+      2934,
+      3464,
+      2937,
+      3467,
+      0
+     ]
+    ],
+    "source": "return garden route from the fountain nook to the shed door: tiles at or past this stop"
+   },
+   "witch_danger_x_2920_2930": {
+    "boxes": [
+     [
+      2920,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2929_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2929,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2922_2926": {
+    "boxes": [
+     [
+      2922,
+      3462,
+      2926,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2925_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2925,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2916_2930": {
+    "boxes": [
+     [
+      2916,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2923_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2923,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "ex_past_2917_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2917,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2907_2930": {
+    "boxes": [
+     [
+      2907,
+      3462,
+      2930,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2915_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2915,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "ex_past_2909_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2909,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2904_2923": {
+    "boxes": [
+     [
+      2904,
+      3462,
+      2923,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2907_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2907,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "ex_past_2903_3460": {
+    "boxes": [
+     [
+      2901,
+      3460,
+      2903,
+      3460,
+      0
+     ],
+     [
+      2901,
+      3461,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2904_2915": {
+    "boxes": [
+     [
+      2904,
+      3462,
+      2915,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   },
+   "ex_past_2901_3464": {
+    "boxes": [
+     [
+      2901,
+      3464,
+      2901,
+      3465,
+      0
+     ]
+    ],
+    "source": "exit garden route from the shed door to the back door: tiles at or past this stop"
+   },
+   "witch_danger_x_2907_2912": {
+    "boxes": [
+     [
+      2907,
+      3462,
+      2912,
+      3464,
+      0
+     ]
+    ],
+    "source": "Nora T. Hagg patrols 0_45_54_{50,41,32,24,32,41}_7 = x 2930..2904 along z=3463 (content/scripts/quests/quest_ball/configs/witches_house.npc:26-34); window computed so no exposed hedge-gap tile is within 4 tiles of her for the crossing (witch.rs2:1-8)"
+   }
+  },
+  "tools": [
+   "obj:witches_doorkey",
+   "obj:magnet",
+   "obj:witches_shedkey",
+   "obj:ball"
+  ],
+  "owns_inventory": true
+ },
+ "roles": [
+  {
+   "role": null,
+   "progress_binding": "journal:ball",
+   "progress": {
+    "colour": {
+     "not_started": "ball:0",
+     "in_progress": "ball:1",
+     "complete": "ball:7"
+    },
+    "rules": [
+     {
+      "stage": "ball:6",
+      "all": [
+       "now the shapeshifter is dead"
+      ],
+      "any": [],
+      "not": [],
+      "varp": 6
+     },
+     {
+      "stage": "ball:3",
+      "all": [
+       "i have worked out how to unlock the back door"
+      ],
+      "any": [],
+      "not": [],
+      "varp": 3
+     },
+     {
+      "stage": "ball:2",
+      "all": [
+       "i have found a magnet in a cupboard"
+      ],
+      "any": [],
+      "not": [
+       "i have worked out how to unlock the back door"
+      ],
+      "varp": 2
+     },
+     {
+      "stage": "ball:1",
+      "all": [
+       "i should find a way into the garden"
+      ],
+      "any": [],
+      "not": [],
+      "varp": 1
+     }
+    ],
+    "flags": [],
+    "monotonic": false
+   },
+   "prelude": [],
+   "sequences": [
+    {
+     "stage": "ball:0",
+     "required": [],
+     "terminal": false,
+     "recovery_entry": null,
+     "steps": [
+      {
+       "id": "start-boy",
+       "kind": "talk",
+       "version": 1,
+       "advances": true,
+       "comment": "content/scripts/areas/area_taverly/scripts/boy.rs2:1-15; content/maps/m45_54.jm2:7436-7443",
+       "args": {
+        "npc": "ballboy",
+        "anchor": {
+         "tile": [
+          2928,
+          3456,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:7443"
+        },
+        "leash": 8,
+        "prefer": [
+         "What's the matter?",
+         "Ok, I'll see what I can do."
+        ]
+       },
+       "skip_if": {
+        "Any": []
+       },
+       "settle": {
+        "Fact": {
+         "kind": "quest_colour",
+         "version": 1,
+         "args": {
+          "quest": "ball",
+          "is": "in_progress"
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "stage": "ball:1",
+     "required": [],
+     "terminal": false,
+     "recovery_entry": null,
+     "steps": [
+      {
+       "id": "buy-cheese",
+       "kind": "buy",
+       "version": 1,
+       "args": {
+        "shop": {
+         "npc": "wydin",
+         "anchor": {
+          "tile": [
+           3014,
+           3204,
+           0
+          ],
+          "source": "content/maps/m47_50.jm2:10005; content/pack/npc.pack:558"
+         }
+        },
+        "obj": "cheese",
+        "qty": 1,
+        "est_gp": 4
+       },
+       "comment": "content/scripts/areas/area_port_sarim/configs/port_sarim.inv:105-121; content/scripts/areas/area_port_sarim/configs/port_sarim.npc:155-184; content/scripts/skill_cooking/configs/cooking_inv/configs/pizza/pizza.obj:192-195.",
+       "skip_if": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "cheese"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "cheese"
+         }
+        }
+       }
+      },
+      {
+       "id": "buy-gloves",
+       "kind": "buy",
+       "version": 1,
+       "args": {
+        "shop": {
+         "npc": "thessalia",
+         "anchor": {
+          "tile": [
+           3204,
+           3417,
+           0
+          ],
+          "source": "content/maps/m50_53.jm2:12897; content/pack/npc.pack:549"
+         }
+        },
+        "obj": "leather_gloves",
+        "qty": 1,
+        "est_gp": 6
+       },
+       "comment": "Thessalia stocks gloves at full-stock price 6: content/scripts/areas/area_varrock/configs/varrock.inv:158-168; content/scripts/areas/area_varrock/configs/varrock.npc:265-298; content/scripts/skill_crafting/configs/leather/leather_gear.obj:1-4; QUEST-CAMPAIGN/triage/review-batch-5.md:105-115.",
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "leather_gloves"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "worn",
+           "version": 1,
+           "args": {
+            "obj": "leather_gloves"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "leather_gloves"
+         }
+        }
+       }
+      },
+      {
+       "id": "house-key",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:1-8; content/maps/m45_54.jm2:5115",
+       "args": {
+        "target": {
+         "loc": "witchpot"
+        },
+        "op": "Look-under",
+        "anchor": {
+         "tile": [
+          2900,
+          3474,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5115"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_doorkey"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_doorkey"
+         }
+        }
+       }
+      },
+      {
+       "id": "enter-house",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:10-31; content/maps/m45_54.jm2:5153",
+       "args": {
+        "target": {
+         "loc": "witchhousedoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3473,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5153"
+        },
+        "radius": 4
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "house"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "near",
+           "version": 1,
+           "args": {
+            "tile": [
+             2900,
+             9873,
+             0
+            ],
+            "radius": 15
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "house"
+         }
+        }
+       }
+      },
+      {
+       "id": "wear-gloves",
+       "kind": "equip",
+       "version": 1,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-38",
+       "args": {
+        "obj": "leather_gloves"
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "worn",
+         "version": 1,
+         "args": {
+          "obj": "leather_gloves"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "worn",
+         "version": 1,
+         "args": {
+          "obj": "leather_gloves"
+         }
+        }
+       }
+      },
+      {
+       "id": "open-cellar-gate",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-58; content/maps/m45_154.jm2:5968-5969",
+       "args": {
+        "target": {
+         "loc": "shockgater"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2902,
+          9873,
+          0
+         ],
+         "source": "content/maps/m45_154.jm2:5968"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "cellar_west"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "cellar_west"
+         }
+        }
+       }
+      },
+      {
+       "id": "open-cupboard",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:60-63; content/maps/m45_154.jm2:5739",
+       "args": {
+        "target": {
+         "loc": "magnetcbshut"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2898,
+          9873,
+          0
+         ],
+         "source": "content/maps/m45_154.jm2:5739"
+        },
+        "radius": 6
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "loc_present",
+         "version": 1,
+         "args": {
+          "loc": "magnetcbopen"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "loc_present",
+         "version": 1,
+         "args": {
+          "loc": "magnetcbopen"
+         }
+        }
+       }
+      },
+      {
+       "id": "take-magnet",
+       "kind": "interact",
+       "version": 1,
+       "advances": true,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:65-75; content/maps/m45_154.jm2:5739",
+       "args": {
+        "target": {
+         "loc": "magnetcbopen"
+        },
+        "op": "Search",
+        "anchor": {
+         "tile": [
+          2898,
+          9873,
+          0
+         ],
+         "source": "content/maps/m45_154.jm2:5739"
+        },
+        "radius": 6
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "magnet"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "stage_in",
+         "version": 1,
+         "args": {
+          "quest": "ball",
+          "any": [
+           "ball:2"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "stage": "ball:2",
+     "required": [],
+     "terminal": false,
+     "recovery_entry": null,
+     "steps": [
+      {
+       "id": "leave-cellar",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:33-58; content/maps/m45_154.jm2:5968",
+       "args": {
+        "target": {
+         "loc": "shockgater"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2902,
+          9873,
+          0
+         ],
+         "source": "content/maps/m45_154.jm2:5968"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Not": {
+         "Fact": {
+          "kind": "in_area",
+          "version": 1,
+          "args": {
+           "area": "cellar_west"
+          }
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "cellar_gate_east"
+         }
+        }
+       }
+      },
+      {
+       "id": "lure-mouse",
+       "kind": "use_on",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:80-93; content/maps/m45_54.jm2:5228",
+       "args": {
+        "item": "cheese",
+        "target": {
+         "loc": "witchmousehole"
+        },
+        "anchor": {
+         "tile": [
+          2903,
+          3466,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5228"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "npc_present",
+         "version": 1,
+         "args": {
+          "npc": "witchrat"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "npc_present",
+         "version": 1,
+         "args": {
+          "npc": "witchrat"
+         }
+        }
+       }
+      },
+      {
+       "id": "unlock-back-door",
+       "kind": "use_on",
+       "version": 1,
+       "advances": true,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:102-115; content/scripts/quests/quest_ball/configs/quest_ball.constant:8",
+       "args": {
+        "item": "magnet",
+        "target": {
+         "npc": "witchrat"
+        },
+        "anchor": {
+         "tile": [
+          2903,
+          3466,
+          0
+         ],
+         "source": "content/scripts/quests/quest_ball/configs/quest_ball.constant:8"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Any": []
+       },
+       "settle": {
+        "Fact": {
+         "kind": "stage_in",
+         "version": 1,
+         "args": {
+          "quest": "ball",
+          "any": [
+           "ball:3"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "stage": "ball:3",
+     "required": [],
+     "terminal": false,
+     "recovery_entry": null,
+     "steps": [
+      {
+       "id": "equip-melee-kit",
+       "kind": "loadout",
+       "version": 1,
+       "advances": false,
+       "comment": "The experiment has four melee forms of 21/31/41/51 life points, attack 18-48 (content/scripts/quests/quest_ball/configs/witches_house.npc:36-170). Carry lobsters for the fight; the witch teleport strips the shed key and ball only (witch.rs2:29-41).",
+       "args": {
+        "loadout": "melee",
+        "at": "nearest"
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         },
+         {
+          "All": [
+           {
+            "Fact": {
+             "kind": "worn",
+             "version": 1,
+             "args": {
+              "obj": "rune_scimitar"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "worn",
+             "version": 1,
+             "args": {
+              "obj": "rune_kiteshield"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "item_count_at_least",
+             "version": 1,
+             "args": {
+              "obj": "lobster",
+              "qty": 8
+             }
+            }
+           }
+          ]
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "loadout_ready",
+         "version": 1,
+         "args": {
+          "loadout": "melee"
+         }
+        }
+       }
+      },
+      {
+       "id": "recover-house-key",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:1-8; content/maps/m45_54.jm2:5115. Recovery: a death in the shapeshifter fight (or any restart at ball:3) drops witches_doorkey; look under the pot again so the front door can be reopened.",
+       "args": {
+        "target": {
+         "loc": "witchpot"
+        },
+        "op": "Look-under",
+        "anchor": {
+         "tile": [
+          2900,
+          3474,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5115"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "witches_doorkey"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "house"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_doorkey"
+         }
+        }
+       }
+      },
+      {
+       "id": "reenter-house",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:10-31; content/maps/m45_54.jm2:5153",
+       "args": {
+        "target": {
+         "loc": "witchhousedoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3473,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5153"
+        },
+        "radius": 4
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "house"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "house"
+         }
+        }
+       }
+      },
+      {
+       "id": "enter-garden",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:119-125; witch detection radius and patrol: content/scripts/quests/quest_ball/scripts/witch.rs2:1-8; content/scripts/quests/quest_ball/configs/witches_house.npc:26-34. Six tiles is an [INFERENCE] safety margin, not a content timer.",
+       "args": {
+        "target": {
+         "loc": "witchbackdoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3465,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5145"
+        },
+        "radius": 3,
+        "wait_until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_near",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "radius": 6
+           }
+          }
+         }
+        }
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "garden_entry"
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-a",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2908_2913"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2903_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2908_2913"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2908_2913"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-a",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2903,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2903_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2903,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-b",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2916"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2907_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2916"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2916"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-b",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2907,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2907_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2907,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-p1",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2909,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2909_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2909,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-c",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2925"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2915_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2925"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2925"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-c",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2915,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2915_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2915,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-p2",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2917,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2917_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2917,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-d",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2909_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2923_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2909_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2909_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-d",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2923,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2923_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2923,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-p3",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2925,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2925_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2925,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-e",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2917_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2929_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2917_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2917_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-e",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2929,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2929_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2929,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-p4",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2931,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2931_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2931,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-f",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2921_2927"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2933_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2921_2927"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2921_2927"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-f",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2933,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2933_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2933,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-g",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2919_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2928_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2919_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2919_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-g",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2928,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2928_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2928,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-q1",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2926,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2926_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2926,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-h",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2912_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2921_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2912_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2912_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-h",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2921,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2921_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2921,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-q2",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2919,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2919_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2919,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-i",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2905_2927"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2914_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2905_2927"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2905_2927"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-i",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2914,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2914_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2914,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "search-fountain",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:161-169; content/maps/m45_54.jm2:5427 (witchfountain 2909,3470). The compartment holds witches_shedkey.",
+       "args": {
+        "target": {
+         "loc": "witchfountain"
+        },
+        "op": "Check",
+        "anchor": {
+         "tile": [
+          2909,
+          3470,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2 LOC witchfountain 2909,3470"
+        },
+        "radius": 3
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_shedkey"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_shedkey"
+         }
+        }
+       }
+      },
+      {
+       "id": "return-q3",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2914,
+         3466,
+         0
+        ],
+        "source": "return to the east edge of the fountain-side hedge pocket before the witch window",
+        "radius": 0
+       },
+       "comment": "return to the east edge of the fountain-side hedge pocket before the witch window",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2914_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2914,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-j",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2906_2928"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "witches_shedkey"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "rt_past_2919_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2906_2928"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2906_2928"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-j",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2919,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2919_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2919,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-r2",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2921,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2921_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2921,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-k",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2913_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "witches_shedkey"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "rt_past_2926_3466"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2913_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2913_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-k",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2926,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2926_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2926,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-r1",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2928,
+         3466,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2928_3466"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2928,
+           3466,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-l",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2920_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "witches_shedkey"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "rt_past_2933_3463"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2920_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2920_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-l",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2933,
+         3463,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "witches_shedkey"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2933_3463"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2933,
+           3463,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "open-shed-door",
+       "kind": "use_on",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:133-157: using the key from outside the door tile spawns the first form at 2935,3462 and moves the player onto the door tile.",
+       "args": {
+        "item": "witches_shedkey",
+        "target": {
+         "loc": "witchsheddoor"
+        },
+        "anchor": {
+         "tile": [
+          2934,
+          3463,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2 LOC witchsheddoor 2934,3463"
+        },
+        "radius": 1
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "shed"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "shed"
+         }
+        }
+       }
+      },
+      {
+       "id": "kill-shapeshifter",
+       "kind": "combat",
+       "version": 1,
+       "advances": true,
+       "comment": "content/scripts/quests/quest_ball/scripts/witches_experiement.rs2:1-45: each form's death spawns the next at 2935,3462; the wolf death sets ballquest 6 and mes 'You finally kill the shapeshifter once and for all.'",
+       "args": {
+        "target": {
+         "npc": [
+          "shapeshifterglob",
+          "shapeshifterspider",
+          "shapeshifterbear",
+          "shapeshifterwolf"
+         ],
+         "not_targeting_others": true,
+         "pick": "nearest"
+        },
+        "lost_radius": 14,
+        "kill_budget_ticks": 2000,
+        "tactic": {
+         "kind": "open",
+         "style": "melee",
+         "engage_radius": 12,
+         "auto_retaliate": true
+        },
+        "loadout": "melee",
+        "win": {
+         "Any": [
+          {
+           "Fact": {
+            "kind": "message_state",
+            "version": 1,
+            "args": {
+             "set": [
+              "finally kill the shapeshifter"
+             ],
+             "clear": [
+              "begins to deform"
+             ]
+            }
+           }
+          },
+          {
+           "Fact": {
+            "kind": "stage_in",
+            "version": 1,
+            "args": {
+             "quest": "ball",
+             "any": [
+              "ball:6"
+             ]
+            }
+           }
+          }
+         ]
+        }
+       },
+       "skip_if": {
+        "Any": []
+       },
+       "settle": {
+        "Fact": {
+         "kind": "stage_in",
+         "version": 1,
+         "args": {
+          "quest": "ball",
+          "any": [
+           "ball:6"
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "stage": "ball:6",
+     "required": [],
+     "terminal": false,
+     "recovery_entry": null,
+     "steps": [
+      {
+       "id": "rc-house-key",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:1-8; content/maps/m45_54.jm2:5115. Recovery: a death in the shapeshifter fight (or any restart at ball:3) drops witches_doorkey; look under the pot again so the front door can be reopened. Recovery at ball:6 (caught by Nora T. Hagg before taking the ball): re-enter and cross the garden to the shed door.",
+       "args": {
+        "target": {
+         "loc": "witchpot"
+        },
+        "op": "Look-under",
+        "anchor": {
+         "tile": [
+          2900,
+          3474,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5115"
+        },
+        "radius": 5
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "witches_doorkey"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "house"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "ball"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "witches_doorkey"
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-reenter-house",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:10-31; content/maps/m45_54.jm2:5153",
+       "args": {
+        "target": {
+         "loc": "witchhousedoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3473,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5153"
+        },
+        "radius": 4
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "house"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "ball"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "house"
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-enter-garden",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:119-125; witch detection radius and patrol: content/scripts/quests/quest_ball/scripts/witch.rs2:1-8; content/scripts/quests/quest_ball/configs/witches_house.npc:26-34. Six tiles is an [INFERENCE] safety margin, not a content timer.",
+       "args": {
+        "target": {
+         "loc": "witchbackdoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3465,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5145"
+        },
+        "radius": 3,
+        "wait_until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_near",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "radius": 6
+           }
+          }
+         }
+        }
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "garden"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "ball"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "garden_entry"
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-a",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2908_2913"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2903_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2908_2913"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2908_2913"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-a",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2903,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2903_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2903,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-b",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2916"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2907_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2916"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2916"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-b",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2907,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2907_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2907,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-slide-p1",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2909,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2909_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2909,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-c",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2925"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2915_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2925"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2925"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-c",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2915,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2915_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2915,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-slide-p2",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2917,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2917_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2917,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-d",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2909_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2923_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2909_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2909_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-d",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2923,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2923_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2923,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-slide-p3",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2925,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2925_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2925,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-e",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2917_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "fw_past_2929_3460"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2917_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2917_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-e",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2929,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2929_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2929,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-slide-p4",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2931,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "fw_past_2931_3460"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2931,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-wait-l",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2920_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Any": [
+             {
+              "Fact": {
+               "kind": "in_area",
+               "version": 1,
+               "args": {
+                "area": "shed"
+               }
+              }
+             },
+             {
+              "Fact": {
+               "kind": "has_item",
+               "version": 1,
+               "args": {
+                "obj": "ball"
+               }
+              }
+             }
+            ]
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "rt_past_2933_3463"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2920_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2920_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-walk-l",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2933,
+         3463,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "shed"
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "has_item",
+             "version": 1,
+             "args": {
+              "obj": "ball"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "rt_past_2933_3463"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2933,
+           3463,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "rc-open-shed-door",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:133-138: at ballquest>=6 the shed door opens with Op1 and no key. Recovery entry from outside the shed.",
+       "args": {
+        "target": {
+         "loc": "witchsheddoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2934,
+          3463,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2 LOC witchsheddoor 2934,3463"
+        },
+        "radius": 1
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "shed"
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "has_item",
+           "version": 1,
+           "args": {
+            "obj": "ball"
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "in_area",
+         "version": 1,
+         "args": {
+          "area": "shed"
+         }
+        }
+       }
+      },
+      {
+       "id": "take-ball",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:171-185; content/maps/m45_54.jm2 OBJ 0 55 4 (ball at 2935,3460)",
+       "args": {
+        "target": {
+         "ground": "ball"
+        },
+        "op": "Take",
+        "anchor": {
+         "tile": [
+          2935,
+          3460,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2 OBJ ball 2935,3460"
+        },
+        "radius": 2
+       },
+       "skip_if": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "ball"
+         }
+        }
+       },
+       "settle": {
+        "Fact": {
+         "kind": "has_item",
+         "version": 1,
+         "args": {
+          "obj": "ball"
+         }
+        }
+       }
+      },
+      {
+       "id": "leave-shed",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:133-136 (door opens freely at ballquest>=6)",
+       "args": {
+        "target": {
+         "loc": "witchsheddoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2934,
+          3463,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2 LOC witchsheddoor 2934,3463"
+        },
+        "radius": 1
+       },
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "in_area",
+            "version": 1,
+            "args": {
+             "area": "shed"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "in_area",
+          "version": 1,
+          "args": {
+           "area": "shed"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xa",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2922_2926"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2929_3460"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2922_2926"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2922_2926"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xa",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2929,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2929_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2929,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xb",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2916_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2925_3460"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2916_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2916_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xb",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2925,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2925_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2925,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-x3",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2923,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2923_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2923,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xc",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2907_2930"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2917_3460"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2907_2930"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2907_2930"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xc",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2917,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2917_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2917,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-x2",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2915,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2915_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2915,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xd",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2923"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2909_3460"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2923"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2923"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xd",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2909,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2909_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2909,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "slide-x1",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2907,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2907_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2907,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xe",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2904_2915"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2903_3460"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2904_2915"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2904_2915"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xe",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2903,
+         3460,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2903_3460"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2903,
+           3460,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "wait-xf",
+       "kind": "wait",
+       "version": 1,
+       "args": {
+        "until": {
+         "Not": {
+          "Fact": {
+           "kind": "npc_in_area",
+           "version": 1,
+           "args": {
+            "npc": "nora_t_hagg",
+            "area": "witch_danger_x_2907_2912"
+           }
+          }
+         }
+        },
+        "max_ticks": 160
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Any": [
+           {
+            "Not": {
+             "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+               "obj": "ball"
+              }
+             }
+            }
+           },
+           {
+            "Fact": {
+             "kind": "in_area",
+             "version": 1,
+             "args": {
+              "area": "ex_past_2901_3464"
+             }
+            }
+           },
+           {
+            "Not": {
+             "Any": [
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "garden"
+                }
+               }
+              },
+              {
+               "Fact": {
+                "kind": "in_area",
+                "version": 1,
+                "args": {
+                 "area": "shed"
+                }
+               }
+              }
+             ]
+            }
+           }
+          ]
+         },
+         {
+          "Not": {
+           "Fact": {
+            "kind": "npc_in_area",
+            "version": 1,
+            "args": {
+             "npc": "nora_t_hagg",
+             "area": "witch_danger_x_2907_2912"
+            }
+           }
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "npc_in_area",
+          "version": 1,
+          "args": {
+           "npc": "nora_t_hagg",
+           "area": "witch_danger_x_2907_2912"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "walk-xf",
+       "kind": "walk",
+       "version": 1,
+       "args": {
+        "tile": [
+         2901,
+         3464,
+         0
+        ],
+        "source": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+        "radius": 0
+       },
+       "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
+       "skip_if": {
+        "Any": [
+         {
+          "Not": {
+           "Fact": {
+            "kind": "has_item",
+            "version": 1,
+            "args": {
+             "obj": "ball"
+            }
+           }
+          }
+         },
+         {
+          "Fact": {
+           "kind": "in_area",
+           "version": 1,
+           "args": {
+            "area": "ex_past_2901_3464"
+           }
+          }
+         },
+         {
+          "Not": {
+           "Any": [
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "garden"
+              }
+             }
+            },
+            {
+             "Fact": {
+              "kind": "in_area",
+              "version": 1,
+              "args": {
+               "area": "shed"
+              }
+             }
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "settle": {
+        "Fact": {
+         "kind": "near",
+         "version": 1,
+         "args": {
+          "tile": [
+           2901,
+           3464,
+           0
+          ],
+          "radius": 1
+         }
+        }
+       }
+      },
+      {
+       "id": "leave-garden",
+       "kind": "interact",
+       "version": 1,
+       "advances": false,
+       "comment": "content/scripts/quests/quest_ball/scripts/quest_ball.rs2:119-125; witchbackdoor 2901,3465",
+       "args": {
+        "target": {
+         "loc": "witchbackdoor"
+        },
+        "op": "Open",
+        "anchor": {
+         "tile": [
+          2901,
+          3465,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:5145"
+        },
+        "radius": 1
+       },
+       "skip_if": {
+        "Not": {
+         "Fact": {
+          "kind": "in_area",
+          "version": 1,
+          "args": {
+           "area": "garden"
+          }
+         }
+        }
+       },
+       "settle": {
+        "Not": {
+         "Fact": {
+          "kind": "in_area",
+          "version": 1,
+          "args": {
+           "area": "garden"
+          }
+         }
+        }
+       }
+      },
+      {
+       "id": "return-ball",
+       "kind": "talk",
+       "version": 1,
+       "advances": true,
+       "comment": "content/scripts/areas/area_taverly/scripts/boy.rs2:1-15; quest_ball.rs2:171-205",
+       "args": {
+        "npc": "ballboy",
+        "anchor": {
+         "tile": [
+          2928,
+          3456,
+          0
+         ],
+         "source": "content/maps/m45_54.jm2:7443"
+        },
+        "leash": 8,
+        "prefer": []
+       },
+       "skip_if": {
+        "Any": []
+       },
+       "settle": {
+        "Fact": {
+         "kind": "quest_colour",
+         "version": 1,
+         "args": {
+          "quest": "ball",
+          "is": "complete"
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "stage": "ball:7",
+     "required": [],
+     "terminal": true,
+     "recovery_entry": null,
+     "steps": []
+    }
+   ]
+  }
+ ]
 }
