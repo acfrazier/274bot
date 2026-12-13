@@ -19,7 +19,7 @@ Close 274bot and back up the vaults and SQLite files together before starting
   neural combat policies and the **Kalphite Queen team** card. **Combat
   engine** still starts on **Legacy**; pick **Neural policy** in **General
   Config → Combat** to use them. See
-  [Fight with a neural policy](docs/manual/neural-combat.md).
+  [Fight with a neural policy](https://github.com/acfrazier/274bot/blob/main/docs/manual/neural-combat.md).
 
 ## Upgrading to 0.3.1
 
