@@ -373,10 +373,6 @@ local function goDown(api)
     tile = here(api)
     if tile ~= nil and tile.level == 2 then
         publish(api, "gate", false)
-        if not my.prayed and api.stat("prayer").level > 0 then
-            api.interface.button(PROTECT_MAGIC_BUTTON)
-            my.prayed = true
-        end
         if not passGate(api, GATES.lair, function(at) return at ~= nil and inLair(at) and at.level == 0 end) then
             return false
         end
@@ -490,6 +486,10 @@ local function chamberStage(api)
             end
         else
             local tile = here(api)
+            if not my.prayed and tile ~= nil and tile.level == 0 and inLair(tile) and api.stat("prayer").level > 0 then
+                api.interface.button(PROTECT_MAGIC_BUTTON)
+                my.prayed = true
+            end
             if tile ~= nil and distance(tile, QUEEN_STAGE) > 4 then
                 my.status = "Entering the chamber"
                 walkTo(api, QUEEN_STAGE, 3)
@@ -551,12 +551,26 @@ local function climbOut(api, exitTile, arrived)
     return arrived(here(api))
 end
 
+-- Safely drop active protection prayer once outside the chamber without needing a varp read:
+-- clicking Protect from Magic disables Magic immediately (or switches Missiles/Melee to Magic);
+-- if prayer still drops over 4 ticks, one second click disables Magic cleanly.
+local function dropPrayer(api)
+    local p0 = api.stat("prayer").level
+    if p0 <= 0 then return end
+    api.interface.button(PROTECT_MAGIC_BUTTON)
+    for _ = 1, 4 do api.wait() end
+    if api.stat("prayer").level < p0 then
+        api.interface.button(PROTECT_MAGIC_BUTTON)
+    end
+end
+
 local function goHome(api, why)
     my.status = "Going home: " .. why
     api.log("Going back to the bank:", why)
     if my.kills == 0 then my.failures += 1 end
     publish(api, "home", false)
     if inLair(here(api)) and teleportOut(api) then
+        dropPrayer(api)
         my.out = false
         walkTo(api, BANK, 3)
         return
@@ -569,6 +583,7 @@ local function goHome(api, why)
     if tile ~= nil and tile.level == 2 and inLair(tile) then
         climbOut(api, UPPER_EXIT, function(at) return at ~= nil and not inLair(at) end)
     end
+    if not inLair(here(api)) then dropPrayer(api) end
     my.out = false
     walkTo(api, BANK, 3)
 end
