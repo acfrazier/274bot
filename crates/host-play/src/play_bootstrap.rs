@@ -211,7 +211,7 @@ impl Play {
             slots: slots_state(),
             nav: nav_state(world, wilderness_rules),
             scripting: scripting_state(),
-            harness: harness_state(),
+            harness: Box::new(harness_state()),
             auto_world: None,
             connection,
             queue: Arc::new(QueueMutex::new(LoginQueue::default())),

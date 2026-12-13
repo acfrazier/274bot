@@ -185,7 +185,7 @@ pub struct Play {
     /// Compiled scripts and their per-slot queues and memories.
     scripting: PlayScripting,
     /// Dormant proof and test-harness handles.
-    harness: PlayHarnesses,
+    harness: Box<PlayHarnesses>,
     connection: PlayConnection,
     auto_world: Option<u16>,
     queue: SharedLoginQueue,

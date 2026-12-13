@@ -197,10 +197,13 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Quester, Gatherer and navigation
 
-- Fixes to 36 revision-289 quest guides (settle, dialogue, loot, supply, route
-  and combat stops). On a local engine in our lab runs, 28 of the 42 guides in
-  the first test tier now play start to finish. They stay drafts until they
-  pass live qualification; run them with **Allow unqualified guides**.
+- Fixes to 41 revision-289 quest guides (settle, dialogue, loot, supply, route
+  and combat stops). On a local engine in our lab runs, 41 of the 42 guides in
+  the first test tier now play start to finish with zero deaths (including
+  *Legends' Quest*, *Regicide*, *Lost City*, *Horror from the Deep*, *Throne of
+  Miscellania*, *Sheep Herder*, *Tourist Trap*, *Murder Mystery*, *Temple of
+  Ikov*, *Witch's House* and *Troll Romance*). They stay drafts until they pass
+  live qualification; run them with **Allow unqualified guides**.
 - The Quester fetches food and cures it needs from the bank, a shop or by
   gathering and cooking, and stops with a named reason when it cannot get them
   (#47, #30).
