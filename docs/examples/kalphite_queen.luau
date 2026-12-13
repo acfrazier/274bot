@@ -55,6 +55,7 @@ local BANK = { x = 3308, z = 3120, level = 0 }          -- the stand at the Shan
 local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in the desert
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
+local QUEEN_STAGE = { x = 3484, z = 9498, level = 0 }   -- in 15-tile view of her spawn (3474, 9496, 0) in m54_148.jm2:13023
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local GATES = {
     surface = { tile = SURFACE_GATE, plain = 3827, roped = 3828 },
@@ -466,10 +467,16 @@ local function chamberStage(api)
                 return "the fight ended with " .. outcome
             end
         else
-            my.status = "Waiting for her to return"
-            waited += 1
-            if waited > RETURN_WAIT then return "she did not return" end
-            api.wait()
+            local tile = here(api)
+            if tile ~= nil and distance(tile, QUEEN_STAGE) > 6 then
+                my.status = "Entering the chamber"
+                walkTo(api, QUEEN_STAGE, 4)
+            else
+                my.status = "Waiting for her to return"
+                waited += 1
+                if waited > RETURN_WAIT then return "she did not return" end
+                api.wait()
+            end
         end
     end
 end
