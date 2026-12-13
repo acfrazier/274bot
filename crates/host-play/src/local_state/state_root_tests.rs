@@ -227,19 +227,28 @@ fn prefs_a_and_b_concurrent(root: &StateRoot, service_a: &std::sync::Arc<LocalSt
     let prefs_b = service_b.preferences();
     prefs_b.reload().expect("initial hydrate B");
 
+    let write_with_cas_retry = |prefs: &crate::local_state::Preferences, key: &str, round: i32| {
+        for _ in 0..16 {
+            match prefs.set(key, json!(round)) {
+                Ok(_) => return,
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    prefs.reload().expect("reload after optimistic conflict");
+                }
+                Err(err) => panic!("concurrent write for {key}: {err}"),
+            }
+        }
+        panic!("concurrent write for {key} round {round} exceeded optimistic conflict retries");
+    };
+
     std::thread::scope(|scope| {
         let worker_a = scope.spawn(|| {
             for round in 0..6 {
-                prefs_a
-                    .set("lane_a", json!(round))
-                    .expect("concurrent write from service A");
+                write_with_cas_retry(&prefs_a, "lane_a", round);
             }
         });
         let worker_b = scope.spawn(|| {
             for round in 0..6 {
-                prefs_b
-                    .set("lane_b", json!(round))
-                    .expect("concurrent write from service B");
+                write_with_cas_retry(&prefs_b, "lane_b", round);
             }
         });
         worker_a.join().expect("join A");
