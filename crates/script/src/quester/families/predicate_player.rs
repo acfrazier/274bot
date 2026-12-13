@@ -276,6 +276,66 @@ impl PredicatePlan for PrayerPointsAtLeast {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(super) struct PrayerArg {
+    /// Protection prayer whose overlay varp must read on.
+    pub(super) prayer: ProtectPrayer,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(feature = "path-schema", derive(schemars::JsonSchema))]
+pub(super) enum ProtectPrayer {
+    #[serde(rename = "protect_from_magic")]
+    Magic,
+    #[serde(rename = "protect_from_missiles")]
+    Missiles,
+    #[serde(rename = "protect_from_melee")]
+    Melee,
+}
+
+impl ProtectPrayer {
+    fn config_name(self) -> &'static str {
+        match self {
+            Self::Magic => "Protect from Magic",
+            Self::Missiles => "Protect from Missiles",
+            Self::Melee => "Protect from Melee",
+        }
+    }
+}
+
+pub(super) fn compile_prayer_active(
+    arg: PrayerArg,
+    cx: &CompileContext<'_>,
+) -> Result<Arc<dyn PredicatePlan>, CompileError> {
+    let name = arg.prayer.config_name();
+    let row = api::prayer::lookup(cx.selected, name)
+        .ok_or_else(|| CompileError::code("unresolved-prayer").with_detail(name))?;
+    Ok(Arc::new(PrayerActive { varp: row.varp }))
+}
+
+struct PrayerActive {
+    varp: i32,
+}
+
+impl PredicatePlan for PrayerActive {
+    fn evaluate(&self, cx: &PredicateContext<'_, '_>) -> Truth {
+        let Some(varps) = cx.cx.snapshot().varps() else {
+            return Truth::Unknown;
+        };
+        let mut observation = api::prayer::PrayerObservation::empty();
+        for row in varps.value.iter().filter(|row| row.index == self.varp) {
+            observation.set_varp(row.index, row.value);
+        }
+        if observation.varp_observed(self.varp) {
+            truth(observation.is_on(self.varp))
+        } else {
+            Truth::Unknown
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "predicate_player_tests.rs"]
 mod tests;

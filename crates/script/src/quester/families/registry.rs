@@ -233,6 +233,13 @@ pub fn predicate_handlers() -> &'static [crate::quester::compile::PredicateHandl
             predicate_player::compile_prayer_points_at_least
         ),
         crate::quester::compile::fact!(
+            "prayer_active",
+            1,
+            crate::quester::compile::ProgressRead::None,
+            predicate_player::PrayerArg,
+            predicate_player::compile_prayer_active
+        ),
+        crate::quester::compile::fact!(
             "combat_end",
             1,
             crate::quester::compile::ProgressRead::None,
