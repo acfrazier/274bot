@@ -104,8 +104,8 @@ press `o` on the Overview screen to open the settings.
 
 ## Load a script file of your own
 
-You can load a script that you wrote or downloaded. The file ends in `.ts` or
-`.js`.
+You can load a script that you wrote or downloaded. The file ends in `.ts`,
+`.js` or `.luau`.
 
 1. Click **Load**. The **Load script** window opens.
 2. Open the folder that holds the file. Click the file, then click **Load**. A
@@ -116,7 +116,9 @@ The terminal app has `[Load f]`. Pick a file in its list and press Enter.
 
 274bot remembers the files you load. A file that is gone at the next start is
 dropped. A file over 8 MiB is refused. In the panel, its entry in **Browse…** reads
-`[JS] [File]`.
+`[JS] [File]`, or `[Luau] [File]` for a `.luau` file. A Luau script that ships
+with 274bot reads `[Luau] [Builtin]`, and its details give the source as
+`Built in`.
 
 After you change the file, click **Reload**. If the file is the same,
 `Nothing changed; nothing to reload` appears. If bots run the script, a warning

@@ -1828,8 +1828,8 @@ The ignored TUI tests exercise the production `TuiApp::on_key` → `dispatch`
 path at 120×40 and 80×24, including the reachable persisted settings row.
 The panel tests inject through production `Session::capture_tx`, preserving
 the client's normal input path and CPU game-pane capture. The matrix covers
-pause OFF and ON, watchdog-owned recovery followed by manual takeover and
-Resume, a v2 cancellation consumer, group-member isolation, and route-less
+pause OFF and ON, watchdog-owned recovery followed by manual movement and
+Resume, group-member isolation, and route-less
 resilient walking with pause OFF and with pause ON followed by Resume. Fresh
 NPC and loc trials use the client's projected actor
 bounds and actual opened world-menu rows, not fabricated picks or stale hover

@@ -12,9 +12,8 @@ They create no membership, record no order hints, and no absent owner can gate
 the head.
 
 A process binds one profile from LocalState's durable server roster before
-sockets open. A fresh state root imports a legacy `servers.json` once, when
-that file exists. Later edits to the file do not change the roster; use
-`state servers show/add/edit/remove` or the panel/TUI **Servers** editor.
+sockets open. A fresh state root seeds the shipped presets; edit the roster
+with `state servers show/add/edit/remove` or the panel/TUI **Servers** editor.
 Profile defaults and editor rules are documented in
 [server-profiles.md](../reference/server-profiles.md). This page is the FIFO
 and handshake policy shared by every profile.

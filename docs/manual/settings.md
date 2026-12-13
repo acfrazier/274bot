@@ -15,7 +15,7 @@ for the whole app, in four collapsible sections: **Global**, **Combat**,
 
 **Server** names the server you bound when the app started. While a session
 is bound, the row reads `revision fixed for this session`. Before a
-session, **Revision before session** offers 274 and 289. A change needs a
+session, **Revision before session** offers 274, 289 and 377. A change needs a
 restart, and a flag on the command line still wins.
 
 **Slot** names the focused bot, or `—` when none is focused.
@@ -30,23 +30,24 @@ files rotate, and the option starts off. While it is on, the row reads
 
 ### Combat
 
-This section holds the player-fight switch, the friendly-target lockout and
-the **Combat engine** drop-down. **Legacy** is the built-in combat state
-machine. **Neural policy** runs a policy file whose path you type under the
-drop-down. It needs a build that includes the neural engine. A build without
-it reads a saved neural choice as **Legacy**.
+**Start fights with players** is off by default. Bots always fight back when a
+player attacks them. **Combat engine** picks the **Legacy state machine** or
+**Neural policy (RLG2)**; see [Fight with a neural policy](neural-combat.md).
 
 ### Render
 
-The render boxes set the frame rate. **focused 50 fps** paints the focused
-bot at 50 frames per second. **other slots 50 fps** paints unfocused MultiBox
-rail and Grid bots at 50 frames per second. **only render focused** paints
-only the focused bot. **full rate (this run)** appears during a live run and
-paints every drawing slot; it is never saved.
+**Viewport residency** picks which bots keep a 3D world in memory: **Active
+only** (the default), **Pinned** or **Headless**.
+
+**focused 50 fps** paints the focused bot at 50 frames per second. **other slots
+50 fps** paints unfocused MultiBox rail and Grid bots at 50 frames per second.
+**only render focused** paints only the focused bot. **full rate (this run)**
+appears during a live run and paints every drawing slot; it is never saved.
 
 ### Panel
 
-The **Panel** section ticks which strip sections stay visible.
+The **Panel** section ticks which strip sections stay visible and sets the
+panel colours.
 
 ## Render and memory mode
 

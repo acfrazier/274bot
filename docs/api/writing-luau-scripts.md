@@ -5,7 +5,8 @@
 > 274bot stops a script that uses more than 16 MiB of memory or that does not
 > yield in time, and the card shows the reason. This runtime can change in a
 > later release. A script controls your character, so run only scripts that you
-> wrote or that you trust.
+> wrote or that you trust. The scripts that ship with 274bot are listed under
+> [Built-in Luau scripts](#built-in-luau-scripts).
 
 Use this guide to write a script for the Luau runtime. It shows the file shape,
 the manifest, the entry functions and five runnable examples. The
@@ -26,6 +27,17 @@ does not load a script whose manifest it refuses.
 A build without the Luau runtime says "this build does not include the Luau
 runtime" when you load a `.luau` file, and "This build does not include the Luau
 script runtime." when you start a saved Luau card.
+
+## Built-in Luau scripts
+
+274bot embeds some Luau scripts in the program. They appear in **Browse…** as
+`[Luau] [Builtin]` cards in the panel and the terminal app, with nothing to load
+or import. You assign them to bots, change their settings and start them like
+any other card. A build lists a built-in script only when it has what the script
+needs. **Kalphite Queen team**
+([`docs/examples/kalphite_queen.luau`](../examples/kalphite_queen.luau)) needs
+the `neural-combat` feature, because it fights through `api.combat.neural`; its
+**Policy** setting defaults to `pve`, the bundled PvE model.
 
 ## File shape
 

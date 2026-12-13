@@ -23,7 +23,7 @@
 
 | Term | What it means | Do not use |
 | --- | --- | --- |
-| **server** | A game server entry from `servers.json` that you pick with `--profile`: `local-274`, `local-289` or `rs2b2t`. The flag is named `--profile`, but it picks a server, not a profile. | server profile |
+| **server** | A game server entry from your saved server list that you pick with `--profile`: `local-274`, `local-289` or `rs2b2t`. The flag is named `--profile`, but it picks a server, not a profile. | server profile |
 | **rs2b2t** | The public game server. It has the worlds w1, w2 and w3. | prod, production |
 | **local engine** | A game server that you run on your own computer. The servers `local-274` and `local-289` connect to it. | local server, LC server |
 | **world** | One game world on a server, such as w1, w2 or w3. The profile form shows it as `w1`, and the world list shows it as `World 1`. | node |
@@ -33,7 +33,7 @@
 | **revision** | The version of the game: 289 (tested) or 274 (may work, not tested). | build, protocol |
 | **game files** | The files that 274bot downloads from the server at the first start and reuses afterwards. | cache, assets |
 | **navigation data** | The data that 274bot uses to find routes. It comes in the `nav` folder next to the app. | nav pack |
-| `servers.json` | The file that lists your servers. It is in the `.274bot` folder in your home folder. | server list file |
+| **server list** | Your saved servers, kept in the database in the `.274bot` folder in your home folder. Change it in the **Servers** window or with `state servers`. | `servers.json`, server list file |
 
 ## Scripts
 

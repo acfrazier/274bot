@@ -235,8 +235,9 @@ as `"fought"` (with `report`), `"stopped"`, `"interrupted"` (with `cause`: `"pau
 **Neural combat.** A build with the `neural-combat` feature has `api.combat.neural`.
 It hands the fight to the host's neural policy and waits for it to end. Its
 result is not a session outcome with a `kind`: it is a table
-`{ outcome, ticks, reason?, error? }`. The request table has a required `policy`, the
-path of an `RLG2` or `RLG1` checkpoint, and the optional keys `stochastic`
+`{ outcome, ticks, reason?, error? }`. The request table has a required `policy`:
+`"pve"` (the bundled PvE model), `"pvp"` (the bundled PvP model) or the
+path of an `RLG2` or `RLG1` checkpoint. It has the optional keys `stochastic`
 (a boolean, `true` when absent), `temperature` (a finite number above 0, `1.0`
 when absent), `stopOnNpcDead` (an npc type id, 0 or more), `maxTicks`
 (an integer above 0), `fleeHpPct` (an integer from 1 to 100: flee when out of

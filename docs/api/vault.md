@@ -14,50 +14,14 @@ was derived with, not the current constant. The file holds only the KDF salt,
 nonce, binding and ciphertext — passphrases and passwords never appear in
 plaintext. The AES key lives in RAM (zeroized on drop). Argon2 is not used.
 
-## Upgrading from 0.2.9: one-way conversion
+## Saved-state compatibility
 
-> This upgrade converts saved state one way. Version 0.2.9 reports a
-> converted vault as corrupt (`unsupported format version`). Do not use
-> Reset or forgotten-passphrase recovery in 0.2.9 on a converted vault.
-> Before upgrading, stop 274bot and make a private paired backup of the
-> vault and its saved state.
-
-The first unlock of a 0.2.9 vault converts it (SD1 §5, S8):
-
-1. The vault is authenticated and decoded under the passphrase. A wrong
-   passphrase stops here; nothing is written.
-2. Account keys are checked. Usernames that form one login account (for
-   example `Alice` and `alice`) and usernames that cannot form a login
-   account are shown by name and reason only; the operator chooses the
-   credential to keep, confirms removing each other listed credential (by
-   name) with its settings, and confirms each invalid name's removal. A
-   setting whose whole
-   value or whole key equals a stored game password is shown by its
-   category only; the operator clears it or confirms that it is not
-   secret. Usernames and `clue_duel_partner` are account identifiers and
-   are never compared; the vault passphrase is never compared. A start that
-   cannot ask (headless `host-play`, a TUI without a terminal) refuses and
-   changes nothing.
-3. The profile rows are staged in bounded transactions, then one FULL
-   transaction binds the server profile to its vault component, activates
-   the rows and records the pending seal with both vault digests.
-4. The credential-only image replaces the old file by private
-   same-directory rename (file synced, and on Unix the directory too), is authenticated
-   again, and the pending record is settled.
-
-A stop at any point is completed by the next unlock without losing a
-setting. Every 0.2.9 default is kept: missing optional fields read as 0.2.9
-read them, a saved `ignore` random-event policy reads as Flee (the new store
-writes `flee`), an empty `compiled:<card>` entry is stored as the schema-1
-envelope with empty `values`, and Gatherer schema-4 settings are stored as
-schema 5 with the same overrides. Unsupported or malformed card settings keep
-their original representation and their per-card refusal.
-
-Once a server's binding exists its first import is closed: an old-format
-vault placed at that path later is refused, never imported. A vault sealed
-for another server profile or component never joins, even with the same
-usernames. Edits a downgraded 0.2.9 makes are not imported back, and the
-0.2.9 preference export (`state preferences export --same-root`) is retired.
+This crate opens only the credential-only version 2 format. A vault written by
+0.2.9 or earlier (version 1: every profile with its uid and settings) is
+refused as `Corrupt` (`unsupported format version`); 0.2.9 homes must go
+through 0.3.0 and 0.3.1 before 0.3.2 opens them (see the
+[CHANGELOG](../../CHANGELOG.md)). A vault sealed for another server profile or
+component never joins, even with the same usernames.
 
 ## File format
 
@@ -69,8 +33,7 @@ usernames. Edits a downgraded 0.2.9 makes are not imported back, and the
 
 The plaintext is a map of exact username to `{username, password}`. The
 header, binding included, is the GCM associated data, so a changed server or
-component never authenticates. Version 1 (0.1.x–0.2.9: every profile with
-its uid and settings) is read only for the first conversion.
+component never authenticates. Version 2 is the only version this crate opens.
 
 Writes are atomic and each write is its own: the bytes are staged in a
 unique, exclusively created same-directory temp file (`.<name>.<random>.tmp`,
@@ -85,7 +48,7 @@ succeeds and none replaces an existing vault.
 
 ```rust
 let (bytes, digest) = vault::read_file(path)?;            // NotFound, size cap
-let (key, opened) = vault::authenticate(&bytes, passphrase)?; // Legacy(profiles) | Sealed { binding, credentials }
+let (key, opened) = vault::authenticate(&bytes, passphrase)?; // Sealed { binding, credentials }
 let blob = vault::seal(&key, &binding, &credentials)?;   // credential-only image
 vault::replace_checked(path, &blob, &expected_digest)?;  // only over the expected image
 vault::remove_checked(path, &confirmed_digest)?;         // forgotten-passphrase reset
@@ -144,13 +107,13 @@ runs when the file is absent.
 
 **Reset vault** records the confirmed file's digest, deletes only that file
 (on Unix, syncing its directory), then retires the server's rows and cancels any
-pending seal or rename in one transaction. The binding and the closed first
-import stay. A later **Create vault** writes an empty credential-only vault
+pending seal or rename in one transaction. The binding stays. A later
+**Create vault** writes an empty credential-only vault
 at the same component; a new profile there gets a fresh uid and its own
 settings, and nothing of a retired row returns. If a different file appears
 during a reset it is neither deleted nor adopted.
 
-If a converted vault has credentials without saved settings, restore the
+If a vault has credentials without saved settings, restore the
 paired backup of the vault and its saved state. If no backup is usable,
 stop every 274bot process for the root and run
 `panel-play state vault recover --defaults --profile <server>` (or
@@ -158,7 +121,7 @@ stop every 274bot process for the root and run
 and the loss of their original settings and uids, and after confirmation
 creates only the missing rows with product defaults and fresh uids, above
 every uid the server ever stored (a lost row's uid is never reused). It
-refuses a pending conversion, rename or reset and a vault bound to another
+refuses a pending rename or reset and a vault bound to another
 server.
 
 A file that ends before the end of its GCM tag is `Corrupt`, not

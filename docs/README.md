@@ -22,6 +22,7 @@ it, or work on its code.
 | Control many bots together, walk them as a group, move them to another world | [Work with many bots](manual/fleet-and-groups.md) |
 | Look up what each Fleet button does | [Fleet actions](reference/fleet-actions.md) |
 | Change the app, walking and script options | [Change the settings](manual/settings.md) |
+| Let a neural policy fight for your bots | [Fight with a neural policy](manual/neural-combat.md) |
 | Send bots across the map | [Navigation](api/nav.md) |
 | Upgrade saved state to 0.3.1 | [Upgrading to 0.3.1](../FIRST-START.md#upgrading-to-031) |
 | Upgrade from 0.1.9.1 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
