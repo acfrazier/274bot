@@ -21,7 +21,7 @@ manifest {
             help = "The neural combat policy: pve (bundled PvE model), pvp (bundled PvP model) or the path to a trained RLG2 file (.rlg). A build with the neural-combat feature runs it.",
         },
         food = { type = "string", default = "Shark", label = "Food" },
-        foodCount = { type = "number", default = 10, min = 4, max = 16, label = "Food to carry" },
+        foodCount = { type = "number", default = 12, min = 4, max = 16, label = "Food to carry" },
         loot = {
             type = "string",
             default = "Dragon,Kalphite",
@@ -484,6 +484,15 @@ end
 -- ---------------------------------------------------------------------------
 -- The way home
 -- ---------------------------------------------------------------------------
+local function climbOut(api, exitTile, arrived)
+    for _ = 1, 5 do
+        if arrived(here(api)) then return true end
+        if walkTo(api, exitTile, 1) then api.loc.interact(exitTile, "Climb-up") end
+        if waitUntil(api, 8, function() return arrived(here(api)) end) then return true end
+    end
+    return arrived(here(api))
+end
+
 local function goHome(api, why)
     my.status = "Going home: " .. why
     api.log("Going back to the bank:", why)
@@ -491,13 +500,11 @@ local function goHome(api, why)
     publish(api, "home", false)
     local tile = here(api)
     if tile ~= nil and tile.level == 0 and inLair(tile) then
-        if walkTo(api, CHAMBER_EXIT, 1) then api.loc.interact(CHAMBER_EXIT, "Climb-up") end
-        waitUntil(api, 8, function() local at = here(api); return at ~= nil and at.level == 2 end)
+        climbOut(api, CHAMBER_EXIT, function(at) return at ~= nil and (at.level == 2 or not inLair(at)) end)
         tile = here(api)
     end
-    if tile ~= nil and tile.level == 2 then
-        if walkTo(api, UPPER_EXIT, 1) then api.loc.interact(UPPER_EXIT, "Climb-up") end
-        waitUntil(api, 8, function() local at = here(api); return at ~= nil and not inLair(at) end)
+    if tile ~= nil and tile.level == 2 and inLair(tile) then
+        climbOut(api, UPPER_EXIT, function(at) return at ~= nil and not inLair(at) end)
     end
     my.out = false
     walkTo(api, BANK, 3)
