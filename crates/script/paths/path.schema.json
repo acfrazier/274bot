@@ -773,6 +773,9 @@
                   "$ref": "#/$defs/fact.prayer_points_at_least.v1"
                 },
                 {
+                  "$ref": "#/$defs/fact.prayer_active.v1"
+                },
+                {
                   "$ref": "#/$defs/fact.combat_end.v1"
                 },
                 {
@@ -1580,6 +1583,47 @@
         },
         "args": {
           "$ref": "#/$defs/LevelArg"
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "PrayerArg": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prayer": {
+          "$ref": "#/$defs/ProtectPrayer",
+          "description": "Protection prayer whose overlay varp must read on."
+        }
+      },
+      "required": [
+        "prayer"
+      ]
+    },
+    "ProtectPrayer": {
+      "type": "string",
+      "enum": [
+        "protect_from_magic",
+        "protect_from_missiles",
+        "protect_from_melee"
+      ]
+    },
+    "fact.prayer_active.v1": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "prayer_active"
+        },
+        "version": {
+          "const": 1
+        },
+        "args": {
+          "$ref": "#/$defs/PrayerArg"
         }
       },
       "required": [
