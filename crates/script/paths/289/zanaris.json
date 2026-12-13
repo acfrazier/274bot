@@ -1599,7 +1599,7 @@
                           9764,
                           0
                         ],
-                        "radius": 0
+                        "radius": 8
                       }
                     }
                   }
@@ -1637,15 +1637,7 @@
                   "engage_radius": 12,
                   "auto_retaliate": false
                 },
-                "stand": {
-                  "tile": [
-                    2843,
-                    9764,
-                    0
-                  ],
-                  "source": "maps/m44_152.jm2:8477-8481 (open floor beside the zombie spawn, so a respawning zombie cannot hold the stand tile)"
-                },
-                "lost_radius": 20,
+"lost_radius": 20,
                 "kill_budget_ticks": 500,
                 "spells": [
                   "fire_strike"
@@ -1798,15 +1790,7 @@
                   "engage_radius": 10,
                   "auto_retaliate": false
                 },
-                "stand": {
-                  "tile": [
-                    2860,
-                    9737,
-                    0
-                  ],
-                  "source": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:42-46"
-                },
-                "lost_radius": 15,
+"lost_radius": 15,
                 "kill_budget_ticks": 600,
                 "spells": [
                   "fire_bolt"
