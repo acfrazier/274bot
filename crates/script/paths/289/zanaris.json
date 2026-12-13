@@ -5,6 +5,7 @@
   "display_name": "Lost City",
   "required": [
     "crafting:31",
+    "magic-35",
     "woodcutting:36"
   ],
   "tested_stats": null,
@@ -25,6 +26,17 @@
         "source": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:77-87"
       },
       {
+        "id": "magic-35",
+        "kind": {
+          "Skill": {
+            "skill": "magic",
+            "level": 35
+          }
+        },
+        "at": "start",
+        "source": "Fire Bolt for the Tree Spirit: scripts/skill_combat/configs/magic/magic_combat_spells.dbrow:136-146 (levelrequired 35)"
+      },
+      {
         "id": "woodcutting:36",
         "kind": {
           "Skill": {
@@ -39,7 +51,7 @@
     "items": [],
     "acquire": {},
     "bank": "nearest",
-    "coin_float": 142,
+    "coin_float": 0,
     "loadouts": {
       "entrana": {
         "worn": {},
@@ -55,9 +67,14 @@
             2879,
             3391,
             0
+          ],
+          [
+            2816,
+            3328,
+            2879,
+            3391,
+            1
           ]
-          ,
-          [2816, 3328, 2879, 3391, 1]
         ],
         "source": "maps/m44_52.jm2:5556,7204,8053-8055; island and arrival ship"
       },
@@ -193,11 +210,57 @@
           "order": "ordered",
           "steps": [
             {
-              "id": "buy-axe-for-shamus", "kind": "buy", "version": 1,
-              "args": {"shop": {"npc": "bob", "anchor": {"tile": [3232, 3203, 0], "source": "content/maps/m50_50.jm2:9693"}}, "obj": "bronze_axe", "qty": 1, "est_gp": 16},
+              "id": "buy-axe-for-shamus",
+              "kind": "buy",
+              "version": 1,
+              "args": {
+                "shop": {
+                  "npc": "bob",
+                  "anchor": {
+                    "tile": [
+                      3232,
+                      3203,
+                      0
+                    ],
+                    "source": "content/maps/m50_50.jm2:9693"
+                  }
+                },
+                "obj": "bronze_axe",
+                "qty": 1,
+                "est_gp": 16
+              },
               "comment": "content/scripts/areas/area_lumbridge/configs/lumbridge.inv:1-10; content/scripts/areas/area_lumbridge/configs/lumbridge.npc:129-132; content/scripts/skill_woodcutting/configs/axes/axes.obj:35-38; content/scripts/shop/scripts/shop.rs2:131-147,182-187. Price assumes base stock.",
-              "skip_if": {"Any": [{"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_axe"}}}, {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_axe"}}}]},
-              "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_axe"}}}
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_axe"
+                  }
+                }
+              }
             },
             {
               "id": "find-shamus",
@@ -286,13 +349,6 @@
           "recovery_entry": null,
           "steps": [
             {
-              "id": "buy-entrana-food", "kind": "buy", "version": 1, "advances": false,
-              "args": {"shop": {"npc": "baker_merchant", "anchor": {"tile": [2654, 3311, 0], "source": "content/maps/m41_51.jm2:10991"}}, "obj": "bread", "qty": 10, "est_gp": 126},
-              "comment": "content/scripts/areas/area_ardougne_east/configs/ardougne_east.inv:15-24; content/scripts/areas/area_ardougne_east/configs/ardougne_east.npc:383-413; content/scripts/skill_cooking/configs/cooking_inv/configs/dough/dough.obj:39-50; content/scripts/shop/scripts/shop.rs2:59-68,131-147,182-187.",
-              "skip_if": {"Any": [{"Fact": {"kind": "in_area", "version": 1, "args": {"area": "entrana"}}}, {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "dungeon"}}}, {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}}]},
-              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "bread", "qty": 10}}}
-            },
-            {
               "id": "remove-equipment",
               "kind": "loadout",
               "version": 1,
@@ -351,19 +407,45 @@
                 "op": "deposit",
                 "at": "nearest",
                 "items": [
-                  { "obj": "rune_axe" },
-                  { "obj": "adamant_axe" },
-                  { "obj": "mithril_axe" },
-                  { "obj": "black_axe" },
-                  { "obj": "steel_axe" },
-                  { "obj": "iron_axe" },
-                  { "obj": "bronze_axe" },
-                  { "obj": "rune_pickaxe" },
-                  { "obj": "adamant_pickaxe" },
-                  { "obj": "mithril_pickaxe" },
-                  { "obj": "steel_pickaxe" },
-                  { "obj": "iron_pickaxe" },
-                  { "obj": "bronze_pickaxe" }
+                  {
+                    "obj": "rune_axe"
+                  },
+                  {
+                    "obj": "adamant_axe"
+                  },
+                  {
+                    "obj": "mithril_axe"
+                  },
+                  {
+                    "obj": "black_axe"
+                  },
+                  {
+                    "obj": "steel_axe"
+                  },
+                  {
+                    "obj": "iron_axe"
+                  },
+                  {
+                    "obj": "bronze_axe"
+                  },
+                  {
+                    "obj": "rune_pickaxe"
+                  },
+                  {
+                    "obj": "adamant_pickaxe"
+                  },
+                  {
+                    "obj": "mithril_pickaxe"
+                  },
+                  {
+                    "obj": "steel_pickaxe"
+                  },
+                  {
+                    "obj": "iron_pickaxe"
+                  },
+                  {
+                    "obj": "bronze_pickaxe"
+                  }
                 ]
               },
               "skip_if": {
@@ -372,32 +454,140 @@
                     "Fact": {
                       "kind": "in_area",
                       "version": 1,
-                      "args": { "area": "entrana" }
+                      "args": {
+                        "area": "entrana"
+                      }
                     }
                   },
                   {
                     "Fact": {
                       "kind": "in_area",
                       "version": 1,
-                      "args": { "area": "dungeon" }
+                      "args": {
+                        "area": "dungeon"
+                      }
                     }
                   },
                   {
                     "Not": {
                       "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "black_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_pickaxe" } } }
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "rune_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "adamant_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "mithril_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "black_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "steel_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "iron_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "bronze_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "rune_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "adamant_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "mithril_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "steel_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "iron_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "bronze_pickaxe"
+                            }
+                          }
+                        }
                       ]
                     }
                   }
@@ -406,19 +596,123 @@
               "settle": {
                 "Not": {
                   "Any": [
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "black_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_axe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_pickaxe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_pickaxe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_pickaxe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_pickaxe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_pickaxe" } } },
-                    { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_pickaxe" } } }
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "rune_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "adamant_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "mithril_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "black_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "steel_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "iron_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "bronze_axe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "rune_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "adamant_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "mithril_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "steel_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "iron_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "bronze_pickaxe"
+                        }
+                      }
+                    }
                   ]
                 }
               },
@@ -432,7 +726,13 @@
                 "op": "deposit_all",
                 "at": "nearest",
                 "keep": [
-                  "knife", "bread"
+                  "knife",
+                  "coins",
+                  "lobster",
+                  "mindrune",
+                  "firerune",
+                  "airrune",
+                  "chaosrune"
                 ]
               },
               "skip_if": {
@@ -463,7 +763,13 @@
                           "version": 1,
                           "args": {
                             "objs": [
-                              "knife", "bread"
+                              "knife",
+                              "coins",
+                              "lobster",
+                              "mindrune",
+                              "firerune",
+                              "airrune",
+                              "chaosrune"
                             ]
                           }
                         }
@@ -471,19 +777,123 @@
                       {
                         "Not": {
                           "Any": [
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "black_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_axe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_pickaxe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_pickaxe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_pickaxe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_pickaxe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_pickaxe" } } },
-                            { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_pickaxe" } } }
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "rune_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "adamant_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "mithril_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "black_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "steel_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "iron_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "bronze_axe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "rune_pickaxe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "adamant_pickaxe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "mithril_pickaxe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "steel_pickaxe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "iron_pickaxe"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "has_item",
+                                "version": 1,
+                                "args": {
+                                  "obj": "bronze_pickaxe"
+                                }
+                              }
+                            }
                           ]
                         }
                       }
@@ -499,7 +909,13 @@
                       "version": 1,
                       "args": {
                         "objs": [
-                          "knife", "bread"
+                          "knife",
+                          "coins",
+                          "lobster",
+                          "mindrune",
+                          "firerune",
+                          "airrune",
+                          "chaosrune"
                         ]
                       }
                     }
@@ -507,25 +923,483 @@
                   {
                     "Not": {
                       "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "black_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_axe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "rune_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "adamant_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "mithril_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "steel_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "iron_pickaxe" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bronze_pickaxe" } } }
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "rune_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "adamant_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "mithril_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "black_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "steel_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "iron_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "bronze_axe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "rune_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "adamant_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "mithril_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "steel_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "iron_pickaxe"
+                            }
+                          }
+                        },
+                        {
+                          "Fact": {
+                            "kind": "has_item",
+                            "version": 1,
+                            "args": {
+                              "obj": "bronze_pickaxe"
+                            }
+                          }
+                        }
                       ]
                     }
                   }
                 ]
               },
-              "comment": "Deposit_all clears every other unlisted weapon/armour category; pack_only admits protected gather tools, so the explicit item exclusions are required. scripts/areas/area_port_sarim/scripts/monk_of_entrana.rs2:26-50; crates/script/src/quester/families/s2.rs:1613-1657"
+              "comment": "Deposit_all clears every other unlisted weapon/armour category; pack_only admits protected gather tools, so the explicit item exclusions are required. scripts/areas/area_port_sarim/scripts/monk_of_entrana.rs2:26-50; crates/script/src/quester/families/s2.rs:1613-1657 Keeps knife, coins, food and the spell runes that the monk allows."
+            },
+            {
+              "id": "withdraw-entrana-supplies",
+              "kind": "bank",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "op": "withdraw",
+                "at": "nearest",
+                "partial_ok": false,
+                "items": [
+                  {
+                    "obj": "coins",
+                    "qty": 9000
+                  },
+                  {
+                    "obj": "lobster",
+                    "qty": 20
+                  },
+                  {
+                    "obj": "knife",
+                    "qty": 1
+                  }
+                ]
+              },
+              "comment": "Lobsters (heal 12), rune money and the knife go out after deposit_all, which would otherwise redeposit them. The withdraw is strict: a bank short of 20 lobsters, the knife or the coins reports the shortage instead of fighting the Tree Spirit without food. Tree Spirit max hit is 10 (configs/tree_spirit.npc:15-19; npc_combat_melee.rs2:2-9).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "entrana"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  },
+                  {
+                    "All": [
+                      {
+                        "Fact": {
+                          "kind": "item_count_at_least",
+                          "version": 1,
+                          "args": {
+                            "obj": "lobster",
+                            "qty": 20
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "knife"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              "settle": {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "lobster",
+                        "qty": 20
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "knife"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "buy-mindrune",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "betty",
+                  "anchor": {
+                    "tile": [
+                      3012,
+                      3259,
+                      0
+                    ],
+                    "source": "content/maps/m47_50.jm2:10002; content/pack/npc.pack:584"
+                  }
+                },
+                "obj": "mindrune",
+                "qty": 45,
+                "est_gp": 300
+              },
+              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "entrana"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "mindrune",
+                        "qty": 45
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "mindrune",
+                    "qty": 45
+                  }
+                }
+              }
+            },
+            {
+              "id": "buy-firerune",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "betty",
+                  "anchor": {
+                    "tile": [
+                      3012,
+                      3259,
+                      0
+                    ],
+                    "source": "content/maps/m47_50.jm2:10002; content/pack/npc.pack:584"
+                  }
+                },
+                "obj": "firerune",
+                "qty": 260,
+                "est_gp": 2300
+              },
+              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67); Fire Bolt needs 1 chaos, 4 fire, 3 air rune (magic_combat_spells.dbrow:136-146). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50). Buying 260 from full stock costs 2,265 gp (shop.rs2:131-147,182-187; Betty shop_sell_multiplier 1000, shop_delta 10, port_sarim.npc:200-216); est_gp covers it.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "entrana"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "firerune",
+                        "qty": 260
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "firerune",
+                    "qty": 260
+                  }
+                }
+              }
+            },
+            {
+              "id": "buy-airrune",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "betty",
+                  "anchor": {
+                    "tile": [
+                      3012,
+                      3259,
+                      0
+                    ],
+                    "source": "content/maps/m47_50.jm2:10002; content/pack/npc.pack:584"
+                  }
+                },
+                "obj": "airrune",
+                "qty": 180,
+                "est_gp": 1300
+              },
+              "comment": "Fire Strike needs 1 mind, 3 fire, 2 air rune (skill_combat/configs/magic/magic_combat_spells.dbrow:60-67); Fire Bolt needs 1 chaos, 4 fire, 3 air rune (magic_combat_spells.dbrow:136-146). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50). Buying 180 from full stock costs 1,280 gp (shop.rs2:131-147,182-187; Betty shop_sell_multiplier 1000, shop_delta 10, port_sarim.npc:200-216); est_gp covers it.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "entrana"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "airrune",
+                        "qty": 180
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "airrune",
+                    "qty": 180
+                  }
+                }
+              }
+            },
+            {
+              "id": "buy-chaosrune",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "betty",
+                  "anchor": {
+                    "tile": [
+                      3012,
+                      3259,
+                      0
+                    ],
+                    "source": "content/maps/m47_50.jm2:10002; content/pack/npc.pack:584"
+                  }
+                },
+                "obj": "chaosrune",
+                "qty": 32,
+                "est_gp": 4200
+              },
+              "comment": "Fire Bolt needs 1 chaos rune (skill_combat/configs/magic/magic_combat_spells.dbrow:136-146). Betty stocks them (area_port_sarim/configs/port_sarim.inv:36-48). Entrana allows runes (monk_of_entrana.rs2:26-50).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "entrana"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "item_count_at_least",
+                      "version": 1,
+                      "args": {
+                        "obj": "chaosrune",
+                        "qty": 32
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "chaosrune",
+                    "qty": 32
+                  }
+                }
+              }
             },
             {
               "id": "sail-entrana",
@@ -588,16 +1462,51 @@
               "version": 1,
               "advances": false,
               "args": {
-                "target": {"loc": "ship_from_entrana_off"},
+                "target": {
+                  "loc": "ship_from_entrana_off"
+                },
                 "op": "Cross",
-                "anchor": {"tile": [2834, 3333, 1], "source": "maps/m44_52.jm2:7204; pack/loc.pack:2416"},
+                "anchor": {
+                  "tile": [
+                    2834,
+                    3333,
+                    1
+                  ],
+                  "source": "maps/m44_52.jm2:7204; pack/loc.pack:2416"
+                },
                 "radius": 3
               },
-              "skip_if": {"Any": [
-                {"Fact": {"kind": "on_level", "version": 1, "args": {"level": 0}}},
-                {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "dungeon"}}}
-              ]},
-              "settle": {"Fact": {"kind": "on_level", "version": 1, "args": {"level": 0}}},
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "on_level",
+                      "version": 1,
+                      "args": {
+                        "level": 0
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "dungeon"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "on_level",
+                  "version": 1,
+                  "args": {
+                    "level": 0
+                  }
+                }
+              },
               "comment": "scripts/general_use/configs/gangplank.loc:93-99; scripts/general_use/scripts/gangplank.rs2:28-39; maps/m44_52.jm2:7204"
             },
             {
@@ -647,6 +1556,72 @@
               "advances": false
             },
             {
+              "id": "approach-zombies",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2843,
+                  9764,
+                  0
+                ],
+                "source": "maps/m44_152.jm2:8477-8481",
+                "radius": 0
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2843,
+                          9764,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2843,
+                      9764,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "comment": "maps/m44_152.jm2:8477-8481"
+            },
+            {
               "id": "zombie-bronze-axe",
               "kind": "combat",
               "version": 1,
@@ -658,26 +1633,51 @@
                 },
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 12,
                   "auto_retaliate": false
                 },
-                "stand": {
-                  "tile": [
-                    2842,
-                    9766,
-                    0
-                  ],
-                  "source": "maps/m44_152.jm2:8477; pack/npc.pack:77"
-                },
-                "lost_radius": 20,
+"lost_radius": 20,
                 "kill_budget_ticks": 500,
-                "until_drop": {"obj": "bronze_axe", "max_kills": 19, "stop": "GAP-entrana-zombie-axe-budget"}
+                "spells": [
+                  "fire_strike"
+                ],
+                "fallback_spells": true,
+                "loot": [
+                  "bronze_axe"
+                ],
+                "until": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "bronze_axe"
+                    }
+                  }
+                }
               },
-              "skip_if": {"Any": [
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_axe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_axe"}}}
-              ]},
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_axe"
+                      }
+                    }
+                  }
+                ]
+              },
               "settle": {
                 "Fact": {
                   "kind": "has_item",
@@ -689,13 +1689,6 @@
               },
               "comment": "scripts/drop tables/scripts/zombie.rs2:102-116; maps/m44_152.jm2:8477-8481.",
               "advances": false
-            },
-            {
-              "id": "equip-entrana-axe", "kind": "equip", "version": 1,
-              "args": {"obj": "bronze_axe"},
-              "comment": "The axe is a level-1 weapon for the spirit fight. Woodcutting accepts it while worn. content/scripts/levelrequire/scripts/tier1.rs2:1-5; content/scripts/tutorial/scripts/tutorial.rs2:267-280; content/scripts/skill_woodcutting/scripts/woodcut.rs2:159-161,201-205; content/scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:28-55.",
-              "skip_if": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_axe"}}},
-              "settle": {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_axe"}}}
             },
             {
               "id": "summon-spirit",
@@ -738,6 +1731,50 @@
               "advances": false
             },
             {
+              "id": "approach-spirit",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2860,
+                  9737,
+                  0
+                ],
+                "source": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:42-46",
+                "radius": 0
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2860,
+                      9737,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2860,
+                      9737,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "comment": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:42-46"
+            },
+            {
               "id": "defeat-spirit",
               "kind": "combat",
               "version": 1,
@@ -749,20 +1786,16 @@
                 },
                 "tactic": {
                   "kind": "open",
-                  "style": "melee",
+                  "style": "mage",
                   "engage_radius": 10,
                   "auto_retaliate": false
                 },
-                "stand": {
-                  "tile": [
-                    2860,
-                    9737,
-                    0
-                  ],
-                  "source": "scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:42-46"
-                },
-                "lost_radius": 15,
-                "kill_budget_ticks": 500
+"lost_radius": 15,
+                "kill_budget_ticks": 600,
+                "spells": [
+                  "fire_bolt"
+                ],
+                "fallback_spells": true
               },
               "skip_if": {
                 "Any": []
@@ -779,7 +1812,7 @@
                   }
                 }
               },
-              "comment": "scripts/quests/quest_zanaris/scripts/tree_spirit.rs2:1-18; scripts/quests/quest_zanaris/configs/tree_spirit.npc:1-18",
+              "comment": "scripts/quests/quest_zanaris/scripts/tree_spirit.rs2:1-18; scripts/quests/quest_zanaris/configs/tree_spirit.npc:1-18 Fire Bolt: 1 chaos, 4 fire, 3 air rune, max hit 12 (magic_combat_spells.dbrow:136-146). Descending the Entrana ladder drains 95% of Prayer (cave_monk.rs2:12-14), so no Protect from Melee; kill fast and eat. Fire Strike (1 mind, 3 fire, 2 air) takes over if the chaos runes run out.",
               "advances": true
             }
           ]
@@ -986,12 +2019,42 @@
               "kind": "walk",
               "version": 1,
               "args": {
-                "tile": [3201, 3169, 0],
+                "tile": [
+                  3201,
+                  3169,
+                  0
+                ],
                 "source": "maps/m50_49.jm2:99,5006; scripts/doors/scripts/door_procs.rs2:77-88; scripts/engine.constant:20",
                 "radius": 0
               },
-              "skip_if": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3201, 3169, 0], "radius": 0}}},
-              "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3201, 3169, 0], "radius": 0}}},
+              "skip_if": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      3201,
+                      3169,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      3201,
+                      3169,
+                      0
+                    ],
+                    "radius": 0
+                  }
+                }
+              },
               "comment": "maps/m50_49.jm2:99,5006; scripts/doors/scripts/door_procs.rs2:77-88; scripts/quests/quest_zanaris/scripts/quest_zanaris.rs2:89-100"
             },
             {
