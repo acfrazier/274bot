@@ -57,6 +57,7 @@ pub fn wanted_protect<'a>(
         tables,
         tick,
         defences,
+        select::active_protect(frame, tables),
     )
 }
 
@@ -88,6 +89,7 @@ pub fn wanted_protect_hunt<'a>(
         tables,
         tick,
         defences,
+        None,
     )
 }
 
@@ -114,6 +116,7 @@ fn wanted_protect_with<'a>(
     tables: &'a CombatTables,
     tick: u16,
     defences: Defences,
+    active: Option<StyleObs>,
 ) -> Option<&'a PrayerFact> {
     let (incoming, disagreement) = incoming_volley(local_player_index, projectiles, tables);
     if !disagreement && incoming.is_some() {
@@ -126,6 +129,7 @@ fn wanted_protect_with<'a>(
         shield: defences.shield,
         antifire: defences.antifire,
         protect_styles: &protect_styles,
+        active,
     };
     let mut acc = StyleScores {
         scores: [0i64; 3],
@@ -219,22 +223,31 @@ fn score_threat(threat: &Threat, inputs: &ScoreInputs<'_>, acc: &mut StyleScores
 }
 
 /// The style a counter-protect threat is scored as: the one with the largest
-/// known residual, or `None` when no style has one.
+/// known residual, or `None` when no style has one. Such a threat attacks with
+/// whatever style the protection that is up does not cover
+/// (`quest_horror/scripts/horror_dagannoth.rs2:64-76`), so on a tie the
+/// protection already up keeps its place, then the style the threat was last
+/// seen using; the Magic, Ranged, Melee order settles the rest.
 fn counter_style(threat: &Threat, inputs: &ScoreInputs<'_>) -> Option<StyleObs> {
-    let mut best_style = StyleObs::Magic;
-    let mut best_mag = i32::MIN;
+    let mut best: Option<(i32, u8, StyleObs)> = None;
     for style in [StyleObs::Magic, StyleObs::Ranged, StyleObs::Melee] {
         let Some(magnitude) =
             select::residual(threat, style, None, inputs.tables, inputs.defences())
         else {
             continue;
         };
-        if magnitude > best_mag {
-            best_mag = magnitude;
-            best_style = style;
+        let rank = if inputs.active == Some(style) {
+            2
+        } else if threat.style == style {
+            1
+        } else {
+            0
+        };
+        if best.is_none_or(|(top, top_rank, _)| (magnitude, rank) > (top, top_rank)) {
+            best = Some((magnitude, rank, style));
         }
     }
-    (best_mag > i32::MIN).then_some(best_style)
+    best.map(|(_, _, style)| style)
 }
 
 /// How many attacks of `style` the threat counts as landed.
@@ -293,6 +306,8 @@ struct ScoreInputs<'a> {
     shield: bool,
     antifire: bool,
     protect_styles: &'a [StyleObs; 3],
+    /// The protection the player has up, when the caller observes it.
+    active: Option<StyleObs>,
 }
 
 impl ScoreInputs<'_> {
