@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 
 [features]
+# The product build bundles the neural combat runtime; `--no-default-features`
+# drops it. Dependents take `default-features = false` and forward it.
+default = ["neural-combat"]
 # Integration-only test seams, enabled through dev-dependencies of the product
 # crates. They forward the core's seams.
 test-hooks = ["script/test-hooks", "scenario-luau"]
@@ -34,7 +37,7 @@ toml_edit = "=0.23.4"
 # The surface test hooks follow the core's: `script/test-hooks` is on whenever
 # another crate in the same test build enables it, and the run's hook methods
 # must then exist (`script::surface::SurfaceRun`).
-script-luau = { path = ".", features = ["test-hooks"] }
+script-luau = { path = ".", default-features = false, features = ["test-hooks"] }
 
 [lints]
 workspace = true

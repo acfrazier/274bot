@@ -22,7 +22,8 @@ window.
 
 Combat is not in the list. You do not start it. See [Combat](#combat).
 
-A build with the `luau` and `neural-combat` features also lists **Kalphite
+Builds with the `luau` and `neural-combat` features, which includes the default
+and release builds, also list **Kalphite
 Queen team**, a **Built in** Luau script. See
 [Kalphite Queen team](#kalphite-queen-team).
 
@@ -262,8 +263,8 @@ Sherlock has limits:
 
 **Kalphite Queen team** is a built-in Luau script for four accounts. It sits in
 **Browse…** as `[Luau] [Builtin]` and its details give the source as `Built in`,
-so you do not load a file. It needs a build with the `luau` and `neural-combat`
-features; other builds do not list it.
+so you do not load a file. The default and release builds have it. It needs the
+`luau` and `neural-combat` features, so a build made without them does not list it.
 
 The script fetches the kit, ropes the gates and brings the team home. Inside the
 chamber, the neural combat policy fights.
@@ -283,9 +284,9 @@ The Quester uses it for the fights in a quest. The panel shows `fighting` in the
 `phase` row then. Sherlock uses it for the fights of a clue. A script that you
 load can ask for a fight too.
 
-Combat eats food, drinks potions and uses protection prayers during a fight. In a
-build with the neural combat feature, **Combat engine** in **General config**
-can hand fights to a trained policy; see
+Combat eats food, drinks potions and uses protection prayers during a fight.
+The default and release builds have neural combat. There, **Combat engine** in
+**General config** can hand fights to a trained policy; see
 [Fight with a neural policy](neural-combat.md).
 
 Combat keeps the prayers you turned on. It turns off only the prayers that it turned on.

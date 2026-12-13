@@ -12,11 +12,13 @@ ships two, inside the program. They need no Python and no file.
 | **PvE** (`pve`) | Quest bosses, the Kalphite Queen, the King Black Dragon and the random-event Guardians. |
 | **PvP** (`pvp`) | One-on-one duels and two-on-two or four-on-four Wilderness fights. |
 
-The policies run only in a build with the `neural-combat` feature. A default
-build leaves them out. Add the feature when you build:
+The policies are in the default and release builds (the `neural-combat` cargo
+feature, on by default). **Combat engine** still starts on **Legacy** in 0.3.2;
+you switch it to **Neural policy** yourself. To build without the policies and
+their 5.5 MB of weights, turn the default features off and add the ones you want:
 
 ```bash
-cargo build --release -p panel --bin panel-play --features neural-combat
+cargo build --release -p panel --bin panel-play --no-default-features --features js,luau
 ```
 
 ## Turn it on
@@ -31,7 +33,7 @@ cargo build --release -p panel --bin panel-play --features neural-combat
 Pick **Legacy state machine** to go back. The terminal app's settings have the
 same **Combat engine** and **Policy** rows. Press `e` there to edit the path.
 
-A build without the feature shows `This build has no neural combat. Rebuild
+A build made without the feature shows `This build has no neural combat. Rebuild
 with --features neural-combat to select it.` and reads a saved neural choice as
 **Legacy**.
 

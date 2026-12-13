@@ -1,7 +1,7 @@
 # Upgrading 274bot
 
-For 0.3.0 and 0.3.1 saved-state upgrades, read
-[Upgrading to 0.3.1](../FIRST-START.md#upgrading-to-031).
+For 0.3.0, 0.3.1 and 0.3.2 saved-state upgrades, read
+[Upgrading to 0.3.2](../FIRST-START.md#upgrading-to-032).
 
 ## Changes from 0.1.9.1 to 0.2.0 Beta 1
 
