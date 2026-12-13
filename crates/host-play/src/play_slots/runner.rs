@@ -631,6 +631,17 @@ impl<'a> SlotFrameRunner<'a> {
                 has_game_data: args.slot_neural.game_data.is_some(),
             };
             let started = script.begin();
+            if started {
+                if let Some(bot) = args
+                    .slot_navs
+                    .lock()
+                    .expect("slot_navs mutex poisoned")
+                    .get_mut(self.ctx.username)
+                {
+                    bot.clear_route();
+                    bot.walk_guard = None;
+                }
+            }
             let stepped = self.step_neural_hub(c, flags, tick_edge);
             let guardian_settled = guardian.settle(self.nav_snapshot.tick());
             if script.settle() || guardian_settled || started {

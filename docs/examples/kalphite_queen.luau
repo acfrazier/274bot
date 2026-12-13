@@ -55,8 +55,13 @@ local BANK = { x = 3308, z = 3120, level = 0 }          -- the stand at the Shan
 local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in the desert
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
-local QUEEN_STAGE = { x = 3484, z = 9498, level = 0 }   -- in 15-tile view of her spawn (3474, 9496, 0) in m54_148.jm2:13023
+local QUEEN_STAGE = { x = 3490, z = 9496, level = 0 }   -- 12 tiles from her spawn (3474..3478, 9496..9500, 0) in m54_148.jm2:13023
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
+local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5621)
+local DUEL_RINGS = {
+    "Ring of dueling(8)", "Ring of dueling(7)", "Ring of dueling(6)", "Ring of dueling(5)",
+    "Ring of dueling(4)", "Ring of dueling(3)", "Ring of dueling(2)", "Ring of dueling(1)",
+}
 local GATES = {
     surface = { tile = SURFACE_GATE, plain = 3827, roped = 3828 },
     lair = { tile = LAIR_GATE, plain = 3830, roped = 3831 },
@@ -96,6 +101,7 @@ local my = {
     roper = false,      -- the order names me to rope the gates
     deadSince = 0,      -- the tick of my last kill, 0 when none on this trip
     out = false,        -- I left the bank on an order
+    prayed = false,     -- Protect from Magic toggled for the chamber walk-in on this trip
     ropes = 0,          -- ropes that I carry
     finish = false,     -- the team finishes. This never goes back to false.
     failures = 0,       -- trips in a row that ended without a kill
@@ -287,6 +293,9 @@ local function prepare(api)
     for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end
     local pass = take(api, "Shantay pass", 1)
     if not pass then take(api, "Coins", 5) end
+    for _, ring in ipairs(DUEL_RINGS) do
+        if take(api, ring, 1) then break end
+    end
     take(api, food, api.settings.num("foodCount"))
     my.ropes = (api.bank.count("Rope") or 0) >= 2 and take(api, "Rope", 2) and 2 or 0
     api.bank.close()
@@ -320,7 +329,7 @@ local function bankStage(api)
         leaderDuty(api, api.status.tick() - started)
         api.wait()
     end
-    my.out, my.tripStart, my.deadSince = true, api.status.tick(), 0
+    my.out, my.prayed, my.tripStart, my.deadSince = true, false, api.status.tick(), 0
     my.roper = order.roper == my.role
     publish(api, "gate", false)
     return true
@@ -363,6 +372,10 @@ local function goDown(api)
     tile = here(api)
     if tile ~= nil and tile.level == 2 then
         publish(api, "gate", false)
+        if not my.prayed and api.stat("prayer").level > 0 then
+            api.interface.button(PROTECT_MAGIC_BUTTON)
+            my.prayed = true
+        end
         if not passGate(api, GATES.lair, function(at) return at ~= nil and inLair(at) and at.level == 0 end) then
             return false
         end
@@ -468,9 +481,9 @@ local function chamberStage(api)
             end
         else
             local tile = here(api)
-            if tile ~= nil and distance(tile, QUEEN_STAGE) > 6 then
+            if tile ~= nil and distance(tile, QUEEN_STAGE) > 4 then
                 my.status = "Entering the chamber"
-                walkTo(api, QUEEN_STAGE, 4)
+                walkTo(api, QUEEN_STAGE, 3)
             else
                 my.status = "Waiting for her to return"
                 waited += 1
@@ -484,6 +497,29 @@ end
 -- ---------------------------------------------------------------------------
 -- The way home
 -- ---------------------------------------------------------------------------
+local function findDuelRing(api)
+    for _, ring in ipairs(DUEL_RINGS) do
+        if api.inventory.count(ring) > 0 then return ring end
+    end
+    return nil
+end
+
+-- Instant teleport out of the chamber via Ring of dueling -> Al Kharid Duel Arena
+-- (ring_of_dueling.rs2:7 option 1), so a ripcord flee never walks across the chamber on low HP.
+local function teleportOut(api)
+    for _ = 1, 3 do
+        if not inLair(here(api)) then return true end
+        local ring = findDuelRing(api)
+        if ring == nil then return false end
+        api.interact.heldByName(ring, "Rub")
+        api.wait()
+        api.wait()
+        api.dialog.answer(1)
+        if waitUntil(api, 6, function() return not inLair(here(api)) end) then return true end
+    end
+    return not inLair(here(api))
+end
+
 local function climbOut(api, exitTile, arrived)
     for _ = 1, 5 do
         if arrived(here(api)) then return true end
@@ -498,6 +534,11 @@ local function goHome(api, why)
     api.log("Going back to the bank:", why)
     if my.kills == 0 then my.failures += 1 end
     publish(api, "home", false)
+    if inLair(here(api)) and teleportOut(api) then
+        my.out = false
+        walkTo(api, BANK, 3)
+        return
+    end
     local tile = here(api)
     if tile ~= nil and tile.level == 0 and inLair(tile) then
         climbOut(api, CHAMBER_EXIT, function(at) return at ~= nil and (at.level == 2 or not inLair(at)) end)
