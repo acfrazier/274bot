@@ -779,11 +779,169 @@
               "advances": false
             },
             {
-              "id": "buy-flour-pot", "kind": "buy", "version": 1, "advances": false,
-              "args": { "shop": { "npc": "arhein", "anchor": { "tile": [2803, 3430, 0], "source": "content/maps/m43_53.jm2:7269; pack/npc.pack:564" } }, "obj": "pot_empty", "qty": 1, "est_gp": 3 },
+              "id": "recover-thread",
+              "kind": "interact",
+              "version": 1,
+              "args": {
+                "target": {
+                  "loc": "loc_2666"
+                },
+                "op": "Investigate",
+                "anchor": {
+                  "tile": [
+                    2747,
+                    3577,
+                    0
+                  ],
+                  "source": "content/maps/m42_55.jm2:6028; pack/loc.pack:2667"
+                },
+                "radius": 12
+              },
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadg"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadr"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadg"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadr"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderthreadb"
+                      }
+                    }
+                  }
+                ]
+              },
+              "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:228-255",
+              "advances": false
+            },
+            {
+              "id": "buy-flour-pot",
+              "kind": "buy",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "shop": {
+                  "npc": "arhein",
+                  "anchor": {
+                    "tile": [
+                      2803,
+                      3430,
+                      0
+                    ],
+                    "source": "content/maps/m43_53.jm2:7269; pack/npc.pack:564"
+                  }
+                },
+                "obj": "pot_empty",
+                "qty": 1,
+                "est_gp": 3
+              },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:177-190: the barrel only fills an empty pot ('You need something to put the flour in.' otherwise) and no pot is granted by the quest or spawned beside Sinclair Mansion (pot_empty 1931 has no OBJ spawn in m42_54/m42_55). Catherby's Arhein store stocks it (scripts/areas/area_catherby/configs/catherby.inv:83, owned by arhein at catherby.npc:1-37). Skipped once a pot or its flour is held, or the dusted weapon is.",
-              "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }, { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "murderweapondust" } } }] },
-              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_empty"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "pot_flour"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_empty"
+                  }
+                }
+              }
             },
             {
               "id": "fill-flour-pot",
@@ -821,6 +979,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
                       }
                     }
                   }
@@ -864,13 +1040,35 @@
                 }
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderpaper"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpaper"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -896,13 +1094,35 @@
                 "product": "murderweapondust"
               },
               "skip_if": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderweapondust"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderweapondust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
                   }
-                }
+                ]
               },
               "settle": {
                 "Fact": {
@@ -976,7 +1196,7 @@
                     3575,
                     0
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:a"
+                  "source": "content/maps/m42_55.jm2:5373; pack/loc.pack:2657"
                 },
                 "radius": 12
               },
@@ -1090,6 +1310,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdernecklacedust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinta"
                       }
                     }
                   }
@@ -1353,13 +1591,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinta"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Anna's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprinta and the chain gate is skipped.",
               "advances": false
@@ -1379,7 +1632,7 @@
                     3578,
                     1
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:d"
+                  "source": "content/maps/m42_55.jm2:6229; pack/loc.pack:2660"
                 },
                 "radius": 12
               },
@@ -1493,6 +1746,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbookdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintd"
                       }
                     }
                   }
@@ -1756,13 +2027,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintd"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with David's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintd and the chain gate is skipped.",
               "advances": false
@@ -1782,7 +2068,7 @@
                     3578,
                     0
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:b"
+                  "source": "content/maps/m42_55.jm2:6222; pack/loc.pack:2658"
                 },
                 "radius": 12
               },
@@ -1896,6 +2182,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murdercupdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintb"
                       }
                     }
                   }
@@ -2159,13 +2463,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintb"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Bob's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintb and the chain gate is skipped.",
               "advances": false
@@ -2185,7 +2504,7 @@
                     3581,
                     1
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:c"
+                  "source": "content/maps/m42_55.jm2:5380; pack/loc.pack:2659"
                 },
                 "radius": 12
               },
@@ -2299,6 +2618,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderbottledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintc"
                       }
                     }
                   }
@@ -2562,13 +2899,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintc"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Carol's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintc and the chain gate is skipped.",
               "advances": false
@@ -2588,7 +2940,7 @@
                     3581,
                     1
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:e"
+                  "source": "content/maps/m42_55.jm2:6386; pack/loc.pack:2661"
                 },
                 "radius": 12
               },
@@ -2702,6 +3054,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderneedledust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprinte"
                       }
                     }
                   }
@@ -2965,13 +3335,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprinte"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Elizabeth's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprinte and the chain gate is skipped.",
               "advances": false
@@ -2991,7 +3376,7 @@
                     3577,
                     1
                   ],
-                  "source": "content/maps/m42_55.jm2; pack/loc.pack:f"
+                  "source": "content/maps/m42_55.jm2:6378; pack/loc.pack:2662"
                 },
                 "radius": 12
               },
@@ -3105,6 +3490,24 @@
                       "version": 1,
                       "args": {
                         "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderpotdust"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprintf"
                       }
                     }
                   }
@@ -3368,13 +3771,28 @@
                 ]
               },
               "settle": {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "murderfingerprint"
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "murderfingerprint"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "murderfingerprintf"
+                        }
+                      }
+                    }
                   }
-                }
+                ]
               },
               "comment": "content/scripts/quests/quest_murder/scripts/quest_murder.rs2:304-337: [opheldu,murderfingerprint1] compares the unknown print with Frank's; an exact match sets murder_found_fingerprints and turns murderfingerprint1 into murderfingerprint, a miss destroys murderfingerprintf and the chain gate is skipped.",
               "advances": false
