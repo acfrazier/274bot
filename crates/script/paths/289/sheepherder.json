@@ -15,85 +15,3156 @@
     "bank": "nearest",
     "coin_float": 200,
     "loadouts": {},
-    "areas": { "pen": { "boxes": [[2595, 3351, 2609, 3364, 0]], "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_area.dbrow:1-3" } },
-    "tools": ["obj:poisoned_feed", "obj:cattleprod", "obj:plague_jacket", "obj:plague_trousers"],
+    "areas": {
+      "pen": {
+        "boxes": [
+          [
+            2595,
+            3351,
+            2609,
+            3364,
+            0
+          ]
+        ],
+        "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_area.dbrow:1-3"
+      },
+      "pen_gate": {
+        "boxes": [
+          [
+            2592,
+            3360,
+            2594,
+            3363,
+            0
+          ]
+        ],
+        "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_area.dbrow:5-7"
+      },
+      "pen_east": {
+        "boxes": [
+          [
+            2613,
+            3366,
+            2614,
+            3369,
+            0
+          ]
+        ],
+        "source": "Staging box north-east of the pen, east of boulder2 (2610,3349) and tree2 (2611,3351) (C:maps/m40_52.jm2 LOC); narrow in x so a sheep drifting west back toward its spawn is pushed east again."
+      },
+      "pen_north_far": {
+        "boxes": [
+          [
+            2597,
+            3386,
+            2599,
+            3390,
+            0
+          ]
+        ],
+        "source": "Staging box north of the pen, east of boulder2 (2592,3381) and boulder4 (2593,3386, 2595,3379) (C:maps/m40_52.jm2 LOC): a straight push south along x 2597-2599 is clear down to the pen's north fence at z 3364."
+      },
+      "pen_east_a": {
+        "boxes": [
+          [
+            2614,
+            3345,
+            2614,
+            3349,
+            0
+          ]
+        ],
+        "source": "Staging column east of sheep 1's spawn cluster (spawns x 2609-2610 plus wanderrange 3 stay west of x 2614): boulder2 at (2610,3349) and tree2 at (2611,3351) (C:maps/m40_52.jm2 LOC) block a straight push north along x 2610-2611."
+      },
+      "pen_north": {
+        "boxes": [
+          [
+            2593,
+            3365,
+            2595,
+            3367,
+            0
+          ]
+        ],
+        "source": "Staging box north of the pen's west edge: the pen's north fence spans x 2596-2609 at z 3364 and its east fence x 2609, so a sheep driven toward the gate zone (2592-2594, 3360-3363) by Manhattan distance alone slides down the pen's east side into a dead end; the box keeps it north of the fence until x<=2595."
+      }
+    },
+    "tools": [
+      "obj:poisoned_feed",
+      "obj:cattleprod",
+      "obj:plague_jacket",
+      "obj:plague_trousers"
+    ],
     "owns_inventory": false
   },
-  "roles": [{
-    "role": null,
-    "progress_binding": "journal:sheepherder",
-    "progress": {
-      "colour": { "not_started": "sheepherder:0", "in_progress": "sheepherder:1", "complete": "sheepherder:complete" },
-      "rules": [
-        { "stage": "sheepherder:2", "all": ["i bought some protective clothing from dr orbon"] },
-        { "stage": "sheepherder:1", "all": ["i need to get some protective clothing from", "orbon"] }
-      ],
-      "flags": [],
-      "monotonic": false
-    },
-    "prelude": [],
-    "sequences": [
-      {
-        "stage": "sheepherder:0", "required": [], "terminal": false, "recovery_entry": null,
-        "steps": [{
-          "id": "accept-task", "kind": "talk", "version": 1, "advances": true,
-          "args": { "npc": "councillor_halgrive", "anchor": { "tile": [2617, 3299, 0], "source": "C:maps/m40_51.jm2:10817; C:pack/npc.pack:290" }, "leash": 8, "prefer": ["What's wrong?", "I can do that for you."], "strict": true },
-          "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/councillor_halgrive.rs2:9-29,35-46: accept the task and receive poisoned feed.",
-          "skip_if": { "Any": [] },
-          "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "sheepherder", "any": ["sheepherder:1"] } } }
-        }]
-      },
-      {
-        "stage": "sheepherder:1", "required": [], "terminal": false, "recovery_entry": null,
-        "steps": [{
-          "id": "buy-protection", "kind": "talk", "version": 1, "advances": true,
-          "args": { "npc": "doctor_orbon", "anchor": { "tile": [2614, 3306, 0], "source": "C:maps/m40_51.jm2:10810; C:pack/npc.pack:291" }, "leash": 8, "prefer": ["Ok, I'll take it."], "strict": true },
-          "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/doctor_orbon.rs2:33-60: pay 100 coins for the jacket and trousers and advance the quest; with fewer than 100 held it only says 'Oops, sorry, I don't have enough money.' and the stage never moves. The header coin_float therefore covers the 100 gp plus the ship fares the route spends before Ardougne (the sweep arrived with 40 of a 100 float).",
-          "skip_if": { "Any": [] },
-          "settle": { "Fact": { "kind": "stage_in", "version": 1, "args": { "quest": "sheepherder", "any": ["sheepherder:2"] } } }
-        }]
-      },
-      {
-        "stage": "sheepherder:2", "required": [], "terminal": false, "recovery_entry": null,
-        "steps": [
+  "roles": [
+    {
+      "role": null,
+      "progress_binding": "journal:sheepherder",
+      "progress": {
+        "colour": {
+          "not_started": "sheepherder:0",
+          "in_progress": "sheepherder:1",
+          "complete": "sheepherder:complete"
+        },
+        "rules": [
           {
-            "id": "wear-jacket", "kind": "equip", "version": 1,
-            "args": { "obj": "plague_jacket" },
-            "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:36-41 requires the worn jacket and trousers.",
-            "skip_if": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "plague_jacket" } } },
-            "settle": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "plague_jacket" } } }
+            "stage": "sheepherder:2",
+            "all": [
+              "i bought some protective clothing from dr orbon"
+            ],
+            "any": [],
+            "not": [],
+            "varp": null
           },
           {
-            "id": "wear-trousers", "kind": "equip", "version": 1,
-            "args": { "obj": "plague_trousers" },
-            "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:36-41 requires the worn jacket and trousers.",
-            "skip_if": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "plague_trousers" } } },
-            "settle": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "plague_trousers" } } }
-          },
-          {
-            "id": "open-pen-gate", "kind": "interact", "version": 1, "advances": false,
-            "args": { "target": { "loc": "plaguesheep_gatel" }, "op": "Open", "anchor": { "tile": [2594, 3362, 0], "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167" }, "radius": 2 },
-            "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18 requires both suit pieces and moves the player into the pen.",
-            "skip_if": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "pen" } } },
-            "settle": { "Fact": { "kind": "in_area", "version": 1, "args": { "area": "pen" } } }
-          },
-          {
-            "id": "take-prod", "kind": "interact", "version": 1, "advances": false,
-            "args": { "target": { "ground": "cattleprod" }, "op": "Take", "anchor": { "tile": [2604, 3357, 0], "source": "C:maps/m40_52.jm2:7350; C:pack/obj.pack:279" }, "radius": 2, "wait_if_missing": true },
-            "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/farmer_brumty.rs2:19-25 directs the player to the prod in the barn.",
-            "skip_if": { "Any": [{ "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "cattleprod" } } }, { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "cattleprod" } } }] },
-            "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "cattleprod" } } }
-          },
-          {
-            "id": "wield-prod", "kind": "equip", "version": 1,
-            "args": { "obj": "cattleprod" },
-            "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:43-53 requires the prod in the right hand.",
-            "skip_if": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "cattleprod" } } },
-            "settle": { "Fact": { "kind": "worn", "version": 1, "args": { "obj": "cattleprod" } } }
+            "stage": "sheepherder:1",
+            "all": [
+              "i need to get some protective clothing from",
+              "orbon"
+            ],
+            "any": [],
+            "not": [],
+            "varp": null
           }
-        ]
+        ],
+        "flags": [
+          {
+            "flag": "sheepherder:herded-1",
+            "any": [
+              "i have herded the first sheep to the pen",
+              "i have killed the first sheep",
+              "i equipped a prod and then i used it",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:burned-1",
+            "any": [
+              "i have killed the first sheep and incinerated",
+              "i should return to",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:herded-2",
+            "any": [
+              "i have herded the second sheep to the pen",
+              "i have killed the second sheep",
+              "i equipped a prod and then i used it",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:burned-2",
+            "any": [
+              "i have killed the second sheep and incinerated",
+              "i should return to",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:herded-3",
+            "any": [
+              "i have herded the third sheep to the pen",
+              "i have killed the third sheep",
+              "i equipped a prod and then i used it",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:burned-3",
+            "any": [
+              "i have killed the third sheep and incinerated",
+              "i should return to",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:herded-4",
+            "any": [
+              "i have herded the fourth sheep to the pen",
+              "i have killed the fourth sheep",
+              "i equipped a prod and then i used it",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          },
+          {
+            "flag": "sheepherder:burned-4",
+            "any": [
+              "i have killed the fourth sheep and incinerated",
+              "i should return to",
+              "quest complete!"
+            ],
+            "all": [],
+            "count": null
+          }
+        ],
+        "monotonic": false
       },
-      { "stage": "sheepherder:complete", "required": [], "terminal": true, "recovery_entry": null, "steps": [] }
-    ]
-  }]
+      "prelude": [],
+      "sequences": [
+        {
+          "stage": "sheepherder:0",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "steps": [
+            {
+              "id": "accept-task",
+              "kind": "talk",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "npc": "councillor_halgrive",
+                "anchor": {
+                  "tile": [
+                    2617,
+                    3299,
+                    0
+                  ],
+                  "source": "C:maps/m40_51.jm2:10817; C:pack/npc.pack:290"
+                },
+                "leash": 8,
+                "prefer": [
+                  "What's wrong?",
+                  "I can do that for you."
+                ],
+                "strict": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/councillor_halgrive.rs2:9-29,35-46: accept the task and receive poisoned feed.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "sheepherder",
+                    "any": [
+                      "sheepherder:1"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stage": "sheepherder:1",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "steps": [
+            {
+              "id": "buy-protection",
+              "kind": "talk",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "npc": "doctor_orbon",
+                "anchor": {
+                  "tile": [
+                    2614,
+                    3306,
+                    0
+                  ],
+                  "source": "C:maps/m40_51.jm2:10810; C:pack/npc.pack:291"
+                },
+                "leash": 8,
+                "prefer": [
+                  "Ok, I'll take it."
+                ],
+                "strict": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/doctor_orbon.rs2:33-60: pay 100 coins for the jacket and trousers and advance the quest; with fewer than 100 held it only says 'Oops, sorry, I don't have enough money.' and the stage never moves. The header coin_float therefore covers the 100 gp plus the ship fares the route spends before Ardougne (the sweep arrived with 40 of a 100 float).",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "sheepherder",
+                    "any": [
+                      "sheepherder:2"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stage": "sheepherder:2",
+          "required": [],
+          "terminal": false,
+          "recovery_entry": null,
+          "order": "ordered",
+          "steps": [
+            {
+              "id": "wear-jacket",
+              "kind": "equip",
+              "version": 1,
+              "args": {
+                "obj": "plague_jacket"
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:36-41 requires the worn jacket and trousers.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "plague_jacket"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "plague_jacket"
+                  }
+                }
+              }
+            },
+            {
+              "id": "wear-trousers",
+              "kind": "equip",
+              "version": 1,
+              "args": {
+                "obj": "plague_trousers"
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:36-41 requires the worn jacket and trousers.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "plague_trousers"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "plague_trousers"
+                  }
+                }
+              }
+            },
+            {
+              "id": "open-pen-gate",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18 requires both suit pieces and moves the player into the pen.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "cattleprod"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "cattleprod"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "take-prod",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "ground": "cattleprod"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2604,
+                    3357,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:7350; C:pack/obj.pack:279"
+                },
+                "radius": 2,
+                "wait_if_missing": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/farmer_brumty.rs2:19-25 directs the player to the prod in the barn.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "cattleprod"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "cattleprod"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "cattleprod"
+                  }
+                }
+              }
+            },
+            {
+              "id": "wield-prod",
+              "kind": "equip",
+              "version": 1,
+              "args": {
+                "obj": "cattleprod"
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:43-53 requires the prod in the right hand.",
+              "skip_if": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "cattleprod"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "cattleprod"
+                  }
+                }
+              }
+            },
+            {
+              "id": "leave-pen-gate",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:24-28: the gate moves the player to its other side. The prod lies inside the pen; sheep are herded from outside.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "in_area",
+                        "version": 1,
+                        "args": {
+                          "area": "pen"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "approach-sheep-1",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2610,
+                  3343,
+                  0
+                ],
+                "source": "C:maps/m40_52.jm2:7335; C:pack/npc.pack:293",
+                "radius": 6
+              },
+              "comment": "The herd step only sees NPCs within the client's 15-tile view, so walk to diseased sheep 1's spawn first (npc.pack plaguesheep_1).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2610,
+                          3343,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_east_a"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_east"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_gate"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_north"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2610,
+                      3343,
+                      0
+                    ],
+                    "radius": 8
+                  }
+                }
+              }
+            },
+            {
+              "id": "herd-sheep-1-1",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_1",
+                "op": "Prod",
+                "goal": "pen_east_a",
+                "anchor": {
+                  "tile": [
+                    2610,
+                    3343,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:7335; C:pack/npc.pack:293"
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 1 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 1: toward pen_east_a.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_east_a"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_east"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_north"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-1-2",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_1",
+                "op": "Prod",
+                "goal": "pen_east",
+                "anchor": {
+                  "tile": [
+                    2614,
+                    3347,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 1 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 2: toward pen_east.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_east"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_north"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-1-3",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_1",
+                "op": "Prod",
+                "goal": "pen_north",
+                "anchor": {
+                  "tile": [
+                    2613,
+                    3367,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 1 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 3: toward pen_north.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_north"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-1-4",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_1",
+                "op": "Prod",
+                "goal": "pen_gate",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3366,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 1 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 4: toward pen_gate.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_1",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "npc_in_area",
+                  "version": 1,
+                  "args": {
+                    "npc": "plaguesheep_1",
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "enter-pen-1",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18: both suit pieces are worn, so the gate admits the player.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "poison-sheep-1",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "poisoned_feed",
+                "target": {
+                  "npc": "plaguesheep_1"
+                },
+                "anchor": {
+                  "tile": [
+                    2596,
+                    3362,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow:1-30"
+                },
+                "radius": 4
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:139-174: the feed kills sheep 1 in the pen and drops its bones (sheepbonesa).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "take-bones-1",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "ground": "sheepbonesa"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2596,
+                    3362,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow"
+                },
+                "radius": 4,
+                "wait_if_missing": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:152-156: the bones drop on the sheep's tile.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesa"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "sheepbonesa"
+                  }
+                }
+              }
+            },
+            {
+              "id": "burn-bones-1",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "sheepbonesa",
+                "target": {
+                  "loc": "plaguesheep_furnace",
+                  "tile": [
+                    2605,
+                    3360,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5882; C:pack/loc.pack:166"
+                },
+                "radius": 3
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:1-24: the incinerator burns the bones and marks the sheep disposed.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-1"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "sheepbonesa"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "sheepbonesa"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "leave-pen-1",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:24-28: leave the pen to herd the next sheep or report back.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "in_area",
+                        "version": 1,
+                        "args": {
+                          "area": "pen"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-2"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "approach-sheep-2",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2622,
+                  3366,
+                  0
+                ],
+                "source": "C:maps/m40_52.jm2:7344; C:pack/npc.pack:294",
+                "radius": 6
+              },
+              "comment": "The herd step only sees NPCs within the client's 15-tile view, so walk to diseased sheep 2's spawn first (npc.pack plaguesheep_2).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2622,
+                          3366,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen_gate"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen_north"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2622,
+                      3366,
+                      0
+                    ],
+                    "radius": 8
+                  }
+                }
+              }
+            },
+            {
+              "id": "herd-sheep-2-1",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_2",
+                "op": "Prod",
+                "goal": "pen_north",
+                "anchor": {
+                  "tile": [
+                    2622,
+                    3366,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:7344; C:pack/npc.pack:294"
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 2 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 1: toward pen_north.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen_north"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-2-2",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_2",
+                "op": "Prod",
+                "goal": "pen_gate",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3366,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 2 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 2: toward pen_gate.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_2",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "npc_in_area",
+                  "version": 1,
+                  "args": {
+                    "npc": "plaguesheep_2",
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "enter-pen-2",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18: both suit pieces are worn, so the gate admits the player.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "poison-sheep-2",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "poisoned_feed",
+                "target": {
+                  "npc": "plaguesheep_2"
+                },
+                "anchor": {
+                  "tile": [
+                    2597,
+                    3363,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow:1-30"
+                },
+                "radius": 4
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:139-174: the feed kills sheep 2 in the pen and drops its bones (sheepbonesb).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "take-bones-2",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "ground": "sheepbonesb"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2597,
+                    3363,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow"
+                },
+                "radius": 4,
+                "wait_if_missing": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:152-156: the bones drop on the sheep's tile.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesb"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "sheepbonesb"
+                  }
+                }
+              }
+            },
+            {
+              "id": "burn-bones-2",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "sheepbonesb",
+                "target": {
+                  "loc": "plaguesheep_furnace",
+                  "tile": [
+                    2605,
+                    3360,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5882; C:pack/loc.pack:166"
+                },
+                "radius": 3
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:1-24: the incinerator burns the bones and marks the sheep disposed.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-2"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "sheepbonesb"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "sheepbonesb"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "leave-pen-2",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:24-28: leave the pen to herd the next sheep or report back.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "in_area",
+                        "version": 1,
+                        "args": {
+                          "area": "pen"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-3"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "approach-sheep-3",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2561,
+                  3388,
+                  0
+                ],
+                "source": "C:maps/m40_52.jm2:7319; C:pack/npc.pack:295",
+                "radius": 6
+              },
+              "comment": "The herd step only sees NPCs within the client's 15-tile view, so walk to diseased sheep 3's spawn first (npc.pack plaguesheep_3).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2561,
+                          3388,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen_north_far"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2561,
+                      3388,
+                      0
+                    ],
+                    "radius": 8
+                  }
+                }
+              }
+            },
+            {
+              "id": "herd-sheep-3-1",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_3",
+                "op": "Prod",
+                "goal": "pen_north_far",
+                "anchor": {
+                  "tile": [
+                    2561,
+                    3388,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:7319; C:pack/npc.pack:295"
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 3 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 1: toward pen_north_far.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen_north_far"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-3-2",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_3",
+                "op": "Prod",
+                "goal": "pen_gate",
+                "anchor": {
+                  "tile": [
+                    2598,
+                    3388,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 3 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 2: toward pen_gate.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_3",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "npc_in_area",
+                  "version": 1,
+                  "args": {
+                    "npc": "plaguesheep_3",
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "enter-pen-3",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18: both suit pieces are worn, so the gate admits the player.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "poison-sheep-3",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "poisoned_feed",
+                "target": {
+                  "npc": "plaguesheep_3"
+                },
+                "anchor": {
+                  "tile": [
+                    2597,
+                    3360,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow:1-30"
+                },
+                "radius": 4
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:139-174: the feed kills sheep 3 in the pen and drops its bones (sheepbonesc).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "take-bones-3",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "ground": "sheepbonesc"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2597,
+                    3360,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow"
+                },
+                "radius": 4,
+                "wait_if_missing": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:152-156: the bones drop on the sheep's tile.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesc"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "sheepbonesc"
+                  }
+                }
+              }
+            },
+            {
+              "id": "burn-bones-3",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "sheepbonesc",
+                "target": {
+                  "loc": "plaguesheep_furnace",
+                  "tile": [
+                    2605,
+                    3360,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5882; C:pack/loc.pack:166"
+                },
+                "radius": 3
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:1-24: the incinerator burns the bones and marks the sheep disposed.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-3"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "sheepbonesc"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "sheepbonesc"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "leave-pen-3",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:24-28: leave the pen to herd the next sheep or report back.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "in_area",
+                        "version": 1,
+                        "args": {
+                          "area": "pen"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-4"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "approach-sheep-4",
+              "kind": "walk",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "tile": [
+                  2611,
+                  3390,
+                  0
+                ],
+                "source": "C:maps/m40_52.jm2:7338; C:pack/npc.pack:296",
+                "radius": 6
+              },
+              "comment": "The herd step only sees NPCs within the client's 15-tile view, so walk to diseased sheep 4's spawn first (npc.pack plaguesheep_4).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "near",
+                      "version": 1,
+                      "args": {
+                        "tile": [
+                          2611,
+                          3390,
+                          0
+                        ],
+                        "radius": 8
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen_gate"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen_north_far"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      2611,
+                      3390,
+                      0
+                    ],
+                    "radius": 8
+                  }
+                }
+              }
+            },
+            {
+              "id": "herd-sheep-4-1",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_4",
+                "op": "Prod",
+                "goal": "pen_north_far",
+                "anchor": {
+                  "tile": [
+                    2611,
+                    3390,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:7338; C:pack/npc.pack:296"
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 4 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 1: toward pen_north_far.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen_gate"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen_north_far"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "All": []
+              }
+            },
+            {
+              "id": "herd-sheep-4-2",
+              "kind": "herd",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "npc": "plaguesheep_4",
+                "op": "Prod",
+                "goal": "pen_gate",
+                "anchor": {
+                  "tile": [
+                    2598,
+                    3388,
+                    0
+                  ],
+                  "source": "Previous leg's goal box centre: the pinned sheep stands there when this leg starts."
+                },
+                "radius": 10,
+                "max_ticks": 900,
+                "max_prods": 200
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:55-80: each Prod pushes diseased sheep 4 one tile; entering the sheepherder_pen_gate zone (configs/sheepherder_area.dbrow:5-7) lifts it into the pen. Leg 2: toward pen_gate.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:herded-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "npc_in_area",
+                      "version": 1,
+                      "args": {
+                        "npc": "plaguesheep_4",
+                        "area": "pen_gate"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "npc_in_area",
+                  "version": 1,
+                  "args": {
+                    "npc": "plaguesheep_4",
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "enter-pen-4",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:1-18: both suit pieces are worn, so the gate admits the player.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "in_area",
+                      "version": 1,
+                      "args": {
+                        "area": "pen"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "pen"
+                  }
+                }
+              }
+            },
+            {
+              "id": "poison-sheep-4",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "poisoned_feed",
+                "target": {
+                  "npc": "plaguesheep_4"
+                },
+                "anchor": {
+                  "tile": [
+                    2596,
+                    3359,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow:1-30"
+                },
+                "radius": 4
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:139-174: the feed kills sheep 4 in the pen and drops its bones (sheepbonesd).",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "ground_item_near",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd",
+                        "radius": 12
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "take-bones-4",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "ground": "sheepbonesd"
+                },
+                "op": "Take",
+                "anchor": {
+                  "tile": [
+                    2596,
+                    3359,
+                    0
+                  ],
+                  "source": "C:scripts/quests/quest_sheepherder/configs/sheepherder_sheep_data.dbrow"
+                },
+                "radius": 4,
+                "wait_if_missing": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/diseased_sheep.rs2:152-156: the bones drop on the sheep's tile.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "sheepbonesd"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "sheepbonesd"
+                  }
+                }
+              }
+            },
+            {
+              "id": "burn-bones-4",
+              "kind": "use_on",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "item": "sheepbonesd",
+                "target": {
+                  "loc": "plaguesheep_furnace",
+                  "tile": [
+                    2605,
+                    3360,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5882; C:pack/loc.pack:166"
+                },
+                "radius": 3
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_furnace.rs2:1-24: the incinerator burns the bones and marks the sheep disposed.",
+              "skip_if": {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "flag",
+                      "version": 1,
+                      "args": {
+                        "quest": "sheepherder",
+                        "flag": "sheepherder:burned-4"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "sheepbonesd"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "sheepbonesd"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "leave-pen-4",
+              "kind": "interact",
+              "version": 1,
+              "advances": false,
+              "args": {
+                "target": {
+                  "loc": "plaguesheep_gatel"
+                },
+                "op": "Open",
+                "anchor": {
+                  "tile": [
+                    2594,
+                    3362,
+                    0
+                  ],
+                  "source": "C:maps/m40_52.jm2:5587; C:pack/loc.pack:167"
+                },
+                "radius": 2
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/locs/sheepherder_gate.rs2:24-28: leave the pen to herd the next sheep or report back.",
+              "skip_if": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              },
+              "settle": {
+                "Not": {
+                  "Fact": {
+                    "kind": "in_area",
+                    "version": 1,
+                    "args": {
+                      "area": "pen"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "id": "report-to-halgrive",
+              "kind": "talk",
+              "version": 1,
+              "advances": true,
+              "args": {
+                "npc": "councillor_halgrive",
+                "anchor": {
+                  "tile": [
+                    2617,
+                    3299,
+                    0
+                  ],
+                  "source": "C:maps/m40_51.jm2:10817; C:pack/npc.pack:290"
+                },
+                "leash": 8,
+                "prefer": [],
+                "strict": true
+              },
+              "comment": "C:scripts/quests/quest_sheepherder/scripts/npcs/councillor_halgrive.rs2:59-66: with all four sheep disposed Halgrive queues quest completion.",
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "stage_in",
+                  "version": 1,
+                  "args": {
+                    "quest": "sheepherder",
+                    "any": [
+                      "sheepherder:complete"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "stage": "sheepherder:complete",
+          "required": [],
+          "terminal": true,
+          "recovery_entry": null,
+          "steps": []
+        }
+      ]
+    }
+  ]
 }
