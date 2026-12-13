@@ -350,7 +350,7 @@ fn build_fixture(request: FixtureSeed<'_>) -> Result<QuesterFixture, String> {
         &seeded.expected_equipment,
     );
     seeded.steps.push(start_compiled_step());
-    push_completion_step(&mut seeded.steps, proof);
+    push_completion_step(&mut seeded.steps, proof, completion_ticks()?);
     let scenario = fixture_scenario(name, seeded.steps, proof);
     Ok(QuesterFixture {
         scenario,
@@ -499,8 +499,30 @@ fn push_start_gate_step(
     });
 }
 
+/// Observed game ticks the completion wait allows when the runner sets none.
+const DEFAULT_COMPLETION_TICKS: u32 = 12_000;
+
+/// The completion wait's budget: 12 000 observed ticks, or the positive
+/// `QUESTER_COMPLETION_TICKS` the runner passes for a guide that needs longer.
+/// Zero, non-numeric and non-UTF-8 values are refused.
+fn completion_ticks() -> Result<u32, String> {
+    let Some(raw) = std::env::var_os("QUESTER_COMPLETION_TICKS") else {
+        return Ok(DEFAULT_COMPLETION_TICKS);
+    };
+    let text = raw
+        .into_string()
+        .map_err(|_| "QUESTER_COMPLETION_TICKS must be UTF-8 ticks".to_owned())?;
+    match text.parse::<u32>() {
+        Ok(0) => Err("QUESTER_COMPLETION_TICKS must be greater than zero".into()),
+        Ok(ticks) => Ok(ticks),
+        Err(error) => Err(format!(
+            "invalid QUESTER_COMPLETION_TICKS {text:?}: {error}"
+        )),
+    }
+}
+
 /// Observe the native quest completion after Start.
-fn push_completion_step(steps: &mut Vec<Step>, proof: Proof) {
+fn push_completion_step(steps: &mut Vec<Step>, proof: Proof, budget_ticks: u32) {
     steps.push(Step {
         name: "observe native quest completion",
         kind: StepKind::Perform {
@@ -508,7 +530,7 @@ fn push_completion_step(steps: &mut Vec<Step>, proof: Proof) {
         },
         wait: Wait {
             arm: proof,
-            budget_ticks: 12_000,
+            budget_ticks,
         },
     });
 }
