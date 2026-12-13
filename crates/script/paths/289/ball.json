@@ -1993,15 +1993,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2056,15 +2048,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2115,15 +2099,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2178,15 +2154,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2229,15 +2197,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2288,15 +2248,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2351,15 +2303,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2402,15 +2346,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2461,15 +2397,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2524,15 +2452,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2575,15 +2495,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2634,15 +2546,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2697,15 +2601,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2748,15 +2644,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2807,15 +2695,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2870,15 +2750,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -2929,15 +2801,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -2992,15 +2856,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -3043,15 +2899,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -3102,15 +2950,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -3165,15 +3005,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -3216,15 +3048,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
@@ -3275,15 +3099,7 @@
         "Any": [
          {
           "Any": [
-           {
-            "Fact": {
-             "kind": "in_area",
-             "version": 1,
-             "args": {
-              "area": "rt_past_2914_3466"
-             }
-            }
-           },
+           {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
            {
             "Fact": {
              "kind": "in_area",
@@ -3338,15 +3154,7 @@
        "comment": "content/scripts/quests/quest_ball/scripts/witch.rs2:1-8 and content/maps/m45_54.jm2 hedge rows at z=3461 and z=3465 (hedge tiles shield, vegetable-patch gaps do not)",
        "skip_if": {
         "Any": [
-         {
-          "Fact": {
-           "kind": "in_area",
-           "version": 1,
-           "args": {
-            "area": "rt_past_2914_3466"
-           }
-          }
-         },
+         {"All":[{"Fact":{"kind":"has_item","version":1,"args":{"obj":"witches_shedkey"}}},{"Fact":{"kind":"in_area","version":1,"args":{"area":"rt_past_2914_3466"}}}]},
          {
           "Fact": {
            "kind": "in_area",
