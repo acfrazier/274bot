@@ -311,8 +311,7 @@ Combinators are `All`, `Any`, and `Not`, with the envelope shown above. Every fa
 | `npc_near` | `{ "npc": config, "radius": nonnegative integer }`: a visible NPC of that config is within the inclusive Chebyshev radius of the player on the same level. Reuses NPC-presence matching; unknown until both NPC-list and player-position evidence are observed. |
 | `npc_in_area` | `{ "npc": config, "area": named_area }`: an exact-type NPC's network tile is inside a named area box on its level. An unobserved list is `Unknown`, while an observed list without a match is `False`. |
 | `modal_open` | Whether a main modal is posted. |
-| `skill_at_least`, `hp_fraction_below`, `prayer_points_at_least` | Observed stats. |
-| `prayer_active` | `{ "prayer": "protect_from_magic" \| "protect_from_missiles" \| "protect_from_melee" }`: that protection prayer's overlay varp reads on; `Unknown` until the varp is observed. |
+| `skill_at_least`, `hp_fraction_below`, `prayer_points_at_least`, `prayer_active` | Observed stats, or whether `protect_from_magic` / `protect_from_missiles` / `protect_from_melee` reads on (`Unknown` until observed). |
 | `bank_known`, `bank_has` | The account's bank memory: whether the bank is known (seen this session or from the saved record; `Unknown` until then), or whether it holds an item. |
 | `loadout_ready` | A named loadout is worn and carried. |
 | `retaliate` | The observed retaliate setting. |

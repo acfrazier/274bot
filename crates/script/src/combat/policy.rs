@@ -55,9 +55,7 @@ pub fn wanted_protect<'a>(
             }
         },
         tables,
-        tick,
-        defences,
-        select::active_protect(frame, tables),
+        ProtectContext(tick, defences, select::active_protect(frame, tables)),
     )
 }
 
@@ -67,6 +65,9 @@ pub struct Defences {
     pub shield: bool,
     pub antifire: bool,
 }
+
+#[derive(Clone, Copy)]
+struct ProtectContext(u16, Defences, Option<StyleObs>);
 
 /// Hunt's isolate keeps just the fields the protect picker uses. This adapter
 /// feeds the same native rule without constructing or copying a GameSnapshot.
@@ -87,9 +88,7 @@ pub fn wanted_protect_hunt<'a>(
             hunt_volleys(&mut *projectiles, emit)
         },
         tables,
-        tick,
-        defences,
-        None,
+        ProtectContext(tick, defences, None),
     )
 }
 
@@ -114,15 +113,14 @@ fn wanted_protect_with<'a>(
     local_player_index: usize,
     projectiles: VolleyScan<'_>,
     tables: &'a CombatTables,
-    tick: u16,
-    defences: Defences,
-    active: Option<StyleObs>,
+    ctx: ProtectContext,
 ) -> Option<&'a PrayerFact> {
     let (incoming, disagreement) = incoming_volley(local_player_index, projectiles, tables);
     if !disagreement && incoming.is_some() {
         return incoming;
     }
     let protect_styles = [StyleObs::Melee, StyleObs::Ranged, StyleObs::Magic];
+    let ProtectContext(tick, defences, active) = ctx;
     let inputs = ScoreInputs {
         tick,
         tables,
