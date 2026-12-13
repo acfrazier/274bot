@@ -55,7 +55,7 @@ local BANK = { x = 3308, z = 3120, level = 0 }          -- the stand at the Shan
 local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in the desert
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
-local QUEEN_STAGE = { x = 3490, z = 9496, level = 0 }   -- 12 tiles from her spawn (3474..3478, 9496..9500, 0) in m54_148.jm2:13023
+local QUEEN_STAGE = { x = 3482, z = 9498, level = 0 }   -- beside her spawn (3474..3478, 9496..9500, 0) in m54_148.jm2:13023, away from Guardians
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5621)
 local CAMELOT_TELEPORT_BUTTON = 1174                    -- magic:camelot_teleport (interface.pack:1174)
@@ -448,7 +448,7 @@ local function fightOnce(api)
     if policy == "" then policy = "pve" end                -- "pvp" or a custom .rlg path also work
     local result = api.combat.neural({
         policy = policy,
-        stochastic = true,
+        stochastic = false,
         stopOnNpcDead = QUEEN_FLYING,
         maxTicks = FIGHT_TICKS,
         fleeHpPct = 55,
@@ -492,7 +492,7 @@ local function chamberStage(api)
             end
             if tile ~= nil and distance(tile, QUEEN_STAGE) > 4 then
                 my.status = "Entering the chamber"
-                walkTo(api, QUEEN_STAGE, 3)
+                walkTo(api, QUEEN_STAGE, 2)
             else
                 my.status = "Waiting for her to return"
                 waited += 1

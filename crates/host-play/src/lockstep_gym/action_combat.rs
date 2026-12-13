@@ -127,35 +127,22 @@ fn dispatch_attack_npc(
 }
 
 /// Send the attack on `target`. An attached slot goes only through the
-/// engine's own "Attack" operation: a target without it gets nothing, and a
-/// refused interaction is not retried as a blind `OPNPC2`. Only an unattached
-/// (offline test) slot sends `OPNPC2` unchecked.
+/// engine's verified `"Attack"` operation slot (never guessing `OPNPC2` on a
+/// non-attackable NPC), and sends the 1-packet `OPNPC` directly without
+/// `Client::do_action`'s `tryMove(1, 1)` SW-corner walk so live combat matches
+/// `lockstep_gym` training and never pulls ranged or multi-tile boss spacing
+/// back onto the NPC's south-west tile. Only an unattached (offline test) slot
+/// sends `OPNPC2` unchecked.
 pub(super) fn emit_npc_attack_packets(
     snapshot: &GameSnapshot,
     client: &mut Client,
     target: &api::snapshot::NpcView,
-    budget: u8,
+    _budget: u8,
 ) -> u8 {
     if snapshot.attached() {
         let Some(op_idx) = action_slot_of(&target.actions, "Attack") else {
             return 0;
         };
-        if budget >= 2 {
-            client.out.finish_packet();
-            let before = client.out.committed_packet_count();
-            let mut inter = Interactions::new(snapshot, client);
-            let sent = matches!(
-                inter.interact(OpTarget::Npc(target), ActionSpec::Operation(op_idx)),
-                SendResult::Sent { .. }
-            );
-            client.out.finish_packet();
-            if !sent {
-                return 0;
-            }
-            return before
-                .zip(client.out.committed_packet_count())
-                .map_or(2, |(b, a)| ((a.saturating_sub(b)) as u8).clamp(1, 2));
-        }
         return u8::from(
             npc_operation_packet(op_idx, target.index as i32)
                 .and_then(|pkt| Driver::send_packet(client, &pkt))
