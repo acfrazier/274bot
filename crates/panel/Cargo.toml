@@ -70,7 +70,7 @@ path = "tests/ime_frame.rs"
 harness = false
 
 [features]
-default = ["js", "luau"]
+default = ["js", "luau", "neural-combat"]
 js = ["frontend-core/js"]
 luau = ["frontend-core/luau"]
 neural-combat = ["frontend-core/neural-combat"]

@@ -2,15 +2,17 @@
 //! the standalone test library, and the load and Start helpers the live
 //! walk tests drive.
 
+#[cfg(feature = "js")]
 use std::path::{Path, PathBuf};
 #[cfg(feature = "js")]
 use std::sync::Arc;
 
+#[cfg(feature = "js")]
 use serde_json::{Map, Value};
 
-use crate::scripts::{CardSource, Scripts};
+use crate::scripts::Scripts;
 #[cfg(feature = "js")]
-use crate::scripts::{LoadShape, ScriptChoice};
+use crate::scripts::{CardSource, LoadShape, ScriptChoice};
 use crate::session::OperatorSession;
 
 #[cfg(feature = "js")]

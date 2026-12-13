@@ -199,14 +199,14 @@ product data; candidate inventory exceptions are not. Do not add a hidden graph.
 | --- | --- |
  | `script` | `canvas-raster`: raster, fonts and composition; `path-schema`: Path JSON Schema generation; `neural-combat`: neural combat session types; `test-hooks`: integration-only seams. No JS dependencies. |
  | `script-js` | JS runtime crate: V8 isolate, compat machines, catalog and library, isolate wire schema. `test-hooks`: integration-only isolate seams; `memory-profile`: V8 heap and snapshot counters for the host-play harness. |
- | `script-luau` | Luau script surface. `neural-combat`: `api.combat.neural`; `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
+ | `script-luau` | Luau script surface. `neural-combat` (default): `api.combat.neural`; `test-hooks`: integration-only seams, forwarded from `script`. Builds the Luau VM from source with `mlua` (`luau` and `send`), so it needs a C++17 compiler. |
 | `api` | `path-schema`, `debug-catalog`, `test-hooks` |
 | `vault` | `test-support` (fixture writers over both stores and the directory-sync failure hook; dev-only, never production) |
 | `host` | `render-diagnostics`, `performance-profile`, `journal-paint-proof`, `lockstep` (dev-only `BOT_LOCKSTEP_SOCK` pacing; no frontend enables it) |
-| `host-play` | `js` and `luau` (default); `neural-combat` (off by default; compiles in the two bundled `RLG2` models and the neural combat runtime); `lockstep` (forwards `host/lockstep`); `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
-| `panel` | `js` and `luau` (default, forwarded to `frontend-core`), `neural-combat`, `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
-| `tui` | `js` and `luau` (default, forwarded to `frontend-core`), `neural-combat`, `memory-profile`, `memory-profile-no-alloc` |
-| `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `neural-combat` (off by default; forwards to `host-play`, `script` and `script-luau`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
+| `host-play` | `js` and `luau` (default); `neural-combat` (default; compiles in the two bundled `RLG2` models and the neural combat runtime); `lockstep` (forwards `host/lockstep`); `live-harness` (pulls in `scenario`), `memory-profile` and `memory-profile-no-alloc` (the JS-enabled fleet memory harness), `test-support`, `live-probe`, `debug-catalog`, `journal-paint-proof` |
+| `panel` | `js`, `luau` and `neural-combat` (default, forwarded to `frontend-core`), `render-diagnostics`, `memory-profile`, `memory-profile-no-alloc` |
+| `tui` | `js`, `luau` and `neural-combat` (default, forwarded to `frontend-core`), `memory-profile`, `memory-profile-no-alloc` |
+| `frontend-core` | `js` and `luau` (default; each enables its `host-play` feature, its surface crate and `canvas-raster`), `neural-combat` (default; forwards to `host-play`, `script` and `script-luau`), `canvas-raster`, `test-support` (arm-only spawn fixtures for front-end tests) |
 | `scenario` | `js` and `luau` (default, forwarded to the `host-play` dev-dependency of its integration tests), `scenario-luau` |
 
 ## Per-crate module ownership

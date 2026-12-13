@@ -3,6 +3,24 @@
 > **Who this is for:** you downloaded a 274bot package and want to see it run.
 > At the end you have a bot logged in to the public server, ready for a script.
 
+## Upgrading to 0.3.2
+
+Close 274bot and back up the vaults and SQLite files together before starting
+0.3.2. 0.3.2 opens 0.3.1 saved state and its sealed vaults as they are.
+
+- **Older state is refused, not changed.** A saved-state folder from before
+  0.3.0 (loose files, no `state/state.sqlite3`) stops at startup with "Open it
+  in 274bot 0.3.0 and 0.3.1 before upgrading". A 0.3.0 database stops with
+  "Open it in 274bot 0.3.1 before upgrading". 274bot writes nothing to either
+  folder. Follow [Upgrading to 0.3.1](#upgrading-to-031) first.
+- **You can run more than one 274bot at once.** Several panel and terminal
+  instances can share one saved-state folder. `instance.lock` is gone.
+- **Neural combat is in the download.** The package includes two bundled
+  neural combat policies and the **Kalphite Queen team** card. **Combat
+  engine** still starts on **Legacy**; pick **Neural policy** in **General
+  Config → Combat** to use them. See
+  [Fight with a neural policy](docs/manual/neural-combat.md).
+
 ## Upgrading to 0.3.1
 
 Close 274bot and back up the vaults and SQLite files together before starting
@@ -188,7 +206,8 @@ the terminal. See the
 
 ## Upgrading from earlier versions
 
-For the steps to reach 0.3.1, read [Upgrading to 0.3.1](#upgrading-to-031).
+For the steps to reach 0.3.2, read [Upgrading to 0.3.2](#upgrading-to-032) and,
+from an older version, [Upgrading to 0.3.1](#upgrading-to-031).
 
 To upgrade from 0.1.9.1 to 0.2.0, read "Upgrading from 0.1.9.1" in the release
 notes. The same text is in `CHANGELOG.md` in the repository and in the

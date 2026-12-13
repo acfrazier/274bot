@@ -24,7 +24,7 @@ it, or work on its code.
 | Change the app, walking and script options | [Change the settings](manual/settings.md) |
 | Let a neural policy fight for your bots | [Fight with a neural policy](manual/neural-combat.md) |
 | Send bots across the map | [Navigation](api/nav.md) |
-| Upgrade saved state to 0.3.1 | [Upgrading to 0.3.1](../FIRST-START.md#upgrading-to-031) |
+| Upgrade saved state to 0.3.2 | [Upgrading to 0.3.2](../FIRST-START.md#upgrading-to-032) |
 | Upgrade from 0.1.9.1 or read earlier release changes | [Upgrade guide](upgrade-0.2.0.md) |
 | See what changed in each release | [CHANGELOG](../CHANGELOG.md) |
 | Look up a word | [Glossary](manual/glossary.md) |
@@ -60,7 +60,7 @@ headings to jump to the part you need.
 | Learn the terms the code uses | [CONTEXT.md](../CONTEXT.md) |
 | Read the Rust API for reading and acting | [Reference pages in `docs/api`](api/README.md) |
 | Run end-to-end tests | [Live tests](dev/build-from-source.md#live-tests) |
-| Check which saved formats load | [Upgrading to 0.3.1](../FIRST-START.md#upgrading-to-031) and [CHANGELOG](../CHANGELOG.md) |
+| Check which saved formats load | [Upgrading to 0.3.2](../FIRST-START.md#upgrading-to-032) and [CHANGELOG](../CHANGELOG.md) |
 | See open known issues and not-in-release items | [GitHub issues](https://github.com/acfrazier/274bot/issues?q=label%3Aknown-issue) |
 | Write or edit a doc | [Writing docs](dev/writing-docs.md) |
 

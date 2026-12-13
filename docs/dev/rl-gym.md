@@ -10,7 +10,7 @@
 contract, and a pure-Rust policy runner. The trainer itself is not in this
 repository. You bring your own (PyTorch, JAX, anything that can speak JSON lines
 and write a small binary file). Two trained `RLG2` policies also ship inside
-builds with the `neural-combat` feature; see
+builds with the `neural-combat` feature, which is on by default; see
 [Bundled policies and neural combat](#bundled-policies-and-neural-combat).
 
 ## How the pieces fit
@@ -326,8 +326,9 @@ file is fine. The GRU state resets at the start of every round.
 
 ## Bundled policies and neural combat
 
-A build with the `neural-combat` cargo feature (off by default; enable it on
-`panel` or `tui`, or on `host-play` and `script-luau` directly) compiles two
+A build with the `neural-combat` cargo feature (on by default in `host-play`,
+`frontend-core`, `script-luau`, `panel` and `tui`, so default and release builds
+include it; `--no-default-features` leaves it out) compiles two
 `RLG2` checkpoints into the binary from `crates/host-play/models/`. Each is
 2,785,756 bytes (2.7 MB, `H = 256`, 696,436 parameters). No Python and no
 file path are needed at run time.

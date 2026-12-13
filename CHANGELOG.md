@@ -7,11 +7,12 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Neural combat
 
-- A build with the `neural-combat` cargo feature (off by default; add it with
-  `--features neural-combat` to `panel` or `tui`) can fight with a neural
-  policy instead of the scripted combat machine. Two `RLG2` GRU policies of
-  2.7 MB each are compiled in and run in pure safe Rust, with no Python and no
-  per-tick allocation: **pve** (the Base-40 quest bosses, the Kalphite Queen,
+- Default and release builds include the `neural-combat` cargo feature
+  (`--no-default-features` leaves it out, with none of the 5.5 MB of weights),
+  and can fight with a neural policy instead of the scripted combat machine.
+  **Combat engine** still defaults to Legacy in 0.3.2. Two `RLG2` GRU policies
+  of 2.7 MB each are compiled in and run in pure safe Rust, with no Python and
+  no per-tick allocation: **pve** (the Base-40 quest bosses, the Kalphite Queen,
   the King Black Dragon and all seven random-event Guardians) and **pvp**
   (1v1 tribrid duels and 2v2 / 4v4 Wilderness swarms). In lab runs one bot
   takes about 26.9 µs a tick, a four-bot raid 65.7 µs a tick and a 100-bot
@@ -146,8 +147,8 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   runs imported Luau cards; a build without the feature still reports that it
   has no Luau runtime. The **Use experimental Luau script runtime** checkbox
   and its confirmation are gone from the panel and the terminal app.
-- A build with the `luau` and `neural-combat` cargo features lists the
-  **Kalphite Queen team** script in Script Browse as a **Built in** Luau card
+- Default and release builds (the `luau` and `neural-combat` cargo features)
+  list the **Kalphite Queen team** script in Script Browse as a **Built in** Luau card
   in the panel and the terminal app. It needs no Load and no `.rlg` file: its
   **policy_path** setting defaults to `pve`, so you assign it to four bots,
   change its settings and Start it like any other card. Without

@@ -35,7 +35,7 @@ name = "tui-play"
 path = "src/main.rs"
 
 [features]
-default = ["js", "luau"]
+default = ["js", "luau", "neural-combat"]
 js = ["frontend-core/js"]
 luau = ["frontend-core/luau"]
 neural-combat = ["frontend-core/neural-combat"]

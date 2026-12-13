@@ -86,7 +86,7 @@ Bundled WSS presets (`rs2b2t` on `w<N>.rs2b2t.com:443`, and `fr-r377-beta` on `w
 
 Each entry stores its vault filename explicitly in the SQLite state database.
 For saved-state upgrade steps, see
-[Upgrading to 0.3.1](../../FIRST-START.md#upgrading-to-031).
+[Upgrading to 0.3.2](../../FIRST-START.md#upgrading-to-032).
 
 Each panel/TUI map Walk confirmation emits one Info-level `WalkTo` outcome per requested slot through the shared host log sink, including refusals. It records origin, the routed destination (including snapping), teleport/wilderness/bank-fetch options, effective WORLD membership and compact provenance (`unknown`, `explicit`, `rs2b2t` or `local-world-json`), then route legs/walk steps/transports or the refusal reason. Local declaration paths and digests are not included. Unfocused refusals appear in the Process log; an empty group keeps its selection and reports “no bots selected.” Availability checks and frame-by-frame following do not emit request lines.
 

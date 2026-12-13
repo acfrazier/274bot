@@ -17,11 +17,11 @@ It also runs scripts written for [rs2b0t](https://github.com/rs2b2t/rs2b0t) and
 scripts written in Luau, so you can bring the scripts and the accounts you
 already have.
 
-A build with the optional `neural-combat` feature adds two bundled neural
-combat policies, a PvE model and a PvP model, that fight for your bots with no
-setup (see [Fight with a neural policy](docs/manual/neural-combat.md)). It also
-lists a **Kalphite Queen team** script that is built in; that card also needs
-the `luau` feature, which is on by default.
+The default and release builds include two bundled neural combat policies, a PvE
+model and a PvP model, that fight for your bots with no setup (see [Fight with a
+neural policy](docs/manual/neural-combat.md)). **Combat engine** still starts on
+**Legacy** in 0.3.2; switch it to **Neural policy** when you want them. The
+builds also list a **Kalphite Queen team** script that is built in.
 
 ## Download
 
@@ -39,7 +39,7 @@ You do not need Rust, a game server of your own or any other tool.
 > **Upgrading?** Close 274bot and back up your SQLite database together with
 > your sealed vaults. 0.3.2 opens 0.3.1 saved state only. If you are on an older
 > version, run 0.3.0 and then 0.3.1 first and unlock each vault there. See
-> [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031).
+> [Upgrading to 0.3.2](FIRST-START.md#upgrading-to-032).
 
 ## Your first run
 
@@ -80,7 +80,7 @@ save a profile.
 | Run live navigation checks | [Navigation API](docs/api/nav.md) |
 | Look up a word | [Glossary](docs/manual/glossary.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
-| Upgrade saved state to 0.3.1 | [Upgrading to 0.3.1](FIRST-START.md#upgrading-to-031) |
+| Upgrade saved state to 0.3.2 | [Upgrading to 0.3.2](FIRST-START.md#upgrading-to-032) |
 | Upgrade from 0.1.9.1 | [Upgrade guide](docs/upgrade-0.2.0.md) |
 | Write a script | [Scripts](docs/api/script.md), [Writing Luau scripts](docs/api/writing-luau-scripts.md) and [Luau API v2](docs/api/luau-api-v2.md) |
 | Build 274bot from source | [CONTRIBUTING.md](CONTRIBUTING.md) and [build notes](docs/dev/build-from-source.md) |

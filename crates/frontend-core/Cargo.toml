@@ -16,7 +16,7 @@ host-play = { path = "../host-play", default-features = false }
 nav-planner = { path = "../nav-planner" }
 script = { path = "../script" }
 script-js = { path = "../script-js", optional = true }
-script-luau = { path = "../script-luau", optional = true }
+script-luau = { path = "../script-luau", default-features = false, optional = true }
 # The live harness's scenario runner (ruling D2(a)); only with `live-harness`.
 scenario = { path = "../scenario", default-features = false, optional = true }
 parking_lot = "0.12"
@@ -40,7 +40,7 @@ scenario = { path = "../scenario", default-features = false }
 
 [features]
 canvas-raster = ["script/canvas-raster"]
-default = ["js", "luau"]
+default = ["js", "luau", "neural-combat"]
 js = ["host-play/js", "dep:script-js", "canvas-raster"]
 # Luau paints through the native canvas, so a front end with `luau` and without `js` draws script paint.
 luau = ["host-play/luau", "dep:script-luau", "canvas-raster"]
