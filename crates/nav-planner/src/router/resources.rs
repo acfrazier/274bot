@@ -21,6 +21,7 @@ pub(in crate::router) use keys::SearchKey;
 pub(in crate::router) use route::BacktraceStep;
 pub(crate) use route::Predecessors;
 pub(crate) use slots::PackedLookup;
+#[cfg(unix)]
 pub(in crate::router) use slots::PackedSearchSlot;
 pub(in crate::router) use slots::PackedSearchSlotExt;
 pub(in crate::router) use slots::PACKED_ROOT_ID;
