@@ -70,7 +70,7 @@ local GATES = {
 local RESPAWN_MIN, RESPAWN_MAX = 50, 100                -- ticks until she is back after she dies
 
 -- Choices of this script, not content.
-local FIGHT_TICKS = 240      -- the policy trained with a 220 tick cap
+local FIGHT_TICKS = 320      -- matches Base-40 KQ episode cap (handles slow RNG or 3-bot clutch)
 local GATHER_WAIT = 100      -- ticks that the leader waits for a late member
 local GATE_WAIT = 150        -- ticks that a member waits at a gate with no rope
 local LOOT_TICKS = RESPAWN_MIN - 10  -- loot only this long after a kill: she returns after RESPAWN_MIN
@@ -361,8 +361,13 @@ local function passGate(api, gate, arrived)
             if waited > GATE_WAIT or finishing(api) then return false end
         end
     end
-    api.loc.interact(gate.tile, "Climb-down")
-    return waitUntil(api, 8, function() return arrived(here(api)) end)
+    for _ = 1, 4 do
+        if arrived(here(api)) then return true end
+        if not ropedAt(api, gate) then return false end
+        api.loc.interact(gate.tile, "Climb-down")
+        if waitUntil(api, 8, function() return arrived(here(api)) end) then return true end
+    end
+    return arrived(here(api))
 end
 
 local function goDown(api)
