@@ -36,7 +36,6 @@ pub(super) const LOGIN_RETRY_TIMEOUT: Duration = Duration::from_secs(20);
 const TRAILING_PACKET_SETTLE_POLLS: usize = 3;
 const RIGHT_HAND_SLOT: i32 = 3;
 
-
 /// Face-to-face Edgeville Wilderness spawn tile for Alice in `--scenario deathmatch`.
 pub const DEATHMATCH_ALICE_SPAWN: WorldTile = WorldTile {
     x: 3128,
@@ -616,7 +615,6 @@ fn align_pair_to_live_tick_edge(
     bob.flush_out()?;
     wait_both_next_tick(alice, bob, tables)
 }
-
 
 /// Worn right-hand weapon object ID (`slot == 3`), if any.
 pub fn worn_right_hand(snapshot: &GameSnapshot) -> Option<i32> {
