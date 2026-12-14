@@ -59,6 +59,7 @@ local QUEEN_STAGE = { x = 3482, z = 9498, level = 0 }   -- beside her spawn (347
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5621)
 local CAMELOT_TELEPORT_BUTTON = 1174                    -- magic:camelot_teleport (interface.pack:1174)
+local ATTACK_STYLE_1_BUTTON = 3805                      -- combat_spiked:spiked1 -> ~set_attackstyle(1) (Pummel / Rapid, player_attackstyles.rs2:48)
 local DUEL_RINGS = {
     "Ring of dueling(8)", "Ring of dueling(7)", "Ring of dueling(6)", "Ring of dueling(5)",
     "Ring of dueling(4)", "Ring of dueling(3)", "Ring of dueling(2)", "Ring of dueling(1)",
@@ -86,7 +87,8 @@ local KIT = {
         "Rune full helm", "Amulet of glory(4)", "Dragonhide body", "Dragonhide chaps",
         "Dragon vambraces", "Climbing boots", "Dragon mace",
     },
-    ammo = "Adamant arrow",
+    optionalWorn = { "Ring of recoil" },
+    ammoChoices = { "Rune arrow", "Adamant arrow" },
     carry = {
         { "Magic shortbow", 1 }, { "Prayer potion(4)", 2 }, { "Superantipoison(4)", 1 },
         { "Super strength(4)", 1 }, { "Super attack(4)", 1 }, { "Cooked karambwan", 3 },
@@ -277,18 +279,33 @@ local function prepare(api)
             api.stop("The bank has no " .. name)
         end
     end
-    if (api.bank.count(KIT.ammo) or 0) > 0 then takeAll(api, KIT.ammo) end
-    if api.equipment.count(KIT.ammo) + api.inventory.count(KIT.ammo) == 0 then
-        api.stop("The bank has no " .. KIT.ammo)
+    for _, name in ipairs(KIT.optionalWorn) do
+        if api.equipment.count(name) == 0 then take(api, name, 1) end
     end
+    local ammo = nil
+    for _, name in ipairs(KIT.ammoChoices) do
+        if (api.bank.count(name) or 0) > 0 then
+            takeAll(api, name)
+            ammo = name
+            break
+        elseif api.equipment.count(name) + api.inventory.count(name) > 0 then
+            ammo = name
+            break
+        end
+    end
+    if ammo == nil then api.stop("The bank has no " .. KIT.ammoChoices[1]) end
     api.bank.close()
     for _, name in ipairs(KIT.worn) do
         if not wear(api, name) then api.stop("This account cannot wear " .. name) end
     end
-    if api.inventory.count(KIT.ammo) > 0 then
-        api.equipment.wear(KIT.ammo)
-        waitUntil(api, 6, function() return api.inventory.count(KIT.ammo) == 0 end)
+    for _, name in ipairs(KIT.optionalWorn) do
+        if api.inventory.count(name) > 0 then wear(api, name) end
     end
+    if api.inventory.count(ammo) > 0 then
+        api.equipment.wear(ammo)
+        waitUntil(api, 6, function() return api.inventory.count(ammo) == 0 end)
+    end
+    api.interface.button(ATTACK_STYLE_1_BUTTON)
     if not openBank(api) then return false end
     local food = api.settings.str("food")
     for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end
