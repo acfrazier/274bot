@@ -370,13 +370,29 @@ impl FollowRun {
                 HopPoll::Keep(Poll::Terminal(hop_stalled(here, hop)))
             }
             Some(Outcome::Refused { .. }) => HopPoll::Keep(Poll::Watching),
-            None => {
-                if let Some(poll) = self.click_again_after_dialogue(snapshot, hop, options) {
-                    return HopPoll::Drop(poll);
-                }
-                HopPoll::Keep(self.handle_hop_still_watching(snapshot, hop, here, npc_hop, options))
+            None => self.handle_settle_pending(d, snapshot, hop, here, npc_hop, options),
+        }
+    }
+
+    fn handle_settle_pending<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        here: WorldTile,
+        npc_hop: bool,
+        options: &mut TravelOptions<'_>,
+    ) -> HopPoll {
+        if let Some(poll) = self.click_again_after_dialogue(snapshot, hop, options) {
+            return HopPoll::Drop(poll);
+        }
+        let poll = self.handle_hop_still_watching(snapshot, hop, here, npc_hop, options);
+        if matches!(poll, Poll::Watching) {
+            if let Some(retry) = self.maybe_retry_silent_npc_hop(d, snapshot, hop, options) {
+                return HopPoll::Keep(retry);
             }
         }
+        HopPoll::Keep(poll)
     }
 
     fn poll_walk_through(

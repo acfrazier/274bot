@@ -1,6 +1,12 @@
 use super::*;
 
 const NPC_HOP_ATTEMPTS: u32 = 3;
+/// Ticks an idle NPC approach walk may sit still before re-sending the walk.
+const NPC_APPROACH_RETRY_TICKS: u32 = 5;
+/// Ticks a sent NPC op may sit idle with no dialog/modal before re-sending
+/// (`OpNpcHandler.ts:16,27` silently drops `OPNPC1` with `UnsetMapFlag` when
+/// `player.delayed || npc.delayed`).
+const NPC_SILENT_RETRY_TICKS: u32 = 6;
 
 #[derive(Default)]
 pub(super) struct NpcRecovery {
@@ -286,8 +292,16 @@ impl FollowRun {
             npc.network == approach.at && npc_interaction_ready(snapshot, approach.tile, npc)
         });
         let ready = current.is_some_and(|npc| npc_interaction_ready(snapshot, here, npc));
-        if stable && !ready && !approach.retry_pending {
+        let approach_stalled = snapshot.tick().wrapping_sub(approach.sent_tick)
+            >= NPC_APPROACH_RETRY_TICKS
+            && !walk_is_live(snapshot);
+        if stable && !ready && !approach.retry_pending && !approach_stalled {
             return Poll::Watching;
+        }
+        if approach_stalled {
+            if let Some(approach) = hop.approach.as_mut() {
+                approach.retry_pending = true;
+            }
         }
         let Some((npc, stand)) = select_npc_approach(
             snapshot,
@@ -365,12 +379,65 @@ impl FollowRun {
                 },
             });
         }
+        self.rearm_npc_retry(
+            d,
+            snapshot,
+            hop,
+            options,
+            Some(NpcHopBlockReason::ReachFailure),
+        )
+    }
+
+    pub(super) fn maybe_retry_silent_npc_hop<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        options: &mut TravelOptions<'_>,
+    ) -> Option<Poll> {
+        let Leg::Transport { edge } = &hop.leg else {
+            return None;
+        };
+        if !npc_backed(edge)
+            || hop.approach.is_some()
+            || hop.npc_recovery.dialog_started
+            || hop.tries >= NPC_HOP_ATTEMPTS
+            || hop.ticks_waited.get() < NPC_SILENT_RETRY_TICKS
+            || snapshot.chat_continue_component_id() != -1
+            || !snapshot.chat_options().is_empty()
+            || snapshot.modals().main != -1
+            || walk_is_live(snapshot)
+        {
+            return None;
+        }
+        api::host_log!(
+            Category::NavEvent,
+            Level::Info,
+            "retrying silent npc {} hop (try {}/{})",
+            edge.loc_id,
+            hop.tries + 1,
+            NPC_HOP_ATTEMPTS
+        );
+        Some(self.rearm_npc_retry(d, snapshot, hop, options, None))
+    }
+
+    fn rearm_npc_retry<D: Driver>(
+        &mut self,
+        d: &mut D,
+        snapshot: &GameSnapshot,
+        hop: &mut TransportHop,
+        options: &mut TravelOptions<'_>,
+        detail: Option<NpcHopBlockReason>,
+    ) -> Poll {
         if let Some(index) = hop.npc_index {
-            hop.npc_recovery.failed[(hop.tries.saturating_sub(1)) as usize] =
-                Some((index, hop.sent_tile.unwrap_or_else(|| here(snapshot))));
+            let slot = hop.tries.saturating_sub(1) as usize;
+            if slot < hop.npc_recovery.failed.len() {
+                hop.npc_recovery.failed[slot] =
+                    Some((index, hop.sent_tile.unwrap_or_else(|| here(snapshot))));
+            }
         }
         hop.chat_seq = chat_seq(snapshot);
-        hop.npc_recovery.detail = Some(NpcHopBlockReason::ReachFailure);
+        hop.npc_recovery.detail = detail;
         hop.npc_recovery.last_tick = Some(snapshot.tick());
         hop.approach = Some(ApproachHop {
             tile: here(snapshot),
