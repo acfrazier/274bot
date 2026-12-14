@@ -289,13 +289,22 @@ impl Quester {
                         "quester {quest}: stage {stage} recipe {recipe} child {child_step} failed: {reason}"
                     ),
                 ),
-                AcquisitionTraceOutcome::Restarted { restart, max, goal } => self.trace.record(
-                    output,
-                    api::hostlog::Level::Info,
-                    format_args!(
-                        "quester {quest}: stage {stage} recipe {recipe} restart {restart}/{max} after child {child_step}: {goal} is still false"
+                AcquisitionTraceOutcome::Restarted { restart, max, goal } => match max {
+                    Some(limit) => self.trace.record(
+                        output,
+                        api::hostlog::Level::Info,
+                        format_args!(
+                            "quester {quest}: stage {stage} recipe {recipe} restart {restart}/{limit} after child {child_step}: {goal} is still false"
+                        ),
                     ),
-                ),
+                    None => self.trace.record(
+                        output,
+                        api::hostlog::Level::Info,
+                        format_args!(
+                            "quester {quest}: stage {stage} recipe {recipe} restart {restart} after child {child_step}: {goal} is still false"
+                        ),
+                    ),
+                },
             },
             StepTraceEvent::WalkRetry {
                 attempt,

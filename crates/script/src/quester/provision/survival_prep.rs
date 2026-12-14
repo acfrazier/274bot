@@ -96,8 +96,8 @@ impl Provisioner {
         );
     }
 
-    /// Survival gear the carry lacks, while the bank holds it, needs a bank
-    /// scan first. `true` when that scan was started.
+    /// Survival gear the carry lacks, while bank contents are still unknown, needs
+    /// a bank scan first. `true` when that scan was started.
     fn scan_survival_gear(
         &mut self,
         cx: &mut StepContext<'_, '_>,
@@ -106,11 +106,14 @@ impl Provisioner {
         target: &SurvivalNeed,
         return_to: Option<WorldTile>,
     ) -> bool {
-        let wanted = target.gear.iter().any(|item| {
-            stock.carried(item.id).unwrap_or(0) == 0
-                && !matches!(stock.banked(item.id), Some(count) if count <= 0)
-        });
-        if bank_open(&cx.tick.cx) || !wanted {
+        if bank_open(&cx.tick.cx) || stock.banked_origin() != Origin::Unknown {
+            return false;
+        }
+        let wanted = target
+            .gear
+            .iter()
+            .any(|item| stock.carried(item.id).unwrap_or(0) == 0);
+        if !wanted {
             return false;
         }
         self.start_bank(

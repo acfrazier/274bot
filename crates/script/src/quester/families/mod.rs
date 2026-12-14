@@ -45,7 +45,7 @@ pub(crate) use interact_run::InteractRun;
 pub(crate) use s2::begin_survival_loadout;
 pub(crate) use use_on::UseOnAction;
 
-pub use acquire::{AcquirePlan, CompiledAcquireStep, DEFAULT_ACQUIRE_MAX_RESTARTS};
+pub use acquire::{AcquirePlan, CompiledAcquireStep};
 pub use predicates::compile_predicate;
 pub use registry::{handlers, predicate_handlers};
 pub use talk::TalkReceipt;

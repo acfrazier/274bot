@@ -1,8 +1,8 @@
-//! Bounded recipe-DAG execution inside `AcquireRun`.
+//! Recipe-DAG execution inside `AcquireRun`.
 //!
-//! Re-evaluates live inventory before every step, bounds chance-step re-entry
-//! to [`MAX_CHANCE_PASSES`], and banks intermediate outputs across multi-trip
-//! plans without growing `AcquireRun` past one `Option<Box<DagExecutor>>`.
+//! Re-evaluates live inventory before every step, retries chance-step burns
+//! unboundedly while inputs/coins remain lawful, and banks intermediate outputs
+//! across multi-trip plans without growing `AcquireRun` past one `Option<Box<DagExecutor>>`.
 
 use std::sync::Arc;
 use std::task::Poll;
@@ -19,7 +19,6 @@ use crate::acquire_dag_steps::{
 use crate::gatherer::{DropBatch, DropBatchArgs, MAX_PROTECTED};
 use crate::native::{ActionError, ActionHandle, NativeActions, NativeTick};
 
-pub(super) const MAX_CHANCE_PASSES: u8 = 6;
 const MAX_INTRA_TICK_SPINS: u16 = 64;
 
 pub(super) struct DagReceipt {
@@ -350,12 +349,7 @@ impl DagExecutor {
         self.clear_step_children(tick.actions);
         let may_fail = self.step_recipe(step).is_some_and(Recipe::may_fail);
         if may_fail {
-            if self.chance_passes >= MAX_CHANCE_PASSES {
-                return Err(ActionError::Failed(Arc::from(format!(
-                    "chance production exhausted {MAX_CHANCE_PASSES} passes without reaching target"
-                ))));
-            }
-            self.chance_passes += 1;
+            self.chance_passes = self.chance_passes.saturating_add(1);
             let _ = self.try_begin_burnt_drop(request, step, tick)?;
             self.step_idx = 0;
             return Ok(Flow::Again);

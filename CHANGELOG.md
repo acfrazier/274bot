@@ -223,6 +223,18 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   transfers and item-mode toggles, drop modal clears, return-stand arrival and
   prayer sweeps) within bounded budgets instead of stopping the script on the
   first missed tick.
+- Quester now retries RNG quest drops, chance recipes, DAG burns/smelts, active
+  pickpockets and depleting gathers unboundedly in product without artificial
+  kill or pass caps, engages open-field combat targets in place instead of
+  walking back to `stand` between every kill, combines held items without
+  walking to a distant anchor, batches survival gear withdrawals and open bank
+  handoffs, honors `bank`/`loadout` `at` targets, supports `order: "nearest"`
+  across step families, and optimizes routes and bank batching across key
+  rev-289 quest guides (*Goblin Diplomacy*, *Cook's Assistant*, *Black Knight's
+  Fortress*, *The Knight's Sword*, *Prince Ali Rescue*, *Dragon Slayer*,
+  *Druidic Ritual*, *Waterfall Quest*, *Troll Romance*, *Throne of Miscellania*,
+  *Eadgar's Ruse*, *Tai Bwo Wannai Trio*, *Temple of Ikov*, *Hero's Quest*, and
+  *Digsite Quest*).
 - Banks: the Etceteria banker is reachable across the counter (#7), and routes
   to the Legends Guild bank respect the Legends' Quest door (#40). The
   Barbarian Outpost gate opens the way to the monastery only after the Barcrawl

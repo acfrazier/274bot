@@ -180,25 +180,9 @@ impl FamilyReceipt for FinishReceipt {
 const MAX_CONTENT_NPC_RESPAWN_TICKS: u32 = 700;
 const TARGET_GONE_TICKS: u32 = 3;
 const DEFAULT_COMBAT_BUDGET_TICKS: u32 = 1_500;
-/// Confirmed kills a quantity-aware `until` loop spends on missed loot before
-/// the step fails. A settled loot miss re-engages like any chance outcome
-/// (AGENTS.md: retry within a bounded, content-justified budget). Separate
-/// from the per-fight `kill_budget_ticks` and the non-kill `reengage_budget`.
-///
-/// Policy: one shared constant for every loot-and-`until` step, sized from
-/// the hardest known authored case. A step whose drop is rarer, or whose
-/// target is larger, may therefore end at this limit.
-///
-/// Rule: enough kills that the hardest known target is at least 99% likely to
-/// be reached. That is The Knight's Sword on 377 (`paths/377/squire.json`,
-/// step `dwarf-iron-bar-drops`): two iron bars, which a dwarf drops on 3 of
-/// `random(128)` (content `scripts/drop tables/scripts/dwarf.rs2:47-48`). The
-/// smallest `n` with P(Binomial(n, 3/128) >= 2) >= 0.99 is 281 (0.99012; 280
-/// gives 0.98992). In the same 281 kills: Doric's two iron ores at 4/128
-/// (`dwarf.rs2:13,39-42`) reach 0.99866; Ikov's 20 limpwurt roots at 22/128
-/// (`hobgoblin.rs2:63-64`) reach 0.9994 or more; Gobdip's three goblin armour
-/// at 5/128 (`goblin.rs2:75-76`) reach 0.99894.
-const DROP_LOOP_KILL_BUDGET: u32 = 281;
+/// `until_drop` remains explicitly bounded by its authored `max_kills`;
+/// open `loot` + `until` quest-drop farms retry unboundedly in product while
+/// keeping real abort, death, and missing-target guards intact.
 #[derive(Clone)]
 struct FinishConfig {
     npc_type: i32,
@@ -263,10 +247,10 @@ struct CombatRun {
     loot_wait_deadline: Option<u64>,
     /// Engaged target's last seen tile, for detecting when the kill's death drop has landed.
     last_target_tile: Option<api::WorldTile>,
-    /// `(kill_tile, ground_item_count)` captured on entering `Phase::Loot`: when a fresh drop
-    /// (such as guaranteed `bones` in `hobgoblin.rs2:7`) lands without our wanted loot, the
-    /// kill's drop tick has already settled.
-    loot_drop_baseline: Option<(api::WorldTile, usize)>,
+    /// `(kill_tile, ground_row_count, ground_item_qty)` captured on entering `Phase::Loot`:
+    /// when a fresh drop (or stack merge) lands without our wanted loot, the kill's drop tick
+    /// has already settled.
+    loot_drop_baseline: Option<(api::WorldTile, usize, i64)>,
     loot_missing_this_kill: bool,
     /// First rebuilt-scene failure tick for the current row. `Some` also
     /// marks its one retake as spent; every row advancement clears it.
@@ -276,7 +260,7 @@ struct CombatRun {
     last_outcome: Option<StepOutcome>,
     target_gone_restarts: u8,
     reengage_budget: u32,
-    /// Non-kill re-engagements used by this step; successful kills do not reset the bound.
+    /// Non-kill re-engagements since the last confirmed kill; resets on every kill.
     nonkill_reengagements: u32,
     /// Stand-approach walk failures every fight attempt of this step spent. A
     /// kill-budget end rebegins the fight inside the same step, so the bound

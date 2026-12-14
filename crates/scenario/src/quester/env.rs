@@ -5,6 +5,7 @@ use super::fixture::QuesterPathFixture;
 use super::fixture_build::build_quester_path_fixture;
 use super::path_source::{load_quester_path_document, reload_quester_path_source};
 use super::profiles::{fixture_row, QuestFixtureProfile};
+use super::seed_mode::{bank_seed_steps, QuesterSeedMode};
 use super::seeds::{parse_quester_path_seeds, QuesterPathSeeds};
 use super::{apply_quester_fast_settings, QuesterFastSettings};
 use crate::Scenario;
@@ -21,6 +22,7 @@ pub fn quester_path_scenario_from_env() -> Result<Scenario, String> {
     let quest = require_quester_path(std::env::var("QUESTER_PATH").ok())?;
     let deadline = quester_path_deadline()?;
     let inputs = path_inputs(quest)?;
+    let seed_mode = QuesterSeedMode::from_env()?;
     let seeds = seeds_from_env()?;
     smoke_mode(seeds.as_ref())?;
     let stand = quester_path_stand(inputs.start, seeds.as_ref());
@@ -29,10 +31,10 @@ pub fn quester_path_scenario_from_env() -> Result<Scenario, String> {
         None => None,
     };
     let (extra_items, seed_vars, skills) = seed_lists(seeds.as_ref());
-    let before_relog = seeds
-        .as_ref()
-        .map(QuesterPathSeeds::before_relog_steps)
-        .unwrap_or_default();
+    let mut before_relog = bank_seed_steps(&inputs.path, seed_mode);
+    if let Some(seeds) = seeds.as_ref() {
+        before_relog.extend(seeds.before_relog_steps());
+    }
     let mut fixture = build_quester_path_fixture(QuesterPathFixture {
         name: "quester_path",
         quest_display: inputs.row.display,

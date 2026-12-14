@@ -235,6 +235,10 @@ struct Plan {
 }
 
 impl StepPlan for Plan {
+    fn anchor(&self) -> Option<WorldTile> {
+        self.anchor
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         let qty = self
             .qty
@@ -486,9 +490,13 @@ impl Run {
                     gather::GatherEnd::Hazard => Poll::Ready(Err(ActionError::Failed(
                         "gather resource became hazardous".into(),
                     ))),
-                    gather::GatherEnd::Depleted
-                    | gather::GatherEnd::TargetGone
-                    | gather::GatherEnd::Idle => Poll::Ready(Ok(())),
+                    gather::GatherEnd::Depleted => {
+                        if self.deadline.is_some() {
+                            self.deadline = Some(cx.tick.cx.active_now() + self.duration);
+                        }
+                        Poll::Ready(Ok(()))
+                    }
+                    gather::GatherEnd::TargetGone | gather::GatherEnd::Idle => Poll::Ready(Ok(())),
                 }
             }
         }

@@ -183,6 +183,10 @@ struct Plan {
 }
 
 impl StepPlan for Plan {
+    fn anchor(&self) -> Option<WorldTile> {
+        self.anchor
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         let qty = self.qty.evaluate_step(cx).ok_or_else(|| {
             ActionError::Unavailable(Arc::from("thieving quantity evidence unavailable"))

@@ -75,29 +75,38 @@ pub(in crate::quester::families) fn compile_bank(
             }
         }
         BankOp::DepositAll => {
-            let mut keep = cx.keep_ids.to_vec();
-            for id in args.keep_ids {
-                if !keep.contains(&id) {
-                    keep.push(id);
-                }
-            }
-            for alias in args.keep {
-                let id = item(cx, &alias)?.id;
-                if !keep.contains(&id) {
-                    keep.push(id);
-                }
-            }
             actions.push(BankAction::DepositAll {
-                keep: Arc::from(keep),
+                keep: compile_deposit_keep(args.keep_ids, args.keep, cx)?,
             });
         }
     }
+    let (bank, bank_required) = resolve_bank_target(args.at.as_deref(), cx);
     Ok(Arc::new(BankPlan {
-        bank: cx.bank,
-        bank_required: cx.bank_required,
+        bank,
+        bank_required,
         actions: Arc::from(actions),
         partial_ok: args.partial_ok,
     }))
+}
+
+fn compile_deposit_keep(
+    keep_ids: Vec<i32>,
+    keep_aliases: Vec<String>,
+    cx: &CompileContext<'_>,
+) -> Result<Arc<[i32]>, CompileError> {
+    let mut keep = cx.keep_ids.to_vec();
+    for id in keep_ids {
+        if !keep.contains(&id) {
+            keep.push(id);
+        }
+    }
+    for alias in keep_aliases {
+        let id = item(cx, &alias)?.id;
+        if !keep.contains(&id) {
+            keep.push(id);
+        }
+    }
+    Ok(Arc::from(keep))
 }
 
 pub(super) struct BankPlan {
@@ -107,6 +116,10 @@ pub(super) struct BankPlan {
     pub(super) partial_ok: bool,
 }
 impl StepPlan for BankPlan {
+    fn anchor(&self) -> Option<WorldTile> {
+        self.bank.map(|bank| bank.tile)
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         if self
             .actions

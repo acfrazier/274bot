@@ -78,21 +78,18 @@ fn missing_skill_replan_at_bank_refuses_with_typed_block_before_world_work() {
 }
 
 #[test]
-fn chance_smelt_fails_after_six_evaporated_passes_without_infinite_loop() {
+fn chance_smelt_recovers_past_six_evaporated_passes_and_completes() {
     let mut sim = SimWorld::new(&[(COINS, 200)], &[(BRONZE_PICKAXE, 1)]);
-    sim.smelt_evaporate_passes_left = u8::MAX;
+    sim.smelt_evaporate_passes_left = 8;
     let stats = stats_with(&[("mining", 40), ("smithing", 40)]);
     let req = self_sufficient_request(IRON_BAR, "Iron bar", 2);
     let initial = plan_initial(&mut sim, &req, &stats, 0);
 
-    let err = sim
-        .drive_to_completion(req, initial, &stats, 400)
-        .err()
-        .expect("all 6 chance passes evaporated; must terminate");
-    assert!(
-        matches!(err, ActionError::Failed(_)),
-        "expected deterministic ActionError::Failed on exhausted chance passes, got {err:?}"
-    );
+    let receipt = sim
+        .drive_to_completion(req, initial, &stats, 600)
+        .expect("chance smelting retries unboundedly past 6 evaporated passes and completes");
+    assert!(receipt.complete);
+    assert!(sim.held_count(IRON_BAR) >= 2);
 }
 
 #[test]

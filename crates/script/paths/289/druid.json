@@ -39,126 +39,9 @@
     "acquire": {
       "acquire:meats": [
         {
-          "id": "scan-ritual-meat-bank",
+          "id": "withdraw-ritual-meats",
           "kind": "bank",
           "version": 1,
-          "advances": false,
-          "args": {
-            "op": "scan",
-            "at": "nearest"
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "bank_known",
-                  "version": 1,
-                  "args": {}
-                }
-              },
-              {
-                "All": [
-                  {
-                    "Any": [
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "raw_bear_meat"
-                          }
-                        }
-                      },
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "enchanted_bear_meat"
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "Any": [
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "raw_rat_meat"
-                          }
-                        }
-                      },
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "enchanted_rat_meat"
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "Any": [
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "raw_chicken"
-                          }
-                        }
-                      },
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "enchanted_chicken"
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "Any": [
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "raw_beef"
-                          }
-                        }
-                      },
-                      {
-                        "Fact": {
-                          "kind": "has_item",
-                          "version": 1,
-                          "args": {
-                            "obj": "enchanted_beef"
-                          }
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            ]
-          },
-          "settle": {
-            "All": []
-          }
-        },
-        {
-          "id": "withdraw-enchanted-bear",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
           "args": {
             "op": "withdraw",
             "at": "nearest",
@@ -166,507 +49,31 @@
               {
                 "obj": "enchanted_bear_meat",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_bear_meat"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_bear_meat"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "enchanted_bear_meat"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_bear_meat"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_bear_meat"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-raw-bear",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "raw_bear_meat",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_bear_meat"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_bear_meat"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "raw_bear_meat"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_bear_meat"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_bear_meat"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-enchanted-rat",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "enchanted_rat_meat",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_rat_meat"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_rat_meat"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "enchanted_rat_meat"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_rat_meat"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_rat_meat"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-raw-rat",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "raw_rat_meat",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_rat_meat"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_rat_meat"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "raw_rat_meat"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_rat_meat"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_rat_meat"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-enchanted-chicken",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "enchanted_chicken",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_chicken"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_chicken"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "enchanted_chicken"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_chicken"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_chicken"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-raw-chicken",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "raw_chicken",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_chicken"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_chicken"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "raw_chicken"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_chicken"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_chicken"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-enchanted-cow",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "enchanted_beef",
                 "qty": 1
-              }
-            ],
-            "partial_ok": true
-          },
-          "skip_if": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_beef"
-                  }
-                }
               },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_beef"
-                  }
-                }
-              },
-              {
-                "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "enchanted_beef"
-                    }
-                  }
-                }
-              }
-            ]
-          },
-          "settle": {
-            "Any": [
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_beef"
-                  }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_beef"
-                  }
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "withdraw-raw-cow",
-          "kind": "bank",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "op": "withdraw",
-            "at": "nearest",
-            "items": [
               {
                 "obj": "raw_beef",
                 "qty": 1
@@ -677,32 +84,293 @@
           "skip_if": {
             "Any": [
               {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "raw_beef"
+                "All": [
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_bear_meat"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "raw_bear_meat"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_rat_meat"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "raw_rat_meat"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_chicken"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "raw_chicken"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "Any": [
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_beef"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "raw_beef"
+                          }
+                        }
+                      }
+                    ]
                   }
-                }
-              },
-              {
-                "Fact": {
-                  "kind": "has_item",
-                  "version": 1,
-                  "args": {
-                    "obj": "enchanted_beef"
-                  }
-                }
+                ]
               },
               {
                 "Not": {
-                  "Fact": {
-                    "kind": "bank_has",
-                    "version": 1,
-                    "args": {
-                      "obj": "raw_beef"
+                  "Any": [
+                    {
+                      "All": [
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_bear_meat"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_bear_meat"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Any": [
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "enchanted_bear_meat"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "raw_bear_meat"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "All": [
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_rat_meat"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_rat_meat"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Any": [
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "enchanted_rat_meat"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "raw_rat_meat"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "All": [
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_chicken"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_chicken"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Any": [
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "enchanted_chicken"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "raw_chicken"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "All": [
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_beef"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Not": {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_beef"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "Any": [
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "enchanted_beef"
+                                }
+                              }
+                            },
+                            {
+                              "Fact": {
+                                "kind": "bank_has",
+                                "version": 1,
+                                "args": {
+                                  "obj": "raw_beef"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
-                  }
+                  ]
                 }
               }
             ]
@@ -714,7 +382,52 @@
                   "kind": "has_item",
                   "version": 1,
                   "args": {
-                    "obj": "raw_beef"
+                    "obj": "enchanted_bear_meat"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "raw_bear_meat"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "enchanted_rat_meat"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "raw_rat_meat"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "enchanted_chicken"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "raw_chicken"
                   }
                 }
               },
@@ -724,6 +437,15 @@
                   "version": 1,
                   "args": {
                     "obj": "enchanted_beef"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "raw_beef"
                   }
                 }
               }
@@ -824,7 +546,10 @@
           "advances": false,
           "args": {
             "target": {
-              "npc": ["giantrat", "giantrat1"],
+              "npc": [
+                "giantrat",
+                "giantrat1"
+              ],
               "not_targeting_others": true,
               "pick": "nearest"
             },
@@ -1680,22 +1405,94 @@
                   },
                   {
                     "All": [
-                      { "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_bear_meat" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_bear_meat" } } }
-                      ] },
-                      { "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_rat_meat" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_rat_meat" } } }
-                      ] },
-                      { "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_chicken" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_chicken" } } }
-                      ] },
-                      { "Any": [
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "raw_beef" } } },
-                        { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_beef" } } }
-                      ] }
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_bear_meat"
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_bear_meat"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_rat_meat"
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_rat_meat"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_chicken"
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_chicken"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "Any": [
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "raw_beef"
+                              }
+                            }
+                          },
+                          {
+                            "Fact": {
+                              "kind": "has_item",
+                              "version": 1,
+                              "args": {
+                                "obj": "enchanted_beef"
+                              }
+                            }
+                          }
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -1928,10 +1725,42 @@
                   },
                   {
                     "All": [
-                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_bear_meat" } } },
-                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_rat_meat" } } },
-                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_chicken" } } },
-                      { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "enchanted_beef" } } }
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_bear_meat"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_rat_meat"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_chicken"
+                          }
+                        }
+                      },
+                      {
+                        "Fact": {
+                          "kind": "has_item",
+                          "version": 1,
+                          "args": {
+                            "obj": "enchanted_beef"
+                          }
+                        }
+                      }
                     ]
                   },
                   {

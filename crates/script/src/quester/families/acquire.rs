@@ -19,15 +19,11 @@ use std::time::Duration;
 pub(super) struct AcquireArgs {
     /// Name of a recipe in the quest header's `acquire` table.
     pub(super) recipe: String,
-    /// How many times the recipe may restart from its first step after all children settle while
-    /// its goal is still false; past the bound it parks. Defaults to 8.
+    /// Optional finite restart bound after all children settle while the step's goal is still
+    /// false; omitted means unbounded retries while each pass executes work.
     #[serde(default)]
     pub(super) max_restarts: Option<u8>,
 }
-
-/// Default restart bound for `acquire` when the Path authors no `max_restarts`; eight restarts
-/// leave a 49% burn chance at about 0.3%.
-pub const DEFAULT_ACQUIRE_MAX_RESTARTS: u8 = 8;
 
 pub(super) fn compile_acquire(
     arg: AcquireArgs,
@@ -42,7 +38,7 @@ pub(super) fn compile_acquire(
         recipe: Arc::from(arg.recipe),
         steps,
         goal: None,
-        max_restarts: arg.max_restarts.unwrap_or(DEFAULT_ACQUIRE_MAX_RESTARTS),
+        max_restarts: arg.max_restarts,
     }))
 }
 
@@ -53,7 +49,7 @@ pub struct AcquirePlan {
     /// The acquire step's own `skip_if` and `settle`; when the last child settles and both are
     /// false, the recipe restarts from its first child.
     pub goal: Option<StepGoal>,
-    pub max_restarts: u8,
+    pub max_restarts: Option<u8>,
 }
 
 #[derive(Clone)]
@@ -73,12 +69,16 @@ impl Default for AcquirePlan {
             recipe: Arc::from(""),
             steps: Arc::from([]),
             goal: None,
-            max_restarts: DEFAULT_ACQUIRE_MAX_RESTARTS,
+            max_restarts: None,
         }
     }
 }
 
 impl StepPlan for AcquirePlan {
+    fn anchor(&self) -> Option<api::WorldTile> {
+        self.steps.iter().find_map(|step| step.plan.anchor())
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         Ok(Box::new(AcquireRun {
             recipe: Arc::clone(&self.recipe),

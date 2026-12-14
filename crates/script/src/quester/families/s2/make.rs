@@ -197,6 +197,10 @@ pub(super) struct MakePlan {
     pub(super) make_x: bool,
 }
 impl StepPlan for MakePlan {
+    fn anchor(&self) -> Option<WorldTile> {
+        self.trigger.as_ref().map(|trigger| trigger.anchor)
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         let qty = self.qty.evaluate_step(cx).ok_or_else(|| {
             ActionError::Unavailable(Arc::from("production quantity evidence unavailable"))

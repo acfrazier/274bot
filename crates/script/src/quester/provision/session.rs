@@ -383,8 +383,7 @@ impl Provisioner {
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Option<Poll<Result<ProvisionEvent, ActionError>>> {
-        if self.predicate_scan
-            && self.next_step_banks
+        if self.next_step_banks
             && !self.closer.active()
             && cx.tick.cx.may_continue_this_tick()
             && matches!(lease_view(&cx.tick.cx, &mut self.lease), LeaseView::Owned)

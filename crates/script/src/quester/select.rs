@@ -76,7 +76,7 @@ pub fn select_with_skips<'a>(
     };
     let here = nearest.then(|| cx.cx.snapshot().here()).flatten();
     let mut chosen = None;
-    let mut best = (i64::MAX, i32::MAX);
+    let mut best = (i64::MAX, i64::MAX);
     for (index, step) in sequence.steps.iter().enumerate().skip(first) {
         match step.skip_if.evaluate(cx) {
             Truth::True => on_skip(step),
@@ -102,7 +102,7 @@ pub fn select_with_skips<'a>(
                 let distance = (i64::from(here.value.x) - i64::from(anchor.x))
                     .abs()
                     .max((i64::from(here.value.z) - i64::from(anchor.z)).abs());
-                let score = (distance, (here.value.level - anchor.level).abs());
+                let score = (i64::from((here.value.level - anchor.level).abs()), distance);
                 if score < best {
                     best = score;
                     chosen = Some(candidate);

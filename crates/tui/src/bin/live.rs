@@ -135,13 +135,16 @@ impl TuiSession {
     /// before either slot publishes, exactly like the panel watches.
     pub(super) fn live_prepare_script(
         &mut self,
-        scenario: frontend_core::live::Scenario,
+        mut scenario: frontend_core::live::Scenario,
     ) -> Result<(), String> {
         self.persist_ui = false;
         let inputs = live_scene_inputs(&scenario);
-        let settings_inject = scenario.settings_inject();
-        #[cfg(feature = "js")]
-        let mut settings_inject = settings_inject;
+        let mut settings_inject = scenario.settings_inject();
+        if let Some(overrides) = scenario.take_settings_overrides() {
+            settings_inject
+                .get_or_insert_with(serde_json::Map::new)
+                .extend(overrides);
+        }
         #[cfg(feature = "js")]
         let fixture_loadouts = scenario.fixture_loadouts();
         #[cfg(not(feature = "js"))]

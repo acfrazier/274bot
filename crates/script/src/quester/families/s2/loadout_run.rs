@@ -148,12 +148,7 @@ impl LoadoutRun {
                 self.worn_index += 1;
                 continue;
             }
-            return self.withdraw_survival_piece(
-                cx,
-                survival.bank,
-                survival.bank_required,
-                item.clone(),
-            );
+            return self.withdraw_survival_batch(cx);
         }
     }
 
@@ -184,30 +179,42 @@ impl LoadoutRun {
         Poll::Pending
     }
 
-    /// Acquires one missing survival piece from the bank, depositing first when the pack
-    /// has no free slot.
-    fn withdraw_survival_piece(
+    /// Acquires all missing survival pieces that fit in the pack in one bank session,
+    /// depositing first when the pack has no free slot.
+    fn withdraw_survival_batch(
         &mut self,
         cx: &mut StepContext<'_, '_>,
-        bank: Option<api::named_banks::NamedBank>,
-        bank_required: bool,
-        item: BankItem,
     ) -> Poll<Result<StepOutcome, ActionError>> {
         if self.survival_attempted == Some(self.worn_index) {
             return Poll::Ready(Err(ActionError::Failed(Arc::from(
                 "withdrawn loadout tier is not held",
             ))));
         }
-        let Some(free_slots) = cx.tick.cx.snapshot().stock().free_slots() else {
+        let snapshot = cx.tick.cx.snapshot();
+        let (Some(free_slots), Some(equipment), Some(inventory)) = (
+            snapshot.stock().free_slots(),
+            snapshot.equipment(),
+            snapshot.inventory(),
+        ) else {
             return Poll::Pending;
         };
+        let Some(survival) = self.survival.as_ref() else {
+            unreachable!("survival polling requires survival loadout state");
+        };
+        let (bank, bank_required) = (survival.bank, survival.bank_required);
+        let batch = self.collect_survival_withdraw_batch(
+            snapshot,
+            equipment.value,
+            inventory.value,
+            usize::try_from(free_slots.max(1)).unwrap_or(1),
+        );
         let mut request = AcquireRequest::bank_actions(
             bank,
             crate::acquire::BankSequence {
                 required: bank_required,
-                partial_ok: false,
+                partial_ok: batch.len() > 1 || snapshot.stock().banked_origin() != Origin::Session,
             },
-            Arc::from([BankAction::Withdraw { item, qty: 1 }]),
+            Arc::from(batch),
             cx.required_after,
         );
         if free_slots < 1 {
@@ -224,6 +231,37 @@ impl LoadoutRun {
         ));
         self.survival_attempted = Some(self.worn_index);
         Poll::Pending
+    }
+
+    fn collect_survival_withdraw_batch(
+        &self,
+        snapshot: SnapshotView<'_>,
+        equipment: &[api::snapshot::ItemView],
+        inventory: &[api::snapshot::ItemView],
+        limit: usize,
+    ) -> Vec<BankAction> {
+        let Some(survival) = self.survival.as_ref() else {
+            return Vec::new();
+        };
+        let stock = snapshot.stock();
+        let mut actions = Vec::new();
+        for item in survival.items.iter().skip(self.worn_index) {
+            if actions.len() >= limit {
+                break;
+            }
+            if has_item(equipment, item.id)
+                || has_item(inventory, item.id)
+                || !self.gear_allowed(snapshot, survival.protect_worn, item.id)
+                || stock.banked(item.id).is_some_and(|count| count <= 0)
+            {
+                continue;
+            }
+            actions.push(BankAction::Withdraw {
+                item: item.clone(),
+                qty: 1,
+            });
+        }
+        actions
     }
 
     /// Polls the equipment action in flight; `Ready(Ok)` continues the pass.

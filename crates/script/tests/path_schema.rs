@@ -1137,14 +1137,14 @@ fn selection_probe_follows_cook_inventory_and_ordered_cursor() {
     empty.seed_ingame(2);
     empty.seed_inventory(Vec::new(), 28);
     empty.seed_equipment(Vec::new());
-    let egg = selected.item_by_alias("egg").expect("egg");
-    let mut holding_egg = GameSnapshot::new();
-    holding_egg.seed_ingame(2);
-    holding_egg.seed_inventory(
+    let flour = selected.item_by_alias("pot_flour").expect("pot_flour");
+    let mut holding_flour = GameSnapshot::new();
+    holding_flour.seed_ingame(2);
+    holding_flour.seed_inventory(
         vec![ItemView {
             def: api::obj_names::ItemDefView {
-                id: egg.id,
-                name: Some("Egg".into()),
+                id: flour.id,
+                name: Some("Pot of flour".into()),
                 stackable: false,
                 members: false,
                 base_value: 1,
@@ -1161,7 +1161,7 @@ fn selection_probe_follows_cook_inventory_and_ordered_cursor() {
         }],
         28,
     );
-    holding_egg.seed_equipment(Vec::new());
+    holding_flour.seed_equipment(Vec::new());
 
     let compiled = compile_document(&document, &selected, &quests).expect("cook compiles");
     let probe = Probe {
@@ -1173,12 +1173,12 @@ fn selection_probe_follows_cook_inventory_and_ordered_cursor() {
     };
     assert_eq!(
         probe.choice("cook:1", 0, &empty),
-        Choice::Step(FactKey::new("egg"))
+        Choice::Step(FactKey::new("flour"))
     );
     assert_eq!(
-        probe.choice("cook:1", 0, &holding_egg),
-        Choice::Step(FactKey::new("milk")),
-        "a held egg skips its acquisition"
+        probe.choice("cook:1", 0, &holding_flour),
+        Choice::Step(FactKey::new("egg")),
+        "a held pot of flour skips its acquisition"
     );
 
     document.roles[0].sequences[1].order = SequenceOrder::Ordered;
@@ -1192,9 +1192,34 @@ fn selection_probe_follows_cook_inventory_and_ordered_cursor() {
     };
     assert_eq!(
         probe.choice("cook:1", 2, &empty),
-        Choice::Step(FactKey::new("flour"))
+        Choice::Step(FactKey::new("milk"))
     );
     assert_eq!(probe.choice("cook:1", 4, &empty), Choice::Exhausted);
+
+    document.roles[0].sequences[1].order = SequenceOrder::Nearest;
+    let nearest = compile_document(&document, &selected, &quests)
+        .expect("nearest order compiles for acquire steps with anchored children");
+    let probe = Probe {
+        path: &nearest,
+        selected: &selected,
+        quests: &quests,
+        progress: &[],
+        bank: &bank,
+    };
+    let mut at_pot = snapshot_at_level(3208, 3213, 0);
+    at_pot.seed_inventory(Vec::new(), 28);
+    at_pot.seed_equipment(Vec::new());
+    assert_eq!(
+        probe.choice("cook:1", 0, &at_pot),
+        Choice::Step(FactKey::new("flour"))
+    );
+    let mut at_coop = snapshot_at_level(3227, 3300, 0);
+    at_coop.seed_inventory(Vec::new(), 28);
+    at_coop.seed_equipment(Vec::new());
+    assert_eq!(
+        probe.choice("cook:1", 0, &at_coop),
+        Choice::Step(FactKey::new("egg"))
+    );
 }
 /// REVIEW-PATHS-MEMBERS-A items H6/H7: the `elena:25` rule only matched varp
 /// 26+ journal text while rule `elena:26` precedes it, so the clerk step could

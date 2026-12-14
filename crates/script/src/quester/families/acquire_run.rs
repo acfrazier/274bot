@@ -26,8 +26,8 @@ pub(super) struct AcquireRun {
     pub(super) recipe: Arc<str>,
     pub(super) steps: Arc<[CompiledAcquireStep]>,
     pub(super) goal: Option<StepGoal>,
-    pub(super) max_restarts: u8,
-    pub(super) restarts: u8,
+    pub(super) max_restarts: Option<u8>,
+    pub(super) restarts: u32,
     /// Whether the current pass began a child; a pass that only skipped made
     /// no progress, so it never restarts.
     pub(super) pass_began_child: bool,
@@ -98,11 +98,14 @@ impl AcquireRun {
             .steps
             .last()
             .map_or_else(|| Arc::clone(&self.recipe), |step| Arc::clone(&step.id.0));
-        if self.restarts >= self.max_restarts {
+        if self
+            .max_restarts
+            .is_some_and(|max| self.restarts >= u32::from(max))
+        {
             let reason: Arc<str> = Arc::from(format!(
                 "{} gave up after {} attempts: {} is still false",
                 self.recipe,
-                u16::from(self.restarts) + 1,
+                self.restarts.saturating_add(1),
                 goal.summary
             ));
             self.trace_events.push_back(StepTraceEvent::Acquisition {
@@ -112,7 +115,7 @@ impl AcquireRun {
             });
             return PassEnd::GaveUp(ActionError::Blocked(reason));
         }
-        self.restarts += 1;
+        self.restarts = self.restarts.saturating_add(1);
         self.trace_events.push_back(StepTraceEvent::Acquisition {
             recipe: Arc::clone(&self.recipe),
             child_step: last_child,

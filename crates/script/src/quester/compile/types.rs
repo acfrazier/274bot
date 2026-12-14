@@ -425,10 +425,10 @@ pub enum AcquisitionTraceOutcome {
     Settled,
     Failed(Arc<str>),
     /// The last child settled but the acquire step's goal is still false, so
-    /// the recipe starts again from its first step (restart `restart` of `max`).
+    /// the recipe starts again from its first step (`max: None` means unbounded).
     Restarted {
-        restart: u8,
-        max: u8,
+        restart: u32,
+        max: Option<u8>,
         goal: Arc<str>,
     },
 }

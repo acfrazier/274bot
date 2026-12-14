@@ -135,6 +135,7 @@ pub(crate) struct ThieveCore {
     goal_qty: Option<i32>,
     attempts_left: Option<u8>,
     require_receipt: bool,
+    deadline_window: Duration,
     deadline: Duration,
     next_attempt: Duration,
     stun_lock: Option<StunLock>,
@@ -161,6 +162,7 @@ impl ThieveCore {
             goal_qty,
             attempts_left: max_attempts,
             require_receipt,
+            deadline_window: deadline_after,
             deadline: now.saturating_add(deadline_after),
             next_attempt: now,
             stun_lock: None,
@@ -325,6 +327,7 @@ impl ThieveCore {
             return Some(Decision::Failed(Failure::Level));
         }
         if observation.chat.stunned {
+            self.touch_deadline(now);
             self.stun_lock = Some(StunLock {
                 started_at_tick: observation.tick,
                 eligible_at_tick: observation.tick.saturating_add(observation.stun_ticks),
@@ -334,6 +337,10 @@ impl ThieveCore {
             return Some(Decision::Stunned);
         }
         None
+    }
+
+    fn touch_deadline(&mut self, now: Duration) {
+        self.deadline = now.saturating_add(self.deadline_window);
     }
 
     fn poll_pending(
@@ -352,11 +359,13 @@ impl ThieveCore {
             && (!attempt.before_chat_dialog_open
                 || observation.chat_dialog_fingerprint != attempt.before_chat_dialog_fingerprint);
         if new_dialogue {
+            self.touch_deadline(now);
             self.pending = None;
             self.next_attempt = now.saturating_add(RETRY_GAP);
             return Decision::Dialogue;
         }
         if progress_made(observation, &attempt) {
+            self.touch_deadline(now);
             self.pending = None;
             self.next_attempt = now.saturating_add(RETRY_GAP);
             return Decision::AttemptResolved;
@@ -375,6 +384,7 @@ impl ThieveCore {
 
     /// The first real failure line: keep the attempt pending until its stun line arrives.
     fn generic_failure(&mut self, now: Duration, attempt: Attempt) -> Decision {
+        self.touch_deadline(now);
         self.pending = Some(Attempt {
             started: now,
             failure_observed: true,
@@ -435,3 +445,7 @@ fn progress_made(observation: &Observation, attempt: &Attempt) -> bool {
         .is_some_and(|(after, before)| after > before);
     experience_changed || inventory_changed || target_changed || observation.chat.response
 }
+
+#[cfg(test)]
+#[path = "thieving_core_tests.rs"]
+mod tests;

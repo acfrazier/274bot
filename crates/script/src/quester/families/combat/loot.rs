@@ -24,14 +24,20 @@ fn loot_waiting(wait_expired: bool) -> Result<LootStart, ActionError> {
     }
 }
 
-/// The ground rows exactly on `tile`: `npc_death` drops on the dead NPC's own coordinate, so an
-/// adjacent tile's drop from a third party is not ours.
+/// The ground rows and summed quantities on `tile`: `npc_death` drops on the dead NPC's own
+/// coordinate, so an adjacent tile's drop from a third party is not ours. Summing quantities also
+/// catches stackable drops (coins, runes, arrows) merging onto an existing pile.
 fn ground_count_on(
     snapshot: &api::snapshot::SnapshotView<'_>,
     tile: api::WorldTile,
-) -> Option<usize> {
+) -> Option<(usize, i64)> {
     let rows = snapshot.ground_items()?;
-    Some(rows.value.iter().filter(|row| row.tile == tile).count())
+    let (mut count, mut qty) = (0usize, 0i64);
+    for row in rows.value.iter().filter(|row| row.tile == tile) {
+        count += 1;
+        qty = qty.saturating_add(i64::from(row.count.max(0)));
+    }
+    Some((count, qty))
 }
 
 impl CombatRun {
@@ -52,19 +58,23 @@ impl CombatRun {
         );
         let snapshot = cx.tick.cx.snapshot();
         self.loot_drop_baseline = match self.last_target_tile {
-            Some(tile) => ground_count_on(&snapshot, tile).map(|count| (tile, count)),
+            Some(tile) => ground_count_on(&snapshot, tile).map(|(count, qty)| (tile, count, qty)),
             None => None,
         };
         self.loot_missing_this_kill = false;
         self.loot_retake_tick = None;
+        if self.should_stop(cx) {
+            return self.finish(cx);
+        }
         Poll::Pending
     }
 
     fn drop_landed(&self, snapshot: &api::snapshot::SnapshotView<'_>) -> bool {
-        let Some((tile, before)) = self.loot_drop_baseline else {
+        let Some((tile, before_rows, before_qty)) = self.loot_drop_baseline else {
             return false;
         };
-        ground_count_on(snapshot, tile).is_some_and(|now| now > before)
+        ground_count_on(snapshot, tile)
+            .is_some_and(|(rows, qty)| rows > before_rows || qty > before_qty)
     }
 
     pub(super) fn begin_loot(
@@ -214,9 +224,6 @@ impl CombatRun {
             return self.rebegin_combat(cx, false);
         }
         if missing_required_loot {
-            if self.kills >= DROP_LOOP_KILL_BUDGET {
-                return self.drop_loop_budget_failure();
-            }
             return self.rebegin_combat(cx, false);
         }
         if self.until.is_none() && self.win.is_none() {
@@ -224,22 +231,6 @@ impl CombatRun {
         } else {
             self.rebegin_combat(cx, false)
         }
-    }
-
-    pub(super) fn drop_loop_budget_failure(&self) -> Poll<Result<StepOutcome, ActionError>> {
-        let detail = self.last_report.as_ref().map_or_else(
-            || {
-                format!(
-                    "required combat loot was not acquired within {DROP_LOOP_KILL_BUDGET} kills"
-                )
-            },
-            |report| {
-                format!(
-                    "required combat loot was not acquired within {DROP_LOOP_KILL_BUDGET} kills; last report: {report:?}"
-                )
-            },
-        );
-        Poll::Ready(Err(ActionError::Failed(Arc::from(detail))))
     }
 
     /// A settled Take: `taken` is false for a stale or absent drop, which is not evidence for

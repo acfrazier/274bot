@@ -178,6 +178,10 @@ impl WalkPlan {
 }
 
 impl StepPlan for WalkPlan {
+    fn anchor(&self) -> Option<WorldTile> {
+        Some(self.tile)
+    }
+
     fn begin(&self, cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         let request = self.request(cx.required_after);
         let mut recovery = ApproachRecovery::toward(&request);

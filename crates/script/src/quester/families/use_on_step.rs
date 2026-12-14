@@ -160,6 +160,10 @@ impl UseOnRun {
         &mut self,
         cx: &mut StepContext<'_, '_>,
     ) -> Option<Poll<Result<StepOutcome, ActionError>>> {
+        if self.kind.as_ref() == "item" {
+            self.tile = None;
+            return None;
+        }
         let tile = self.tile?;
         let here = cx
             .tick
@@ -176,9 +180,6 @@ impl UseOnRun {
             request.arrival = nav_planner::contract::ArrivalKind::Area;
             let begun = begin_approach_walk(&mut self.recovery, request, cx);
             return Some(self.keep_anchor_walk(begun));
-        }
-        if self.kind.as_ref() == "item" {
-            self.tile = None;
         }
         None
     }

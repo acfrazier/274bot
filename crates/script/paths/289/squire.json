@@ -47,7 +47,12 @@
       },
       {
         "id": "mining-15",
-        "kind": { "Skill": { "skill": "mining", "level": 15 } },
+        "kind": {
+          "Skill": {
+            "skill": "mining",
+            "level": 15
+          }
+        },
         "at": "materials",
         "source": "scripts/skill_mining/configs/mine.dbrow:49-60 (iron rocks require Mining 15; separate from the blurite rock's Mining 10)"
       }
@@ -93,15 +98,51 @@
           "id": "withdraw-redberry-pie",
           "kind": "bank",
           "version": 1,
-          "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "redberry_pie", "qty": 1 }], "partial_ok": true },
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "redberry_pie",
+                "qty": 1
+              }
+            ],
+            "partial_ok": true
+          },
           "comment": "Full redberry_pie is item 2325, category_129 (content pack/obj.pack:2326; scripts/skill_cooking/configs/cooking_inv/configs/pies/pies.obj:21-39). The full content .inv census has no shop stock: its sole stock row is the Cooking skill-guide display (scripts/player/configs/skill_guide.inv:92; skill_guide.dbrow:787-794; scripts/player/scripts/skill_guide.rs2:41-48), and the JM2 OBJ census has no 2325 ground spawn. A banked pie is therefore the shortcut; otherwise this Path needs its Cooking-10 fallback. Gather Varrock piedish/redberries (maps/m50_54.jm2:11770; maps/m51_52.jm2:6256-6260; pack/obj.pack:1952,2314), buy pot_flour at Wydin (port_sarim.inv:113 stocks 3) and bucket_empty at Rimmington (rimmington.inv:29 stocks 2), then fill and cook (pies.struct:13-17; cooking_generic.dbrow:201-212; pies.rs2:13-17,25-29).",
           "skip_if": {
             "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberry_pie" } } },
-              { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "redberry_pie" } } } }
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberry_pie"
+                  }
+                }
+              },
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "bank_has",
+                    "version": 1,
+                    "args": {
+                      "obj": "redberry_pie"
+                    }
+                  }
+                }
+              }
             ]
           },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberry_pie" } } }
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "redberry_pie"
+              }
+            }
+          }
         },
         {
           "id": "take-pie-dish",
@@ -171,6 +212,231 @@
               "version": 1,
               "args": {
                 "obj": "piedish"
+              }
+            }
+          }
+        },
+        {
+          "id": "withdraw-redberries-from-bank",
+          "kind": "bank",
+          "version": 1,
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "redberries",
+                "qty": 1
+              }
+            ],
+            "partial_ok": true
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberries"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "uncooked_redberry_pie"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberry_pie"
+                  }
+                }
+              },
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "bank_has",
+                    "version": 1,
+                    "args": {
+                      "obj": "redberries"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "redberries"
+              }
+            }
+          }
+        },
+        {
+          "id": "walk-to-redberry-patch",
+          "kind": "walk",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "tile": [
+              3271,
+              3366,
+              0
+            ],
+            "source": "content/maps/m51_52.jm2:6256,6257,6260; engine/src/engine/GameMap.ts:71-73,162-164 (redberry spawn at [3271,3366,0])",
+            "radius": 3
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberries"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "uncooked_redberry_pie"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberry_pie"
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "near",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3271,
+                  3366,
+                  0
+                ],
+                "radius": 3
+              }
+            }
+          }
+        },
+        {
+          "id": "take-redberries-from-patch",
+          "kind": "interact",
+          "version": 1,
+          "advances": false,
+          "args": {
+            "target": {
+              "ground": "redberries"
+            },
+            "op": "Take",
+            "anchor": {
+              "tile": [
+                3271,
+                3366,
+                0
+              ],
+              "source": "content/maps/m51_52.jm2:6256,6257,6260; engine/src/engine/GameMap.ts:71-73,162-164"
+            },
+            "radius": 12,
+            "wait_if_missing": true,
+            "until": {
+              "obj": "redberries",
+              "qty": 3
+            },
+            "settle_ms": 300000
+          },
+          "comment": "Batch three for burnt-pie retries (Gobdip's source: three static spawns on the default 100-tick timer, m51_52.jm2:6256,6257,6260; not Wydin's one-stock shop, port_sarim.inv:118, which failed at once with 'shop lacks requested item'). Redberry pie burns about half the time at Cooking 10 (cooking_generic.dbrow:201-212 successchance 98,452; the cooking.rs2:150 roll lands 131/256 success), so one set per pass sends every burn back to Varrock SE. Three covers at least one success in three cooks about 88% of the time, and held spares skip the patch walk via has_item; 0.488^9 is about 0.16%, so first pass + 8 restarts still parks only the truly starved tail. Spares held away from the patch skip this take too and the retry runs locally; a partial batch still within take range tops up instead of walking away from the spawns. Content: the ground spawns are object id 1951 (pack/obj.pack:1952) loaded as static respawning objects (engine/src/engine/GameMap.ts:160-175); a failed bake returns the pie dish (pies.rs2:31-34; pies.obj:139-142), and Cooking 10 gates filling and cooking (pies.struct:13-17; cooking_generic.dbrow:201-212).",
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberries",
+                    "qty": 3
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "uncooked_redberry_pie"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "redberry_pie"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "redberries"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "near",
+                        "version": 1,
+                        "args": {
+                          "tile": [
+                            3271,
+                            3366,
+                            0
+                          ],
+                          "radius": 12
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "redberries"
               }
             }
           }
@@ -254,71 +520,6 @@
               }
             }
           }
-        },
-        {
-          "id": "withdraw-redberries-from-bank",
-          "kind": "bank",
-          "version": 1,
-          "args": { "op": "withdraw", "at": "nearest", "items": [{ "obj": "redberries", "qty": 1 }], "partial_ok": true },
-          "skip_if": {
-            "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberries" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "uncooked_redberry_pie" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberry_pie" } } },
-              { "Not": { "Fact": { "kind": "bank_has", "version": 1, "args": { "obj": "redberries" } } } }
-            ]
-          },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberries" } } }
-        },
-        {
-          "id": "walk-to-redberry-patch",
-          "kind": "walk",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "tile": [3271, 3366, 0],
-            "source": "content/maps/m51_52.jm2:6256,6257,6260; engine/src/engine/GameMap.ts:71-73,162-164 (redberry spawn at [3271,3366,0])",
-            "radius": 3
-          },
-          "skip_if": {
-            "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberries" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "uncooked_redberry_pie" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberry_pie" } } }
-            ]
-          },
-          "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3271, 3366, 0], "radius": 3 } } }
-        },
-        {
-          "id": "take-redberries-from-patch",
-          "kind": "interact",
-          "version": 1,
-          "advances": false,
-          "args": {
-            "target": { "ground": "redberries" },
-            "op": "Take",
-            "anchor": {
-              "tile": [3271, 3366, 0],
-              "source": "content/maps/m51_52.jm2:6256,6257,6260; engine/src/engine/GameMap.ts:71-73,162-164"
-            },
-            "radius": 12,
-            "wait_if_missing": true,
-            "until": { "obj": "redberries", "qty": 3 },
-            "settle_ms": 300000
-          },
-          "comment": "Batch three for burnt-pie retries (Gobdip's source: three static spawns on the default 100-tick timer, m51_52.jm2:6256,6257,6260; not Wydin's one-stock shop, port_sarim.inv:118, which failed at once with 'shop lacks requested item'). Redberry pie burns about half the time at Cooking 10 (cooking_generic.dbrow:201-212 successchance 98,452; the cooking.rs2:150 roll lands 131/256 success), so one set per pass sends every burn back to Varrock SE. Three covers at least one success in three cooks about 88% of the time, and held spares skip the patch walk via has_item; 0.488^9 is about 0.16%, so first pass + 8 restarts still parks only the truly starved tail. Spares held away from the patch skip this take too and the retry runs locally; a partial batch still within take range tops up instead of walking away from the spawns. Content: the ground spawns are object id 1951 (pack/obj.pack:1952) loaded as static respawning objects (engine/src/engine/GameMap.ts:160-175); a failed bake returns the pie dish (pies.rs2:31-34; pies.obj:139-142), and Cooking 10 gates filling and cooking (pies.struct:13-17; cooking_generic.dbrow:201-212).",
-          "skip_if": {
-            "Any": [
-              { "Fact": { "kind": "item_count_at_least", "version": 1, "args": { "obj": "redberries", "qty": 3 } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "uncooked_redberry_pie" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberry_pie" } } },
-              { "All": [
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberries" } } },
-                { "Not": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3271, 3366, 0], "radius": 12 } } } }
-              ] }
-            ]
-          },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "redberries" } } }
         },
         {
           "id": "buy-bucket",
@@ -905,23 +1106,125 @@
           "id": "ensure-pickaxe-for-iron",
           "kind": "acquire",
           "version": 1,
-          "args": {"recipe": "acquire:best-pickaxe"},
+          "args": {
+            "recipe": "acquire:best-pickaxe"
+          },
           "comment": "Withdraw the best banked pickaxe only when no pickaxe is already held or worn.",
-          "skip_if": {"Any": [
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
-          ]},
-          "settle": {"All": []}
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "All": []
+          }
         },
         {
           "id": "gather-iron-ore-rimmington",
@@ -931,17 +1234,42 @@
           "args": {
             "skill": "mining",
             "resource": "iron",
-            "until": {"obj": "iron_ore", "qty": 8},
+            "until": {
+              "obj": "iron_ore",
+              "qty": 8
+            },
             "anchor": {
-              "tile": [2968, 3239, 0],
+              "tile": [
+                2968,
+                3239,
+                0
+              ],
               "source": "maps/m46_50.jm2:5666 (ironrock1 at [2968,3239,0]); pack/loc.pack:2093; scripts/skill_mining/configs/mine.dbrow:49-60"
             },
             "radius": 3,
             "settle_ms": 300000
           },
           "comment": "Banked bars and ore are attempted first. Five minutes covers the Falador-to-Rimmington approach walk plus gathering eight Mining 15 iron ore and respawn waits; the default 120-second deadline covers the whole step.",
-          "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "iron_ore", "qty": 8}}},
-          "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "iron_ore", "qty": 8}}}
+          "skip_if": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "iron_ore",
+                "qty": 8
+              }
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "item_count_at_least",
+              "version": 1,
+              "args": {
+                "obj": "iron_ore",
+                "qty": 8
+              }
+            }
+          }
         }
       ],
       "acquire:best-pickaxe": [
@@ -949,135 +1277,758 @@
           "id": "pickaxe-bank-scan",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "scan", "at": "nearest"},
-          "skip_if": {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-          "settle": {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
+          "args": {
+            "op": "scan",
+            "at": "nearest"
+          },
+          "skip_if": {
+            "Fact": {
+              "kind": "bank_known",
+              "version": 1,
+              "args": {}
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "bank_known",
+              "version": 1,
+              "args": {}
+            }
+          },
           "comment": "Scan before choosing one banked tool, from the gather family's best-first pickaxe order."
         },
         {
           "id": "withdraw-rune-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "rune_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 41}}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "rune_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "rune_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "mining",
+                      "level": 41
+                    }
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "rune_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "rune_pickaxe"
+              }
+            }
+          },
           "comment": "Withdraw only the best available owned tier the Mining level can use (rune 41, adamant 31, mithril 21, steel 6: skill_mining/configs/pickaxes.obj:92,127,162,197); once a pickaxe is held or worn, lower-tier withdrawals skip."
         },
         {
           "id": "withdraw-adamant-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "adamant_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 31}}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "adamant_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}}
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "adamant_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "mining",
+                      "level": 31
+                    }
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "adamant_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "adamant_pickaxe"
+              }
+            }
+          }
         },
         {
           "id": "withdraw-mithril-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "mithril_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 21}}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "mithril_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}}
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "mithril_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "mining",
+                      "level": 21
+                    }
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "mithril_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "mithril_pickaxe"
+              }
+            }
+          }
         },
         {
           "id": "withdraw-steel-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "steel_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Not": {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 6}}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "steel_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}}
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "steel_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "mining",
+                      "level": 6
+                    }
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "steel_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "steel_pickaxe"
+              }
+            }
+          }
         },
         {
           "id": "withdraw-iron-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "iron_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "iron_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}}
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "iron_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "iron_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "iron_pickaxe"
+              }
+            }
+          }
         },
         {
           "id": "withdraw-bronze-pickaxe",
           "kind": "bank",
           "version": 1,
-          "args": {"op": "withdraw", "at": "nearest", "items": [{"obj": "bronze_pickaxe", "qty": 1}], "partial_ok": false},
-          "skip_if": {"Any": [
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-            {"All": [
-              {"Fact": {"kind": "bank_known", "version": 1, "args": {}}},
-              {"Not": {"Fact": {"kind": "bank_has", "version": 1, "args": {"obj": "bronze_pickaxe"}}}}
-            ]}
-          ]},
-          "settle": {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
+          "args": {
+            "op": "withdraw",
+            "at": "nearest",
+            "items": [
+              {
+                "obj": "bronze_pickaxe",
+                "qty": 1
+              }
+            ],
+            "partial_ok": false
+          },
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              },
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "bank_known",
+                      "version": 1,
+                      "args": {}
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "bank_has",
+                        "version": 1,
+                        "args": {
+                          "obj": "bronze_pickaxe"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "bronze_pickaxe"
+              }
+            }
+          }
         }
       ],
       "acquire:blurite": [
@@ -1085,23 +2036,125 @@
           "id": "ensure-pickaxe-for-blurite",
           "kind": "acquire",
           "version": 1,
-          "args": {"recipe": "acquire:best-pickaxe"},
+          "args": {
+            "recipe": "acquire:best-pickaxe"
+          },
           "comment": "Withdraw the best banked pickaxe only when no pickaxe is already held or worn.",
-          "skip_if": {"Any": [
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-            {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-            {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
-          ]},
-          "settle": {"All": []}
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "rune_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "adamant_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "mithril_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "steel_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "worn",
+                  "version": 1,
+                  "args": {
+                    "obj": "bronze_pickaxe"
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "All": []
+          }
         },
         {
           "id": "ice-dungeon-kit",
@@ -1198,76 +2251,443 @@
           "kind": "walk",
           "version": 1,
           "args": {
-            "tile": [3009, 3150, 0],
+            "tile": [
+              3009,
+              3150,
+              0
+            ],
             "source": "C maps/m47_49.jm2:4359 (ladder anchor at [3009,3150,0], east approach); Mudskipper Point, outside the ice dungeon",
             "radius": 2
           },
           "comment": "Stop at the exterior ladder tile before any dungeon crossing.",
-          "skip_if": {"Any": [
-            {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3009, 3150, 0], "radius": 2}}},
-            {"Fact": {"kind": "in_area", "version": 1, "args": {"area": "ice_dungeon"}}}
-          ]},
-          "settle": {"Fact": {"kind": "near", "version": 1, "args": {"tile": [3009, 3150, 0], "radius": 2}}}
+          "skip_if": {
+            "Any": [
+              {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      3009,
+                      3150,
+                      0
+                    ],
+                    "radius": 2
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "in_area",
+                  "version": 1,
+                  "args": {
+                    "area": "ice_dungeon"
+                  }
+                }
+              }
+            ]
+          },
+          "settle": {
+            "Fact": {
+              "kind": "near",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3009,
+                  3150,
+                  0
+                ],
+                "radius": 2
+              }
+            }
+          }
         },
         {
           "id": "check-blurite-mining-prerequisites",
           "kind": "wait",
           "version": 1,
           "args": {
-            "until": {"All": [
-              {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 10}}},
-              {"Any": [
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-                {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-                {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
-              ]}
-            ]},
+            "until": {
+              "All": [
+                {
+                  "Fact": {
+                    "kind": "skill_at_least",
+                    "version": 1,
+                    "args": {
+                      "skill": "mining",
+                      "level": 10
+                    }
+                  }
+                },
+                {
+                  "Any": [
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "rune_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "rune_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "adamant_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "adamant_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "mithril_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "mithril_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "steel_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "steel_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "iron_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "iron_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "has_item",
+                        "version": 1,
+                        "args": {
+                          "obj": "bronze_pickaxe"
+                        }
+                      }
+                    },
+                    {
+                      "Fact": {
+                        "kind": "worn",
+                        "version": 1,
+                        "args": {
+                          "obj": "bronze_pickaxe"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
             "max_ticks": 1
           },
           "comment": "Fail closed at the exterior dungeon entrance: Mining 10 and a supported pickaxe held or worn are required before entry, so a failed check parks here instead of walking into the ice-warrior corridor.",
-          "skip_if": {"All": [
-            {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 10}}},
-            {"Any": [
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
-            ]}
-          ]},
-          "settle": {"All": [
-            {"Fact": {"kind": "skill_at_least", "version": 1, "args": {"skill": "mining", "level": 10}}},
-            {"Any": [
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "rune_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "adamant_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "mithril_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "steel_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "iron_pickaxe"}}},
-              {"Fact": {"kind": "has_item", "version": 1, "args": {"obj": "bronze_pickaxe"}}},
-              {"Fact": {"kind": "worn", "version": 1, "args": {"obj": "bronze_pickaxe"}}}
-            ]}
-          ]}
+          "skip_if": {
+            "All": [
+              {
+                "Fact": {
+                  "kind": "skill_at_least",
+                  "version": 1,
+                  "args": {
+                    "skill": "mining",
+                    "level": 10
+                  }
+                }
+              },
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "rune_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "rune_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "adamant_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "adamant_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "mithril_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "mithril_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "steel_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "steel_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "iron_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "iron_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_pickaxe"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "settle": {
+            "All": [
+              {
+                "Fact": {
+                  "kind": "skill_at_least",
+                  "version": 1,
+                  "args": {
+                    "skill": "mining",
+                    "level": 10
+                  }
+                }
+              },
+              {
+                "Any": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "rune_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "rune_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "adamant_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "adamant_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "mithril_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "mithril_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "steel_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "steel_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "iron_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "iron_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_pickaxe"
+                      }
+                    }
+                  },
+                  {
+                    "Fact": {
+                      "kind": "worn",
+                      "version": 1,
+                      "args": {
+                        "obj": "bronze_pickaxe"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         },
         {
           "id": "enter-ice-dungeon",
@@ -2729,10 +4149,30 @@
               "id": "mine-iron-ore-after-bank",
               "kind": "acquire",
               "version": 1,
-              "args": {"recipe": "acquire:rimmington-iron"},
+              "args": {
+                "recipe": "acquire:rimmington-iron"
+              },
               "comment": "Reached only after the preceding bank-first bars/ore smelting step skips. Gather eight iron ore, then the stage reselects iron-bars and smelts them at Falador.",
-              "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "iron_bar", "qty": 2}}},
-              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "iron_ore", "qty": 8}}}
+              "skip_if": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_bar",
+                    "qty": 2
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "iron_ore",
+                    "qty": 8
+                  }
+                }
+              }
             },
             {
               "id": "withdraw-blurite",
@@ -2847,17 +4287,42 @@
               "args": {
                 "skill": "mining",
                 "resource": "blurite",
-                "until": {"obj": "blurite_ore", "qty": 1},
+                "until": {
+                  "obj": "blurite_ore",
+                  "qty": 1
+                },
                 "anchor": {
-                  "tile": [3048, 9567, 0],
+                  "tile": [
+                    3048,
+                    9567,
+                    0
+                  ],
                   "source": "maps/m47_149.jm2:5521 (bluriterock at [3049,9566,0]); pack/loc.pack:2111; scripts/skill_mining/configs/mine.dbrow:143-152"
                 },
                 "radius": 2,
                 "settle_ms": 300000
               },
               "comment": "Five minutes covers any approach to the blurite anchor plus the Mining 10 gather attempt and deadline margin; the default 120 seconds covers the entire step. The guard remains best-effort; watch the live health and prayer state.",
-              "skip_if": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "blurite_ore", "qty": 1}}},
-              "settle": {"Fact": {"kind": "item_count_at_least", "version": 1, "args": {"obj": "blurite_ore", "qty": 1}}}
+              "skip_if": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "blurite_ore",
+                    "qty": 1
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "item_count_at_least",
+                  "version": 1,
+                  "args": {
+                    "obj": "blurite_ore",
+                    "qty": 1
+                  }
+                }
+              }
             },
             {
               "id": "leave-ice-5",

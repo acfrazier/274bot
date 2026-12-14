@@ -83,3 +83,16 @@ pub(super) fn done(cx: &StepContext<'_, '_>) -> StepOutcome {
         receipt: None,
     }
 }
+
+/// Resolves an authored `at` selector (`"nearest"`, `"quest_bank"`, or omitted)
+/// against the quest's compiled bank target.
+pub(super) fn resolve_bank_target(
+    at: Option<&str>,
+    cx: &CompileContext<'_>,
+) -> (Option<api::named_banks::NamedBank>, bool) {
+    match at {
+        Some("nearest") => (None, false),
+        Some("quest_bank") => (cx.bank, cx.bank.is_some()),
+        _ => (cx.bank, cx.bank_required),
+    }
+}

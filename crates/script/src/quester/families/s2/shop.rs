@@ -108,6 +108,10 @@ pub(super) struct BuyPlan {
     pub(super) bank_required: bool,
 }
 impl StepPlan for BuyPlan {
+    fn anchor(&self) -> Option<WorldTile> {
+        Some(self.tile)
+    }
+
     fn begin(&self, _cx: &mut StepContext<'_, '_>) -> Result<Box<dyn StepRun>, ActionError> {
         Ok(Box::new(BuyRun {
             tile: self.tile,

@@ -53,9 +53,10 @@ pub(in crate::quester::families) fn compile_loadout(
     let resolved = resolve_loadout_items(cx, row, &carry)?;
     let melee_family = melee_family(cx);
     let doses = dose_families(cx, &carry);
+    let (bank, bank_required) = resolve_bank_target(args.at.as_deref(), cx);
     Ok(Arc::new(LoadoutPlan {
-        bank: cx.bank,
-        bank_required: cx.bank_required,
+        bank,
+        bank_required,
         row: Arc::new(row.clone()),
         carry,
         doses,

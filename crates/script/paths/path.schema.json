@@ -3327,7 +3327,7 @@
           "default": null,
           "minimum": 0,
           "maximum": 255,
-          "description": "How many times the recipe may restart from its first step after all children settle while\nits goal is still false; past the bound it parks. Defaults to 8."
+          "description": "Optional finite restart bound after all children settle while the step's goal is still\nfalse; omitted means unbounded retries while each pass executes work."
         }
       },
       "required": [

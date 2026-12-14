@@ -10,6 +10,7 @@ mod fixture;
 mod fixture_build;
 mod path_source;
 mod profiles;
+mod seed_mode;
 mod seeds;
 
 pub use anchors::quester_path_start_anchor;
@@ -23,6 +24,9 @@ pub use path_source::{load_quester_path_document, reload_quester_path_source};
 pub use profiles::{
     fixture_profile, fixture_row, standard_kit, FixtureLoadout, QuestFixtureProfile, StandardKit,
     TestProfile, FIXTURE_PROFILES,
+};
+pub use seed_mode::{
+    bank_seed_commands, bank_seed_steps, execution_rng_bank_seeds, QuesterSeedMode,
 };
 pub use seeds::{
     parse_quester_path_seeds, MiniquestStage, QuesterPathLoadout, QuesterPathSeeds, QuesterStage,

@@ -295,6 +295,10 @@ pub(super) struct CombatPlan {
 }
 
 impl StepPlan for CombatPlan {
+    fn anchor(&self) -> Option<api::WorldTile> {
+        self.request.stand
+    }
+
     fn combat_request(&self) -> Option<&CombatRequest> {
         Some(&self.request)
     }

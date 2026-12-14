@@ -54,14 +54,12 @@ impl CombatRun {
         }
     }
 
-    /// For open-field fights (`Tactic::Open`) bounded by an explicit `area`
-    /// (`search_bounds`), once the player is already inside that area and
-    /// `engage_radius` of `stand` with a matching in-area target visible, omit
-    /// `stand` for this fight attempt so post-kill re-engagements attack
-    /// directly instead of walking back to the single stand tile between kills.
-    /// Steps without `search_bounds` keep `stand` intact so stand-relative
-    /// target picking and leashing stay unchanged; `self.request.stand` also
-    /// remains intact for loot bounds, `on_target_gone`, and abort recovery.
+    /// For open-field fights (`Tactic::Open`), once the player is already inside
+    /// `engage_radius` of `stand` (and inside `search_bounds` when authored) with
+    /// a matching visible target, omit `stand` for this fight attempt so post-kill
+    /// re-engagements attack directly instead of walking back to the single stand
+    /// tile between kills. `self.request.stand` stays intact for loot bounds,
+    /// `on_target_gone`, and abort recovery.
     fn request_for_attempt(&self, cx: &StepContext<'_, '_>) -> Arc<CombatRequest> {
         let Some(stand) = self.request.stand else {
             return Arc::clone(&self.request);
@@ -85,15 +83,13 @@ impl CombatRun {
         stand: api::WorldTile,
         types: &[i32],
     ) -> bool {
-        let Some(bounds) = self.request.search_bounds.as_deref() else {
-            return false;
-        };
         let snapshot = cx.tick.cx.snapshot();
         let Some(here) = snapshot.local_player().map(|row| row.value.player.network) else {
             return false;
         };
         let radius = i32::from(self.request.engage_radius);
-        if !reach::within(here, stand, radius) || !tile_in_bounds(bounds, here) {
+        let bounds = self.request.search_bounds.as_deref();
+        if !reach::within(here, stand, radius) || bounds.is_some_and(|b| !tile_in_bounds(b, here)) {
             return false;
         }
         let Some(npcs) = snapshot.npcs() else {
@@ -137,6 +133,7 @@ impl CombatRun {
         self.raised_prayers = RaisedPrayers::empty();
         if matches!(report.end, CombatEnd::Killed) {
             self.kills = self.kills.saturating_add(1);
+            self.nonkill_reengagements = 0;
         }
         self.last_report = Some(report);
         self.refresh_outcome();
@@ -149,6 +146,7 @@ impl CombatRun {
                 self.enter_finish_wait(cx.tick.cx.evidence().tick);
                 Poll::Pending
             }
+            CombatEnd::Killed if self.loot.is_empty() => self.after_loot_complete(cx),
             CombatEnd::Killed => self.enter_loot(cx),
             CombatEnd::TargetGone => self.on_target_gone(cx),
             CombatEnd::NoTarget | CombatEnd::Budget => {
@@ -280,14 +278,14 @@ fn matching_in_area_npc(
     types: &[i32],
     stand: api::WorldTile,
     radius: i32,
-    bounds: &[api::gather_methods::SceneRegionInput],
+    bounds: Option<&[api::gather_methods::SceneRegionInput]>,
 ) -> bool {
     let Some(id) = npc.r#type.and_then(|id| i32::try_from(id).ok()) else {
         return false;
     };
     types.contains(&id)
         && reach::within(npc.network, stand, radius)
-        && tile_in_bounds(bounds, npc.network)
+        && bounds.is_none_or(|b| tile_in_bounds(b, npc.network))
 }
 
 fn tile_in_bounds(bounds: &[api::gather_methods::SceneRegionInput], tile: api::WorldTile) -> bool {

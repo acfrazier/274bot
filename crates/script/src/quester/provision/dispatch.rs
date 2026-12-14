@@ -217,7 +217,7 @@ impl Provisioner {
             recipe: Arc::clone(&recipe_need.recipe),
             steps: Arc::clone(&recipe.steps),
             goal: None,
-            max_restarts: 0,
+            max_restarts: Some(0),
         };
         let run = acquire.begin(cx)?;
         self.acquire_run = Some(run);

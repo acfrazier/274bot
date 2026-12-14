@@ -11,9 +11,27 @@
     "quest_points": 1,
     "requirements": [],
     "items": [
-      { "obj": "pot_flour", "qty": 1, "kind": "acquirable", "acquire": "acquire:flour", "from_stage": "cook:1" },
-      { "obj": "egg", "qty": 1, "kind": "acquirable", "acquire": "acquire:egg", "from_stage": "cook:1" },
-      { "obj": "bucket_milk", "qty": 1, "kind": "acquirable", "acquire": "acquire:milk", "from_stage": "cook:1" }
+      {
+        "obj": "pot_flour",
+        "qty": 1,
+        "kind": "acquirable",
+        "acquire": "acquire:flour",
+        "from_stage": "cook:1"
+      },
+      {
+        "obj": "egg",
+        "qty": 1,
+        "kind": "acquirable",
+        "acquire": "acquire:egg",
+        "from_stage": "cook:1"
+      },
+      {
+        "obj": "bucket_milk",
+        "qty": 1,
+        "kind": "acquirable",
+        "acquire": "acquire:milk",
+        "from_stage": "cook:1"
+      }
     ],
     "acquire": {
       "acquire:egg": [
@@ -23,14 +41,39 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "ground": "egg" },
+            "target": {
+              "ground": "egg"
+            },
             "op": "Take",
-            "anchor": { "tile": [3227, 3300, 0], "source": "A defs/cooksassistant.ts:12" },
+            "anchor": {
+              "tile": [
+                3227,
+                3300,
+                0
+              ],
+              "source": "A defs/cooksassistant.ts:12"
+            },
             "radius": 2,
             "wait_if_missing": true
           },
-          "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "egg" } } },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "egg" } } }
+          "skip_if": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "egg"
+              }
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "egg"
+              }
+            }
+          }
         }
       ],
       "acquire:milk": [
@@ -40,19 +83,52 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "ground": "bucket_empty" },
+            "target": {
+              "ground": "bucket_empty"
+            },
             "op": "Take",
-            "anchor": { "tile": [3225, 3294, 0], "source": "A defs/cooksassistant.ts:13" },
+            "anchor": {
+              "tile": [
+                3225,
+                3294,
+                0
+              ],
+              "source": "A defs/cooksassistant.ts:13"
+            },
             "radius": 2,
             "wait_if_missing": true
           },
           "skip_if": {
             "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_empty" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } }
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bucket_empty"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bucket_milk"
+                  }
+                }
+              }
             ]
           },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_empty" } } }
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "bucket_empty"
+              }
+            }
+          }
         },
         {
           "id": "milk-cow",
@@ -61,13 +137,38 @@
           "advances": false,
           "args": {
             "item": "bucket_empty",
-            "target": { "npc": "cow" },
-            "anchor": { "tile": [3255, 3288, 0], "source": "A defs/cooksassistant.ts:14" },
+            "target": {
+              "npc": "cow"
+            },
+            "anchor": {
+              "tile": [
+                3255,
+                3288,
+                0
+              ],
+              "source": "A defs/cooksassistant.ts:14"
+            },
             "radius": 4,
             "product": "bucket_milk"
           },
-          "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } }
+          "skip_if": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "bucket_milk"
+              }
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "bucket_milk"
+              }
+            }
+          }
         }
       ],
       "acquire:flour": [
@@ -77,19 +178,52 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "ground": "pot_empty" },
+            "target": {
+              "ground": "pot_empty"
+            },
             "op": "Take",
-            "anchor": { "tile": [3208, 3213, 0], "source": "A defs/cooksassistant.ts:16" },
+            "anchor": {
+              "tile": [
+                3208,
+                3213,
+                0
+              ],
+              "source": "A defs/cooksassistant.ts:16"
+            },
             "radius": 2,
             "wait_if_missing": true
           },
           "skip_if": {
             "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_empty"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              }
             ]
           },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_empty" } } }
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "pot_empty"
+              }
+            }
+          }
         },
         {
           "id": "pick-wheat",
@@ -97,39 +231,172 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "loc": "wheat" },
+            "target": {
+              "loc": "wheat"
+            },
             "op": "Pick",
-            "anchor": { "tile": [3158, 3300, 0], "source": "A defs/cooksassistant.ts:15" },
+            "anchor": {
+              "tile": [
+                3158,
+                3300,
+                0
+              ],
+              "source": "A defs/cooksassistant.ts:15"
+            },
             "radius": 2
           },
           "skip_if": {
             "Any": [
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "grain" } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["you put the grain in the hopper", "there is already grain in the hopper"], "clear": ["the grain slides down the chute", "the empty hopper"] } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["the grain slides down the chute", "flour bin downstairs is full", "flour bin downstairs is now full"], "clear": ["you fill a pot with", "flour bin is already empty"] } } }
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "grain"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "you put the grain in the hopper",
+                      "there is already grain in the hopper"
+                    ],
+                    "clear": [
+                      "the grain slides down the chute",
+                      "the empty hopper"
+                    ]
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "the grain slides down the chute",
+                      "flour bin downstairs is full",
+                      "flour bin downstairs is now full"
+                    ],
+                    "clear": [
+                      "you fill a pot with",
+                      "flour bin is already empty"
+                    ]
+                  }
+                }
+              }
             ]
           },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "grain" } } }
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "grain"
+              }
+            }
+          }
         },
         {
           "id": "walk-mill-top",
           "kind": "walk",
           "version": 1,
           "args": {
-            "tile": [3166, 3306, 2],
+            "tile": [
+              3166,
+              3306,
+              2
+            ],
             "source": "A defs/cooksassistant.ts:17",
             "radius": 2
           },
           "skip_if": {
             "Any": [
-              { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3166, 3306, 2], "radius": 6 } } },
-              { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["you put the grain in the hopper", "there is already grain in the hopper"], "clear": ["the grain slides down the chute", "the empty hopper"] } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["the grain slides down the chute", "flour bin downstairs is full", "flour bin downstairs is now full"], "clear": ["you fill a pot with", "flour bin is already empty"] } } }
+              {
+                "Fact": {
+                  "kind": "near",
+                  "version": 1,
+                  "args": {
+                    "tile": [
+                      3166,
+                      3306,
+                      2
+                    ],
+                    "radius": 6
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "you put the grain in the hopper",
+                      "there is already grain in the hopper"
+                    ],
+                    "clear": [
+                      "the grain slides down the chute",
+                      "the empty hopper"
+                    ]
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "the grain slides down the chute",
+                      "flour bin downstairs is full",
+                      "flour bin downstairs is now full"
+                    ],
+                    "clear": [
+                      "you fill a pot with",
+                      "flour bin is already empty"
+                    ]
+                  }
+                }
+              }
             ]
           },
-          "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3166, 3306, 2], "radius": 2 } } }
+          "settle": {
+            "Fact": {
+              "kind": "near",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3166,
+                  3306,
+                  2
+                ],
+                "radius": 2
+              }
+            }
+          }
         },
         {
           "id": "fill-hopper",
@@ -138,16 +405,66 @@
           "advances": false,
           "args": {
             "item": "grain",
-            "target": { "loc": "hopper_lumbridge" },
-            "anchor": { "tile": [3166, 3306, 2], "source": "A defs/cooksassistant.ts:17,35" },
+            "target": {
+              "loc": "hopper_lumbridge"
+            },
+            "anchor": {
+              "tile": [
+                3166,
+                3306,
+                2
+              ],
+              "source": "A defs/cooksassistant.ts:17,35"
+            },
             "radius": 8,
             "settle_ms": 20000
           },
           "skip_if": {
             "Any": [
-              { "Not": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "grain" } } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["you put the grain in the hopper", "there is already grain in the hopper"], "clear": ["the grain slides down the chute", "the empty hopper"] } } },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["the grain slides down the chute", "flour bin downstairs is full", "flour bin downstairs is now full"], "clear": ["you fill a pot with", "flour bin is already empty"] } } }
+              {
+                "Not": {
+                  "Fact": {
+                    "kind": "has_item",
+                    "version": 1,
+                    "args": {
+                      "obj": "grain"
+                    }
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "you put the grain in the hopper",
+                      "there is already grain in the hopper"
+                    ],
+                    "clear": [
+                      "the grain slides down the chute",
+                      "the empty hopper"
+                    ]
+                  }
+                }
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "the grain slides down the chute",
+                      "flour bin downstairs is full",
+                      "flour bin downstairs is now full"
+                    ],
+                    "clear": [
+                      "you fill a pot with",
+                      "flour bin is already empty"
+                    ]
+                  }
+                }
+              }
             ]
           },
           "settle": {
@@ -169,19 +486,71 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "name": "Hopper controls" },
+            "target": {
+              "name": "Hopper controls"
+            },
             "op": "Operate",
-            "anchor": { "tile": [3166, 3305, 2], "source": "S1 integration review Nit-2; re-approach hopper controls after respawn" },
+            "anchor": {
+              "tile": [
+                3166,
+                3305,
+                2
+              ],
+              "source": "S1 integration review Nit-2; re-approach hopper controls after respawn"
+            },
             "radius": 8,
             "settle_ms": 20000
           },
           "skip_if": {
             "Any": [
-              { "All": [
-                { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "grain" } } },
-                { "Not": { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["you put the grain in the hopper", "there is already grain in the hopper"], "clear": ["the grain slides down the chute", "the empty hopper"] } } } }
-              ] },
-              { "Fact": { "kind": "message_state", "version": 1, "args": { "set": ["the grain slides down the chute", "flour bin downstairs is full", "flour bin downstairs is now full"], "clear": ["you fill a pot with", "flour bin is already empty"] } } }
+              {
+                "All": [
+                  {
+                    "Fact": {
+                      "kind": "has_item",
+                      "version": 1,
+                      "args": {
+                        "obj": "grain"
+                      }
+                    }
+                  },
+                  {
+                    "Not": {
+                      "Fact": {
+                        "kind": "message_state",
+                        "version": 1,
+                        "args": {
+                          "set": [
+                            "you put the grain in the hopper",
+                            "there is already grain in the hopper"
+                          ],
+                          "clear": [
+                            "the grain slides down the chute",
+                            "the empty hopper"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "Fact": {
+                  "kind": "message_state",
+                  "version": 1,
+                  "args": {
+                    "set": [
+                      "the grain slides down the chute",
+                      "flour bin downstairs is full",
+                      "flour bin downstairs is now full"
+                    ],
+                    "clear": [
+                      "you fill a pot with",
+                      "flour bin is already empty"
+                    ]
+                  }
+                }
+              }
             ]
           },
           "settle": {
@@ -202,12 +571,42 @@
           "kind": "walk",
           "version": 1,
           "args": {
-            "tile": [3166, 3306, 0],
+            "tile": [
+              3166,
+              3306,
+              0
+            ],
             "source": "A defs/cooksassistant.ts:18",
             "radius": 2
           },
-          "skip_if": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3166, 3306, 0], "radius": 6 } } },
-          "settle": { "Fact": { "kind": "near", "version": 1, "args": { "tile": [3166, 3306, 0], "radius": 2 } } }
+          "skip_if": {
+            "Fact": {
+              "kind": "near",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3166,
+                  3306,
+                  0
+                ],
+                "radius": 6
+              }
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "near",
+              "version": 1,
+              "args": {
+                "tile": [
+                  3166,
+                  3306,
+                  0
+                ],
+                "radius": 2
+              }
+            }
+          }
         },
         {
           "id": "empty-bin",
@@ -215,21 +614,51 @@
           "version": 1,
           "advances": false,
           "args": {
-            "target": { "name": "Flour bin" },
+            "target": {
+              "name": "Flour bin"
+            },
             "op": "Empty",
             "radius": 8,
             "settle_ms": 15000
           },
-          "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } },
-          "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }
+          "skip_if": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "pot_flour"
+              }
+            }
+          },
+          "settle": {
+            "Fact": {
+              "kind": "has_item",
+              "version": 1,
+              "args": {
+                "obj": "pot_flour"
+              }
+            }
+          }
         }
       ]
     },
-    "bank": { "tile": [3092, 3242, 0], "source": "289 observed walkable east approach to Draynor booth 2213" },
+    "bank": {
+      "tile": [
+        3092,
+        3242,
+        0
+      ],
+      "source": "289 observed walkable east approach to Draynor booth 2213"
+    },
     "coin_float": 0,
     "loadouts": {},
     "areas": {},
-    "tools": ["obj:pot_empty", "obj:grain", "obj:bucket_empty", "obj:egg"],
+    "tools": [
+      "obj:pot_empty",
+      "obj:grain",
+      "obj:bucket_empty",
+      "obj:egg"
+    ],
     "owns_inventory": false
   },
   "roles": [
@@ -237,7 +666,11 @@
       "role": null,
       "progress_binding": "journal:cook",
       "progress": {
-        "colour": { "not_started": "cook:0", "in_progress": "cook:1", "complete": "cook:2" },
+        "colour": {
+          "not_started": "cook:0",
+          "in_progress": "cook:1",
+          "complete": "cook:2"
+        },
         "rules": [],
         "flags": [],
         "monotonic": false
@@ -257,12 +690,33 @@
               "advances": true,
               "args": {
                 "npc": "cook",
-                "anchor": { "tile": [3209, 3215, 0], "source": "A defs/cooksassistant.ts:11" },
+                "anchor": {
+                  "tile": [
+                    3209,
+                    3215,
+                    0
+                  ],
+                  "source": "A defs/cooksassistant.ts:11"
+                },
                 "leash": 6,
-                "prefer": ["What's wrong?", "Yes, I'll help you."]
+                "prefer": [
+                  "What's wrong?",
+                  "Yes, I'll help you."
+                ]
               },
-              "skip_if": { "Any": [] },
-              "settle": { "Fact": { "kind": "quest_colour", "version": 1, "args": { "quest": "cook", "is": "in_progress" } } }
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "quest_colour",
+                  "version": 1,
+                  "args": {
+                    "quest": "cook",
+                    "is": "in_progress"
+                  }
+                }
+              }
             }
           ]
         },
@@ -273,28 +727,82 @@
           "recovery_entry": null,
           "steps": [
             {
+              "id": "flour",
+              "kind": "acquire",
+              "version": 1,
+              "args": {
+                "recipe": "acquire:flour"
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "pot_flour"
+                  }
+                }
+              }
+            },
+            {
               "id": "egg",
               "kind": "acquire",
               "version": 1,
-              "args": { "recipe": "acquire:egg" },
-              "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "egg" } } },
-              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "egg" } } }
+              "args": {
+                "recipe": "acquire:egg"
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "egg"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "egg"
+                  }
+                }
+              }
             },
             {
               "id": "milk",
               "kind": "acquire",
               "version": 1,
-              "args": { "recipe": "acquire:milk" },
-              "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } },
-              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "bucket_milk" } } }
-            },
-            {
-              "id": "flour",
-              "kind": "acquire",
-              "version": 1,
-              "args": { "recipe": "acquire:flour" },
-              "skip_if": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } },
-              "settle": { "Fact": { "kind": "has_item", "version": 1, "args": { "obj": "pot_flour" } } }
+              "args": {
+                "recipe": "acquire:milk"
+              },
+              "skip_if": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bucket_milk"
+                  }
+                }
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "has_item",
+                  "version": 1,
+                  "args": {
+                    "obj": "bucket_milk"
+                  }
+                }
+              }
             },
             {
               "id": "hand-in",
@@ -303,12 +811,30 @@
               "advances": true,
               "args": {
                 "npc": "cook",
-                "anchor": { "tile": [3209, 3215, 0], "source": "A defs/cooksassistant.ts:11" },
+                "anchor": {
+                  "tile": [
+                    3209,
+                    3215,
+                    0
+                  ],
+                  "source": "A defs/cooksassistant.ts:11"
+                },
                 "leash": 6,
                 "prefer": []
               },
-              "skip_if": { "Any": [] },
-              "settle": { "Fact": { "kind": "quest_colour", "version": 1, "args": { "quest": "cook", "is": "complete" } } }
+              "skip_if": {
+                "Any": []
+              },
+              "settle": {
+                "Fact": {
+                  "kind": "quest_colour",
+                  "version": 1,
+                  "args": {
+                    "quest": "cook",
+                    "is": "complete"
+                  }
+                }
+              }
             }
           ]
         },
