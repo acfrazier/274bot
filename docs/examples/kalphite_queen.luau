@@ -74,6 +74,9 @@ local DUEL_RINGS = {
     "Ring of dueling(8)", "Ring of dueling(7)", "Ring of dueling(6)", "Ring of dueling(5)",
     "Ring of dueling(4)", "Ring of dueling(3)", "Ring of dueling(2)", "Ring of dueling(1)",
 }
+local PRAYER_POTS = {
+    "Prayer potion(1)", "Prayer potion(2)", "Prayer potion(3)", "Prayer potion(4)",
+}
 local GATES = {
     surface = { tile = SURFACE_GATE, plain = 3827, roped = 3828 },
     lair = { tile = LAIR_GATE, plain = 3830, roped = 3831 },
@@ -92,6 +95,7 @@ local RETURN_WAIT = RESPAWN_MAX + 20
 local SEARCH_STEP = 20       -- ticks between chamber search hops when nobody sees KQ
 local TRIP_TICKS = 3000
 local FOOD_RESERVE = 3
+local NEXT_KILL_FOOD = 10    -- bank safely between kills unless enough food remains for another full 2-form fight
 local PRAYER_RESERVE = 5
 local MIN_PARTY = 4
 
@@ -255,6 +259,21 @@ local function leaderDuty(api, waited)
     end
 end
 
+-- Active members of my trip (including me) currently at a gate, neck or in the lair.
+local function partyOnTrip(api)
+    local state = api.team.state()
+    if state == nil then return 0 end
+    local count = 0
+    for _, member in ipairs(state.members) do
+        local status = api.team.get("status", member.role)
+        if member.state == "active" and status and status.trip == my.trip
+            and (status.stage == "gate" or status.stage == "neck" or status.stage == "lair") then
+            count += 1
+        end
+    end
+    return count
+end
+
 -- A member of my trip other than me is at a gate or in the lair.
 local function othersOnTrip(api)
     local state = api.team.state()
@@ -341,6 +360,18 @@ local function prepare(api)
         end
     end
     if ammo == nil then api.stop("The bank has no " .. KIT.ammoChoices[1]) end
+    local food = api.settings.str("food")
+    local hpStat = api.stat("hitpoints")
+    local needHeal = hpStat.base - hpStat.level
+    if needHeal > 10 then
+        take(api, food, math.min(4, math.ceil(needHeal / 20)))
+    end
+    local prayStat = api.stat("prayer")
+    if prayStat.base - prayStat.level > 25 then
+        for _, pot in ipairs(PRAYER_POTS) do
+            if take(api, pot, 1) then break end
+        end
+    end
     api.bank.close()
     for _, name in ipairs(KIT.worn) do
         if not wear(api, name) then api.stop("This account cannot wear " .. name) end
@@ -352,20 +383,44 @@ local function prepare(api)
         api.equipment.wear(ammo)
         waitUntil(api, 6, function() return api.inventory.count(ammo) == 0 end)
     end
+    while api.inventory.count(food) > 0 and api.stat("hitpoints").level < api.stat("hitpoints").base - 5 do
+        local before = api.inventory.count(food)
+        api.interact.heldByName(food, "Eat")
+        waitUntil(api, 4, function() return api.inventory.count(food) < before end)
+    end
+    for _ = 1, 4 do
+        if api.stat("prayer").level >= api.stat("prayer").base - 15 then break end
+        local sip = nil
+        for _, pot in ipairs(PRAYER_POTS) do
+            if api.inventory.count(pot) > 0 then sip = pot break end
+        end
+        if sip == nil then break end
+        local before = api.stat("prayer").level
+        api.interact.heldByName(sip, "Drink")
+        waitUntil(api, 4, function() return api.stat("prayer").level > before end)
+    end
     api.interface.button(ATTACK_STYLE_1_BUTTON)
     if not openBank(api) then return false end
+    api.bank.depositAll()
     -- Withdraw in training slot order (MSB, boost/cure, prayer, karambwan, sharks)
-    -- and put travel items (Shantay pass, dueling ring, ropes) last in slots 24..27.
-    local food = api.settings.str("food")
+    -- and put travel/escape items (Shantay pass, Camelot runes, dueling ring, ropes) last.
     for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end
     for _, row in ipairs(KIT.optionalCarry) do
         if (api.bank.count(row[1]) or 0) >= row[2] then take(api, row[1], row[2]) end
     end
     for _, row in ipairs(KIT.sustain) do take(api, row[1], row[2]) end
-    local foodCap = math.max(FOOD_RESERVE, api.inventory.free() - 4)
+    local wantCamelot = api.stat("magic").base >= 45
+        and (api.bank.count("Air rune") or 0) >= 5
+        and (api.bank.count("Law rune") or 0) >= 1
+    local travelSlots = 4 + (if wantCamelot then 2 else 0)
+    local foodCap = math.max(FOOD_RESERVE, api.inventory.free() - travelSlots)
     take(api, food, math.min(api.settings.num("foodCount"), foodCap))
     local pass = take(api, "Shantay pass", 1)
     if not pass then take(api, "Coins", 5) end
+    if wantCamelot then
+        take(api, "Air rune", 5)
+        take(api, "Law rune", 1)
+    end
     for _, ring in ipairs(DUEL_RINGS) do
         if take(api, ring, 1) then break end
     end
@@ -497,8 +552,12 @@ local function leaveReason(api)
     if finishing(api) then return "the team finishes" end
     local food = api.inventory.count(api.settings.str("food")) + api.inventory.count("Cooked karambwan")
     if food <= FOOD_RESERVE then return "food is low" end
+    if my.deadSince > 0 and food < NEXT_KILL_FOOD then
+        return "restocking after kill (" .. food .. " food left)"
+    end
     if api.stat("prayer").level <= PRAYER_RESERVE and not hasPrayerPotion(api) then return "prayer is empty" end
     if api.status.tick() - my.tripStart > TRIP_TICKS then return "the trip is long" end
+    if my.deadSince > 0 and partyOnTrip(api) < MIN_PARTY then return "squad regrouping at bank" end
     if my.kills > 0 and not othersOnTrip(api) then return "no other member is here" end
     return nil
 end
@@ -543,7 +602,7 @@ local function fightOnce(api)
         stochastic = false,
         stopOnNpcDead = QUEEN_FLYING,
         maxTicks = FIGHT_TICKS,
-        fleeHpPct = 55,
+        fleeHpPct = 68,
         fleeOutOfPrayer = true,
         emergencyHp = 25,
     })
@@ -660,10 +719,26 @@ local function findDuelRing(api)
     return nil
 end
 
+-- Rub a Ring of dueling -> option 1 ("Al Kharid Duel Arena.", ring_of_dueling.rs2:7),
+-- polling api.dialog.answer(1) across the p_delay(1) window until `arrived()` holds.
+local function rubDuelRing(api, arrived)
+    for _ = 1, 3 do
+        if arrived(here(api)) then return true end
+        local ring = findDuelRing(api)
+        if ring == nil then return false end
+        api.interact.heldByName(ring, "Rub")
+        for _ = 1, 6 do
+            api.wait()
+            if arrived(here(api)) then return true end
+            api.dialog.answer(1)
+        end
+    end
+    return arrived(here(api))
+end
+
 -- Teleport out of the chamber so a ripcord flee never walks across the chamber on low HP.
 -- Prefers 1-click Camelot teleport if runes are carried (no dialog for KQ's if_close to cancel),
--- otherwise rubs Ring of dueling -> option 1 ("Al Kharid Duel Arena.", ring_of_dueling.rs2:7)
--- and polls api.dialog.answer(1) across the p_delay(1) window until the choice lands.
+-- otherwise falls back to Ring of dueling.
 local function teleportOut(api)
     if api.stat("magic").level >= 45
         and api.inventory.count("Air rune") >= 5
@@ -675,18 +750,7 @@ local function teleportOut(api)
             if waitUntil(api, 6, function() return not inLair(here(api)) end) then return true end
         end
     end
-    for _ = 1, 3 do
-        if not inLair(here(api)) then return true end
-        local ring = findDuelRing(api)
-        if ring == nil then return false end
-        api.interact.heldByName(ring, "Rub")
-        for _ = 1, 6 do
-            api.wait()
-            if not inLair(here(api)) then return true end
-            api.dialog.answer(1)
-        end
-    end
-    return not inLair(here(api))
+    return rubDuelRing(api, function(at) return not inLair(at) end)
 end
 
 local function climbOut(api, exitTile, arrived)
@@ -719,6 +783,10 @@ local function goHome(api, why)
     publish(api, "home", false)
     if inLair(here(api)) and teleportOut(api) then
         dropPrayer(api)
+        local at = here(api)
+        if at ~= nil and distance(at, BANK) > 150 and findDuelRing(api) ~= nil then
+            rubDuelRing(api, function(now) return now ~= nil and distance(now, BANK) <= 150 end)
+        end
         my.out = false
         walkTo(api, BANK, 3)
         return

@@ -65,6 +65,8 @@ const SEED_COMMANDS: &[&str] = &[
     "givebank shark 200",
     "givebank shantay_pass 10",
     "givebank ring_of_dueling_8 10",
+    "givebank airrune 1000",
+    "givebank lawrune 200",
     "givebank rope 10",
     "givebank coins 5000",
     "~energy",
@@ -419,10 +421,7 @@ fn clean_logout_team(play: &Play, accounts: &[String]) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline
         && accounts.iter().any(|acc| {
-            play.slot_connected(acc)
-                || play
-                    .arm(acc)
-                    .is_some_and(|arm| arm.session_key().is_some())
+            play.slot_connected(acc) || play.arm(acc).is_some_and(|arm| arm.session_key().is_some())
         })
     {
         std::thread::sleep(Duration::from_millis(100));
