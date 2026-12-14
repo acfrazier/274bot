@@ -381,16 +381,21 @@ pub(crate) fn best_spec_switch<'a>(
         })
 }
 
-/// Backpack special-weapon switch to equip on `equip_op == 4`, returning `None` when `current_rhand`
-/// is already an affordable unarmed melee special weapon so consecutive specs re-arm in place.
+/// Backpack special-weapon switch to equip on `equip_op == 4`. In PvE (`wilderness_level == 0`),
+/// an already-worn affordable unarmed melee special weapon (e.g. Dragon mace at KQ) stays in hand
+/// so consecutive specs re-arm in place. In Wilderness PvP (`wilderness_level > 0`), matches
+/// `WildySwarm-v1` / `WildyPvP-v3` training by switching to the backpack spec weapon (e.g.
+/// 1-tick `DDS -> MSB Snapshot`).
 pub(crate) fn select_inventory_spec_switch<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
     current_rhand: Option<i32>,
+    wilderness_level: i32,
 ) -> Option<(&'a ItemView, SpecialWeaponFact)> {
     let sa_energy = varp_value(snapshot, 300);
     let selected = tables.selected();
-    let worn_melee_ready = varp_value(snapshot, 301) == 0
+    let worn_melee_ready = wilderness_level <= 0
+        && varp_value(snapshot, 301) == 0
         && current_rhand
             .and_then(|id| selected.special_weapon(id))
             .is_some_and(|sp| {

@@ -655,7 +655,9 @@ fn dispatch_spec_switch_and_arm(
     let mut tab = rhand
         .and_then(|id| ctx.tables.selected().special_weapon(id))
         .map(|sp| sp.tab);
-    if let Some((item, spec)) = select_inventory_spec_switch(ctx.snapshot, ctx.tables, rhand) {
+    if let Some((item, spec)) =
+        select_inventory_spec_switch(ctx.snapshot, ctx.tables, rhand, ctx.wilderness_level)
+    {
         if wear_held_item(ctx.snapshot, ctx.client, item) {
             used += 1;
             rhand = Some(item.def.id);

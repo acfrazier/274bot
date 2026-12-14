@@ -11,9 +11,10 @@ use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
 use client::client::Client;
 use host::{Pump, SlotInput};
+use host_play::friendly::{canonical_friendly_key, FriendlySet};
 use host_play::lockstep_gym::{
-    bind_lockstep_observer, compute_action_mask, decode_and_dispatch_action, encode_obs2196,
-    flush_outbound_wire, poll_network, queue_no_timeout, sanitize_pker_mask,
+    bind_lockstep_observer, compute_action_mask_with_friendly, decode_and_dispatch_action,
+    encode_obs2196, flush_outbound_wire, poll_network, queue_no_timeout, sanitize_pker_mask,
     sanitize_pvp_duel_mask, scrub_client_for_reset, ActionDispatchCtx, GymAction,
     LockstepWireObserver, Obs2196, ObsEncodeInput, SlotCooldowns, ACTION_MASK_LEN,
 };
@@ -31,24 +32,25 @@ const LOGIN_RETRY_TIMEOUT: Duration = Duration::from_secs(20);
 const TRAILING_PACKET_SETTLE_POLLS: usize = 3;
 const RIGHT_HAND_SLOT: i32 = 3;
 
-const ITEM_COIF: i32 = 1169;
+const ITEM_WIZARD_HAT: i32 = 579;
 const ITEM_AMULET_OF_STRENGTH: i32 = 1725;
 const ITEM_MAGIC_SHORTBOW: i32 = 861;
-const ITEM_LEATHER_BODY: i32 = 1129;
-const ITEM_GREEN_DHIDE_CHAPS: i32 = 1099;
-const ITEM_GREEN_DHIDE_VAMBS: i32 = 1065;
+const ITEM_ZAMORAK_ROBE_TOP: i32 = 1035;
+const ITEM_ZAMORAK_ROBE_BOTTOM: i32 = 1033;
+const ITEM_CLIMBING_BOOTS: i32 = 3105;
 const ITEM_RUNE_ARROW: i32 = 892;
 const ITEM_RUNE_MED_HELM: i32 = 1147;
 const ITEM_RUNE_CHAINBODY: i32 = 1113;
 const ITEM_RUNE_PLATELEGS: i32 = 1079;
 
-const PURE_HYBRID_WORN_IDS: [i32; 7] = [
-    ITEM_COIF,
+// Exact WildySwarm-v1 / WildyPvP-v3 Pure Tribrid worn gear (+6 Magic Atk, +16 with Staff of Fire).
+const TRIBRID_WORN_IDS: [i32; 7] = [
+    ITEM_WIZARD_HAT,
     ITEM_AMULET_OF_STRENGTH,
     ITEM_MAGIC_SHORTBOW,
-    ITEM_LEATHER_BODY,
-    ITEM_GREEN_DHIDE_CHAPS,
-    ITEM_GREEN_DHIDE_VAMBS,
+    ITEM_ZAMORAK_ROBE_TOP,
+    ITEM_ZAMORAK_ROBE_BOTTOM,
+    ITEM_CLIMBING_BOOTS,
     ITEM_RUNE_ARROW,
 ];
 
@@ -229,7 +231,12 @@ impl LiveDuelSlot {
             .side_tabs()
             .iter()
             .any(|t| t.index == 3 && t.available);
-        if !inv_tab_ready {
+        let magic_tab_ready = self
+            .snapshot
+            .side_tabs()
+            .iter()
+            .any(|t| t.index == 6 && t.available);
+        if !inv_tab_ready || !magic_tab_ready {
             interact::mainland_hop(&mut self.client);
             self.flush_out()?;
             self.await_raw_tick()?;
@@ -366,24 +373,40 @@ pub fn observe_pair_for_scenario(
 ) {
     let w_a = wilderness_level(world, &alice.snapshot);
     let w_b = wilderness_level(world, &bob.snapshot);
+    // Treat any nearby spectator (e.g. Showcase camera sc_cam) as friendly so the duel opponent
+    // always holds Player Rank 0 for spells (OPPLAYERT) and attacks.
+    let friendly_a = spectator_friendly_set(&alice.snapshot, &bob.username);
+    let friendly_b = spectator_friendly_set(&bob.snapshot, &alice.username);
     let obs_a = encode_obs2196(ObsEncodeInput {
         snapshot: &alice.snapshot,
         client: &alice.client,
         tables,
         cooldowns: &alice.cooldowns,
         wilderness_level: w_a,
-        friendly: None,
+        friendly: Some(&friendly_a),
     });
-    let mut mask_a = compute_action_mask(&alice.snapshot, tables, &alice.cooldowns, w_a);
+    let mut mask_a = compute_action_mask_with_friendly(
+        &alice.snapshot,
+        tables,
+        &alice.cooldowns,
+        w_a,
+        Some(&friendly_a),
+    );
     let obs_b = encode_obs2196(ObsEncodeInput {
         snapshot: &bob.snapshot,
         client: &bob.client,
         tables,
         cooldowns: &bob.cooldowns,
         wilderness_level: w_b,
-        friendly: None,
+        friendly: Some(&friendly_b),
     });
-    let mut mask_b = compute_action_mask(&bob.snapshot, tables, &bob.cooldowns, w_b);
+    let mut mask_b = compute_action_mask_with_friendly(
+        &bob.snapshot,
+        tables,
+        &bob.cooldowns,
+        w_b,
+        Some(&friendly_b),
+    );
     match scenario {
         DuelScenario::Escape => mask_b = sanitize_pker_mask(&mask_b),
         DuelScenario::Deathmatch => {
@@ -405,6 +428,19 @@ pub struct TickDispatchEnv<'a> {
     pub world: Option<&'a NavWorld>,
 }
 
+fn spectator_friendly_set(snapshot: &GameSnapshot, opponent_name: &str) -> FriendlySet {
+    let opp_key = canonical_friendly_key(opponent_name);
+    let spectators = snapshot.players().iter().filter_map(|p| {
+        let name = p.actor.name.as_deref()?;
+        if canonical_friendly_key(name) == opp_key {
+            None
+        } else {
+            Some(name)
+        }
+    });
+    FriendlySet::from_names(spectators)
+}
+
 /// Dispatch one joint `[action_alice, action_bob]` pair and flush encrypted wire bytes.
 pub fn dispatch_pair_actions(
     alice: &mut LiveDuelSlot,
@@ -412,12 +448,15 @@ pub fn dispatch_pair_actions(
     actions: [GymAction; 2],
     env: TickDispatchEnv<'_>,
 ) -> Result<(), String> {
-    dispatch_one(alice, actions[0], env)?;
-    dispatch_one(bob, actions[1], env)
+    let bob_name = bob.username.clone();
+    let alice_name = alice.username.clone();
+    dispatch_one(alice, &bob_name, actions[0], env)?;
+    dispatch_one(bob, &alice_name, actions[1], env)
 }
 
 fn dispatch_one(
     slot: &mut LiveDuelSlot,
+    opponent_name: &str,
     action: GymAction,
     env: TickDispatchEnv<'_>,
 ) -> Result<(), String> {
@@ -427,6 +466,7 @@ fn dispatch_one(
     slot.client.loop_cycle = i32::from(env.ep_tick).saturating_mul(30);
     slot.cooldowns.episode_tick = env.ep_tick;
     let wild = wilderness_level(env.world, &slot.snapshot);
+    let friendly = spectator_friendly_set(&slot.snapshot, opponent_name);
     let _ = decode_and_dispatch_action(
         action,
         ActionDispatchCtx {
@@ -437,7 +477,7 @@ fn dispatch_one(
             wilderness_level: wild,
             world: env.world,
             retreat_anchor: None,
-            friendly: None,
+            friendly: Some(&friendly),
         },
     )
     .map_err(|e| e.to_string())?;
@@ -596,38 +636,47 @@ fn align_pair_to_live_tick_edge(
 
 fn kit_pure_hybrid_at_safe_bank(slot: &mut LiveDuelSlot, safe_x: i32) -> Result<(), String> {
     let safe_tele = interact::tele_args(0, safe_x, 3493);
+    // Exact WildySwarm-v1 / WildyPvP-v3 Pure Tribrid stats, worn gear, and slot order
+    // (train_wildy_swarm_v1.py:550-613): unlocks Fire Wave (75), Earth Wave (70), Entangle (79).
     slot.run_cheat_batches(&[
         &safe_tele,
         "~clearinv inv",
         "~clearinv worn",
         "setvar zanaris 6",
+        "setvar death_equiproom 80",
         "setstat attack 75",
         "setstat defence 1",
         "setstat strength 92",
         "setstat hitpoints 88",
         "setstat ranged 99",
         "setstat prayer 52",
-        "setstat magic 70",
+        "setstat magic 99",
         "setvar com_mode 1",
         "setvar autocast_spell 0",
         "setvar attackstyle_magic 0",
         "setvar poison 0",
         "setvar frozen 0",
-        "give coif 1",
+        "give bluewizhat 1",
         "give amulet_of_strength 1",
         "give magic_shortbow 1",
-        "give leather_armour 1",
-        "give dragonhide_chaps 1",
-        "give dragon_vambraces 1",
+        "give zamrobetop 1",
+        "give zamrobebottom 1",
+        "give death_climbingboots 1",
         "give rune_arrow 200",
     ])?;
-    slot.wear_inventory_ids(&PURE_HYBRID_WORN_IDS)?;
+    slot.wear_inventory_ids(&TRIBRID_WORN_IDS)?;
     slot.run_cheat_batches(&[
         "give dragon_dagger 1",
         "give rune_scimitar 1",
+        "give staff_of_fire 1",
         "give shark 4",
         "give tbwt_cooked_karambwan 2",
         "give 4doseprayerrestore 1",
+        "give airrune 400",
+        "give bloodrune 80",
+        "give waterrune 200",
+        "give earthrune 200",
+        "give naturerune 60",
         "~energy",
         "setvar sa_energy 1000",
         "setvar sa_attack 0",
@@ -679,30 +728,37 @@ fn kit_bob(bob: &mut LiveDuelSlot, spawn: WorldTile) -> Result<(), String> {
         "~clearinv inv",
         "~clearinv worn",
         "setvar zanaris 6",
+        "setvar death_equiproom 80",
         "setstat attack 75",
         "setstat defence 1",
         "setstat strength 92",
         "setstat hitpoints 88",
         "setstat ranged 99",
-        "setstat prayer 43",
-        "setstat magic 70",
+        "setstat prayer 52",
+        "setstat magic 99",
         "setvar com_mode 1",
         "setvar autocast_spell 0",
         "setvar attackstyle_magic 0",
         "setvar poison 0",
         "setvar frozen 0",
-        "give coif 1",
+        "give bluewizhat 1",
         "give amulet_of_strength 1",
         "give magic_shortbow 1",
-        "give leather_armour 1",
-        "give dragonhide_chaps 1",
-        "give dragon_vambraces 1",
+        "give zamrobetop 1",
+        "give zamrobebottom 1",
+        "give death_climbingboots 1",
         "give rune_arrow 200",
     ])?;
-    bob.wear_inventory_ids(&PURE_HYBRID_WORN_IDS)?;
+    bob.wear_inventory_ids(&TRIBRID_WORN_IDS)?;
     bob.run_cheat_batches(&[
         "give dragon_longsword 1",
+        "give staff_of_fire 1",
         "give shark 2",
+        "give airrune 400",
+        "give bloodrune 80",
+        "give waterrune 200",
+        "give earthrune 200",
+        "give naturerune 60",
         "~energy",
         "setvar sa_energy 1000",
         "setvar sa_attack 0",

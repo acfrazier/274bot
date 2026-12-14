@@ -15,8 +15,8 @@ use script::neural_combat::{
 use crate::friendly::FriendlySet;
 use crate::lockstep_gym::{
     compute_action_mask_with_friendly, decode_and_dispatch_action, encode_obs2196, potion_doses_of,
-    snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport, ActionSampling, GruScratch,
-    GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
+    sanitize_pvp_duel_mask, snapshot_wilderness_level, ActionDispatchCtx, ActionDispatchReport,
+    ActionSampling, GruScratch, GruState, GymAction, ObsEncodeInput, SlotCooldowns, Xorshift64,
 };
 
 use super::{NeuralCombatError, NeuralPolicyCache, NeuralPolicyHandle};
@@ -176,10 +176,15 @@ impl NeuralCombatDriver {
         let mut mask =
             compute_action_mask_with_friendly(snapshot, tables, &self.cooldowns, wild, friendly);
         let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
+        let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
             // Single-boss PvE training never attacks secondary NPC slots (mask[41..=45]);
             // keep rank 0 locked to the boss so nearby adds cannot pull untrained logits.
             mask[41..=45].fill(false);
+        } else if wildy_pvp {
+            // Exact parity with WildySwarm-v1 training: clear NPC targets (40..46),
+            // untrained escape/logout ops (48..51), and redundant active overhead toggles.
+            sanitize_pvp_duel_mask(&obs, &mut mask);
         }
         let sampling = ActionSampling::from_config(self.config.stochastic, self.config.temperature);
         let (eval, mut action) = self.handle.policy().eval_and_sample(

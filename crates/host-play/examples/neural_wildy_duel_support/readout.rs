@@ -110,6 +110,7 @@ fn resolve_weapon_tag(worn_right_hand: Option<i32>, f: &[f32]) -> &'static str {
         Some(1215) => return "DDS",
         Some(1333) => return "Scim",
         Some(1305) => return "DLong",
+        Some(1387) => return "Staff",
         _ => {}
     }
     if f[34] > 0.5 {
