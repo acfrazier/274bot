@@ -414,8 +414,13 @@ return {
 ```
 
 A combat session works the same way: `api.combat.fight` takes a request table
-and returns an outcome table. The [reference](luau-api-v2.md#sessions) shows the
-fields.
+and returns an outcome table. For neural combat, call `api.combat.neural` with
+`policy = "pve"`, `"pvp"`, or a custom `.rlg` file path — see
+[Tuning scripts for `api.combat.neural`](../scripting/neural-combat.md) for a
+minimal PvE starter and ripcord/escape patterns, and
+[`docs/examples/kalphite_queen.luau`](../examples/kalphite_queen.luau) for a
+full four-account boss script. The [reference](luau-api-v2.md#sessions) lists
+every field.
 
 ## The sandbox
 

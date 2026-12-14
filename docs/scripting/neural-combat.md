@@ -10,6 +10,57 @@
 banking. Most live failures happen at the seams around the call rather than
 inside the network.
 
+## Minimal PvE starter
+
+A short script that finds a nearby NPC and hands each fight to the bundled PvE
+policy looks like this:
+
+```luau
+manifest {
+    apiVersion = 2,
+    name = "Lesser Demons PvE",
+    version = "1",
+    author = "Example author",
+    description = "Fight nearby Lesser Demons with the bundled PvE policy.",
+    category = "Combat",
+    tags = { "pve", "neural-combat" },
+    settings = {
+        policy = { type = "string", default = "pve", label = "Policy" },
+    },
+    capabilities = {},
+}
+
+return {
+    tick = function(api: Api)
+        if not api.status.inGame() then return end
+        local npcs = api.npcs({ name = "Lesser demon", radius = 15 })
+        local target = nil
+        for _, npc in ipairs(npcs) do
+            if npc.maxHp == 0 or npc.hp > 0 then
+                target = npc
+                break
+            end
+        end
+        if target == nil then
+            api.wait()
+            return
+        end
+        local res = api.combat.neural({
+            policy = api.settings.str("policy", "pve"),
+            stochastic = false,
+            stopOnNpcDead = target.id,
+            maxTicks = 180,
+            fleeHpPct = 25,
+            emergencyHp = 18,
+        })
+        if res.outcome == "flee" or res.outcome == "failed" then
+            api.stop("Ended: " .. tostring(res.reason or res.error or res.outcome))
+        end
+        api.wait()
+    end,
+}
+```
+
 ## Choose greedy or stochastic sampling
 
 - **PvE bosses and raids:** set `stochastic = false` so the network takes its

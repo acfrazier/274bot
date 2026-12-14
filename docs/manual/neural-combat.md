@@ -39,11 +39,12 @@ with --features neural-combat to select it.` and reads a saved neural choice as
 
 ## What the policy fights
 
-With the neural engine picked, the policy plays random-event Guardian fights and
-the fights that scripts ask for against one attackable NPC, named by its single
-NPC ID. It does not play fights against players that a script starts, fights
-against NPCs named by name, or fights with an area, radius or spell option.
-Those use the legacy machine.
+With the neural engine picked, the policy plays random-event Guardian fights
+automatically and plays the fights that scripts ask for against one attackable
+NPC, named by its single NPC ID. Turning the engine on alone does not attack
+ordinary monsters without a script running. It does not play fights against
+players that a script starts, fights against NPCs named by name, or fights with
+an area, radius or spell option. Those use the legacy machine.
 
 The Luau script **Kalphite Queen team** fights through the policy. See
 [Kalphite Queen team](built-in-scripts.md#kalphite-queen-team). For script
