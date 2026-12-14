@@ -111,7 +111,9 @@ fn player_sort_key(
 }
 
 /// Top 6 nearby NPCs sorted deterministically by boss/threat priority (`0` heap allocations):
-/// `(!attackable, !(size >= 4), !targeting_me, footprint_cheb_dist, npc.index)`.
+/// `(!attackable, boss_tier, !targeting_me, footprint_cheb_dist, npc.index)`, where
+/// `size >= 5` bosses (KQ, KBD) always outrank `size == 4` adds (Kalphite Guardians) and
+/// smaller NPCs.
 pub(crate) fn sorted_nearby_npcs<'a>(
     snapshot: &'a GameSnapshot,
     tables: &CombatTables,
@@ -137,12 +139,18 @@ fn npc_threat_key(
     here: WorldTile,
     self_target: Option<ActorTargetView>,
     tables: &CombatTables,
-) -> (bool, bool, bool, i32, usize) {
+) -> (bool, u8, bool, i32, usize) {
     let attackable = npc_is_attackable(npc, tables);
-    let is_boss = npc.size >= 4;
+    let boss_tier = if npc.size >= 5 {
+        0
+    } else if npc.size == 4 {
+        1
+    } else {
+        2
+    };
     let targeting_me = self_target.is_some() && npc.target == self_target;
     let dist = npc_footprint_cheb_dist(here, npc.network, npc.size);
-    (!attackable, !is_boss, !targeting_me, dist, npc.index)
+    (!attackable, boss_tier, !targeting_me, dist, npc.index)
 }
 
 fn npc_footprint_cheb_dist(here: WorldTile, sw: WorldTile, size: i32) -> i32 {

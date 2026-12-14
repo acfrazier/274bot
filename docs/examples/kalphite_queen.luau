@@ -55,9 +55,17 @@ local BANK = { x = 3308, z = 3120, level = 0 }          -- the stand at the Shan
 local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in the desert
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
-local QUEEN_STAGE = { x = 3482, z = 9498, level = 0 }   -- beside her spawn (3474..3478, 9496..9500, 0) in m54_148.jm2:13023, away from Guardians
+local NECK_GATHER = { x = 3506, z = 9494, level = 0 }   -- safe eastern neck outside Guardian huntrange=5 and KQ huntrange=15
+local CORRIDOR_MID = { x = 3494, z = 9496, level = 0 }  -- middle corridor z=9496 maximizing clearance from G_S(3495,9489) & G_N(3496,9502)
+local FLANK_TILES = {                                   -- 4 walkable flanks in m54_148.jm2, pairwise 8 tiles (>5 defeats ranged huntall(coord,5,1))
+    { x = 3472, z = 9494, level = 0 },                  -- role 1: SW (x<=3473 also breaks Guardian maxrange=20 leash)
+    { x = 3472, z = 9502, level = 0 },                  -- role 2: NW (x<=3473 also breaks Guardian maxrange=20 leash)
+    { x = 3480, z = 9494, level = 0 },                  -- role 3: SE
+    { x = 3480, z = 9502, level = 0 },                  -- role 4: NE
+}
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
-local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5621)
+local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5622)
+local PROTECT_MELEE_BUTTON = 5623                       -- prayer:prayer_protectfrommelee (interface.pack:5624)
 local CAMELOT_TELEPORT_BUTTON = 1174                    -- magic:camelot_teleport (interface.pack:1174)
 local ATTACK_STYLE_1_BUTTON = 3805                      -- combat_spiked:spiked1 -> ~set_attackstyle(1) (Pummel / Rapid, player_attackstyles.rs2:48)
 local DUEL_RINGS = {
@@ -90,8 +98,14 @@ local KIT = {
     optionalWorn = { "Ring of recoil" },
     ammoChoices = { "Rune arrow", "Adamant arrow" },
     carry = {
-        { "Magic shortbow", 1 }, { "Prayer potion(4)", 2 }, { "Superantipoison(4)", 1 },
-        { "Super strength(4)", 1 }, { "Super attack(4)", 1 }, { "Cooked karambwan", 3 },
+        { "Magic shortbow", 1 }, { "Super strength(4)", 1 }, { "Super attack(4)", 1 },
+        { "Superantipoison(4)", 1 },
+    },
+    optionalCarry = {
+        { "Super defence(4)", 1 }, { "Ranging potion(4)", 1 },
+    },
+    sustain = {
+        { "Prayer potion(4)", 2 }, { "Cooked karambwan", 5 },
     },
 }
 
@@ -104,7 +118,7 @@ local my = {
     roper = false,      -- the order names me to rope the gates
     deadSince = 0,      -- the tick of my last kill, 0 when none on this trip
     out = false,        -- I left the bank on an order
-    prayed = false,     -- Protect from Magic toggled for the chamber walk-in on this trip
+    entered = false,    -- I completed the synchronized chamber rush-in on this trip
     ropes = 0,          -- ropes that I carry
     finish = false,     -- the team finishes. This never goes back to false.
     failures = 0,       -- trips in a row that ended without a kill
@@ -189,6 +203,32 @@ local function currentOrder(api)
     return api.team.get("order", "team") or { trip = 0, roper = 0 }
 end
 
+local function currentEngage(api)
+    return api.team.get("engage", "team") or { trip = 0 }
+end
+
+local function leaderEngageDuty(api, waited)
+    local state = api.team.state()
+    if state == nil or not state.isLeader or finishing(api) then return end
+    local ready, onTrip = 0, 0
+    for _, member in ipairs(state.members) do
+        if member.state == "active" then
+            local status = api.team.get("status", member.role)
+            if status and status.trip == my.trip then
+                if status.stage == "gate" or status.stage == "neck" or status.stage == "lair" then
+                    onTrip += 1
+                end
+                if status.stage == "neck" and status.ready then
+                    ready += 1
+                end
+            end
+        end
+    end
+    if ready >= 1 and (ready >= onTrip or waited >= GATHER_WAIT) then
+        api.team.signal("engage", { trip = my.trip }, { scope = "team" })
+    end
+end
+
 -- Only the leader does this: one order for the next trip, when enough members are ready.
 local function leaderDuty(api, waited)
     local state = api.team.state()
@@ -216,7 +256,8 @@ local function othersOnTrip(api)
     for _, member in ipairs(state.members) do
         local status = api.team.get("status", member.role)
         if member.role ~= my.role and member.state == "active" and status
-            and status.trip == my.trip and (status.stage == "gate" or status.stage == "lair") then
+            and status.trip == my.trip
+            and (status.stage == "gate" or status.stage == "neck" or status.stage == "lair") then
             return true
         end
     end
@@ -307,14 +348,21 @@ local function prepare(api)
     end
     api.interface.button(ATTACK_STYLE_1_BUTTON)
     if not openBank(api) then return false end
+    -- Withdraw in training slot order (MSB, boost/cure, prayer, karambwan, sharks)
+    -- and put travel items (Shantay pass, dueling ring, ropes) last in slots 24..27.
     local food = api.settings.str("food")
     for _, row in ipairs(KIT.carry) do take(api, row[1], row[2]) end
+    for _, row in ipairs(KIT.optionalCarry) do
+        if (api.bank.count(row[1]) or 0) >= row[2] then take(api, row[1], row[2]) end
+    end
+    for _, row in ipairs(KIT.sustain) do take(api, row[1], row[2]) end
+    local foodCap = math.max(FOOD_RESERVE, api.inventory.free() - 4)
+    take(api, food, math.min(api.settings.num("foodCount"), foodCap))
     local pass = take(api, "Shantay pass", 1)
     if not pass then take(api, "Coins", 5) end
     for _, ring in ipairs(DUEL_RINGS) do
         if take(api, ring, 1) then break end
     end
-    take(api, food, api.settings.num("foodCount"))
     my.ropes = (api.bank.count("Rope") or 0) >= 2 and take(api, "Rope", 2) and 2 or 0
     api.bank.close()
     if not pass then api.shop.buy({ keeper = "Shantay", item = "Shantay pass", quantity = 1 }) end
@@ -347,7 +395,7 @@ local function bankStage(api)
         leaderDuty(api, api.status.tick() - started)
         api.wait()
     end
-    my.out, my.prayed, my.tripStart, my.deadSince = true, false, api.status.tick(), 0
+    my.out, my.entered, my.tripStart, my.deadSince = true, false, api.status.tick(), 0
     my.roper = order.roper == my.role
     publish(api, "gate", false)
     return true
@@ -425,7 +473,7 @@ end
 
 local function leaveReason(api)
     if finishing(api) then return "the team finishes" end
-    local food = api.inventory.count(api.settings.str("food")) + api.inventory.count("Karambwan")
+    local food = api.inventory.count(api.settings.str("food")) + api.inventory.count("Cooked karambwan")
     if food <= FOOD_RESERVE then return "food is low" end
     if api.stat("prayer").level <= PRAYER_RESERVE and not hasPrayerPotion(api) then return "prayer is empty" end
     if api.status.tick() - my.tripStart > TRIP_TICKS then return "the trip is long" end
@@ -492,8 +540,45 @@ local function fightOnce(api)
     return result.outcome, result.reason
 end
 
+local function myFlankTile()
+    return FLANK_TILES[my.role] or FLANK_TILES[1]
+end
+
+-- Gather at the safe eastern neck, cross the Guardian throat on Protect from Melee,
+-- flip to Protect from Magic at KQ's huntrange=15, and sprint to four 8-tile-apart flanks.
+local function enterChamber(api)
+    local tile = here(api)
+    if tile == nil or not inLair(tile) or tile.level ~= 0 then return end
+    if tile.x >= 3495 then
+        if distance(tile, NECK_GATHER) > 2 then walkTo(api, NECK_GATHER, 2) end
+        local started = api.status.tick()
+        while currentEngage(api).trip < my.trip do
+            if finishing(api) then return end
+            local waited = api.status.tick() - started
+            my.status = "Waiting for squad at neck"
+            publish(api, "neck", true)
+            leaderEngageDuty(api, waited)
+            if waited >= GATHER_WAIT then break end
+            api.wait()
+        end
+        my.status = "Rushing into lair"
+        publish(api, "lair", false)
+        if api.stat("prayer").level > 0 then
+            api.interface.button(PROTECT_MELEE_BUTTON)
+        end
+        walkTo(api, CORRIDOR_MID, 1)
+    end
+    if api.stat("prayer").level > 0 then
+        api.interface.button(PROTECT_MAGIC_BUTTON)
+    end
+    my.status = "Flanking KQ"
+    walkTo(api, myFlankTile(), 1)
+    my.entered = true
+end
+
 -- Stay in the chamber while the team can go on: fight each Queen that I see.
 local function chamberStage(api)
+    if not my.entered then enterChamber(api) end
     local waited = 0
     while true do
         local why = leaveReason(api)
@@ -508,13 +593,10 @@ local function chamberStage(api)
             end
         else
             local tile = here(api)
-            if not my.prayed and tile ~= nil and tile.level == 0 and inLair(tile) and api.stat("prayer").level > 0 then
-                api.interface.button(PROTECT_MAGIC_BUTTON)
-                my.prayed = true
-            end
-            if tile ~= nil and distance(tile, QUEEN_STAGE) > 4 then
-                my.status = "Entering the chamber"
-                walkTo(api, QUEEN_STAGE, 2)
+            local flank = myFlankTile()
+            if tile ~= nil and distance(tile, flank) > 3 then
+                my.status = "Staging on flank"
+                walkTo(api, flank, 1)
             else
                 my.status = "Waiting for her to return"
                 waited += 1

@@ -392,6 +392,29 @@ fn verify_small_attacker_outranks_medium_bystander(tables: &CombatTables) {
     let ordered = sorted_nearby_npcs(&snap, tables);
     assert_eq!(ordered[0].index, 11);
     assert_eq!(ordered[1].index, 10);
+
+    // Size-5 boss (KQ 1158) must always outrank an actively meleeing size-4 Guardian (1157).
+    snap.seed_npcs(vec![
+        make_npc(NpcSeed {
+            index: 20,
+            type_id: 1157,
+            size: 4,
+            tile: WorldTile::new(3201, 3200, 0),
+            target_player: 2,
+            attackable: true,
+        }),
+        make_npc(NpcSeed {
+            index: 21,
+            type_id: 1158,
+            size: 5,
+            tile: WorldTile::new(3210, 3200, 0),
+            target_player: 1,
+            attackable: true,
+        }),
+    ]);
+    let boss_order = sorted_nearby_npcs(&snap, tables);
+    assert_eq!(boss_order[0].index, 21);
+    assert_eq!(boss_order[1].index, 20);
 }
 
 #[test]

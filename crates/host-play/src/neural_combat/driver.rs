@@ -48,6 +48,7 @@ pub struct NeuralCombatDriver {
     cooldowns: SlotCooldowns,
     world: Option<Arc<NavWorld>>,
     ticks_elapsed: u32,
+    last_snapshot_tick: Option<u32>,
     target_npc_seen_alive: bool,
     target_npc_low_hp_seen: bool,
     stopped: Option<NeuralCombatStopReason>,
@@ -68,6 +69,7 @@ impl NeuralCombatDriver {
             cooldowns: SlotCooldowns::default(),
             world: None,
             ticks_elapsed: 0,
+            last_snapshot_tick: None,
             target_npc_seen_alive: false,
             target_npc_low_hp_seen: false,
             stopped: None,
@@ -96,6 +98,7 @@ impl NeuralCombatDriver {
         self.state.reset();
         self.cooldowns = SlotCooldowns::default();
         self.ticks_elapsed = 0;
+        self.last_snapshot_tick = None;
         self.target_npc_seen_alive = false;
         self.target_npc_low_hp_seen = false;
         self.stopped = None;
@@ -160,7 +163,7 @@ impl NeuralCombatDriver {
             self.stopped = Some(reason);
             return Ok(NeuralCombatStepOutcome::Stopped(reason));
         }
-        self.advance_cooldowns_for_tick(snapshot, tables);
+        self.observe_cooldowns_for_tick(snapshot, tables);
         let wild = snapshot_wilderness_level(self.world.as_deref(), snapshot);
         let obs = encode_obs2196(ObsEncodeInput {
             snapshot,
@@ -170,15 +173,29 @@ impl NeuralCombatDriver {
             wilderness_level: wild,
             friendly,
         });
-        let mask =
+        let mut mask =
             compute_action_mask_with_friendly(snapshot, tables, &self.cooldowns, wild, friendly);
+        let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
+        if boss_pve {
+            // Single-boss PvE training never attacks secondary NPC slots (mask[41..=45]);
+            // keep rank 0 locked to the boss so nearby adds cannot pull untrained logits.
+            mask[41..=45].fill(false);
+        }
         let sampling = ActionSampling::from_config(self.config.stochastic, self.config.temperature);
-        let (eval, action) = self.handle.policy().eval_and_sample(
+        let (eval, mut action) = self.handle.policy().eval_and_sample(
             &obs,
             &mask,
             (&mut self.state, &mut self.scratch),
             (sampling, rng),
         );
+        if boss_pve && matches!(action.combat_op, 13..=15) {
+            // Exact parity with PvE training (train_kq_v1_gru.py:934-936): escape/logout
+            // ops are never executed on the wire during boss PvE; scripts own flee/exit.
+            action.combat_op = 0;
+        }
+        // Match lockstep_gym/driver.rs:497,557: observe at tick t, then advance to t + 1
+        // right before stamping outgoing action cooldowns.
+        self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(1);
         let report = decode_and_dispatch_action(
             action,
             ActionDispatchCtx {
@@ -203,16 +220,24 @@ impl NeuralCombatDriver {
         })
     }
 
-    fn advance_cooldowns_for_tick(&mut self, snapshot: &GameSnapshot, tables: &CombatTables) {
+    fn observe_cooldowns_for_tick(&mut self, snapshot: &GameSnapshot, tables: &CombatTables) {
+        let now_tick = snapshot.tick();
         if self.ticks_elapsed == 0 {
             self.cooldowns.last_anim_serial = snapshot
                 .local_player()
                 .and_then(|lp| lp.animation_update)
                 .map(|anim| anim.serial);
         } else {
-            self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(1);
+            if let Some(prev_tick) = self.last_snapshot_tick {
+                let extra = now_tick.saturating_sub(prev_tick).saturating_sub(1);
+                if extra > 0 {
+                    let delta = u16::try_from(extra.min(u32::from(u16::MAX))).unwrap_or(u16::MAX);
+                    self.cooldowns.episode_tick = self.cooldowns.episode_tick.wrapping_add(delta);
+                }
+            }
             self.cooldowns.observe_post_tick(snapshot, tables);
         }
+        self.last_snapshot_tick = Some(now_tick);
     }
 
     fn evaluate_stop_conditions(
