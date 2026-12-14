@@ -84,29 +84,33 @@ fn emit_player_attack_packets(
     client: &mut Client,
     target: &api::snapshot::PlayerView,
     label: &str,
-    budget: u8,
+    _budget: u8,
 ) -> u8 {
-    if budget >= 2 && snapshot.attached() {
-        let op_idx = action_slot_of(&target.actor.actions, label).unwrap_or(2);
-        client.out.finish_packet();
-        let before = client.out.committed_packet_count();
-        let mut inter = Interactions::new(snapshot, client);
-        let sent = matches!(
-            inter.interact(OpTarget::Player(target), ActionSpec::Operation(op_idx)),
-            SendResult::Sent { .. }
+    if snapshot.attached() {
+        let Some(op_idx) = action_slot_of(&target.actor.actions, label) else {
+            return 0;
+        };
+        return u8::from(
+            player_operation_packet(op_idx, target.index as i32)
+                .and_then(|pkt| Driver::send_packet(client, &pkt))
+                .is_ok(),
         );
-        client.out.finish_packet();
-        if sent {
-            return before
-                .zip(client.out.committed_packet_count())
-                .map_or(2, |(b, a)| ((a.saturating_sub(b)) as u8).clamp(1, 2));
-        }
     }
     u8::from(
         ProtSend::opplayer2(target.index as i32)
             .and_then(|pkt| Driver::send_packet(client, &pkt))
             .is_ok(),
     )
+}
+
+fn player_operation_packet(op_idx: i32, index: i32) -> Result<ProtSend, api::prot::PacketError> {
+    match op_idx {
+        1 => ProtSend::opplayer1(index),
+        2 => ProtSend::opplayer2(index),
+        3 => ProtSend::opplayer3(index),
+        4 => ProtSend::opplayer4(index),
+        _ => ProtSend::opplayer5(index),
+    }
 }
 
 fn dispatch_attack_npc(
