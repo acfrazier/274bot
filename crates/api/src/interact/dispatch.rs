@@ -37,6 +37,29 @@ pub(crate) fn counts_as_input_activity(command: &WireCommand<'_>) -> bool {
     }
 }
 
+fn build_woodcut_batch_packets(batch: super::wire::WoodcutBatch) -> Option<[Send; 4]> {
+    let opheldu = Send::opheldu(
+        batch.carrier_id,
+        batch.carrier_slot,
+        batch.carrier_com_id,
+        batch.knife_id,
+        batch.knife_slot,
+        batch.knife_com_id,
+    )
+    .ok()?;
+    let make = Send::if_button(batch.make_one).ok()?;
+    let oploc = match batch.loc_op {
+        1 => Send::oploc1(batch.loc_x, batch.loc_z, batch.loc_id),
+        2 => Send::oploc2(batch.loc_x, batch.loc_z, batch.loc_id),
+        3 => Send::oploc3(batch.loc_x, batch.loc_z, batch.loc_id),
+        4 => Send::oploc4(batch.loc_x, batch.loc_z, batch.loc_id),
+        5 => Send::oploc5(batch.loc_x, batch.loc_z, batch.loc_id),
+        _ => return None,
+    }
+    .ok()?;
+    Some([opheldu, make, Send::close_modal(), oploc])
+}
+
 /// Whether the npc view's first menu label is `Talk-to`.
 pub(crate) fn npc_first_action_is_talk_to(npc: &NpcView) -> bool {
     npc.actions
@@ -188,46 +211,23 @@ impl<'a> Interactions<'a> {
     /// Build, revision-validate, emit, and flush the 4-packet woodcutting batch
     /// (`OPHELDU`, `IF_BUTTON`, `CLOSE_MODAL`, `OPLOC1..5`) all-or-nothing.
     fn send_woodcut_batch(&mut self, batch: super::wire::WoodcutBatch) -> bool {
-        let Ok(opheldu) = Send::opheldu(
-            batch.carrier_id,
-            batch.carrier_slot,
-            batch.carrier_com_id,
-            batch.knife_id,
-            batch.knife_slot,
-            batch.knife_com_id,
-        ) else {
+        let Some(packets) = build_woodcut_batch_packets(batch) else {
             return false;
         };
-        let Ok(make) = Send::if_button(batch.make_one) else {
-            return false;
-        };
-        let close = Send::close_modal();
-        let oploc = match batch.loc_op {
-            1 => Send::oploc1(batch.loc_x, batch.loc_z, batch.loc_id),
-            2 => Send::oploc2(batch.loc_x, batch.loc_z, batch.loc_id),
-            3 => Send::oploc3(batch.loc_x, batch.loc_z, batch.loc_id),
-            4 => Send::oploc4(batch.loc_x, batch.loc_z, batch.loc_id),
-            5 => Send::oploc5(batch.loc_x, batch.loc_z, batch.loc_id),
-            _ => return false,
-        };
-        let Ok(oploc) = oploc else {
-            return false;
-        };
-        let packets = [opheldu, make, close, oploc];
         let revision = self.driver.revision();
-        if packets
+        let valid = packets
             .iter()
-            .any(|packet| packet.validate_for_revision(revision).is_err())
-        {
+            .all(|packet| packet.validate_for_revision(revision).is_ok());
+        if !valid {
             return false;
         }
-        for packet in &packets {
-            if self.driver.send_packet(packet).is_err() {
-                return false;
-            }
+        let sent = packets
+            .iter()
+            .all(|packet| self.driver.send_packet(packet).is_ok());
+        if sent {
+            let _ = self.driver.flush_out();
         }
-        let _ = self.driver.flush_out();
-        true
+        sent
     }
 
     /// The login arm of [`Self::send_auxiliary`].

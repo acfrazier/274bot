@@ -432,6 +432,22 @@ fn dispatch_dialog_req(
             rules,
         } => dispatch_duel_accept(ix, context, revision, &screen, &partner, rules),
         InteractReq::CloseModal => matches!(ix.close_modal(), SendResult::Sent { .. }),
+        InteractReq::AnswerCount { value } => {
+            finish_bank_send(ix.answer_count(value), format_args!("count {value}"))
+        }
+        InteractReq::SideTab { tab } => matches!(ix.click_side_tab(tab), SendResult::Sent { .. }),
+        other => dispatch_raw_or_settings_req(ix, context, other),
+    }
+}
+
+fn dispatch_raw_or_settings_req(
+    ix: &mut api::interact::Interactions<'_>,
+    context: &InteractContext<'_>,
+    req: script::interact::InteractReq,
+) -> bool {
+    use api::interact::SendResult;
+    use script::interact::InteractReq;
+    match req {
         InteractReq::FlushOut => ix.flush_out(),
         InteractReq::WoodcutBatch {
             knife_id,
@@ -461,10 +477,6 @@ fn dispatch_dialog_req(
             }),
             SendResult::Sent { .. }
         ),
-        InteractReq::AnswerCount { value } => {
-            finish_bank_send(ix.answer_count(value), format_args!("count {value}"))
-        }
-        InteractReq::SideTab { tab } => matches!(ix.click_side_tab(tab), SendResult::Sent { .. }),
         other => dispatch_settings_req(ix, context, other),
     }
 }

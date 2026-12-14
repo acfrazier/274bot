@@ -75,19 +75,22 @@ const TICK_WOODCUTTER_INJECT: &[ScriptSettingInject] = &[
 /// repeated 3-tick willow chopping through `locReachable`/`flushOut`/
 /// `woodcutBatchRaw`, fills the pack with willow logs, and proves extra logs
 /// drop while retaining knife and carrier and resuming woodcutting XP.
-pub(crate) fn tick_woodcutter_scenario() -> Scenario {
+fn tick_woodcutter_seed_step() -> Step {
     let camp = SEERS_WILLOWS_CAMP;
-    let mut steps = script_live_seed_steps();
-    steps.push(Step {
+    Step {
         name: "seed WC 99, Fletching 99, Rune axe, Knife, Logs at Seers Willows before Start",
         kind: StepKind::Perform {
             send: Box::new(move |c, _| {
-                cheat(c, "~clearinv");
-                cheat(c, "setstat woodcutting 99");
-                cheat(c, "setstat fletching 99");
-                cheat(c, "give rune_axe 1");
-                cheat(c, "give knife 1");
-                cheat(c, "give logs 3");
+                for cmd in [
+                    "~clearinv",
+                    "setstat woodcutting 99",
+                    "setstat fletching 99",
+                    "give rune_axe 1",
+                    "give knife 1",
+                    "give logs 3",
+                ] {
+                    cheat(c, cmd);
+                }
                 cheat(c, &tele_args(camp.level, camp.x, camp.z));
                 true
             }),
@@ -101,7 +104,12 @@ pub(crate) fn tick_woodcutter_scenario() -> Scenario {
             },
             budget_ticks: 200,
         },
-    });
+    }
+}
+
+pub(crate) fn tick_woodcutter_scenario() -> Scenario {
+    let mut steps = script_live_seed_steps();
+    steps.push(tick_woodcutter_seed_step());
     for (step_name, arm) in [
         (
             "confirm Woodcutting 99 before Start",
