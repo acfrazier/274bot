@@ -56,16 +56,18 @@ local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in t
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
 local NECK_GATHER = { x = 3506, z = 9494, level = 0 }   -- safe eastern neck outside Guardian huntrange=5 and KQ huntrange=15
-local CORRIDOR_MID = { x = 3489, z = 9496, level = 0 }  -- verified walkable tile west of both Guardians' throat before flipping to Protect from Magic
-local FLANK_TILES = {                                   -- 4 verified walkable flanks in m54_148.jm2 (all x<=3475 to break G_N maxrange=20, away from cocoon 3482,9502, all 6 pairs >5 tiles apart)
-    { x = 3469, z = 9492, level = 0 },                  -- role 1: SW
-    { x = 3469, z = 9499, level = 0 },                  -- role 2: NW
-    { x = 3475, z = 9492, level = 0 },                  -- role 3: SE
-    { x = 3475, z = 9505, level = 0 },                  -- role 4: NE
+local FLANK_TILES = {                                   -- 4 verified walkable flanks in m54_148.jm2 (all x<=3474 to break both Guardians' maxrange=20, near KQ spawn 3474..3478,9496..9500, all 6 pairs >5 tiles apart)
+    { x = 3473, z = 9487, level = 0 },                  -- role 1: S
+    { x = 3472, z = 9494, level = 0 },                  -- role 2: SW
+    { x = 3473, z = 9500, level = 0 },                  -- role 3: NW
+    { x = 3474, z = 9507, level = 0 },                  -- role 4: N
+}
+local SEARCH_TILES = {                                  -- verified walkable chamber search points in m54_148.jm2 when KQ wanders outside 15-tile view
+    { x = 3476, z = 9496, level = 0 },
+    { x = 3483, z = 9495, level = 0 },
 }
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5622)
-local PROTECT_MELEE_BUTTON = 5623                       -- prayer:prayer_protectfrommelee (interface.pack:5624)
 local CAMELOT_TELEPORT_BUTTON = 1174                    -- magic:camelot_teleport (interface.pack:1174)
 local ATTACK_STYLE_1_BUTTON = 3805                      -- combat_spiked:spiked1 -> ~set_attackstyle(1) (Pummel / Rapid, player_attackstyles.rs2:48)
 local DUEL_RINGS = {
@@ -87,6 +89,7 @@ local GATE_WAIT = 150        -- ticks that a member waits at a gate with no rope
 local LOOT_TICKS = RESPAWN_MIN - 10  -- loot only this long after a kill: she returns after RESPAWN_MIN
 local PICK_TICKS = 8
 local RETURN_WAIT = RESPAWN_MAX + 20
+local SEARCH_STEP = 20       -- ticks between chamber search hops when nobody sees KQ
 local TRIP_TICKS = 3000
 local FOOD_RESERVE = 3
 local PRAYER_RESERVE = 5
@@ -121,6 +124,7 @@ local my = {
     deadSince = 0,      -- the tick of my last kill, 0 when none on this trip
     out = false,        -- I left the bank on an order
     entered = false,    -- I completed the synchronized chamber rush-in on this trip
+    praying = false,    -- I already raised Protect from Magic for this chamber entry
     ropes = 0,          -- ropes that I carry
     finish = false,     -- the team finishes. This never goes back to false.
     failures = 0,       -- trips in a row that ended without a kill
@@ -397,7 +401,7 @@ local function bankStage(api)
         leaderDuty(api, api.status.tick() - started)
         api.wait()
     end
-    my.out, my.entered, my.tripStart, my.deadSince = true, false, api.status.tick(), 0
+    my.out, my.entered, my.praying, my.tripStart, my.deadSince = true, false, false, api.status.tick(), 0
     my.roper = order.roper == my.role
     publish(api, "gate", false)
     return true
@@ -464,6 +468,22 @@ end
 
 local function findQueen(api)
     return aliveQueen(api.npcs({ id = QUEEN_GROUND })) or aliveQueen(api.npcs({ id = QUEEN_FLYING }))
+end
+
+local function reportQueen(api, queen)
+    if queen == nil then
+        api.team.signal("queen", nil, { scope = "team" })
+    else
+        api.team.signal("queen", { trip = my.trip, x = queen.tile.x, z = queen.tile.z }, { scope = "team" })
+    end
+end
+
+local function currentQueen(api)
+    local q = api.team.get("queen", "team")
+    if q ~= nil and q.trip == my.trip and q.x ~= nil and q.z ~= nil then
+        return { x = q.x, z = q.z, level = 0 }
+    end
+    return nil
 end
 
 local function hasPrayerPotion(api)
@@ -533,6 +553,7 @@ local function fightOnce(api)
         my.kills += 1
         my.failures = 0
         my.deadSince = api.status.tick()
+        reportQueen(api, nil)
         waitUntil(api, 12, function() return #api.npcs({ id = QUEEN_FLYING }) == 0 end)
         loot(api)
     elseif result.outcome == "player_dead" then
@@ -546,8 +567,10 @@ local function myFlankTile()
     return FLANK_TILES[my.role] or FLANK_TILES[1]
 end
 
--- Gather at the safe eastern neck, recover run energy, cross the Guardian throat on
--- Protect from Melee, flip to Protect from Magic past the throat, and sprint to four spread flanks.
+-- Gather at the safe eastern neck, recover run energy, raise Protect from Magic
+-- before entering KQ's 15-tile attack range, and sprint straight to four spread flanks.
+-- KQ's 100%-acc 31-max magic chains 10 tiles across the whole squad from x<=3493..3499,
+-- whereas running past the melee-only Guardians at 2 tiles/tick takes minimal risk.
 local function enterChamber(api)
     local tile = here(api)
     if tile == nil or not inLair(tile) or tile.level ~= 0 then return end
@@ -566,13 +589,11 @@ local function enterChamber(api)
         end
         my.status = "Rushing into lair"
         publish(api, "lair", false)
-        if api.stat("prayer").level > 0 then
-            api.interface.button(PROTECT_MELEE_BUTTON)
+        if not my.praying and api.stat("prayer").level > 0 then
+            api.interface.button(PROTECT_MAGIC_BUTTON)
+            api.wait()
+            my.praying = true
         end
-        walkTo(api, CORRIDOR_MID, 1)
-    end
-    if api.stat("prayer").level > 0 then
-        api.interface.button(PROTECT_MAGIC_BUTTON)
     end
     my.status = "Flanking KQ"
     local flanked = walkTo(api, myFlankTile(), 1)
@@ -585,12 +606,15 @@ end
 -- Stay in the chamber while the team can go on: fight each Queen that I see.
 local function chamberStage(api)
     if not my.entered then enterChamber(api) end
-    local waited = 0
+    local waited, searchIdx, checkedQueen, staged = 0, my.role % #SEARCH_TILES, "", false
     while true do
         local why = leaveReason(api)
         if why then return why end
-        if findQueen(api) then
-            waited = 0
+        local queen = findQueen(api)
+        if queen then
+            waited, checkedQueen, staged = 0, "", false
+            my.deadSince = 0
+            reportQueen(api, queen)
             local outcome, reason = fightOnce(api)
             if outcome == "flee" then
                 return "ripcord flee (" .. (reason or "safety") .. ")"
@@ -599,15 +623,28 @@ local function chamberStage(api)
             end
         else
             local tile = here(api)
-            local flank = myFlankTile()
-            if tile ~= nil and distance(tile, flank) > 3 then
+            local reported = currentQueen(api)
+            local reportedKey = if reported then (reported.x .. ":" .. reported.z) else ""
+            if tile ~= nil and reported ~= nil and reportedKey ~= checkedQueen and distance(tile, reported) > 8 then
+                checkedQueen = reportedKey
+                my.status = "Moving toward KQ"
+                walkTo(api, reported, 5)
+            elseif not staged and tile ~= nil and distance(tile, myFlankTile()) > 3 then
+                staged = true
                 my.status = "Staging on flank"
-                walkTo(api, flank, 1)
+                walkTo(api, myFlankTile(), 1)
             else
-                my.status = "Waiting for her to return"
                 waited += 1
                 if waited > RETURN_WAIT then return "she did not return" end
-                api.wait()
+                local canSearch = my.deadSince == 0 or api.status.tick() >= my.deadSince + RESPAWN_MIN
+                if canSearch and waited % SEARCH_STEP == 0 then
+                    searchIdx = (searchIdx % #SEARCH_TILES) + 1
+                    my.status = "Searching chamber for KQ"
+                    walkTo(api, SEARCH_TILES[searchIdx], 2)
+                else
+                    my.status = "Waiting for her to return"
+                    api.wait()
+                end
             end
         end
     end
@@ -665,6 +702,7 @@ end
 -- clicking Protect from Magic disables Magic immediately (or switches Missiles/Melee to Magic);
 -- if prayer still drops over 4 ticks, one second click disables Magic cleanly.
 local function dropPrayer(api)
+    my.praying = false
     local p0 = api.stat("prayer").level
     if p0 <= 0 then return end
     api.interface.button(PROTECT_MAGIC_BUTTON)
