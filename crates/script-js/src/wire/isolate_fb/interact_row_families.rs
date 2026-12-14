@@ -553,6 +553,39 @@ pub(super) fn interact_use_widget_on_fields<'a, 'b>(
     }
 }
 
+pub(super) fn interact_woodcut_batch_fields<'a, 'b>(
+    table: &mut InteractTable<'a, 'b>,
+    req: &script::interact::InteractReq,
+) {
+    use script::interact::InteractReq;
+    if let InteractReq::WoodcutBatch {
+        knife_id,
+        knife_slot,
+        knife_com_id,
+        carrier_id,
+        carrier_slot,
+        carrier_com_id,
+        loc_id,
+        loc_x,
+        loc_z,
+        loc_op,
+        make_one,
+    } = req
+    {
+        table.add_source_item_id(*knife_id);
+        table.add_source_item_slot(*knife_slot);
+        table.add_from_x(*knife_com_id);
+        table.add_target_item_id(*carrier_id);
+        table.add_target_item_slot(*carrier_slot);
+        table.add_from_z(*carrier_com_id);
+        table.add_target_id(*loc_id);
+        table.add_x(*loc_x);
+        table.add_z(*loc_z);
+        table.add_stand_op(*loc_op);
+        table.add_component_id(*make_one);
+    }
+}
+
 pub(super) fn interact_dialog_fields<'a, 'b>(
     table: &mut InteractTable<'a, 'b>,
     req: &script::interact::InteractReq,

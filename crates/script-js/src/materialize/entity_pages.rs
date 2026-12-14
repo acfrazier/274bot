@@ -10,7 +10,7 @@ use std::rc::Rc;
 /// The order is the public row's own-property order: the templates create
 /// these fields before the materializer writes their values, so the row
 /// never grows from an empty object one store at a time.
-pub(super) const COMMON_ROW_FIELDS: [&str; 23] = [
+pub(super) const COMMON_ROW_FIELDS: [&str; 24] = [
     "index",
     "id",
     "name",
@@ -25,6 +25,7 @@ pub(super) const COMMON_ROW_FIELDS: [&str; 23] = [
     "in_combat",
     "animating",
     "actions",
+    "ops",
     "reachable",
     "reachable_adj",
     "combat_level",

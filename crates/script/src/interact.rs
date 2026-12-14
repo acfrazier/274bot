@@ -382,6 +382,25 @@ pub enum InteractReq {
     /// Close the open main/side/chat modal (not the bank).
     #[serde(rename = "close-modal")]
     CloseModal,
+    /// Flush any pending outbound packets to the game socket as one write.
+    #[serde(rename = "flush-out")]
+    FlushOut,
+    /// One 3-tick woodcutting batch (`OPHELDU`, `IF_BUTTON`, `CLOSE_MODAL`, `OPLOC1..5`)
+    /// validated and flushed as a single outbound write.
+    #[serde(rename = "woodcut-batch")]
+    WoodcutBatch {
+        knife_id: i32,
+        knife_slot: i32,
+        knife_com_id: i32,
+        carrier_id: i32,
+        carrier_slot: i32,
+        carrier_com_id: i32,
+        loc_id: i32,
+        loc_x: i32,
+        loc_z: i32,
+        loc_op: i32,
+        make_one: i32,
+    },
     /// Answer the open count dialog with `value`.
     #[serde(rename = "answer-count")]
     AnswerCount { value: i32 },

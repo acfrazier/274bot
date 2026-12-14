@@ -17,7 +17,7 @@ const {
 const here = __dirname;
 const crate = path.resolve(here, '..');
 const frozen = process.env.RS2B0T;
-const frozenRevision = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
+const frozenRevision = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
 const frozenRepository = 'https://github.com/rs2b2t/rs2b0t.git';
 const frozenRevisionLabel = frozenRevision.slice(0, 10);
 if (!frozen) throw new Error(`Set RS2B0T to the frozen rs2b0t ${frozenRevisionLabel} source. Run npm ci in compat-js first.`);
@@ -38,7 +38,7 @@ function verifyFrozenRevision(root) {
             path.isAbsolute(provenance.export) &&
             fs.realpathSync(provenance.export) === sourceRoot
         ) return;
-    } catch {}
+    } catch { }
     try {
         const gitRoot = fs.realpathSync(execFileSync('git', ['-C', sourceRoot, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim());
         if (gitRoot !== sourceRoot) throw new Error(`git toplevel ${gitRoot} does not match RS2B0T path ${sourceRoot}`);
@@ -736,16 +736,20 @@ async function main() {
         }
         const modules = [];
         for (const [file, module] of files) {
-            const bundle = await rollup({ input: file, plugins: [dts({ compilerOptions: { baseUrl: out, paths: { '#/*': ['*'] } } })], external: id => {
-                const abs = path.resolve(path.dirname(file), id).replace(/\.js$/, '.d.ts');
-                return files.has(id) && id !== file || files.has(abs) && abs !== file;
-            } });
-            const { output } = await bundle.generate({ format: 'es', paths: id => {
-                const abs = path.resolve(path.dirname(file), id).replace(/\.js$/, '.d.ts');
-                const target = files.get(id) || files.get(abs);
-                if (!target) throw new Error(`Unsupported external declaration dependency: ${id}`);
-                return '*' + target;
-            } });
+            const bundle = await rollup({
+                input: file, plugins: [dts({ compilerOptions: { baseUrl: out, paths: { '#/*': ['*'] } } })], external: id => {
+                    const abs = path.resolve(path.dirname(file), id).replace(/\.js$/, '.d.ts');
+                    return files.has(id) && id !== file || files.has(abs) && abs !== file;
+                }
+            });
+            const { output } = await bundle.generate({
+                format: 'es', paths: id => {
+                    const abs = path.resolve(path.dirname(file), id).replace(/\.js$/, '.d.ts');
+                    const target = files.get(id) || files.get(abs);
+                    if (!target) throw new Error(`Unsupported external declaration dependency: ${id}`);
+                    return '*' + target;
+                }
+            });
             await bundle.close();
             modules.push({ module, body: normalizeBundle(output[0].code) });
         }
@@ -787,7 +791,7 @@ async function main() {
         }).join('\n');
         const botManifestTypes = "export type { BotManifest, BotManifestInput } from '*runtime/defineBot.js';\n";
         let index = header + `declare module '@rs2b0t/api' {\n${define ? define.declaration : ''}\n${botManifestTypes}${barrel}\n}\n`;
-        for (const m of modules.sort((a,b) => a.module.localeCompare(b.module))) index += `\ndeclare module '*${m.module}' {\n${m.body}\n}\n`;
+        for (const m of modules.sort((a, b) => a.module.localeCompare(b.module))) index += `\ndeclare module '*${m.module}' {\n${m.body}\n}\n`;
         checkPaintDeclarations(index, scratch);
         checkEntityDeclarations(index, scratch);
         const shimSources = Object.fromEntries(registry.map(entry => [

@@ -432,6 +432,35 @@ fn dispatch_dialog_req(
             rules,
         } => dispatch_duel_accept(ix, context, revision, &screen, &partner, rules),
         InteractReq::CloseModal => matches!(ix.close_modal(), SendResult::Sent { .. }),
+        InteractReq::FlushOut => ix.flush_out(),
+        InteractReq::WoodcutBatch {
+            knife_id,
+            knife_slot,
+            knife_com_id,
+            carrier_id,
+            carrier_slot,
+            carrier_com_id,
+            loc_id,
+            loc_x,
+            loc_z,
+            loc_op,
+            make_one,
+        } => matches!(
+            ix.woodcut_batch(api::interact::WoodcutBatch {
+                knife_id,
+                knife_slot,
+                knife_com_id,
+                carrier_id,
+                carrier_slot,
+                carrier_com_id,
+                loc_id,
+                loc_x,
+                loc_z,
+                loc_op,
+                make_one,
+            }),
+            SendResult::Sent { .. }
+        ),
         InteractReq::AnswerCount { value } => {
             finish_bank_send(ix.answer_count(value), format_args!("count {value}"))
         }

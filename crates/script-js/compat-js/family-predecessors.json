@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "endpoint": "T2.1",
-  "frozen_revision": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
+  "frozen_revision": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
   "base_predecessors": [
     "F0",
     "T1.3b",

@@ -208,7 +208,8 @@ pub(super) fn preserved_native_frame_member(label: &str, owner: &str, member: &s
 pub(super) fn preserved_native_inventory_member(label: &str, owner: &str, member: &str) -> bool {
     label == "*api/inventory/Inventory.js"
         && owner == "InvItem"
-        && crate::shim::INV_ITEM_FIELDS
-            .iter()
-            .any(|(name, _)| *name == member)
+        && (member == "snap"
+            || crate::shim::INV_ITEM_FIELDS
+                .iter()
+                .any(|(name, _)| *name == member))
 }

@@ -4,7 +4,7 @@
 //! link once failed (Opus R1 finding #1), with the support cards that share
 //! their import graph, must each reach `Ready::Ready`.
 //!
-//! The cards are the pinned frozen catalog (`2fb49e8a`); the run is gated on the
+//! The cards are the pinned frozen catalog (`a34b2a1c`); the run is gated on the
 //! `RS2B0T` / `RS2B0T_FROZEN` asset like the import-graph allocation test, so it
 //! skips cleanly when the catalog is absent. No game-data value is committed here:
 //! the expected vendor / price facts are read live from `api::fishing_gear` by the
@@ -25,13 +25,14 @@ use script_js::{
     Ready,
 };
 
-const FROZEN_REVISION: &str = "2fb49e8a2a6f40878d7d68e4567eab09fe24a640";
+const FROZEN_REVISION: &str = "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e";
 /// The cards that failed to link before the fishing/acquisition surface was
-/// restored; these MUST reach Ready.
+/// restored (plus newly added TickWoodcutter); these MUST reach Ready.
 const MUST_BE_READY: &[&str] = &[
     "Miner",
     "Fisher",
     "Woodcutter",
+    "TickWoodcutter",
     "Thiever",
     "BankSorter",
     "GemCutter",
@@ -115,7 +116,7 @@ impl Frozen {
         } else {
             "RS2B0T"
         };
-        let root = api::test_support::local_asset_path(asset, "", "frozen 2fb49e8a2 catalog")?;
+        let root = api::test_support::local_asset_path(asset, "", "frozen a34b2a1cf catalog")?;
         let revision = std::process::Command::new("git")
             .arg("-C")
             .arg(&root)
@@ -165,7 +166,7 @@ impl Frozen {
             .map(|card| card.name.clone())
             .collect();
         loadable.sort_unstable();
-        assert_eq!(loadable.len(), 67, "pinned catalog loadable card count");
+        assert_eq!(loadable.len(), 68, "pinned catalog loadable card count");
         Some(Self {
             library,
             cache,
@@ -289,7 +290,7 @@ fn resident_kib() -> u64 {
         .expect("ps prints the resident set size")
 }
 
-/// The same 67 cards through the catalog refresh's validation coordinator, in the
+/// The same 68 cards through the catalog refresh's validation coordinator, in the
 /// batches the reload pipeline cuts: every card must come back `Validated`, in order.
 /// `VALIDATION_OUTCOMES_OUT` writes one `name<TAB>outcome` row per card so two builds
 /// can be diffed; the wall clock goes to stderr.
@@ -375,6 +376,6 @@ fn every_loadable_frozen_catalog_card_validates_in_refresh_batches() {
         not_validated.is_empty(),
         "every loadable catalog card must validate: {not_validated:#?}"
     );
-    assert_eq!(outcomes.len(), 67);
+    assert_eq!(outcomes.len(), 68);
     let _ = std::fs::remove_dir_all(&frozen.scratch);
 }

@@ -141,9 +141,17 @@ fn object_and_client_facts<'s>(
         "obj-resolve-by-name" => obj_resolve_by_name(scope, args.get(1), args.get(2), args.get(3))?,
         "world-number" => world_number(scope, args.get(1), args.get(2), args.get(3))?,
         "quest-statuses" => client_adapter_v8::posted_quest_rows(scope)?,
-        "client-adapter-action" => {
-            client_adapter_v8::action(scope, args.get(1), args.get(2), args.get(3))?
-        }
+        "client-adapter-action" => client_adapter_v8::action(
+            scope,
+            args.get(1),
+            [
+                args.get(2),
+                args.get(3),
+                args.get(4),
+                args.get(5),
+                args.get(6),
+            ],
+        )?,
         _ => return Ok(None),
     }))
 }

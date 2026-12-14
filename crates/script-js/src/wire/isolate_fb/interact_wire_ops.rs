@@ -287,6 +287,36 @@ fn decode_use_widget_on_req(row: &Interact<'_>) -> Result<script::interact::Inte
     })
 }
 
+fn decode_woodcut_batch_req(row: &Interact<'_>) -> Result<script::interact::InteractReq, String> {
+    Ok(script::interact::InteractReq::WoodcutBatch {
+        knife_id: row
+            .source_item_id()
+            .ok_or_else(|| "woodcut-batch has no knife_id".to_string())?,
+        knife_slot: row
+            .source_item_slot()
+            .ok_or_else(|| "woodcut-batch has no knife_slot".to_string())?,
+        knife_com_id: row.from_x(),
+        carrier_id: row
+            .target_item_id()
+            .ok_or_else(|| "woodcut-batch has no carrier_id".to_string())?,
+        carrier_slot: row
+            .target_item_slot()
+            .ok_or_else(|| "woodcut-batch has no carrier_slot".to_string())?,
+        carrier_com_id: row.from_z(),
+        loc_id: row
+            .target_id()
+            .ok_or_else(|| "woodcut-batch has no loc_id".to_string())?,
+        loc_x: row.x(),
+        loc_z: row.z(),
+        loc_op: row
+            .stand_op()
+            .ok_or_else(|| "woodcut-batch has no loc_op".to_string())?,
+        make_one: row
+            .component_id()
+            .ok_or_else(|| "woodcut-batch has no make_one".to_string())?,
+    })
+}
+
 pub(super) fn decode_duel_accept_req(
     row: &Interact<'_>,
 ) -> Result<script::interact::InteractReq, String> {
@@ -425,6 +455,7 @@ pub(super) fn decode_open_op(
         "open-stand" => decode_open_stand_req(row),
         "close" => Ok(script::interact::InteractReq::Close),
         "close-modal" => Ok(script::interact::InteractReq::CloseModal),
+        "flush-out" => Ok(script::interact::InteractReq::FlushOut),
         "side-tab" => Ok(script::interact::InteractReq::SideTab {
             tab: row
                 .stand_op()
@@ -545,6 +576,7 @@ pub(super) fn decode_entity_op(
         "player" => decode_player_req(row),
         "use-on" => decode_use_on_req(row),
         "use-widget-on" => decode_use_widget_on_req(row),
+        "woodcut-batch" => decode_woodcut_batch_req(row),
         _ => unreachable!("entity ops are routed by decoded_interact_op"),
     }
 }

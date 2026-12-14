@@ -93,7 +93,9 @@ fn entity_actions<'s>(
         let a = js_string(scope, action)?;
         push_index(scope, actions, i, a)?;
     }
-    set(scope, o, "actions", actions.into())?;
+    let actions_val: v8::Local<v8::Value> = actions.into();
+    set(scope, o, "actions", actions_val)?;
+    set(scope, o, "ops", actions_val)?;
     set_bool(scope, o, "reachable", ent.reachable())?;
     set_bool(scope, o, "reachable_adj", ent.reachable_adj())
 }

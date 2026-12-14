@@ -11,6 +11,7 @@ import { Prayer as E2EPrayer } from '#/bot/api/prayer/Prayer.js';
 import { Shop as E2EShop } from '#/bot/api/shop/Shop.js';
 import { reader as E2EReader, actions as E2EActions } from '#/bot/adapter/ClientAdapter.js';
 import { ScriptRunner as E2ERunner } from '#/bot/runtime/ScriptRunner.js';
+import { BotHost as E2EBotHost } from '#/bot/runtime/BotHost.js';
 
 // Test-only aliases. Game facts and actions remain the existing native ABI.
 globalThis.window = globalThis;
@@ -41,7 +42,7 @@ globalThis.__rs2b0t = {
     Inventory: E2EInventory, Bank: E2EBank, Skills: E2ESkills, Quests: E2EQuests,
     Game: E2EGame, Equipment: E2EEquipment, Locs: E2ELocs, Npcs: E2ENpcs, Players: E2EPlayers,
     Prayer: E2EPrayer, Shop: E2EShop,
-    host: { get tickCount() { return E2EGame.tick(); } },
+    host: E2EBotHost,
     reader: E2EReader
 };
 globalThis.rs2b0t = {

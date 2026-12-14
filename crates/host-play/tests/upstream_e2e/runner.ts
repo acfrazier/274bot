@@ -4,8 +4,8 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installAdapters, rpc, UnsupportedCapabilityError } from './adapter.ts';
 
-const PIN = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
-const ABI_PIN = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
+const PIN = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
+const ABI_PIN = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
 const repository = resolve(import.meta.dir, '../../../../');
 const metadataPath = join(repository, 'tools/live-map/upstream-cases.json');
 const root = JSON.parse(readFileSync(metadataPath, 'utf8')) as unknown;
@@ -282,16 +282,30 @@ async function runCorpus() {
         } else {
             const directory = join(output, testCase.id);
             const resultPath = join(directory, '.runner-result.json');
-            const child = Bun.spawn(['bun', import.meta.path, '--case', testCase.id], {
-                cwd: repository,
+            mkdirSync(directory, { recursive: true });
+            if (existsSync(resultPath)) throw new Error(`stale child result exists for ${testCase.id}`);
+            const noDeploy = testCase.capabilities.includes('upstream-no-deploy');
+            const preloadPath = join(import.meta.dir, 'preload.ts');
+            const childEnv: Record<string, string | undefined> = {
+                ...process.env,
+                GIT_DIR: join(upstream, '.git'),
+                GIT_WORK_TREE: upstream,
+                UEP_CASE_OUTPUT: directory,
+                UEP_CASE_ID: testCase.id,
+                UEP_CASES: testCase.id,
+                UEP_CHILD_RESULT: resultPath,
+                UEP_CHILD_NO_DEPLOY: noDeploy ? file : '',
+                USER_NAME: `uep${Date.now().toString(36).slice(-7)}-${testCase.id}`,
+            };
+            if (noDeploy) childEnv.CLIENT_PAGE = `/bot-${testCase.id}-${process.pid}.html`;
+            else delete childEnv.CLIENT_PAGE;
+            const childArgs = ['bun', '--preload', preloadPath, file, '--base', 'http://127.0.0.1:1080'];
+            if (noDeploy) childArgs.push('--no-deploy');
+            const child = Bun.spawn(childArgs, {
+                cwd: directory,
                 stdout: 'pipe',
                 stderr: 'pipe',
-                env: {
-                    ...process.env,
-                    UEP_CASE_OUTPUT: directory,
-                    UEP_CASE_ID: testCase.id,
-                    UEP_CASES: testCase.id,
-                },
+                env: childEnv,
             });
             let timedOut = false;
             const timer = setTimeout(() => {

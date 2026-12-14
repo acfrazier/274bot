@@ -19,7 +19,7 @@ const {
 const here = __dirname;
 const crate = path.resolve(here, '..');
 const frozenRoot = process.env.RS2B0T ? fs.realpathSync(process.env.RS2B0T) : null;
-const frozenRevision = '2fb49e8a2a6f40878d7d68e4567eab09fe24a640';
+const frozenRevision = 'a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e';
 const frozenRepository = 'https://github.com/rs2b2t/rs2b0t.git';
 const contractText = fs.readFileSync(path.join(here, 'abi-contract.json'), 'utf8');
 const predecessorText = fs.readFileSync(path.join(here, 'family-predecessors.json'), 'utf8');
@@ -397,8 +397,7 @@ RootEquipment.equip(385);
 new ModuleInvItem();
 // @ts-expect-error the module InvItem constructor takes one posted row
 new ModuleInvItem(row, true);
-// @ts-expect-error InvItem does not expose its private source row
-item.snap;
+const itemSnap: InvItemSnapshot = item.snap;
 // @ts-expect-error InvItem fields are readonly
 item.name = 'mutated';
 // @ts-expect-error cert is numeric
@@ -407,8 +406,7 @@ const wrongCert: string = item.cert;
 item.useOn('Shark');
 // @ts-expect-error PackItem contains only name and count
 const extraPackField: PackItem = { name: 'Shark', count: 2, id: 385 };
-// @ts-expect-error root InvItem does not expose its private source row
-rootConstructedItem.snap;
+const rootItemSnap: InvItemSnapshot = rootConstructedItem.snap;
 // @ts-expect-error root InvItem fields are readonly
 rootConstructedItem.name = 'mutated';
 // @ts-expect-error root useOn accepts only supported posted target classes
@@ -435,6 +433,7 @@ void [
     rootName, rootId, rootSlot, rootQuantity, rootNoted, rootCert, rootActions,
     rootInteracted, rootUsedOnItem, rootUsedOnLoc, rootUsedOnNpc, rootUsedOnPlayer,
     rootUsedOnGroundItem,
+    itemSnap, rootItemSnap,
 ];
 `);
         const program = ts.createProgram(

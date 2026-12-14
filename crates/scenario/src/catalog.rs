@@ -303,6 +303,7 @@ const REGISTRY: &[Entry] = &[
         scenarios::ardy_thiever_knight_scenario,
     ),
     Entry::new("gnome_chop", scenarios::gnome_chop_scenario),
+    Entry::new("tick_woodcutter", scenarios::tick_woodcutter_scenario),
     Entry::new("gnome_fletch_short", scenarios::gnome_fletch_short_scenario),
     Entry::new("gnome_fletch_long", scenarios::gnome_fletch_long_scenario),
     Entry::new("coal_trucks", scenarios::coal_trucks_scenario),

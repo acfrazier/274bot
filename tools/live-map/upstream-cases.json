@@ -1,6 +1,6 @@
 {
-  "pin": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
-  "abi_pin": "2fb49e8a2a6f40878d7d68e4567eab09fe24a640",
+  "pin": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
+  "abi_pin": "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e",
   "cases": [
     {
       "id": "alcher-fire-battlestaff-live",
@@ -2096,6 +2096,29 @@
         "crates/scenario/src/scenarios/production/thiever.rs"
       ],
       "sha256": "0bf9cc2999bd25f70870d32a35d1eb1919ec2d7112fdae06f30c577c8d1e3611"
+    },
+    {
+      "id": "tick-woodcutter-live",
+      "path": "e2e/tick-woodcutter-live.ts",
+      "family": "Woodcutter",
+      "capabilities": [
+        "account-seeding",
+        "account-session",
+        "bounded-wait",
+        "browser-dom-or-navigation",
+        "page-evaluate",
+        "page-events",
+        "product-runner-registry",
+        "screenshot-evidence"
+      ],
+      "deadline_seconds": 600,
+      "gate_class": "non-gating",
+      "eligibility": "excluded",
+      "reason": "Excluded: calls cadence(page, false) which relies on browser setTimeout inside page.evaluate and gates on wall-clock XP/hr; covered natively by scenario tick_woodcutter.",
+      "family_paths": [
+        "crates/scenario/src/scenarios/production/gnome.rs"
+      ],
+      "sha256": "2f02e57552fa3c4e973661798e5055b9e71948f8f3523aab5d138bb3e7c79b70"
     },
     {
       "id": "trapdoor-mines-live",

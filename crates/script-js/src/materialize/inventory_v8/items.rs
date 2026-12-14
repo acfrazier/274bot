@@ -61,6 +61,7 @@ pub(super) fn inventory_item_init<'s>(
     } else {
         v8::null(scope).into()
     };
+    assign_item_field(scope, target, "snap", row)?;
     cb::assign(scope, target, identity_key, identity)?;
     cb::assign(scope, target, row_key, row)?;
     Ok(v8::undefined(scope).into())

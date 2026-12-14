@@ -72,6 +72,37 @@ pub enum WireCommand<'a> {
     PublicMessage {
         text: String,
     },
+    /// One 3-tick woodcutting batch (`OPHELDU`, `IF_BUTTON`, `CLOSE_MODAL`, `OPLOC1..5`)
+    /// validated as a unit and flushed in a single outbound write.
+    WoodcutBatch(WoodcutBatch),
+}
+
+/// Parameters for a validated 3-tick woodcutting packet batch (`OPHELDU`,
+/// `IF_BUTTON`, `CLOSE_MODAL`, `OPLOC1..5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WoodcutBatch {
+    /// Knife inventory item id.
+    pub knife_id: i32,
+    /// Knife inventory slot.
+    pub knife_slot: i32,
+    /// Knife inventory component id.
+    pub knife_com_id: i32,
+    /// Carrier log inventory item id.
+    pub carrier_id: i32,
+    /// Carrier log inventory slot.
+    pub carrier_slot: i32,
+    /// Carrier log inventory component id.
+    pub carrier_com_id: i32,
+    /// Target tree loc id.
+    pub loc_id: i32,
+    /// Target tree world X coordinate.
+    pub loc_x: i32,
+    /// Target tree world Z coordinate.
+    pub loc_z: i32,
+    /// 1-based loc op index (`1..=5`).
+    pub loc_op: i32,
+    /// Make-1 button component id (`8889` for `skill_multi3`, `8874` for `skill_multi2`).
+    pub make_one: i32,
 }
 
 /// One posted shop row a fixed Buy/Sell op acts on: the obj id, the

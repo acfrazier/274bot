@@ -315,6 +315,183 @@ fn attached_offset_inputs<'s>(
     Ok(Some((x, z, base_x, base_z)))
 }
 
+/// Reference `ClientAdapter.reader.locReachable(x, z, size = 2)`: tests whether
+/// the local player's tile can operate a `size x size` footprint at `(x, z)`
+/// against the scene collision flags. Returns `true` when detached or when the
+/// player/target/collision grid is unavailable (matching upstream).
+pub(super) fn loc_reachable<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    snapshot: v8::Local<'s, v8::Value>,
+    facts: v8::Local<'s, v8::Value>,
+    x: v8::Local<'s, v8::Value>,
+    z: v8::Local<'s, v8::Value>,
+    size: v8::Local<'s, v8::Value>,
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    let Some((to_x, to_z, base_x, base_z)) = attached_offset_inputs(scope, facts, x, z)? else {
+        return Ok(v8::Boolean::new(scope, true).into());
+    };
+    let here = property(scope, snapshot, "here")?;
+    let (Some(me_x), Some(me_z)) = (object_i32(scope, here, "x")?, object_i32(scope, here, "z")?)
+    else {
+        return Ok(v8::Boolean::new(scope, true).into());
+    };
+    let level = object_i32(scope, here, "level")?.unwrap_or(0);
+    let (from_lx, from_lz) = (me_x - base_x, me_z - base_z);
+    let (to_lx, to_lz) = (to_x - base_x, to_z - base_z);
+    if !(0..104).contains(&from_lx)
+        || !(0..104).contains(&from_lz)
+        || !(0..104).contains(&to_lx)
+        || !(0..104).contains(&to_lz)
+    {
+        return Ok(v8::Boolean::new(scope, true).into());
+    }
+    let Some((collision, width, height)) = available_collision(scope, snapshot)? else {
+        return Ok(v8::Boolean::new(scope, true).into());
+    };
+    let flag_val = collision_value(scope, collision, width, height, (from_lx, from_lz))?;
+    let Some(flags) = js_i32(scope, flag_val)? else {
+        return Ok(v8::Boolean::new(scope, true).into());
+    };
+    let size = if size.is_undefined() {
+        2
+    } else {
+        js_i32(scope, size)?.unwrap_or(0)
+    };
+    let Ok(side) = u8::try_from(size) else {
+        return Ok(v8::Boolean::new(scope, false).into());
+    };
+    let reachable = api::query::loc_approach::LocApproach {
+        width: side,
+        length: side,
+        blocked_sides: 0,
+    }
+    .can_operate(
+        api::snapshot::WorldTile {
+            x: to_lx,
+            z: to_lz,
+            level,
+        },
+        api::snapshot::WorldTile {
+            x: from_lx,
+            z: from_lz,
+            level,
+        },
+        flags,
+    );
+    Ok(v8::Boolean::new(scope, reachable).into())
+}
+
+/// Validate `actions.woodcutBatchRaw(knife, carrier, loc, op, makeOne = 8889)`
+/// and return the 11 integer packet fields `[knife_id, knife_slot, knife_com_id,
+/// carrier_id, carrier_slot, carrier_com_id, loc_id, loc_x, loc_z, loc_op, make_one]`,
+/// or `null` when detached or any input is invalid.
+pub(super) fn woodcut_batch_raw<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    facts: v8::Local<'s, v8::Value>,
+    args: [v8::Local<'s, v8::Value>; 5],
+) -> Result<v8::Local<'s, v8::Value>, String> {
+    if !bool_property(scope, facts, "attached")? {
+        return Ok(json_null(scope));
+    }
+    let [knife, carrier, loc, op_val, make_one_val] = args;
+    let Some((knife_id, knife_slot, knife_com_id)) = read_item_triplet(scope, knife)? else {
+        return Ok(json_null(scope));
+    };
+    let Some((carrier_id, carrier_slot, carrier_com_id)) = read_item_triplet(scope, carrier)?
+    else {
+        return Ok(json_null(scope));
+    };
+    let Some((loc_id, loc_x, loc_z, loc_op)) = read_loc_op_tuple(scope, loc, op_val)? else {
+        return Ok(json_null(scope));
+    };
+    let make_one = if make_one_val.is_undefined() {
+        8889
+    } else {
+        let Some(value) = js_i32(scope, make_one_val)? else {
+            return Ok(json_null(scope));
+        };
+        value
+    };
+    if !(0..=65535).contains(&make_one) {
+        return Ok(json_null(scope));
+    }
+    let fields = [
+        knife_id,
+        knife_slot,
+        knife_com_id,
+        carrier_id,
+        carrier_slot,
+        carrier_com_id,
+        loc_id,
+        loc_x,
+        loc_z,
+        loc_op,
+        make_one,
+    ]
+    .map(|value| v8::Integer::new(scope, value).into());
+    Ok(v8::Array::new_with_elements(scope, &fields).into())
+}
+
+fn read_item_triplet<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    item: v8::Local<'s, v8::Value>,
+) -> Result<Option<(i32, i32, i32)>, String> {
+    let (Some(id), Some(slot), Some(com_id)) = (
+        object_i32(scope, item, "id")?,
+        object_i32(scope, item, "slot")?,
+        object_i32(scope, item, "comId")?,
+    ) else {
+        return Ok(None);
+    };
+    if !(0..=65535).contains(&id) || !(0..=65535).contains(&slot) || !(0..=65535).contains(&com_id)
+    {
+        return Ok(None);
+    }
+    Ok(Some((id, slot, com_id)))
+}
+
+fn read_loc_op_tuple<'s>(
+    scope: &mut v8::PinScope<'s, '_>,
+    loc: v8::Local<'s, v8::Value>,
+    op_val: v8::Local<'s, v8::Value>,
+) -> Result<Option<(i32, i32, i32, i32)>, String> {
+    let (Some(id), Some(x), Some(z)) = (
+        object_i32(scope, loc, "id")?,
+        object_i32(scope, loc, "x")?,
+        object_i32(scope, loc, "z")?,
+    ) else {
+        return Ok(None);
+    };
+    if !(0..=65535).contains(&id) || !(0..=65535).contains(&x) || !(0..=65535).contains(&z) {
+        return Ok(None);
+    }
+    let Some(op_str) = op_val
+        .to_string(scope)
+        .map(|s| s.to_rust_string_lossy(scope))
+    else {
+        return Ok(None);
+    };
+    let ops = property(scope, loc, "ops")?;
+    let Some(ops) = array(ops) else {
+        return Ok(None);
+    };
+    let limit = ops.length().min(5);
+    for idx in 0..limit {
+        let Some(entry) = ops.get_index(scope, idx) else {
+            continue;
+        };
+        if entry.is_null() || entry.is_undefined() {
+            continue;
+        }
+        if let Some(s) = entry.to_string(scope) {
+            if s.to_rust_string_lossy(scope).eq_ignore_ascii_case(&op_str) {
+                return Ok(Some((id, x, z, idx as i32 + 1)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn collision_flags<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     snapshot: v8::Local<'s, v8::Value>,

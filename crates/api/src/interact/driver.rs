@@ -174,6 +174,12 @@ pub trait Driver {
     /// Call before changing input lineage or measuring a new row's commits.
     /// Recording drivers have no deferred packet observation.
     fn finish_pending_packet(&mut self) {}
+    /// Flush any buffered outbound packets to the stream as one write.
+    /// Returns `true` when non-empty buffered bytes were written; recording
+    /// stubs have no socket and default to `false`.
+    fn flush_out(&mut self) -> bool {
+        false
+    }
     /// Return the monotonic count of packets committed to the normal encrypted sink.
     /// Drivers without a real sink return `None`; action costs are not a substitute.
     fn packet_commit_count(&self) -> Option<u64> {
@@ -388,6 +394,20 @@ impl Driver for Client {
     }
     fn finish_pending_packet(&mut self) {
         self.out.finish_packet();
+    }
+    fn flush_out(&mut self) -> bool {
+        self.out.finish_packet();
+        let pos = self.out.pos;
+        if pos == 0 {
+            return false;
+        }
+        let Some(stream) = self.stream.as_mut() else {
+            return false;
+        };
+        let ok = stream.write(self.out.data(), pos).is_ok();
+        self.out.pos = 0;
+        self.last_outbound = std::time::Instant::now();
+        ok
     }
     fn packet_commit_count(&self) -> Option<u64> {
         self.out.committed_packet_count()

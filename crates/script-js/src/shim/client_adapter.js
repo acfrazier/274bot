@@ -71,6 +71,7 @@ export const reader = proxy('reader', {
     runControls: () => nativeReader('runControls'),
     toWorld: (x, z) => nativeReader('toWorld', x, z),
     collisionFlags: (x, z) => nativeReader('collisionFlags', x, z),
+    locReachable: (x, z, size = 2) => nativeReader('locReachable', x, z, size),
     lastWalkPathWorld: () => nativeReader('lastWalkPathWorld'),
     loginMessage: () => nativeReader('loginMessage'),
     menuEntries: () => nativeReader('menuEntries'),
@@ -152,6 +153,43 @@ export const actions = proxy('actions', {
     answerCountDialog(value) {
         if (nativeAction('answerCountDialog', value) !== true) return false;
         queue({ op: 'answer-count', value });
+        return true;
+    },
+    flushOut() {
+        if (nativeAction('flushOut') !== true) return false;
+        queue({ op: 'flush-out' });
+        return true;
+    },
+    woodcutBatchRaw(knife, carrier, loc, op, makeOne = 8889) {
+        const batch = nativeAction('woodcutBatchRaw', knife, carrier, loc, op, makeOne);
+        if (batch === null) return false;
+        const [
+            knife_id,
+            knife_slot,
+            knife_com_id,
+            carrier_id,
+            carrier_slot,
+            carrier_com_id,
+            loc_id,
+            loc_x,
+            loc_z,
+            loc_op,
+            make_one,
+        ] = batch;
+        queue({
+            op: 'woodcut-batch',
+            knife_id,
+            knife_slot,
+            knife_com_id,
+            carrier_id,
+            carrier_slot,
+            carrier_com_id,
+            loc_id,
+            loc_x,
+            loc_z,
+            loc_op,
+            make_one,
+        });
         return true;
     },
 });

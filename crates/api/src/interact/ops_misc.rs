@@ -255,6 +255,27 @@ impl<'a> Interactions<'a> {
         }
     }
 
+    /// Flush any pending outbound packets to the stream as one write.
+    pub fn flush_out(&mut self) -> bool {
+        self.snapshot.attached() && self.snapshot.ingame() && self.driver.flush_out()
+    }
+
+    /// Validate, emit, and flush one 3-tick woodcutting packet batch
+    /// (`OPHELDU`, `IF_BUTTON`, `CLOSE_MODAL`, `OPLOC1..5`) in one outbound write.
+    pub fn woodcut_batch<'t>(&mut self, batch: super::wire::WoodcutBatch) -> SendResult<'t> {
+        let snapshot = self.snapshot;
+        if !snapshot.attached() {
+            return refuse(snapshot, SendReason::NotAttached);
+        }
+        if !snapshot.ingame() {
+            return refuse(snapshot, SendReason::NotIngame);
+        }
+        if !(1..=5).contains(&batch.loc_op) {
+            return refuse(snapshot, SendReason::InvalidAction);
+        }
+        self.dispatch(WireCommand::WoodcutBatch(batch), snapshot.tick() as u64)
+    }
+
     /// The legacy path of [`Self::dispatch_with`]: translate through
     /// [`Self::send_command`], noting input activity only for packet-class
     /// events the driver accepted.

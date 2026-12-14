@@ -207,7 +207,7 @@ pub(super) fn build_inv_rows<'a>(
 ) -> Vec<ItemRowInput<'a>> {
     match snapshot {
         Some(s) if !s.inventory().is_empty() => {
-            build_item_rows(s.inventory(), ops_store, obj_names, ComponentIdMode::Omit)
+            build_item_rows(s.inventory(), ops_store, obj_names, ComponentIdMode::Keep)
         }
         _ => build_fallback_inv_rows(inv, obj_names),
     }

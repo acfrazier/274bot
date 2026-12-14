@@ -42,6 +42,196 @@ const GNOME_FLETCH_INJECT: &[ScriptSettingInject] = &[ScriptSettingInject {
     id: "fletchLogs",
     value: ScriptInjectValue::Bool(true),
 }];
+
+const SEERS_WILLOWS_CAMP: WorldTile = WorldTile {
+    x: 2711,
+    z: 3500,
+    level: 0,
+};
+const NORMAL_LOGS_ID: i32 = 1511;
+const WILLOW_LOGS_ID: i32 = 1519;
+const FLETCHING_STAT: i32 = 9;
+const TICK_WOODCUTTER_INJECT: &[ScriptSettingInject] = &[
+    ScriptSettingInject {
+        id: "treeName",
+        value: ScriptInjectValue::Str("Willow"),
+    },
+    ScriptSettingInject {
+        id: "location",
+        value: ScriptInjectValue::Str("Seers Willows"),
+    },
+    ScriptSettingInject {
+        id: "bank",
+        value: ScriptInjectValue::Bool(false),
+    },
+    ScriptSettingInject {
+        id: "toolAcquire",
+        value: ScriptInjectValue::Str("Off"),
+    },
+];
+
+/// Live E2E for the catalog `TickWoodcutter` script at Seers Willows: seeds
+/// Woodcutting 99, Fletching 99, Rune axe, Knife, and Logs carrier, proves
+/// repeated 3-tick willow chopping through `locReachable`/`flushOut`/
+/// `woodcutBatchRaw`, fills the pack with willow logs, and proves extra logs
+/// drop while retaining knife and carrier and resuming woodcutting XP.
+pub(crate) fn tick_woodcutter_scenario() -> Scenario {
+    let camp = SEERS_WILLOWS_CAMP;
+    let mut steps = script_live_seed_steps();
+    steps.push(Step {
+        name: "seed WC 99, Fletching 99, Rune axe, Knife, Logs at Seers Willows before Start",
+        kind: StepKind::Perform {
+            send: Box::new(move |c, _| {
+                cheat(c, "~clearinv");
+                cheat(c, "setstat woodcutting 99");
+                cheat(c, "setstat fletching 99");
+                cheat(c, "give rune_axe 1");
+                cheat(c, "give knife 1");
+                cheat(c, "give logs 3");
+                cheat(c, &tele_args(camp.level, camp.x, camp.z));
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ArrivedNear {
+                x: camp.x,
+                z: camp.z,
+                level: camp.level,
+                radius: 2,
+            },
+            budget_ticks: 200,
+        },
+    });
+    for (step_name, arm) in [
+        (
+            "confirm Woodcutting 99 before Start",
+            Proof::Stat {
+                id: WOODCUTTING_STAT,
+                min: 99,
+            },
+        ),
+        (
+            "confirm Fletching 99 before Start",
+            Proof::Stat {
+                id: FLETCHING_STAT,
+                min: 99,
+            },
+        ),
+        (
+            "confirm Rune axe before Start",
+            Proof::ItemId {
+                id: RUNE_AXE_ID,
+                count: 1,
+            },
+        ),
+        (
+            "confirm Knife before Start",
+            Proof::ItemId {
+                id: KNIFE_ID,
+                count: 1,
+            },
+        ),
+        (
+            "confirm Logs carrier before Start",
+            Proof::ItemId {
+                id: NORMAL_LOGS_ID,
+                count: 1,
+            },
+        ),
+    ] {
+        steps.push(bank_fletcher_watch(step_name, arm));
+    }
+    steps.push(start_catalog_step());
+    steps.push(Step {
+        name: "watch multiple 3-tick willow chops after Start",
+        kind: StepKind::Perform {
+            send: Box::new(|_, _| true),
+        },
+        wait: Wait {
+            arm: Proof::StatXpGain {
+                id: WOODCUTTING_STAT,
+                min: 335,
+            },
+            budget_ticks: 200,
+        },
+    });
+    steps.push(Step {
+        name: "fill pack with 22 willow logs to exercise drop and resume",
+        kind: StepKind::Perform {
+            send: Box::new(|c, _| {
+                cheat(c, "give willow_logs 22");
+                true
+            }),
+        },
+        wait: Wait {
+            arm: Proof::ItemId {
+                id: WILLOW_LOGS_ID,
+                count: 20,
+            },
+            budget_ticks: 100,
+        },
+    });
+    steps.push(Step {
+        name: "watch TickWoodcutter drop extra willow logs below 18",
+        kind: StepKind::Perform {
+            send: Box::new(|_, _| true),
+        },
+        wait: Wait {
+            arm: Proof::ItemIdAtMost {
+                id: WILLOW_LOGS_ID,
+                count: 17,
+            },
+            budget_ticks: 200,
+        },
+    });
+    steps.push(Step {
+        name: "watch Knife retained after full-pack drop",
+        kind: StepKind::Perform {
+            send: Box::new(|_, _| true),
+        },
+        wait: Wait {
+            arm: Proof::ItemId {
+                id: KNIFE_ID,
+                count: 1,
+            },
+            budget_ticks: 30,
+        },
+    });
+    let resume_xp = Proof::StatXpGain {
+        id: WOODCUTTING_STAT,
+        min: 135,
+    };
+    steps.push(Step {
+        name: "watch TickWoodcutter resume willow chopping XP after drop",
+        kind: StepKind::Perform {
+            send: Box::new(|_, _| true),
+        },
+        wait: Wait {
+            arm: resume_xp,
+            budget_ticks: 200,
+        },
+    });
+    Scenario {
+        name: "tick_woodcutter",
+        seed: Seed {
+            profiles: vec![("test", "test")],
+            mainland: true,
+        },
+        steps,
+        proof: resume_xp,
+        companions: vec![],
+        settings: ScenarioSettings {
+            full_rate: true,
+            require_mainland_base: true,
+            deadline: Duration::from_secs(300),
+            start_script: Some("TickWoodcutter"),
+            script_settings_inject: Some(TICK_WOODCUTTER_INJECT),
+            terminal_shot: Some("tick_woodcutter"),
+            nav: gold_script_nav(),
+            ..Default::default()
+        },
+    }
+}
 /// One free product slot at the south-bank Magic tree. fletchLogs off. Seed WC 75, Rune
 /// axe 1359, and retained nonproduct Knife ballast. The script chops one
 /// magic log 1513 with Woodcutting XP, deposits it at the upstairs gnome

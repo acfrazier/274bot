@@ -21,7 +21,9 @@ fn row_object<'s>(
     set_bool(scope, o, "noted", row.noted())?;
     set_num(scope, o, "cert", row.cert() as f64)?;
     if row.has_component_id() {
-        set_num(scope, o, "component_id", row.component_id() as f64)?;
+        let com_id = row.component_id() as f64;
+        set_num(scope, o, "component_id", com_id)?;
+        set_num(scope, o, "comId", com_id)?;
     }
     if row.has_slot() {
         set_num(scope, o, "slot", row.slot() as f64)?;

@@ -54,7 +54,8 @@ pub(super) fn interact_row_family_fields<'a, 'b>(
         | InteractReq::Obj { .. }
         | InteractReq::Player { .. }
         | InteractReq::UseOn { .. }
-        | InteractReq::UseWidgetOn { .. } => interact_row_family_bank_entity(table, req, offs),
+        | InteractReq::UseWidgetOn { .. }
+        | InteractReq::WoodcutBatch { .. } => interact_row_family_bank_entity(table, req, offs),
         InteractReq::ContinueDialog { .. }
         | InteractReq::Answer { .. }
         | InteractReq::AnswerCount { .. }
@@ -72,6 +73,7 @@ pub(super) fn interact_row_family_fields<'a, 'b>(
         }
         InteractReq::Close
         | InteractReq::CloseModal
+        | InteractReq::FlushOut
         | InteractReq::NoteProgress
         | InteractReq::LoopSettled
         | InteractReq::WaitEnqueued
@@ -129,6 +131,7 @@ fn interact_row_family_bank_entity<'a, 'b>(
         | InteractReq::Player { .. } => interact_entity_target_fields(table, req, offs),
         InteractReq::UseOn { .. } => interact_use_on_fields(table, req, offs),
         InteractReq::UseWidgetOn { .. } => interact_use_widget_on_fields(table, req, offs),
+        InteractReq::WoodcutBatch { .. } => interact_woodcut_batch_fields(table, req),
         _ => {}
     }
 }

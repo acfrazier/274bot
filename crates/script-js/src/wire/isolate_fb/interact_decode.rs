@@ -136,7 +136,7 @@ fn decoded_interact_stand_walk(
     op: &str,
 ) -> Option<Result<script::interact::InteractReq, String>> {
     Some(match op {
-        "open-booth" | "open-stand" | "close" | "close-modal" | "side-tab" => {
+        "open-booth" | "open-stand" | "close" | "close-modal" | "flush-out" | "side-tab" => {
             decode_open_op(row, op)
         }
         "walk" | "walk-near" | "walk-nearest-bank" | "walk-to" | "abort-walk" => {
@@ -159,7 +159,9 @@ fn decoded_interact_entity_dialog(
     op: &str,
 ) -> Result<script::interact::InteractReq, String> {
     match op {
-        "npc" | "loc" | "obj" | "player" | "use-on" | "use-widget-on" => decode_entity_op(row, op),
+        "npc" | "loc" | "obj" | "player" | "use-on" | "use-widget-on" | "woodcut-batch" => {
+            decode_entity_op(row, op)
+        }
         "continue" | "answer" | "answer-count" | "if-button" | "duel-accept" | "say-public" => {
             decode_dialog_op(row, op)
         }

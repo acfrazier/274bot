@@ -187,9 +187,9 @@ fn object_template(
 pub(super) fn action<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     method: v8::Local<'s, v8::Value>,
-    arg0: v8::Local<'s, v8::Value>,
-    arg1: v8::Local<'s, v8::Value>,
+    args: [v8::Local<'s, v8::Value>; 5],
 ) -> Result<v8::Local<'s, v8::Value>, String> {
+    let [arg0, arg1, arg2, arg3, arg4] = args;
     let method = js_to_string(scope, method)?;
     let snapshot = snapshot(scope)?;
     let facts = property(scope, snapshot, "client_adapter")?;
@@ -201,6 +201,11 @@ pub(super) fn action<'s>(
             let chat = modal_id(scope, snapshot, "chat_modal_id")?;
             Ok(v8::Boolean::new(scope, main != -1.0 || chat != -1.0).into())
         }
+        "flushOut" => {
+            let attached = bool_property(scope, facts, "attached")?;
+            Ok(v8::Boolean::new(scope, attached).into())
+        }
+        "woodcutBatchRaw" => woodcut_batch_raw(scope, facts, [arg0, arg1, arg2, arg3, arg4]),
         "walkTo" => walk_to_tile(scope, snapshot, arg0, arg1),
         "answerCountDialog" => {
             let valid = matches!(js_i32(scope, arg0)?, Some(value) if value >= 0);
@@ -483,6 +488,7 @@ fn read_walk_projection<'s>(
         "toWorld" => to_world(scope, snapshot, facts, arg0, arg1)?,
         "toLocal" => to_local(scope, snapshot, facts, arg0, arg1)?,
         "collisionFlags" => collision_flags(scope, snapshot, facts, arg0, arg1)?,
+        "locReachable" => loc_reachable(scope, snapshot, facts, arg0, arg1, arg2)?,
         "lastWalkPathWorld" => last_walk_path_world(scope, facts, snapshot)?,
         "mapBuildBase" => map_build_base(scope, facts)?,
         "overlayPosWorld" => {

@@ -40,6 +40,7 @@ fn interact_op_open(req: &script::interact::InteractReq) -> Option<&'static str>
         InteractReq::OpenStand { .. } => Some("open-stand"),
         InteractReq::Close => Some("close"),
         InteractReq::CloseModal => Some("close-modal"),
+        InteractReq::FlushOut => Some("flush-out"),
         InteractReq::SideTab { .. } => Some("side-tab"),
         _ => None,
     }
@@ -105,6 +106,7 @@ fn interact_op_entity(req: &script::interact::InteractReq) -> Option<&'static st
         InteractReq::Player { .. } => Some("player"),
         InteractReq::UseOn { .. } => Some("use-on"),
         InteractReq::UseWidgetOn { .. } => Some("use-widget-on"),
+        InteractReq::WoodcutBatch { .. } => Some("woodcut-batch"),
         _ => None,
     }
 }

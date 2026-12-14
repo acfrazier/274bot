@@ -89,7 +89,7 @@ fn small_import_source_closure_allocation_is_bounded() {
 }
 #[test]
 fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
-    const FROZEN_REVISION: &str = "2fb49e8a2a6f40878d7d68e4567eab09fe24a640";
+    const FROZEN_REVISION: &str = "a34b2a1cfd9a4f0365c20ea701499c3e8230cc5e";
     const THIEVER_C_PRIME_SHIMS: &[&str] = &[
         "/rs2b0t/bot/adapter/ClientAdapter.js",
         "/rs2b0t/bot/api/bank/Bank.js",
@@ -128,7 +128,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
     } else {
         "RS2B0T"
     };
-    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen 2fb49e8a2 catalog")
+    let Some(root) = api::test_support::local_asset_path(asset, "", "frozen a34b2a1cf catalog")
     else {
         return;
     };
@@ -165,7 +165,7 @@ fn frozen_bright_catalog_cards_gate_with_bounded_per_start_allocations() {
         .map(|card| card.name.clone())
         .collect::<Vec<_>>();
     bright_names.sort_unstable();
-    assert_eq!(bright_names.len(), 67, "pinned catalog loadable card count");
+    assert_eq!(bright_names.len(), 68, "pinned catalog loadable card count");
 
     let formerly_ungated = [
         "Duel Arena Combat Trainer",

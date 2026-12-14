@@ -188,6 +188,9 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
 
 ### Scripts
 
+- Imported rs2b0t catalogs now support the standalone **TickWoodcutter**
+  3-tick woodcutting script, including footprint reachability checks,
+  single-write packet flushing, and raw woodcutting batches.
 - **Pause script on manual movement** (on by default) pauses any running script
   when you move the bot yourself — file scripts, catalog scripts and built-in
   scripts alike, whether walking, acting in place or between actions — and
