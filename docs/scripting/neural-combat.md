@@ -21,7 +21,7 @@ inside the network.
 
 ## Stage inside visibility and clear adds
 
-Client NPC visibility is 15 tiles. If a tunnel rope or ladder lands farther away
+NPC visibility is 15 tiles. If a tunnel rope or ladder lands farther away
 from a boss than that, walk into view before calling `api.npcs` and starting
 `api.combat.neural`.
 
@@ -35,10 +35,9 @@ from a boss than that, walk into view before calling `api.npcs` and starting
 ## Multi-phase bosses and `maxTicks`
 
 For a boss that transforms between NPC IDs, pass the **final phase** NPC type ID
-in `stopOnNpcDead` (for example `1160` for the flying Kalphite Queen, not `1158`
-for the ground form). The host waits until that ID has been observed alive
-before treating `0` HP as a kill, so the network keeps one recurrent hidden
-state across the form change.
+in `stopOnNpcDead`. For the Kalphite Queen, pass `1160` (flying), not `1158`
+(ground). The host waits until that ID is seen alive before treating `0` HP as a
+kill, keeping one hidden state across the form change.
 
 Size `maxTicks` for slow damage rolls or a teammate leaving early (`320` ticks
 for a Kalphite Queen trip). The host clears any leftover script walk before the
@@ -53,12 +52,11 @@ Never plan to walk out of a boss room after `out_of_food` or `emergency_hp`.
 - **Best escape:** carry runes for a one-click spell teleport (for example
   Camelot on component `1174`). One-click spells have no chat choice for boss
   attacks to close.
-- **Jewellery escape:** if you rub a Ring of dueling or similar item, poll
-  `api.dialog.answer(1)` across several ticks after the rub so you answer the
-  exact tick the choice opens after the server's `p_delay(1)`.
-- **Fallback exits:** retry rope, ladder and gate clicks in a short loop
-  (`4`–`5` tries) so a combat hit or antipoison sip on the click tick does not
-  strand the account.
+- **Jewellery escape:** after rubbing a Ring of dueling, poll
+  `api.dialog.answer(1)` across several ticks. This answers on the exact tick
+  the choice opens after `p_delay(1)`.
+- **Fallback exits:** retry rope, ladder and gate clicks four or five times. A
+  combat hit or potion sip on one tick will not strand the account.
 - **Prayer cleanup:** once safely outside the room, turn active protection
   prayers off before walking to a bank.
 
