@@ -113,7 +113,11 @@ pub(crate) fn jive_chests_scenario() -> Scenario {
                 name: "Crystal key",
                 count: 7,
             },
-            300,
+            // When chest #6/#7 overflows the pack onto the ground, JiveChests sets
+            // pendingLoot=true, banks dragonstones with want=0 keys, runs back to
+            // Taverley to collect/clear the ground drop, teleports back to Falador
+            // West, and then withdraws the next 7 keys (~310-350 ticks).
+            600,
         ),
     ] {
         steps.push(jive_watch(name, arm, ticks));
