@@ -7,6 +7,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 const SETTLE_BOUND: Duration = Duration::from_secs(5);
+const MAX_ATTEMPTS: u8 = 3;
 
 #[derive(Debug, Clone)]
 pub enum EquipmentRequest {
@@ -25,6 +26,7 @@ pub struct EquipmentMachine {
     pending_id: Option<i32>,
     deadline: Duration,
     changed: u8,
+    attempts: u8,
 }
 
 impl NativeMachine for EquipmentMachine {
@@ -37,6 +39,7 @@ impl NativeMachine for EquipmentMachine {
             pending_id: None,
             deadline: cx.active_now().saturating_add(SETTLE_BOUND),
             changed: 0,
+            attempts: 0,
         })
     }
 
@@ -89,12 +92,25 @@ impl EquipmentMachine {
         };
         if landed {
             self.pending_id = None;
+            self.attempts = 0;
             self.changed = self.changed.saturating_add(1);
             None
         } else if cx.active_now() >= self.deadline {
-            Some(Poll::Ready(Err(ActionError::Failed(Arc::from(
-                "equipment change did not settle",
-            )))))
+            if self.attempts < MAX_ATTEMPTS {
+                self.attempts = self.attempts.saturating_add(1);
+                self.pending_id = None;
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Info,
+                    "equipment-retry id={id} attempt={}/{MAX_ATTEMPTS}",
+                    self.attempts,
+                );
+                None
+            } else {
+                Some(Poll::Ready(Err(ActionError::Failed(Arc::from(
+                    "equipment change did not settle",
+                )))))
+            }
         } else {
             Some(Poll::Pending)
         }

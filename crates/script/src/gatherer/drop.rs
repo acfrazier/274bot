@@ -6,6 +6,7 @@ use std::task::Poll;
 
 pub const MAX_PROTECTED: usize = 10;
 const MAX_BATCH: usize = 5;
+const MAX_ROUNDS_WITHOUT_SETTLE: u8 = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DropBatchArgs {
@@ -74,7 +75,7 @@ impl NativeMachine for DropBatch {
             return Poll::Pending;
         };
         self.reconcile_round(cx, inventory.value);
-        if self.rounds_without_settle >= 3 {
+        if self.rounds_without_settle >= MAX_ROUNDS_WITHOUT_SETTLE {
             return Poll::Ready(Ok(DropResult {
                 end: DropEnd::Blocked {
                     remaining: self.remaining(inventory.value),
@@ -127,6 +128,14 @@ impl DropBatch {
             || snapshot
                 .chat_modal()
                 .is_some_and(|modal| modal.value.root >= 0);
+        if let Some(request_id) = self.close_request {
+            let rejected = cx
+                .interaction_receipt(request_id)
+                .is_some_and(|receipt| !receipt.accepted);
+            if !modal_open || rejected || cx.evidence().tick >= self.close_tick.saturating_add(2) {
+                self.close_request = None;
+            }
+        }
         if self.close_request.is_some() || self.packets >= MAX_BATCH as u8 || !modal_open {
             return Poll::Ready(Ok(()));
         }

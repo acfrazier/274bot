@@ -58,6 +58,11 @@ const MAX_AVOID: usize = 8;
 /// last reason. It is the bound the open attempts used before the trip moved
 /// into the acquisition core (`MAX_OPEN_ATTEMPTS`); a choice, not a derivation.
 const MAX_TRIP_SESSION_RESTARTS: u8 = 3;
+const MAX_ONEOP_RETRIES: u8 = 5;
+const MAX_DROP_RETRIES: u8 = 2;
+const MAX_RETURN_ARRIVAL_RETRIES: u8 = 2;
+const MAX_TRANSIENT_ACTION_RETRIES: u8 = 5;
+const MAX_PROVING_RUNS: u8 = 8;
 const RESOURCE_WALK_ALTERNATIVES: usize = 2;
 // Fishing's maximum movement timer is 529 ticks (280 + random(250)):
 // skill_fishing/scripts/fishing_movement.rs2:8-12. Add a 60-tick whirlpool
@@ -188,6 +193,14 @@ struct GatherScratch {
     trip_reason: Option<Arc<str>>,
     /// The next acquisition starts from a fresh pick: the session just changed.
     fresh_access: bool,
+    /// Consecutive non-survival OneOp misses before failing `oneop-failed`.
+    oneop_misses: u8,
+    /// Consecutive transient `DropEnd::Blocked` retries before failing.
+    drop_retries: u8,
+    /// Consecutive return-walk arrival re-attempts before failing `return-failed`.
+    return_arrival_retries: u8,
+    /// Consecutive transient action errors (`Busy`/`Stale`/`Cancelled`/`Unavailable`).
+    transient_action_retries: u8,
 }
 
 pub struct Gatherer {
@@ -422,6 +435,11 @@ impl Gatherer {
     fn action_failure(&mut self, error: ActionError) {
         match error {
             ActionError::Held | ActionError::BudgetExhausted => {}
+            ActionError::Busy
+            | ActionError::Stale
+            | ActionError::Cancelled
+            | ActionError::Unavailable(_)
+                if self.retry_transient_action("action-error", &error) => {}
             ActionError::BankDeposit(failure) => {
                 self.fail("bank-deposit-failed", failure.message());
             }
@@ -430,6 +448,30 @@ impl Gatherer {
             }
             error => self.fail("action-error", format!("native action failed: {error:?}")),
         }
+    }
+
+    pub(super) fn retry_transient_action(&mut self, context: &str, error: &ActionError) -> bool {
+        if self.scratch.transient_action_retries >= MAX_TRANSIENT_ACTION_RETRIES {
+            return false;
+        }
+        self.scratch.transient_action_retries =
+            self.scratch.transient_action_retries.saturating_add(1);
+        let attempt = self.scratch.transient_action_retries;
+        api::host_log!(
+            api::hostlog::Category::ScriptLifecycle,
+            api::hostlog::Level::Info,
+            "gatherer-transient-retry context={context} attempt={attempt}/{MAX_TRANSIENT_ACTION_RETRIES} error={error:?}",
+        );
+        self.target = None;
+        self.needs_validate = true;
+        self.set_event("transient action interruption; retrying");
+        true
+    }
+
+    pub(super) fn clear_transient_retries(&mut self) {
+        self.scratch.oneop_misses = 0;
+        self.scratch.drop_retries = 0;
+        self.scratch.transient_action_retries = 0;
     }
 
     fn deposit_failure(&mut self, error: ActionError) {
@@ -488,3 +530,7 @@ impl Gatherer {
         matches!(self.active, Active::None)
     }
 }
+
+#[cfg(test)]
+#[path = "runner_tests.rs"]
+mod tests;

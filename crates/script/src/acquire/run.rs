@@ -26,6 +26,7 @@ use self::steps::Flow;
 
 pub(crate) const MAX_OPEN_ATTEMPTS: u8 = 3;
 pub(crate) const MAX_CLOSE_ATTEMPTS: u8 = 3;
+pub(crate) const MAX_WEAR_ATTEMPTS: u8 = 4;
 const BANK_RETURN_POSITION_UNAVAILABLE: &str =
     "player position unavailable for optional bank return check";
 const _: () = assert!(2 * MAX_MEMO <= u8::MAX as usize);
@@ -113,6 +114,7 @@ pub struct AcquireRun {
     child: Option<u8>,
     index: usize,
     wear_index: u8,
+    wear_retries: u8,
     open_attempts: u8,
     close_attempts: u8,
     deposit_done: bool,
@@ -192,6 +194,7 @@ impl AcquireRun {
             child: None,
             index: 0,
             wear_index: 0,
+            wear_retries: 0,
             open_attempts: 0,
             close_attempts: 0,
             deposit_done: false,

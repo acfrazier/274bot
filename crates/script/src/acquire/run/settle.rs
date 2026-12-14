@@ -364,11 +364,10 @@ impl AcquireRun {
                 if message.as_ref() == "bank did not close" =>
             {
                 if !bank_open(&tick.cx) {
-                    return Err(ActionError::Failed(Arc::from(format!(
-                        "bank-close-failed: {message}"
-                    ))));
+                    self.phase = Phase::Shop;
+                } else {
+                    self.phase = Phase::Close;
                 }
-                self.phase = Phase::Close;
             }
             Poll::Ready(Err(error)) => return Err(error),
         }
@@ -384,11 +383,25 @@ impl AcquireRun {
             Poll::Pending => self.active = Active::Wear(handle),
             Poll::Ready(Err(error)) => return Err(error),
             Poll::Ready(Ok(false)) => {
+                if self.wear_retries < MAX_WEAR_ATTEMPTS {
+                    self.wear_retries = self.wear_retries.saturating_add(1);
+                    api::host_log!(
+                        api::hostlog::Category::ScriptLifecycle,
+                        api::hostlog::Level::Info,
+                        "acquire-wear-retry index={} attempt={}/{MAX_WEAR_ATTEMPTS}",
+                        self.wear_index,
+                        self.wear_retries,
+                    );
+                    return Ok(());
+                }
                 return Err(ActionError::Failed(Arc::from(
                     "the selected item was not equipped",
-                )))
+                )));
             }
-            Poll::Ready(Ok(true)) => self.wear_index += 1,
+            Poll::Ready(Ok(true)) => {
+                self.wear_retries = 0;
+                self.wear_index += 1;
+            }
         }
         Ok(())
     }

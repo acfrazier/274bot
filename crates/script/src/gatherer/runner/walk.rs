@@ -493,12 +493,28 @@ impl Gatherer {
         match self.trip {
             TripStep::Return => {
                 if !self.resource_return_arrived(tick) {
+                    if self.scratch.return_arrival_retries < MAX_RETURN_ARRIVAL_RETRIES {
+                        self.scratch.return_arrival_retries =
+                            self.scratch.return_arrival_retries.saturating_add(1);
+                        let attempt = self.scratch.return_arrival_retries;
+                        api::host_log!(
+                            api::hostlog::Category::NavTrace,
+                            api::hostlog::Level::Info,
+                            "gatherer-return-arrival-retry attempt={attempt}/{MAX_RETURN_ARRIVAL_RETRIES}",
+                        );
+                        self.target = None;
+                        self.needs_validate = true;
+                        self.set_event("return stand not yet reached; retrying walk");
+                        return true;
+                    }
                     self.fail(
                         "return-failed",
                         "return receipt did not establish arrival at the resource observation stand",
                     );
                     return true;
                 }
+                self.scratch.return_arrival_retries = 0;
+                self.clear_transient_retries();
                 self.trips = self.trips.saturating_add(1);
                 self.advance_trip(TripStep::Idle);
                 self.needs_validate = true;

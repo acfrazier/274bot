@@ -23,6 +23,8 @@ use deposit::InFlightDeposit;
 use plan::ProtectedCounts;
 use std::task::Poll;
 
+const MAX_TRANSFER_RETRIES: u8 = 3;
+
 #[derive(Clone, Copy)]
 enum Phase {
     Open,
@@ -89,6 +91,8 @@ pub struct BankMachine {
     opened_from: Option<u64>,
     /// Re-opens taken after a lost session (`MAX_BANK_REOPENS`).
     reopens: u8,
+    /// Consecutive unsettled plain transfers / note-mode clicks before failing.
+    transfer_retries: u8,
     /// A lost session's stand click is due; a stale open without its table
     /// does not hold it back.
     reopen_pending: bool,
@@ -137,6 +141,7 @@ impl NativeMachine for BankMachine {
             view_armed: false,
             opened_from: None,
             reopens: 0,
+            transfer_retries: 0,
             reopen_pending: false,
             in_flight: None,
             deposit_recovered: false,

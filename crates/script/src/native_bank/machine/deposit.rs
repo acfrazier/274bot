@@ -464,23 +464,43 @@ impl BankMachine {
             current.is_some_and(|now| now < before)
         };
         if moved {
+            self.transfer_retries = 0;
             credit_plain(self, flight, current, pack, withdrawing);
             self.phase = Phase::Act;
-            return PhaseStep::Continue;
-        }
-        if ops::observed_wait_expired(
+            PhaseStep::Continue
+        } else if ops::observed_wait_expired(
             evidence.tick,
             cx.evidence().tick,
             ops::TRANSFER_OBSERVED_TICK_LIMIT,
         ) {
-            PhaseStep::Ready(Err(if self.interrupted {
-                ActionError::Cancelled
-            } else {
-                ActionError::Failed(Arc::from("bank transfer did not settle"))
-            }))
+            self.retry_plain_transfer(cx, item_id)
         } else {
             PhaseStep::Pending
         }
+    }
+
+    fn retry_plain_transfer(&mut self, cx: &ActionContext<'_>, item_id: i32) -> PhaseStep {
+        if self.interrupted {
+            return PhaseStep::Ready(Err(ActionError::Cancelled));
+        }
+        if self.transfer_retries < super::MAX_TRANSFER_RETRIES {
+            self.transfer_retries = self.transfer_retries.saturating_add(1);
+            api::host_log!(
+                api::hostlog::Category::BankOp,
+                api::hostlog::Level::Info,
+                "bank-transfer-retry run={:?} tick={} id={} retry={}/{}",
+                cx.evidence().run,
+                cx.evidence().tick,
+                item_id,
+                self.transfer_retries,
+                super::MAX_TRANSFER_RETRIES,
+            );
+            self.phase = Phase::Act;
+            return PhaseStep::Continue;
+        }
+        PhaseStep::Ready(Err(ActionError::Failed(Arc::from(
+            "bank transfer did not settle",
+        ))))
     }
 
     fn poll_await_logged_deposit(

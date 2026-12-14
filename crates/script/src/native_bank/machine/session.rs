@@ -76,6 +76,7 @@ impl BankMachine {
             self.deposited,
         );
         self.session = 0;
+        self.transfer_retries = 0;
         self.deposit_log = None;
         self.view_armed = false;
         self.item_mode_ensured = false;

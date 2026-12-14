@@ -218,6 +218,11 @@ All notable public changes to 274bot. Host workspace crate versions are `0.3.1` 
   provisioning steps use it.
 - The Desert Mining Camp's northern mine (and its minecart crossing) is a
   Gatherer site (#45).
+- Gatherer, acquisition, bank, equipment and prayer-cleanup machines now retry
+  transient unsettled clicks (`one operation did not settle`, equip/wear, bank
+  transfers and item-mode toggles, drop modal clears, return-stand arrival and
+  prayer sweeps) within bounded budgets instead of stopping the script on the
+  first missed tick.
 - Banks: the Etceteria banker is reachable across the counter (#7), and routes
   to the Legends Guild bank respect the Legends' Quest door (#40). The
   Barbarian Outpost gate opens the way to the monastery only after the Barcrawl

@@ -224,6 +224,7 @@ impl Combat {
             pvp_source,
             pvp_hold_until: 0,
             oos_retries: 0,
+            sweep_retries: 0,
             single_way_lines: 0,
             single_way_until: 0,
             hit_index: u16::MAX,
@@ -590,6 +591,17 @@ impl Combat {
             return Poll::Pending;
         }
         if self.sweep.report().timed_out != 0 {
+            if self.sweep_retries < 2 {
+                self.sweep_retries = self.sweep_retries.saturating_add(1);
+                self.sweep = PrayerSweep::new();
+                api::host_log!(
+                    api::hostlog::Category::ScriptLifecycle,
+                    api::hostlog::Level::Info,
+                    "combat-prayer-cleanup-retry pass={}/2",
+                    self.sweep_retries,
+                );
+                return Poll::Pending;
+            }
             return Poll::Ready(Err(ActionError::Failed(
                 "prayer cleanup did not settle".into(),
             )));

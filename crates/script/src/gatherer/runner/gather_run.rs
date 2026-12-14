@@ -255,6 +255,7 @@ impl Gatherer {
             self.last_gameplay_tick = tick.cx.evidence().tick;
         }
         if gained != 0 || xp != 0 {
+            self.clear_transient_retries();
             self.scratch.last_yield_tick = tick.cx.evidence().tick;
             self.scratch.fishing.progress();
             self.yielded = self.yielded.saturating_add(gained);
@@ -289,10 +290,10 @@ impl Gatherer {
         self.dirty = true;
         if self.retained.recovery == RecoveryState::Proving {
             self.proving_runs = self.proving_runs.saturating_add(1);
-            if self.proving_runs >= 3 {
+            if self.proving_runs >= MAX_PROVING_RUNS {
                 self.fail(
                     "recovery-no-yield",
-                    "three gather runs without product and XP",
+                    format!("{MAX_PROVING_RUNS} gather runs without product and XP"),
                 );
             }
         }
@@ -351,6 +352,8 @@ impl Gatherer {
                 );
             }
             DropEnd::Cleared => {
+                self.scratch.drop_retries = 0;
+                self.scratch.transient_action_retries = 0;
                 if self.retained.recovery == RecoveryState::Idle {
                     self.retained.haul_since_death = true;
                     self.sync_retained(tick);
@@ -358,10 +361,24 @@ impl Gatherer {
                 self.set_event("drop confirmed by empty slots");
             }
             DropEnd::Blocked { remaining } => {
-                self.fail(
-                    "inventory-blocked",
-                    format!("inventory-blocked: {remaining} product slots remain"),
-                );
+                if self.scratch.drop_retries < MAX_DROP_RETRIES {
+                    self.scratch.drop_retries = self.scratch.drop_retries.saturating_add(1);
+                    let attempt = self.scratch.drop_retries;
+                    api::host_log!(
+                        api::hostlog::Category::ScriptLifecycle,
+                        api::hostlog::Level::Info,
+                        "gatherer-drop-retry attempt={attempt}/{MAX_DROP_RETRIES} remaining={remaining}",
+                    );
+                    self.needs_validate = true;
+                    if !self.begin_stray_modal(tick) {
+                        self.set_event("drop did not settle; retrying");
+                    }
+                } else {
+                    self.fail(
+                        "inventory-blocked",
+                        format!("inventory-blocked: {remaining} product slots remain"),
+                    );
+                }
             }
         }
         self.dirty = true;

@@ -37,6 +37,9 @@ impl Gatherer {
         self.respawn_settle = None;
         self.proving_runs = 0;
         self.recovery_reprovisions = 0;
+        self.proof_evidence = 0;
+        self.scratch.return_arrival_retries = 0;
+        self.clear_transient_retries();
         self.reset_walk_retry();
         self.needs_validate = true;
         self.retained.deaths = self.retained.deaths.saturating_add(1);
@@ -250,12 +253,28 @@ impl Gatherer {
 
     pub(super) fn finish_recovery_return(&mut self, tick: &mut NativeTick<'_>) {
         if !self.resource_return_arrived(tick) {
+            if self.scratch.return_arrival_retries < MAX_RETURN_ARRIVAL_RETRIES {
+                self.scratch.return_arrival_retries =
+                    self.scratch.return_arrival_retries.saturating_add(1);
+                let attempt = self.scratch.return_arrival_retries;
+                api::host_log!(
+                    api::hostlog::Category::NavTrace,
+                    api::hostlog::Level::Info,
+                    "gatherer-recovery-return-retry attempt={attempt}/{MAX_RETURN_ARRIVAL_RETRIES}",
+                );
+                self.target = None;
+                self.needs_validate = true;
+                self.set_event("recovery return stand not yet reached; retrying walk");
+                return;
+            }
             self.fail(
                 "return-failed",
                 "arrival at the resource observation stand must be observed",
             );
             return;
         }
+        self.scratch.return_arrival_retries = 0;
+        self.clear_transient_retries();
         self.proving_runs = 0;
         self.proof_evidence = 0;
         self.advance_recovery(RecoveryState::Proving, tick);

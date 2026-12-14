@@ -30,6 +30,8 @@ impl Gatherer {
         self.scratch.session_restarts = 0;
         self.scratch.fresh_access = false;
         self.scratch.trip_reason = None;
+        self.scratch.return_arrival_retries = 0;
+        self.clear_transient_retries();
         self.reset_walk_retry();
         self.advance_trip(step);
         self.set_event("bank trip due");

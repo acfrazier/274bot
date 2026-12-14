@@ -148,12 +148,27 @@ impl Gatherer {
         }
     }
 
-    fn operation_settled(&mut self, settled: bool) {
+    pub(super) fn operation_settled(&mut self, settled: bool) {
         if settled {
+            self.scratch.oneop_misses = 0;
+            self.scratch.transient_action_retries = 0;
             self.needs_validate = true;
             self.set_event("one operation settled");
+        } else if self.scratch.oneop_misses < MAX_ONEOP_RETRIES {
+            self.scratch.oneop_misses = self.scratch.oneop_misses.saturating_add(1);
+            let attempt = self.scratch.oneop_misses;
+            api::host_log!(
+                api::hostlog::Category::ScriptLifecycle,
+                api::hostlog::Level::Info,
+                "gatherer-oneop-retry attempt={attempt}/{MAX_ONEOP_RETRIES}",
+            );
+            self.needs_validate = true;
+            self.set_event("one operation did not settle; retrying");
         } else {
-            self.fail("oneop-failed", "one operation did not settle");
+            self.fail(
+                "oneop-failed",
+                format!("one operation did not settle after {MAX_ONEOP_RETRIES} attempts"),
+            );
         }
     }
 
@@ -207,6 +222,7 @@ impl Gatherer {
 
     /// Returns true when the frame ends here.
     fn acquire_done(&mut self, receipt: AcquireReceipt, tick: &mut NativeTick<'_>) -> bool {
+        self.clear_transient_retries();
         self.retained.deposited = self.retained.deposited.saturating_add(receipt.deposited);
         if receipt.deposited > 0 && self.retained.recovery == RecoveryState::Idle {
             self.retained.haul_since_death = true;

@@ -244,4 +244,4 @@ fn product_ids(
 
 #[cfg(test)]
 #[path = "card_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -161,6 +161,26 @@ fn desert_north_bag(disposition: &str) -> Arc<SettingsBag> {
     Arc::new(bag)
 }
 
+pub(crate) fn desert_north_prepared_for_test() -> (Arc<crate::native::PreparedConfig>, Arc<Prepared>)
+{
+    let (selected, banks) = desert_north_fixture();
+    let cfg = FamilyPreparation::run(move |families| {
+        let mut cx = PrepareContext {
+            selected,
+            revision: ClientRevision::R289,
+            banks,
+            families,
+            zones: None,
+        };
+        prepare(&mut cx, 1, desert_north_bag("Power")).expect("prepare power")
+    })
+    .expect("spawn prepare thread")
+    .join()
+    .expect("join prepare thread");
+    let prepared = Arc::clone(cfg.get::<Arc<Prepared>>().expect("prepared"));
+    (cfg, prepared)
+}
+
 #[test]
 fn gatherer_accepts_desert_mining_camp_northern_mine_in_power_and_rejects_bank() {
     let (selected, banks) = desert_north_fixture();

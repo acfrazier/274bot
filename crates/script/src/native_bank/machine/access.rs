@@ -607,20 +607,13 @@ impl BankMachine {
             current_evidence.tick,
             ops::TRANSFER_OBSERVED_TICK_LIMIT,
         );
-        if current_evidence.run != evidence.run || current_evidence.sequence <= evidence.sequence {
+        let ready_receipt = (current_evidence.run == evidence.run
+            && current_evidence.sequence > evidence.sequence)
+            .then(|| cx.interaction_receipt(request_id))
+            .flatten();
+        let Some(receipt) = ready_receipt else {
             return if timed_out {
-                PhaseStep::Ready(Err(ActionError::Failed(Arc::from(
-                    "bank item mode dispatch did not settle",
-                ))))
-            } else {
-                PhaseStep::Pending
-            };
-        }
-        let Some(receipt) = cx.interaction_receipt(request_id) else {
-            return if timed_out {
-                PhaseStep::Ready(Err(ActionError::Failed(Arc::from(
-                    "bank item mode dispatch did not settle",
-                ))))
+                self.retry_note_mode(cx, "bank item mode dispatch did not settle")
             } else {
                 PhaseStep::Pending
             };
@@ -629,18 +622,39 @@ impl BankMachine {
             || receipt.evidence.run != evidence.run
             || receipt.evidence.sequence < evidence.sequence
         {
-            return PhaseStep::Ready(Err(ActionError::Failed(Arc::from(
-                "bank item mode could not be set to unnoted",
-            ))));
+            return self.retry_note_mode(cx, "bank item mode could not be set to unnoted");
         }
         if !self.same_session(cx) {
             return self.session_lost(cx, "bank closed before item mode settled");
         }
+        self.transfer_retries = 0;
         self.item_mode_ensured = true;
         cx.note_bank_item_mode(self.session);
         self.deadline = None;
         self.phase = Phase::Act;
         PhaseStep::Continue
+    }
+
+    fn retry_note_mode(&mut self, cx: &mut ActionContext<'_>, reason: &'static str) -> PhaseStep {
+        if !self.same_session(cx) {
+            return self.session_lost(cx, "bank closed before item mode settled");
+        }
+        if self.transfer_retries < super::MAX_TRANSFER_RETRIES {
+            self.transfer_retries = self.transfer_retries.saturating_add(1);
+            api::host_log!(
+                api::hostlog::Category::BankOp,
+                api::hostlog::Level::Info,
+                "bank-note-mode-retry run={:?} tick={} reason={reason} retry={}/{}",
+                cx.evidence().run,
+                cx.evidence().tick,
+                self.transfer_retries,
+                super::MAX_TRANSFER_RETRIES,
+            );
+            self.deadline = None;
+            self.phase = Phase::Act;
+            return PhaseStep::Continue;
+        }
+        PhaseStep::Ready(Err(ActionError::Failed(Arc::from(reason))))
     }
 
     pub(super) fn poll_await_close(

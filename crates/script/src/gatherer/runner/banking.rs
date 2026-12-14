@@ -18,6 +18,16 @@ impl Gatherer {
             self.park_supply(request, block, cx.evidence().tick);
             return;
         }
+        if matches!(
+            error,
+            ActionError::Busy
+                | ActionError::Stale
+                | ActionError::Cancelled
+                | ActionError::Unavailable(_)
+        ) && self.retry_transient_action(stage, &error)
+        {
+            return;
+        }
         if matches!(error, ActionError::BankDeposit(_)) {
             self.deposit_failure(error);
             return;

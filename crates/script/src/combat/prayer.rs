@@ -301,6 +301,8 @@ fn start_clear_prayers(args: ClearPrayersArgs, tick: &mut NativeTick<'_>) -> Hyg
     }
 }
 
+const MAX_SWEEP_RETRIES: u8 = 2;
+
 /// Native observed-varp clear operation. Every emitted tick owns one compact
 /// batch of up to five independent off-clicks; receipts commit only their
 /// accepted prefix, and each accepted varp has its own timeout.
@@ -308,6 +310,7 @@ pub struct ClearPrayers {
     data: Arc<SelectedGameData>,
     owned: Option<RaisedPrayers>,
     sweep: PrayerSweep,
+    sweep_retries: u8,
     last_observation: Option<EvidenceStamp>,
     last_emit: Option<EvidenceStamp>,
     pending_first_id: Option<u64>,
@@ -429,10 +432,10 @@ impl ClearPrayers {
         Batch { clicks, rows, len }
     }
 
-    /// The verdict when nothing is staged: wait while work is pending, else the
-    /// cleanup report, which fails if any accepted prayer never turned off.
+    /// The verdict when nothing is staged: wait while work is pending, retry up
+    /// to [`MAX_SWEEP_RETRIES`] passes if a click timed out, else fail.
     fn finish(
-        &self,
+        &mut self,
         observation: &PrayerObservation,
     ) -> Poll<Result<PrayerSweepReport, ActionError>> {
         if self.sweep.pending_mask() != 0 {
@@ -451,6 +454,19 @@ impl ClearPrayers {
         let report = self.sweep.report();
         if report.timed_out == 0 {
             Poll::Ready(Ok(report))
+        } else if self.sweep_retries < MAX_SWEEP_RETRIES {
+            self.sweep_retries = self.sweep_retries.saturating_add(1);
+            self.sweep = PrayerSweep::new();
+            self.deadlines = [Duration::ZERO; PRAYER_COUNT];
+            api::host_log!(
+                api::hostlog::Category::ScriptLifecycle,
+                api::hostlog::Level::Info,
+                "prayer-cleanup-retry pass={}/{} timed_out={}",
+                self.sweep_retries,
+                MAX_SWEEP_RETRIES,
+                report.timed_out,
+            );
+            Poll::Pending
         } else {
             Poll::Ready(Err(ActionError::Failed(
                 "prayer cleanup did not settle".into(),
@@ -487,6 +503,7 @@ impl NativeMachine for ClearPrayers {
             data: args.data,
             owned: args.owned,
             sweep: PrayerSweep::new(),
+            sweep_retries: 0,
             last_observation: None,
             last_emit: None,
             pending_first_id: None,

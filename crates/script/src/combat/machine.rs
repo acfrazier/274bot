@@ -303,6 +303,8 @@ pub struct Combat {
     pvp_hold_until: u16,
     /// Out-of-scope refusal lines seen this engagement (bounded).
     oos_retries: u8,
+    /// Bounded retries of wind-down prayer cleanup when an off-click times out.
+    sweep_retries: u8,
     /// Consecutive "Someone else is already fighting your opponent." lines.
     single_way_lines: u8,
     /// The tick at which the open refusal window (`SW_WINDOW` in `flags2`)

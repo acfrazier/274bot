@@ -114,6 +114,7 @@ impl Combat {
         self.phase = Phase::WindDown;
         self.schedule.terminal();
         self.sweep = PrayerSweep::new();
+        self.sweep_retries = 0;
     }
     pub(super) fn report(&self, evidence: api::quest_progress::EvidenceStamp) -> CombatReport {
         CombatReport {
