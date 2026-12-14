@@ -56,12 +56,12 @@ local SURFACE_GATE = { x = 3227, z = 3108, level = 0 }  -- the tunnel mouth in t
 local LAIR_GATE = { x = 3509, z = 9497, level = 2 }     -- down from the tunnel to the chamber
 local CHAMBER_EXIT = { x = 3508, z = 9494, level = 0 }  -- the rope up, beside where the gate puts me
 local NECK_GATHER = { x = 3506, z = 9494, level = 0 }   -- safe eastern neck outside Guardian huntrange=5 and KQ huntrange=15
-local CORRIDOR_MID = { x = 3494, z = 9496, level = 0 }  -- middle corridor z=9496 maximizing clearance from G_S(3495,9489) & G_N(3496,9502)
-local FLANK_TILES = {                                   -- 4 walkable flanks in m54_148.jm2, pairwise 8 tiles (>5 defeats ranged huntall(coord,5,1))
-    { x = 3472, z = 9494, level = 0 },                  -- role 1: SW (x<=3473 also breaks Guardian maxrange=20 leash)
-    { x = 3472, z = 9502, level = 0 },                  -- role 2: NW (x<=3473 also breaks Guardian maxrange=20 leash)
-    { x = 3480, z = 9494, level = 0 },                  -- role 3: SE
-    { x = 3480, z = 9502, level = 0 },                  -- role 4: NE
+local CORRIDOR_MID = { x = 3489, z = 9496, level = 0 }  -- verified walkable tile west of both Guardians' throat before flipping to Protect from Magic
+local FLANK_TILES = {                                   -- 4 verified walkable flanks in m54_148.jm2 (all x<=3475 to break G_N maxrange=20, away from cocoon 3482,9502, all 6 pairs >5 tiles apart)
+    { x = 3469, z = 9492, level = 0 },                  -- role 1: SW
+    { x = 3469, z = 9499, level = 0 },                  -- role 2: NW
+    { x = 3475, z = 9492, level = 0 },                  -- role 3: SE
+    { x = 3475, z = 9505, level = 0 },                  -- role 4: NE
 }
 local UPPER_EXIT = { x = 3483, z = 9509, level = 2 }    -- the way from the tunnel to the desert
 local PROTECT_MAGIC_BUTTON = 5621                       -- prayer:prayer_protectfrommagic (interface.pack:5622)
@@ -81,6 +81,8 @@ local RESPAWN_MIN, RESPAWN_MAX = 50, 100                -- ticks until she is ba
 -- Choices of this script, not content.
 local FIGHT_TICKS = 320      -- matches Base-40 KQ episode cap (handles slow RNG or 3-bot clutch)
 local GATHER_WAIT = 100      -- ticks that the leader waits for a late member
+local NECK_RUN_ENERGY = 30   -- recover above host auto-run threshold (>=20) before rushing the Guardian throat
+local NECK_ENERGY_WAIT = 45  -- cap neck energy rest so the squad never stalls
 local GATE_WAIT = 150        -- ticks that a member waits at a gate with no rope
 local LOOT_TICKS = RESPAWN_MIN - 10  -- loot only this long after a kill: she returns after RESPAWN_MIN
 local PICK_TICKS = 8
@@ -544,8 +546,8 @@ local function myFlankTile()
     return FLANK_TILES[my.role] or FLANK_TILES[1]
 end
 
--- Gather at the safe eastern neck, cross the Guardian throat on Protect from Melee,
--- flip to Protect from Magic at KQ's huntrange=15, and sprint to four 8-tile-apart flanks.
+-- Gather at the safe eastern neck, recover run energy, cross the Guardian throat on
+-- Protect from Melee, flip to Protect from Magic past the throat, and sprint to four spread flanks.
 local function enterChamber(api)
     local tile = here(api)
     if tile == nil or not inLair(tile) or tile.level ~= 0 then return end
@@ -555,8 +557,9 @@ local function enterChamber(api)
         while currentEngage(api).trip < my.trip do
             if finishing(api) then return end
             local waited = api.status.tick() - started
-            my.status = "Waiting for squad at neck"
-            publish(api, "neck", true)
+            local rested = api.status.runEnergy() >= NECK_RUN_ENERGY or waited >= NECK_ENERGY_WAIT
+            my.status = if rested then "Waiting for squad at neck" else "Resting run energy at neck"
+            publish(api, "neck", rested)
             leaderEngageDuty(api, waited)
             if waited >= GATHER_WAIT then break end
             api.wait()
@@ -572,8 +575,11 @@ local function enterChamber(api)
         api.interface.button(PROTECT_MAGIC_BUTTON)
     end
     my.status = "Flanking KQ"
-    walkTo(api, myFlankTile(), 1)
-    my.entered = true
+    local flanked = walkTo(api, myFlankTile(), 1)
+    local after = here(api)
+    if flanked or (after ~= nil and after.x <= 3482) then
+        my.entered = true
+    end
 end
 
 -- Stay in the chamber while the team can go on: fight each Queen that I see.

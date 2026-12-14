@@ -240,6 +240,10 @@ required-features = ["live-harness", "test-support"]
 name = "lockstep_gym_live"
 required-features = ["live-harness", "test-support"]
 
+[[test]]
+name = "kq_team_live"
+required-features = ["test-support", "luau", "neural-combat"]
+
 [[example]]
 name = "lockstep_gym_server"
 required-features = ["live-harness"]

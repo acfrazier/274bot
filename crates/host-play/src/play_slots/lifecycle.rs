@@ -22,7 +22,7 @@ use super::worker::FileSlotData;
 use super::worker::{spawn_slot_thread, SlotThreadArgs};
 use crate::play_login::{sync_profile_arm, SlotArm};
 use crate::play_status::{lock_statuses, SlotStatus};
-use crate::script_runtime::{script_slot_or_insert, ScriptSlot};
+use crate::script_runtime::{script_slot_bind_incarnation, ScriptSlot};
 use crate::{public_worlds, Play};
 
 /// The process's slot worker lifetimes: Play assigns one `SlotKey` per
@@ -414,7 +414,12 @@ impl Play {
             .local_state
             .as_ref()
             .and_then(|state| state.slot_state(&username));
-        self.bind_slot_script_registries(&username, &slot_input, slot_state.as_ref());
+        self.bind_slot_script_registries(
+            &username,
+            state.arm.slot_incarnation(),
+            &slot_input,
+            slot_state.as_ref(),
+        );
         let slot_bank = self.resolve_slot_bank(&username, slot_state.as_ref());
         self.publish_slot_status_row(&username, world_round.as_ref());
         #[cfg(feature = "js")]
@@ -590,22 +595,22 @@ impl Play {
     }
 
     /// Bind the slot's script registries, local-state capability and nav bot
-    /// before the worker can run.
+    /// before the worker can run. The script binds to `incarnation`, its
+    /// arm's slot key, so its seat aligns with that arm's session gate.
     fn bind_slot_script_registries(
         &mut self,
         username: &str,
+        incarnation: u64,
         slot_input: &SlotInput,
         slot_state: Option<&Arc<SlotState>>,
     ) {
-        let slot_script = script_slot_or_insert(&self.scripting.scripts, username);
-        slot_script
-            .lock()
-            .expect("slot_script mutex poisoned")
-            .bind_native_input(slot_input.authority());
-        slot_script
-            .lock()
-            .expect("slot_script mutex poisoned")
-            .bind_world_members(self.connection.world_members());
+        let slot_script =
+            script_slot_bind_incarnation(&self.scripting.scripts, username, incarnation);
+        {
+            let mut script = slot_script.lock().expect("slot_script mutex poisoned");
+            script.bind_native_input(slot_input.authority());
+            script.bind_world_members(self.connection.world_members());
+        }
         slot_script
             .lock()
             .expect("slot_script mutex poisoned")

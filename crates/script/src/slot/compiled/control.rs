@@ -3,11 +3,38 @@
 use super::*;
 
 impl SlotScript {
-    /// Bind once to the owning host worker lifetime. A replaced profile gets a
-    /// different incarnation even when its visible name is reused.
+    /// Bind to the owning host worker lifetime. A replaced profile gets a
+    /// different incarnation even when its visible name is reused. A slot
+    /// with no instance may be rebound: a helper can insert it before the
+    /// worker binds its arm's incarnation.
     pub fn bind_incarnation(&mut self, incarnation: u64) {
-        assert!(incarnation != 0 && self.incarnation == 0 && !self.has_instance());
-        self.incarnation = incarnation;
+        assert!(incarnation != 0 && !self.has_instance());
+        if self.incarnation != incarnation {
+            self.incarnation = incarnation;
+            self.seat_mismatch_logged = false;
+        }
+    }
+
+    /// Log once that the host gate's session belongs to another slot
+    /// incarnation, so a seat it holds is never held silently.
+    pub(in crate::slot) fn note_seat_mismatch(&mut self, ready: Option<api::identity::SessionKey>) {
+        let Some(gate) = ready.map(|key| key.slot().incarnation().get()) else {
+            return;
+        };
+        if gate == self.incarnation || std::mem::replace(&mut self.seat_mismatch_logged, true) {
+            return;
+        }
+        self.pending_logs.push(format!(
+            "seat held: gate slot {gate} != script slot {}",
+            self.incarnation
+        ));
+    }
+
+    /// Whether [`Self::align_seat_session`] holds the seat for a missing or
+    /// foreign host session.
+    #[cfg(feature = "test-hooks")]
+    pub fn seat_session_held_for_test(&self) -> bool {
+        self.seat_session_held
     }
 
     /// The WorkAdmission scope for requests owned by this slot lifetime.

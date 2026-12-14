@@ -191,6 +191,8 @@ pub struct SlotScript {
     run_policy_output: Option<Box<RunPolicyOutput>>,
     /// A missing host session also freezes the shared seat.
     seat_session_held: bool,
+    /// A gate session of another slot incarnation was already logged.
+    seat_mismatch_logged: bool,
     /// Physical Walk terminals deferred until guardian hold lifts.
     held_walk_terminals: Vec<RequestId>,
     /// Watchdog facts already filtered and dispatched by the owner seat,
@@ -356,6 +358,7 @@ impl SlotScript {
 
             run_policy_output: None,
             seat_session_held: false,
+            seat_mismatch_logged: false,
             held_walk_terminals: Vec::new(),
 
             seat_lifecycle: Vec::new(),
@@ -571,6 +574,7 @@ impl SlotScript {
     pub fn align_seat_session(&mut self, ready: Option<api::identity::SessionKey>) {
         let Some(session) = ready.filter(|key| key.slot().incarnation().get() == self.incarnation)
         else {
+            self.note_seat_mismatch(ready);
             self.evidence_wait_run = None;
             self.native_runtime.clear_note_progress();
             self.seat_session_held = true;

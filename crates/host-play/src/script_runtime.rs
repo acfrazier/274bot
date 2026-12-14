@@ -164,6 +164,21 @@ pub(super) fn script_slot_or_insert(wall: &ScriptWall, name: &str) -> ScriptSlot
         .clone()
 }
 
+/// `name`'s script slot, bound to `incarnation`: the slot key of the worker
+/// arm whose session gate the slot's seat aligns to. A slot a helper inserted
+/// before the worker spawned is rebound, so the gate and the script agree.
+pub(super) fn script_slot_bind_incarnation(
+    wall: &ScriptWall,
+    name: &str,
+    incarnation: u64,
+) -> ScriptSlot {
+    let slot = script_slot_or_insert(wall, name);
+    slot.lock()
+        .expect("slot_script mutex poisoned")
+        .bind_incarnation(incarnation);
+    slot
+}
+
 /// The next slot incarnation: process-unique and never reused.
 fn allocate_slot_incarnation() -> u64 {
     static NEXT_INCARNATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -380,3 +395,7 @@ pub(super) fn script_active(scripts: &ScriptWall, name: &str) -> bool {
         script::RunState::Starting | script::RunState::Running | script::RunState::Paused
     )
 }
+
+#[cfg(test)]
+#[path = "play_scripts/slot_incarnation_tests.rs"]
+mod slot_incarnation_tests;

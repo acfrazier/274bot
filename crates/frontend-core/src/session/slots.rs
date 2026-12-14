@@ -227,7 +227,17 @@ impl<Io> OperatorSession<Io> {
         surface: &mut S,
     ) -> Result<(), String> {
         self.cancel_removal(name);
-        let arm = self.arm_for_profile(name);
+        // INVARIANT: a live worker keeps its arm; minting one here would
+        // burn a slot key the next spawn's script then disagrees with.
+        let running = self
+            .play
+            .as_ref()
+            .is_some_and(|play| play.arm(name).is_some());
+        let arm = if running {
+            None
+        } else {
+            self.arm_for_profile(name)
+        };
         self.ensure_slot(name, arm, false, surface)?;
         if self.fleet.add(name) {
             self.sort_members_by_order();
@@ -510,3 +520,7 @@ fn completed_or_failed(result: Result<(), String>) -> Outcome {
         Err(error) => Outcome::failed(error),
     }
 }
+
+#[cfg(test)]
+#[path = "slots_tests.rs"]
+mod tests;

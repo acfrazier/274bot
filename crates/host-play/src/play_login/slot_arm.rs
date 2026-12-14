@@ -20,6 +20,11 @@ use super::lifecycle::{K4CancelGuard, RetryRaceGate, WorkerQueuePanicGate, Worke
 use super::*;
 static NEXT_SLOT_KEY: SlotKeyMinter = SlotKeyMinter::new();
 
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static ARMS_MINTED_ON_THREAD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Per-slot control arm. The panel flips these to make a slot sit on the
 /// title screen (no handshake) until login is armed, request a clean IF
 /// logout, or stop the thread. A `None` arm at spawn means CLI/e2e: the
@@ -120,6 +125,8 @@ impl LiveSettings {
 impl SlotArm {
     pub fn new(uid: i32, want_login: bool) -> Arc<Self> {
         let slot = NEXT_SLOT_KEY.mint().expect("slot identity exhausted");
+        #[cfg(any(test, feature = "test-support"))]
+        ARMS_MINTED_ON_THREAD.with(|minted| minted.set(minted.get() + 1));
         let live = LiveSettings::defaults();
         Arc::new(Self {
             uid: AtomicI32::new(uid),
@@ -158,6 +165,13 @@ impl SlotArm {
     #[cfg(any(test, feature = "test-support"))]
     pub fn bypass_asset_startup_for_test(&self) {
         self.bypass_asset_startup.store(true, Ordering::Relaxed);
+    }
+
+    /// Slot keys [`Self::new`] minted on this thread. Tests use it to prove a
+    /// path mints none; other test threads' arms do not count.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn minted_on_thread_for_test() -> u64 {
+        ARMS_MINTED_ON_THREAD.with(std::cell::Cell::get)
     }
 
     /// Apply one frozen row and fire its cancellation effect outside K4.
@@ -343,6 +357,12 @@ impl SlotArm {
 
     pub fn lifetime_id(&self) -> u64 {
         self.queue_owner
+    }
+
+    /// The incarnation of this arm's slot key, the one its session gate keys
+    /// on. The slot's script binds to it, so the two can never disagree.
+    pub(crate) fn slot_incarnation(&self) -> u64 {
+        self.slot().incarnation().get()
     }
 
     pub(crate) fn login_password(&self) -> Arc<str> {
