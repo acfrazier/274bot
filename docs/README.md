@@ -39,6 +39,7 @@ headings to jump to the part you need.
 | Write a native Luau script and look up its API | [Writing Luau scripts](api/writing-luau-scripts.md) and [Luau API v2](api/luau-api-v2.md) |
 | See which rs2b0t scripts and calls run | [Scripts](api/script.md) |
 | Write or load a quest guide for the Quester | [Quest guides](scripting/quest-guides.md) |
+| Wrap and tune `api.combat.neural` in a Luau script | [Tuning neural combat scripts](scripting/neural-combat.md) |
 | Review compat JS examples | [Example scripts](../crates/script-js/examples/) |
 | Test a script against a local game server | [Reusable live harness](dev/harness.md) |
 | Write a test scenario as a Luau file | [Luau File scenarios](dev/luau-scenarios.md) |

@@ -254,7 +254,9 @@ why a session `"failed"` (an unreadable policy, no game data) or why a Stop, a
 pause or a reconnect ended the wait as `"stopped"`. The host never lets the
 policy act on a friendly player (Vault accounts, a team's members, the
 operator's friendly list), and it stops the session as soon as the script is
-stopped or paused, so a paused script never fights.
+stopped or paused, so a paused script never fights. For practical staging,
+sampling, ripcord and escape guidance, see
+[Tuning scripts for `api.combat.neural`](../scripting/neural-combat.md).
 
 **Gatherer.** The settings table accepts the Gatherer keys `skill`,
 `woodcuttingResources`, `miningResources`, `fishingMethod`, `targetPreference`,

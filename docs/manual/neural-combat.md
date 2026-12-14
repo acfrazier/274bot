@@ -46,7 +46,9 @@ against NPCs named by name, or fights with an area, radius or spell option.
 Those use the legacy machine.
 
 The Luau script **Kalphite Queen team** fights through the policy. See
-[Kalphite Queen team](built-in-scripts.md#kalphite-queen-team).
+[Kalphite Queen team](built-in-scripts.md#kalphite-queen-team). For script
+authors calling `api.combat.neural`, see
+[Tuning scripts for `api.combat.neural`](../scripting/neural-combat.md).
 
 ## Friendly players
 
