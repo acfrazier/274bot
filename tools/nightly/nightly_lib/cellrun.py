@@ -92,7 +92,8 @@ class _CellRunFacts(NamedTuple):
 
 def _run_cell_frontend(frontend: str, binary: Path, cell: str, cell_dir: Path, scratch: Path,
                        prefix: str, *, deadline: float, game_port: int | None = None,
-                       http_port: int | None = None, engine_host: str | None = None) -> _CellRunFacts:
+                       http_port: int | None = None, engine_host: str | None = None,
+                       shared_engine_parallel: bool = False) -> _CellRunFacts:
     """Run one cell attempt, retrying once with --pair-core; return the run facts."""
     gate = None
     quiet_stopped = False
@@ -105,7 +106,10 @@ def _run_cell_frontend(frontend: str, binary: Path, cell: str, cell_dir: Path, s
         tmp.mkdir(parents=True)
         cap = min(run_nightly.cell_cap_s(cell), max(1.0, deadline - run_nightly.time.monotonic()))
         cut_by_deadline = cap < run_nightly.cell_cap_s(cell)
-        env = run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix, game_port=game_port)
+        env = (run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix,
+                                    game_port=game_port, shared_engine_parallel=True)
+               if shared_engine_parallel
+               else run_nightly.cell_env(home, tmp, cell_dir / "evidence", cell, prefix, game_port=game_port))
         env["BOT_LIVE_CATALOG_WITNESS"] = str(scratch / "catalog-start.jsonl")
         if frontend == "tui":
             cmd = run_nightly.isolated_command(run_nightly.tui_cmd(
@@ -177,7 +181,8 @@ def run_cell(cell: str, frontend: str, binary: Path, run_dir: Path, work: Path, 
     stdout_name = "tty.log" if frontend == "tui" else "stdout.log"
     facts = _run_cell_frontend(frontend, binary, cell, cell_dir, scratch, prefix, deadline=deadline,
                                game_port=kwargs.get("game_port"), http_port=kwargs.get("http_port"),
-                               engine_host=kwargs.get("engine_host"))
+                               engine_host=kwargs.get("engine_host"),
+                               shared_engine_parallel=bool(kwargs.get("shared_engine_parallel", False)))
     result.gate = facts.gate
     result.wall_s = round(run_nightly.time.monotonic() - started, 1)
     result.exit_code = facts.exit_code
@@ -232,10 +237,12 @@ def _run_cell_pool(pool, results: list, cells: list[str], cfg: dict) -> None:
                 exhausted = True
                 break
             leased = free_slots.pop(0) if free_slots else None
+            shared_parallel = cfg["effective_parallel"] > 1 and leased is None
             pending[pool.submit(run_nightly.run_cell, cell, cfg["frontend"], cfg["binary"], cfg["run_dir"],
                                 cfg["work"], cfg["base"], cfg["deadline"],
                                 **_cell_call_kwargs(leased, cfg["game_port"], cfg["name_prefix"],
-                                                   cfg["root_name"], cfg["step"]))] = (cell, leased)
+                                                   cfg["root_name"], cfg["step"],
+                                                   shared_parallel))] = (cell, leased)
         if not pending:
             break
         completed, _ = run_nightly.concurrent.futures.wait(pending, return_when=run_nightly.concurrent.futures.FIRST_COMPLETED)
@@ -274,10 +281,13 @@ def _cell_not_run(base: CellResult, frontend: str, run_dir: Path, root_name: str
     return run_nightly.write_cell(cell_dir, row)
 
 
-def _cell_call_kwargs(leased, game_port, name_prefix, root_name, step) -> dict:
+def _cell_call_kwargs(leased, game_port, name_prefix, root_name, step,
+                      shared_engine_parallel: bool = False) -> dict:
     """Build the run_cell keyword arguments for one leased engine slot (or the fallback port)."""
     call_kwargs: dict = {"game_port": leased[1] if leased is not None else game_port,
                          "name_prefix": name_prefix, "root_name": root_name, "step": step}
+    if shared_engine_parallel and run_nightly.JOB == "quest":
+        call_kwargs["shared_engine_parallel"] = True
     if leased is not None:
         call_kwargs["http_port"] = leased[2]
         call_kwargs["engine_host"] = leased[0]

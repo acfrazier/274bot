@@ -4186,19 +4186,22 @@ class UnchangedRunTests(unittest.TestCase):
                 summary, _ = self.run_attempt(**options)
                 self.assertNotEqual(summary.get("status"), "SKIPPED-UNCHANGED")
 
-    def test_changed_commit_cells_file_contents_or_runner_runs_again(self):
+    def test_changed_commit_or_cells_file_contents_runs_again(self):
         cases = [
             {"current_commit": "d" * 40},
             {"previous_cells_file": "cells-old.conf", "current_cells_file": "cells-new.conf",
              "current_only": ["walk", "cook_bot"]},
             {"previous_cells_file": "cells.conf", "current_cells_file": "cells.conf",
              "current_only": ["walk"]},
-            {"runner_changed": True},
         ]
         for options in cases:
             with self.subTest(options=options):
                 summary, _ = self.run_attempt(**options)
                 self.assertNotEqual(summary.get("status"), "SKIPPED-UNCHANGED")
+
+    def test_changed_runner_or_self_update_still_skips_unchanged_commit(self):
+        summary, _ = self.run_attempt(runner_changed=True)
+        self.assertEqual(summary["status"], "SKIPPED-UNCHANGED")
 
     def test_changed_engine_identity_runs_again(self):
         summary, _ = self.run_attempt(current_engine_pristine=Path("different-engine"))
@@ -4228,17 +4231,54 @@ class UnchangedRunTests(unittest.TestCase):
         )
         self.assertEqual(summary["status"], "SKIPPED-UNCHANGED")
 
-    def test_changed_staged_runner_commit_runs_again(self):
+    def test_changed_staged_runner_commit_still_skips_unchanged_commit(self):
         summary, _ = self.run_attempt(env={"NIGHTLY_RUNNER_COMMIT": "f" * 40})
-        self.assertNotEqual(summary.get("status"), "SKIPPED-UNCHANGED")
+        self.assertEqual(summary["status"], "SKIPPED-UNCHANGED")
 
-    def test_changed_self_update_state_runs_again(self):
+    def test_changed_self_update_state_still_skips_unchanged_commit(self):
         update_info = {
             "status": "current", "from": "a" * 40, "to": "a" * 40,
             "detail": "already current",
         }
         summary, _ = self.run_attempt(env={"NIGHTLY_SELF_UPDATE_INFO": json.dumps(update_info)})
-        self.assertNotEqual(summary.get("status"), "SKIPPED-UNCHANGED")
+        self.assertEqual(summary["status"], "SKIPPED-UNCHANGED")
+
+    def test_quester_path_cells_discover_env_and_parse_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths_dir = root / "crates" / "script" / "paths" / "289"
+            paths_dir.mkdir(parents=True)
+            (paths_dir / "index.json").write_text(json.dumps({"schema": 1, "paths": [
+                {"id": "cook", "file": "cook.json"},
+                {"id": "mm", "file": "mm.json"},
+                {"id": "legends", "file": "legends.json"},
+                {"id": "blackarmgang", "file": "blackarmgang.json"},
+                {"id": "hauntedmine", "unavailable": "not on server"},
+            ]}), encoding="utf-8")
+            (paths_dir / "mm.json").write_text(json.dumps({"id": "mm"}), encoding="utf-8")
+            (paths_dir / "legends.json").write_text(json.dumps({"id": "legends"}), encoding="utf-8")
+            (paths_dir / "blackarmgang.json").write_text(
+                json.dumps({"id": "blackarmgang", "partner": {"role": "phoenix"}}), encoding="utf-8")
+            cells = rn.discover_quester_path_cells(root)
+            self.assertEqual(cells, ["quester_path_mm", "quester_path_legends"])
+            env = rn.cell_env(root / "h", root / "t", root / "e", "quester_path_mm", "nq",
+                              shared_engine_parallel=True)
+            self.assertEqual(env["QUESTER_PATH"], "mm")
+            self.assertEqual(env["QUESTER_SUSTAIN_RUN"], "1")
+            self.assertEqual(env["QUESTER_PATH_DEADLINE_S"], "2700")
+            self.assertNotIn("QUESTER_TICK_MS", env)
+            cmd = rn.tui_cmd(Path("/bin/tui-play"), "quester_path_mm")
+            self.assertIn("script_quester_path", cmd)
+            row = rn.CellResult(cell="quester_path_mm", result="NOT_RUN", branch="dev",
+                                commit="abc", platform="linux-x86_64")
+            receipt = rn.apply_cell_outcome(
+                row, "quester_path_mm", "tui",
+                'PASS: live quester_path {"scenario":"quester_path","outcome":"PASS","ticks":42}\n',
+                "", "", False, False, 2800,
+            )
+            self.assertIsNotNone(receipt)
+            self.assertEqual(row.result, "PASS")
+            self.assertEqual(row.ticks, 42)
 
     def test_rerun_override_forces_a_full_run(self):
         summary, _ = self.run_attempt(env={"NIGHTLY_RERUN_UNCHANGED": "1"})

@@ -19,6 +19,66 @@ def note_quiet_lock() -> str | None:
     return run_nightly._quiet_lock_reason
 
 
+QUESTER_PATH_PREFIX = "quester_path_"
+QUESTER_DEDICATED_PATHS = frozenset({"cook", "sheep", "runemysteries", "romeojuliet"})
+
+
+def quester_path_id(cell: str) -> str | None:
+    """The bundled Path id encoded by a synthetic `quester_path_<id>` cell, else None."""
+    if cell.startswith(QUESTER_PATH_PREFIX) and len(cell) > len(QUESTER_PATH_PREFIX):
+        return cell[len(QUESTER_PATH_PREFIX):]
+    return None
+
+
+def live_cell_name(cell: str) -> str:
+    """The `--live script_<name>` target and receipt scenario name for a cell."""
+    return "quester_path" if quester_path_id(cell) is not None else cell
+
+
+def _is_partner_quest(paths_dir: Path, filename: object) -> bool:
+    """True when a bundled quest Path JSON declares a two-account partner section."""
+    if not isinstance(filename, str):
+        return False
+    doc_path = paths_dir / filename
+    if not doc_path.is_file():
+        return False
+    doc = run_nightly.json.loads(doc_path.read_text(encoding="utf-8"))
+    return isinstance(doc, dict) and bool(doc.get("partner"))
+
+
+def discover_quester_path_cells(tree: Path) -> list[str]:
+    """All solo authored 289 quest Paths in index.json as `quester_path_<id>` cells."""
+    paths_dir = tree / "crates" / "script" / "paths" / "289"
+    index_path = paths_dir / "index.json"
+    if not index_path.is_file():
+        return []
+    index = run_nightly.json.loads(index_path.read_text(encoding="utf-8"))
+    cells: list[str] = []
+    for row in index.get("paths", ()):
+        if not isinstance(row, dict) or row.get("unavailable"):
+            continue
+        quest_id = row.get("id")
+        if not isinstance(quest_id, str) or quest_id in QUESTER_DEDICATED_PATHS:
+            continue
+        if _is_partner_quest(paths_dir, row.get("file")):
+            continue
+        cells.append(f"{QUESTER_PATH_PREFIX}{quest_id}")
+    return cells
+
+
+def extend_quest_cells(cells: list[str], tree: Path) -> list[str]:
+    """Append discovered 289 solo quest-path cells when running the 289 quest job."""
+    out = list(cells)
+    if run_nightly.JOB != "quest" or str(run_nightly.REVISION) != "289":
+        return out
+    seen = set(out)
+    for path_cell in run_nightly.discover_quester_path_cells(tree):
+        if path_cell not in seen:
+            out.append(path_cell)
+            seen.add(path_cell)
+    return out
+
+
 def select_job_cells(cells: list[str], only: list[str] | None, job: str) -> list[str]:
     """Select the job's quest or non-quest cells without changing catalog order."""
     if job not in ("main", "quest"):

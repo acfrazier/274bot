@@ -11,8 +11,8 @@ import run_nightly
 UNCHANGED_RUN_ENV = "NIGHTLY_RERUN_UNCHANGED"
 UNCHANGED_MATCH_FIELDS = (
     "job", "branch", "commit", "commit_full", "revision", "cells_file",
-    "branch_list", "self_update", "platform", "os", "host", "catalog_commit",
-    "runner_commit", "profile", "parallel", "cell_cap_s", "cell_caps_s",
+    "platform", "os", "host", "catalog_commit",
+    "profile", "parallel", "cell_cap_s", "cell_caps_s",
     "run_deadline_s",
 )
 TERMINAL_CELL_RESULTS = frozenset({"PASS", "FAIL", "ERROR", "TIMEOUT", "SKIP", "UNAVAILABLE"})
@@ -206,7 +206,7 @@ def _unchanged_engine_identity(local_identity: dict | None) -> str | None | bool
     if source_identity is None:
         run_nightly.log("unchanged-run engine identity unavailable; running the branch")
         return False
-    if run_nightly.ENGINE_MODE == "local" and local_identity is None:
+    if run_nightly.ENGINE_MODE == "local" and local_identity is None and run_nightly.engine_commits(None) is None:
         run_nightly.log("unchanged-run local engine identity unavailable; running the branch")
         return False
     return source_identity
@@ -224,9 +224,17 @@ def _candidate_matches(previous: Path, summary: dict, context: dict) -> bool:
     if (not isinstance(engine, dict) or engine.get("mode") != run_nightly.ENGINE_MODE
             or run_nightly.engine_source_identity(engine.get("source")) != context["source_identity"]):
         return False
-    if run_nightly.ENGINE_MODE == "local" and engine.get("identity") != context["local_identity"]:
+    if run_nightly.ENGINE_MODE == "local" and not _local_engine_matches(engine, context["local_identity"]):
         return False
     return True
+
+
+def _local_engine_matches(engine: dict, local_identity: dict | None) -> bool:
+    """True when a prior local-engine summary matches the current local identity or commit pair."""
+    if local_identity is not None:
+        return engine.get("identity") == local_identity
+    commits = run_nightly.engine_commits(None)
+    return commits is not None and engine.get("commits") == commits
 
 
 def _find_matching_candidate(candidates: list, context: dict) -> tuple[Path, str] | None:
@@ -259,19 +267,9 @@ def _current_engine_status() -> str | bool:
 
 
 def _unchanged_identity_ready(expected: dict) -> bool:
-    """True when the runner and self-update identities are both available; logs and returns False otherwise."""
-    if run_nightly.env_flag(run_nightly.UNCHANGED_RUN_ENV, False):
-        return False
-    runner_commit = expected.get("runner_commit")
-    if not isinstance(runner_commit, str) or runner_commit in ("", "unknown"):
-        run_nightly.log("unchanged-run runner identity unavailable; running the branch")
-        return False
-    self_update = expected.get("self_update")
-    if (not isinstance(self_update, dict) or self_update.get("status") == "unknown"
-            or any(self_update.get(field) in (None, "", "unknown") for field in ("from", "to"))):
-        run_nightly.log("unchanged-run self-update identity unavailable; running the branch")
-        return False
-    return True
+    """True unless NIGHTLY_RERUN_UNCHANGED forces a fresh run."""
+    del expected
+    return not run_nightly.env_flag(run_nightly.UNCHANGED_RUN_ENV, False)
 
 
 def find_unchanged_run(expected: dict, selected_cells: list[str], cell_steps: list[str],

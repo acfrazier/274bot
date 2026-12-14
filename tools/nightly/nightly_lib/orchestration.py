@@ -141,7 +141,7 @@ def _validate_cells(st: dict) -> None:
     cells: list[str] = []
     try:
         if st["tree"] is not None:
-            cells = run_nightly.tree_cells(st["tree"])
+            cells = run_nightly.extend_quest_cells(run_nightly.tree_cells(st["tree"]), st["tree"])
     except (OSError, ValueError, RuntimeError) as error:
         st["build_ok"] = False
         st["build_error"] = (st["build_error"] or "") + f"; cell list: {error}"

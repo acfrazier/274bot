@@ -110,12 +110,13 @@ def apply_cell_outcome(result: CellResult, cell: str, frontend: str, combined: s
     UNAVAILABLE, and ERROR when no witness printed at all.
     """
     out_text, timed_out, cut_by_deadline, cap_s = args
-    receipt = run_nightly.find_receipt(combined, cell)
+    live_name = run_nightly.live_cell_name(cell)
+    receipt = run_nightly.find_receipt(combined, live_name)
     if receipt is not None:
         run_nightly.record_receipt(result, receipt)
         return receipt
     unavailable = run_nightly.UNAVAILABLE_LINE.search(combined)
-    verdict = run_nightly.verdict_line(combined, cell)
+    verdict = run_nightly.verdict_line(combined, live_name)
     if unavailable is not None:
         result.result = "UNAVAILABLE"
         result.reason = unavailable.group(1).strip()[:400]

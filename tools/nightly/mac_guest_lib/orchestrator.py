@@ -290,11 +290,13 @@ class NightlyOrchestrator(HostJobsMixin, StagingMixin):
             "NIGHTLY_ENGINE": "remote" if main else "local",
             "NIGHTLY_ENGINE_HOST": "127.0.0.1",
             "NIGHTLY_TZ": "America/New_York",
-            "NIGHTLY_PANEL_PARALLEL": str(self.settings.panel_parallel or 3) if main else "1",
+            "NIGHTLY_PANEL_PARALLEL": str(self.settings.panel_parallel or 3),
             "NIGHTLY_PARALLEL": (
                 str(self.settings.parallel or self.settings.engine_slot_count or 4)
-                if main else "1"
+                if main else str(min(self.settings.parallel or 4, 4))
             ),
+            "NIGHTLY_TUI_DEADLINE_S": "21600" if main else "43200",
+            "NIGHTLY_PANEL_DEADLINE_S": "12600" if main else "28800",
             "NIGHTLY_TARGET_CAP_GB": "32",
             "NIGHTLY_MIN_FREE_GB": "35",
             "NIGHTLY_JOB": job,

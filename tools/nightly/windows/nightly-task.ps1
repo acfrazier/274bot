@@ -45,6 +45,8 @@ foreach ($Job in @('main', 'quest')) {
         $env:NIGHTLY_RUN_SUFFIX = "$RevisionSuffix-windows-quest"
         $env:NIGHTLY_NAME_PREFIX = 'wq'
         $env:NIGHTLY_PANEL_NAME_PREFIX = 'wqp'
+        if (-not $env:NIGHTLY_TUI_DEADLINE_S) { $env:NIGHTLY_TUI_DEADLINE_S = '43200' }
+        if (-not $env:NIGHTLY_PANEL_DEADLINE_S) { $env:NIGHTLY_PANEL_DEADLINE_S = '28800' }
     } else {
         $env:NIGHTLY_STEPS = 'lanes,panel,tui'
         $env:NIGHTLY_RUN_SUFFIX = "$RevisionSuffix-windows"
