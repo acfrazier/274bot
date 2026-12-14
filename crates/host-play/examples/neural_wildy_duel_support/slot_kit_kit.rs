@@ -21,7 +21,6 @@ const ITEM_RUNE_MED_HELM: i32 = 1147;
 const ITEM_RUNE_CHAINBODY: i32 = 1113;
 const ITEM_RUNE_PLATELEGS: i32 = 1079;
 
-// Exact WildySwarm-v1 / WildyPvP-v3 Pure Tribrid worn gear (+6 Magic Atk, +16 with Staff of Fire).
 const TRIBRID_WORN_IDS: [i32; 7] = [
     ITEM_WIZARD_HAT,
     ITEM_AMULET_OF_STRENGTH,
@@ -37,8 +36,6 @@ pub(super) fn kit_pure_hybrid_at_safe_bank(
     safe_x: i32,
 ) -> Result<(), String> {
     let safe_tele = interact::tele_args(0, safe_x, 3493);
-    // Exact WildySwarm-v1 / WildyPvP-v3 Pure Tribrid stats, worn gear, and slot order
-    // (train_wildy_swarm_v1.py:550-613): unlocks Fire Wave (75), Earth Wave (70), Entangle (79).
     slot.run_cheat_batches(&[
         &safe_tele,
         "~clearinv inv",

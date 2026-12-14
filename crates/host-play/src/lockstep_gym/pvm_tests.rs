@@ -393,7 +393,6 @@ fn verify_small_attacker_outranks_medium_bystander(tables: &CombatTables) {
     assert_eq!(ordered[0].index, 11);
     assert_eq!(ordered[1].index, 10);
 
-    // Size-5 boss (KQ 1158) must always outrank an actively meleeing size-4 Guardian (1157).
     snap.seed_npcs(vec![
         make_npc(NpcSeed {
             index: 20,

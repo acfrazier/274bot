@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use api::interact::{self, Driver, Interactions, SendResult};
+use api::interact::{self, Driver};
 use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
 use client::client::Client;
@@ -355,8 +355,6 @@ pub fn observe_pair_for_scenario(
 ) {
     let w_a = wilderness_level(world, &alice.snapshot);
     let w_b = wilderness_level(world, &bob.snapshot);
-    // Treat any nearby spectator (e.g. Showcase camera sc_cam) as friendly so the duel opponent
-    // always holds Player Rank 0 for spells (OPPLAYERT) and attacks.
     let friendly_a = spectator_friendly_set(&alice.snapshot, &bob.username);
     let friendly_b = spectator_friendly_set(&bob.snapshot, &alice.username);
     let obs_a = encode_obs2196(ObsEncodeInput {

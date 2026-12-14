@@ -178,12 +178,8 @@ impl NeuralCombatDriver {
         let boss_pve = wild == 0 && self.config.stop_on_npc_dead.is_some();
         let wildy_pvp = wild > 0 && self.config.stop_on_npc_dead.is_none();
         if boss_pve {
-            // Single-boss PvE training never attacks secondary NPC slots (mask[41..=45]);
-            // keep rank 0 locked to the boss so nearby adds cannot pull untrained logits.
             mask[41..=45].fill(false);
         } else if wildy_pvp {
-            // Exact parity with WildySwarm-v1 training: clear NPC targets (40..46),
-            // untrained escape/logout ops (48..51), and redundant active overhead toggles.
             sanitize_pvp_duel_mask(&obs, &mut mask);
         }
         let sampling = ActionSampling::from_config(self.config.stochastic, self.config.temperature);
@@ -194,8 +190,6 @@ impl NeuralCombatDriver {
             (sampling, rng),
         );
         if boss_pve && matches!(action.combat_op, 13..=15) {
-            // Exact parity with PvE training (train_kq_v1_gru.py:934-936): escape/logout
-            // ops are never executed on the wire during boss PvE; scripts own flee/exit.
             action.combat_op = 0;
         }
         // Match lockstep_gym/driver.rs:497,557: observe at tick t, then advance to t + 1
