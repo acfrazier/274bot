@@ -27,7 +27,7 @@ const RS2B0T_WITNESSES: &[(&str, &str, &str, &str)] = &[
         "buyById",
     ),
 ];
-const NO_LIVE_CELL_ROWS: &[&str] = &["CastNpc"];
+const NO_LIVE_CELL_ROWS: &[&str] = &["Acquire", "CastNpc"];
 
 const PROMOTION_OPS: &[&str] = &[
     "close",
@@ -238,7 +238,13 @@ fn luau_targets(
                 let name = call.method.to_string();
                 if matches!(
                     name.as_str(),
-                    "bank" | "combat" | "gather" | "quest_progress" | "walk" | "interact"
+                    "acquire"
+                        | "bank"
+                        | "combat"
+                        | "gather"
+                        | "quest_progress"
+                        | "walk"
+                        | "interact"
                 ) {
                     self.method = Some(name);
                 }
@@ -321,6 +327,7 @@ fn luau_targets(
         };
         visitor.visit_block(body);
         let target = match visitor.method.as_deref() {
+            Some("acquire") => LuauTarget::HostSeat("Acquire"),
             Some("bank") => LuauTarget::HostSeat("Bank"),
             Some("combat") => LuauTarget::HostSeat("Combat"),
             Some("gather") => LuauTarget::HostSeat("Gather"),

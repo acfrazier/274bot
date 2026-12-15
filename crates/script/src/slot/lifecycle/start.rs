@@ -112,6 +112,7 @@ impl SlotScript {
     ) -> Result<(), StartLoadError> {
         self.bank_runtime_boundary();
         self.shop_runtime_boundary();
+        self.acquire_runtime_boundary();
         let run_generation = self
             .runtime_generation
             .checked_add(u64::from(bump))

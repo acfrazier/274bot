@@ -7,6 +7,8 @@ pub mod support;
 
 use api::identity::RequestId;
 use api::script_contract::{AbortReason, Refusal};
+use script::acquire::seat::{AcquireSeatArgs, AcquireSeatReceipt};
+use script::acquire::AcquireMethod;
 use script::interact::InteractReq;
 use script::native::request::NativeKind;
 use script::native::seat::{SeatResult, SeatTerminal};
@@ -15,6 +17,7 @@ use script::native::snapshot_source::{
     GroundItemInput, ItemRowInput, NativeFactsInput, ReachViewInput, SceneEntityInput, StatInput,
     TileInput,
 };
+use script::native::{WalkBit, WalkOptions};
 use script::native_shop::{KeeperBuyReceipt, ShopSeatArgs};
 use script::surface::{LentOutcome, SurfaceRun};
 use script::team::{
@@ -867,4 +870,127 @@ fn use_on_loc_queues_the_loc_row_by_tile_id_or_nearest_match() {
             "tile must be a tile table or nil",
         ],
     );
+}
+
+#[test]
+fn acquire_and_can_acquire_start_acquire_seat_and_decode_receipts() {
+    let mut run = spawn(
+        r#"
+        return { tick = function(api)
+            local r = api.acquire("iron_bar", 2, {
+                method = "ground",
+                allow_wilderness = true,
+                allow_teleports = false,
+            })
+            api.log("acq", r.status, tostring(r.ok), tostring(r.complete), tostring(r.held), tostring(r.steps))
+        end }
+        "#,
+    );
+    assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
+    let batches = run.drain_seat_batches();
+    let starts: Vec<_> = batches
+        .iter()
+        .flat_map(|batch| batch.batch.starts.iter())
+        .collect();
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts[0].kind, NativeKind::Acquire);
+    assert_eq!(
+        starts[0].args,
+        SeatStartArgs::Acquire(AcquireSeatArgs {
+            item: "iron_bar".to_owned(),
+            qty: 2,
+            method: AcquireMethod::Ground,
+            walk: WalkOptions {
+                allow_wilderness: WalkBit::Allow,
+                allow_teleports: WalkBit::Forbid,
+                ..WalkOptions::default()
+            },
+            dry_run: false,
+        })
+    );
+    let id = starts[0].id;
+    let receipt = AcquireSeatReceipt {
+        ok: true,
+        complete: true,
+        status: "done".to_owned(),
+        held: 2,
+        bought: 0,
+        deposited: 0,
+        steps: 1,
+        coins: 0,
+        trips: 1,
+        reason: None,
+    };
+    let encoded = script::channel::encode(&serde_json::json!(receipt)).expect("receipt");
+    finish(&mut *run, id, SeatTerminal::Done, Some(&encoded));
+    assert_eq!(run.drain_logs(), ["acq\tdone\ttrue\ttrue\t2\t1"]);
+
+    let mut dry = spawn(
+        r#"
+        return { tick = function(api)
+            local r = api.can_acquire("iron_bar", nil, { allow_wilderness = false })
+            api.log("dry", r.status, tostring(r.ok), tostring(r.reason))
+        end }
+        "#,
+    );
+    assert_eq!(tick(&mut *dry, &snapshot(1)), LentOutcome::Accepted);
+    let batches = dry.drain_seat_batches();
+    let start = batches
+        .iter()
+        .flat_map(|batch| batch.batch.starts.iter())
+        .next()
+        .expect("one acquire start");
+    assert_eq!(
+        start.args,
+        SeatStartArgs::Acquire(AcquireSeatArgs {
+            item: "iron_bar".to_owned(),
+            qty: 1,
+            method: AcquireMethod::Auto,
+            walk: WalkOptions {
+                allow_wilderness: WalkBit::Forbid,
+                ..WalkOptions::default()
+            },
+            dry_run: true,
+        })
+    );
+    let blocked = AcquireSeatReceipt::refused("wilderness_disabled");
+    let encoded = script::channel::encode(&serde_json::json!(blocked)).expect("blocked receipt");
+    finish(&mut *dry, start.id, SeatTerminal::Done, Some(&encoded));
+    assert_eq!(
+        dry.drain_logs(),
+        ["dry\tblocked\tfalse\twilderness_disabled"]
+    );
+}
+
+#[test]
+fn acquire_refuses_bad_arguments_before_starting_a_seat() {
+    let mut run = spawn(
+        r#"
+        return { tick = function(api)
+            api.log(pcall(api.acquire, "", 1))
+            api.log(pcall(api.acquire, "iron_bar", 0))
+            api.log(pcall(api.acquire, "iron_bar", 1, { method = "teleport" }))
+            api.log(pcall(api.acquire, "iron_bar", 1, { allow_wilderness = "yes" }))
+            api.log(pcall(api.acquire, "iron_bar", 1, { bogus = true }))
+            api.log(pcall(api.can_acquire, "iron_bar", 1, 42))
+        end }
+        "#,
+    );
+    assert_eq!(tick(&mut *run, &snapshot(1)), LentOutcome::Accepted);
+    let logs = refusals(&mut *run, 6);
+    assert_all_contain(
+        &logs,
+        &[
+            "an item name and quantity >= 1",
+            "an item name and quantity >= 1",
+            "auto, bank, shop, ground, gather, or craft",
+            "allow_wilderness must be a boolean",
+            "invalid-settings: unknown opts key `bogus`",
+            "opts must be a table",
+        ],
+    );
+    assert!(run
+        .drain_seat_batches()
+        .iter()
+        .all(|batch| batch.batch.starts.is_empty()));
 }

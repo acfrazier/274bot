@@ -4,6 +4,7 @@
 
 use super::convert::Refusal;
 use crate::runtime::RunState;
+use script::acquire::seat::AcquireSeatArgs;
 use script::api_combat::CombatSessionRequest;
 use script::bank::request::BankSeatArgs;
 use script::interact::InteractReq;
@@ -76,6 +77,10 @@ impl<'a> Host<'a> {
 
     pub(crate) fn shop(self, args: ShopSeatArgs) -> Result<(), Refusal> {
         self.state.await_shop(args, self.frame)
+    }
+
+    pub(crate) fn acquire(self, args: AcquireSeatArgs) -> Result<(), Refusal> {
+        self.state.await_acquire(args, self.frame)
     }
 
     pub(crate) fn gather(self, settings: SettingsBag) -> Result<(), Refusal> {

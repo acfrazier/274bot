@@ -1,8 +1,11 @@
 use api::script_contract::MAX_START_CHARGE;
 
 use mlua::{BorrowedStr, Lua, Table, Value};
+use script::acquire::seat::AcquireSeatArgs;
+use script::acquire::AcquireMethod;
 use script::bank::request::{BankSeatArgs, BankSeatOperation};
 use script::interact::{InspectAvoidWire, InteractReq};
+use script::native::{WalkBit, WalkOptions as NativeWalkOptions};
 use script::native_shop::ShopSeatArgs;
 
 use super::settings::{
@@ -408,5 +411,77 @@ pub(crate) fn shop_buy_args(lua: &Lua, value: &Value) -> Result<ShopSeatArgs, Re
         keeper,
         item_name,
         quantity: quantity as u32,
+    })
+}
+
+const ACQUIRE_OPT_KEYS: &[&str] = &[
+    "method",
+    "allow_wilderness",
+    "allow_teleports",
+    "allow_bank_fetch",
+];
+
+fn opt_walk_bit(table: &Table, key: &'static str) -> Result<WalkBit, Refusal> {
+    match table.raw_get::<Value>(key)? {
+        Value::Nil => Ok(WalkBit::Inherit),
+        Value::Boolean(true) => Ok(WalkBit::Allow),
+        Value::Boolean(false) => Ok(WalkBit::Forbid),
+        _ => Err(refuse(key, "a boolean")),
+    }
+}
+
+fn parse_acquire_opts(
+    lua: &Lua,
+    value: &Value,
+) -> Result<(AcquireMethod, NativeWalkOptions), Refusal> {
+    let table = match value {
+        Value::Nil => return Ok((AcquireMethod::Auto, NativeWalkOptions::default())),
+        Value::Table(table) => table,
+        _ => return Err(refuse("opts", "a table")),
+    };
+    reject_unknown_keys(lua, table, ACQUIRE_OPT_KEYS, STEPS_4, "opts")?;
+    let method = match table.raw_get::<Value>("method")? {
+        Value::Nil => AcquireMethod::Auto,
+        Value::String(s) => {
+            let text = s.to_str()?;
+            let Some(parsed) = AcquireMethod::parse(&text) else {
+                return Err(refuse(
+                    "method",
+                    "auto, bank, shop, ground, gather, or craft",
+                ));
+            };
+            parsed
+        }
+        _ => return Err(refuse("method", "a string")),
+    };
+    let walk = NativeWalkOptions {
+        allow_wilderness: opt_walk_bit(table, "allow_wilderness")?,
+        allow_teleports: opt_walk_bit(table, "allow_teleports")?,
+        allow_bank_fetch: opt_walk_bit(table, "allow_bank_fetch")?,
+        ..NativeWalkOptions::default()
+    };
+    Ok((method, walk))
+}
+
+pub(crate) fn acquire_args(
+    lua: &Lua,
+    args: &Args,
+    dry_run: bool,
+) -> Result<AcquireSeatArgs, Refusal> {
+    let item = required_text(args.first(), "item")?;
+    let qty = match args.second() {
+        Value::Nil => 1,
+        v => nonnegative(v, "quantity")?,
+    };
+    if item.is_empty() || qty < 1 {
+        return Err(refuse("acquire", "an item name and quantity >= 1"));
+    }
+    let (method, walk) = parse_acquire_opts(lua, args.third())?;
+    Ok(AcquireSeatArgs {
+        item,
+        qty,
+        method,
+        walk,
+        dry_run,
     })
 }

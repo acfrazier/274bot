@@ -25,6 +25,7 @@ impl SlotScript {
             api,
             bank,
             shop,
+            acquire,
             compiled,
             seat_compiled_owner,
         } = sources;
@@ -43,6 +44,10 @@ impl SlotScript {
         if let (Some(shop), Some(seat)) = (shop, seat) {
             result_values_len +=
                 shop.result_values(seat.results(), &mut result_values[result_values_len..]);
+        }
+        if let (Some(acquire), Some(seat)) = (acquire, seat) {
+            result_values_len +=
+                acquire.result_values(seat.results(), &mut result_values[result_values_len..]);
         }
         if let (Some(seat), Some(details)) = (seat, details.as_ref()) {
             native.seat_page = Some(
@@ -94,6 +99,7 @@ impl SlotScript {
             api: self.api.as_deref(),
             bank: self.bank.as_deref(),
             shop: self.shop.as_deref(),
+            acquire: self.acquire.as_deref(),
             compiled: self.compiled.as_deref(),
             seat_compiled_owner: self.seat_compiled_owner,
         };
@@ -122,6 +128,7 @@ impl SlotScript {
             api: self.api.as_deref(),
             bank: self.bank.as_deref(),
             shop: self.shop.as_deref(),
+            acquire: self.acquire.as_deref(),
             compiled: self.compiled.as_deref(),
             seat_compiled_owner: self.seat_compiled_owner,
         };
@@ -145,6 +152,7 @@ impl SlotScript {
             api: self.api.as_deref(),
             bank: self.bank.as_deref(),
             shop: self.shop.as_deref(),
+            acquire: self.acquire.as_deref(),
             compiled: self.compiled.as_deref(),
             seat_compiled_owner: self.seat_compiled_owner,
         };

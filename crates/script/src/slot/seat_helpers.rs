@@ -265,3 +265,28 @@ fn compiled_phase(compiled: Option<&CompiledRun>) -> crate::native::NativePhase 
     };
     status.phase
 }
+
+/// Best-effort panic payload to string. Downcasts the usual `&str` and
+/// `String` payloads; also unwraps a re-boxed `Box<dyn Any + Send>` payload,
+/// the shape `catch_unwind` can re-arm in some unwind runtimes.
+pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(s) = payload.downcast_ref::<&str>() {
+        return (*s).to_string();
+    }
+    if let Some(s) = payload.downcast_ref::<String>() {
+        return s.clone();
+    }
+    if let Some(inner) = payload.downcast_ref::<Box<dyn std::any::Any + Send>>() {
+        if let Some(s) = inner.downcast_ref::<&str>() {
+            return (*s).to_string();
+        }
+        if let Some(s) = inner.downcast_ref::<String>() {
+            return s.clone();
+        }
+    }
+    "(no message)".to_string()
+}
+
+pub(super) fn settings_fp(bag: &serde_json::Map<String, serde_json::Value>) -> String {
+    serde_json::to_string(bag).unwrap_or_default()
+}

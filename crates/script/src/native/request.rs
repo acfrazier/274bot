@@ -36,6 +36,7 @@ pub enum NativeKind {
     Duel,
     CakeStall,
     CastNpc,
+    Acquire,
 }
 
 /// A family has every required contract-table column by construction.
@@ -83,7 +84,7 @@ impl FamilyPolicy {
     }
 }
 impl NativeKind {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Gather,
         Self::Combat,
         Self::Hunt,
@@ -110,6 +111,7 @@ impl NativeKind {
         Self::Duel,
         Self::CakeStall,
         Self::CastNpc,
+        Self::Acquire,
     ];
     /// Keeps bankNearest and PeriodicBank as Capabilities and quest progress
     /// as a Session (§25 R5-4.6); CastNpc shares Combat's foreground (§28.2:37).
@@ -165,7 +167,8 @@ impl NativeKind {
             | Self::Fire
             | Self::Clue
             | Self::Duel
-            | Self::CakeStall => RequestClass::Capability,
+            | Self::CakeStall
+            | Self::Acquire => RequestClass::Capability,
         }
     }
     const fn takeover_policy(self) -> TakeoverPolicy {

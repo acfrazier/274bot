@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
 
+use script::acquire::seat::AcquireSeatArgs;
 use script::api_combat::CombatSessionRequest;
 use script::bank::request::BankSeatArgs;
 use script::gatherer::GathererSettings;
@@ -148,6 +149,25 @@ impl RunState {
         let _ = frame.ok_or(Refusal::NoInput)?;
         self.client_lock()?
             .start_awaited(NativeKind::Shop, SeatStartArgs::Shop(args), None)?;
+        self.wait_armed.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Starts one host-generic item acquisition (or dry-run plan check) through the native seat.
+    pub(crate) fn await_acquire(
+        &self,
+        args: AcquireSeatArgs,
+        frame: Option<&Frame<'_>>,
+    ) -> Result<(), Refusal> {
+        if self.phase() != PHASE_TICK {
+            return Err(Refusal::Run("is only available during tick"));
+        }
+        let _ = frame.ok_or(Refusal::NoInput)?;
+        self.client_lock()?.start_awaited(
+            NativeKind::Acquire,
+            SeatStartArgs::Acquire(args),
+            None,
+        )?;
         self.wait_armed.store(true, Ordering::Relaxed);
         Ok(())
     }

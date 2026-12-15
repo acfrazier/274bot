@@ -5,8 +5,8 @@ use super::*;
 
 pub(super) fn seat_kind_wire(kind: NativeKind) -> Result<SeatKind, String> {
     match kind {
-        NativeKind::Gather | NativeKind::Combat => {
-            Err("native gather/combat starts are Luau-only".into())
+        NativeKind::Gather | NativeKind::Combat | NativeKind::Acquire => {
+            Err("native gather/combat/acquire starts are Luau-only".into())
         }
         _ => seat_kind_mapped(kind)
             .ok_or_else(|| format!("native start kind {kind:?} has no seat wire mapping")),

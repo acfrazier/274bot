@@ -105,6 +105,18 @@ pub(crate) fn shop_buy(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
     ))
 }
 
+pub(crate) fn acquire_item(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    Ok(Out::from(
+        host.acquire(convert::acquire_args(lua, args, false)?)?,
+    ))
+}
+
+pub(crate) fn can_acquire_item(lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
+    Ok(Out::from(
+        host.acquire(convert::acquire_args(lua, args, true)?)?,
+    ))
+}
+
 pub(crate) fn inventory_option(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {
     let frame = host.frame.ok_or(Refusal::NoInput)?;
     let request = convert::option_request(args, frame.input, host.game_data)?;

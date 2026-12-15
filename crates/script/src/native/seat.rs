@@ -234,7 +234,8 @@ pub(super) fn group(kind: NativeKind) -> Option<NativeKind> {
         | NativeKind::Clue
         | NativeKind::Duel
         | NativeKind::CakeStall
-        | NativeKind::CastNpc => Some(kind),
+        | NativeKind::CastNpc
+        | NativeKind::Acquire => Some(kind),
         NativeKind::Walk
         | NativeKind::Gather
         | NativeKind::Combat

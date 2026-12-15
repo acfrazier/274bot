@@ -211,6 +211,8 @@ The session members run a native card to its end and return an outcome table.
 | `api.questProgress(quest)` | Await | Reads the progress of one quest and returns a quest progress outcome. |
 | `api.questStatus(name)` | Read | Reads one row of the quest tab. |
 | `api.questPaths()` | Read | Lists the released quest paths. |
+| `api.acquire(item, quantity?, opts?)` | Await | Acquires `quantity` (default 1) of `item` via bank, ground spawn, shop, gather, or craft and returns an acquire result. |
+| `api.can_acquire(item, quantity?, opts?)` | Await | Dry-runs the recipe DAG for `item` without moving and returns the planned steps or refusal reason. |
 
 Every outcome has a `kind`:
 

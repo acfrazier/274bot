@@ -648,4 +648,20 @@ pub(crate) static BINDINGS: &[Binding] = &[
         signature: "(request: ShopBuyRequest) -> ShopBuyResult",
         doc: "Buy from a named keeper and wait for the purchase receipt.",
     },
+    Binding {
+        path: "acquire",
+        kind: Kind::Await,
+        arity: 3,
+        call: Call::Host(acquire_item),
+        signature: "(item: string, quantity: number?, opts: AcquireOptions?) -> AcquireResult",
+        doc: "Acquire an item via bank, ground spawn, shop, gather, or craft and return the receipt.",
+    },
+    Binding {
+        path: "can_acquire",
+        kind: Kind::Await,
+        arity: 3,
+        call: Call::Host(can_acquire_item),
+        signature: "(item: string, quantity: number?, opts: AcquireOptions?) -> AcquireResult",
+        doc: "Dry-run the recipe DAG for an item without moving and return the plan or refusal.",
+    },
 ];

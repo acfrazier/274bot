@@ -3,6 +3,8 @@
 //! (`on_is_up`). `tick` runs on the caller's pump at a game-tick edge and
 //! must return; panics are caught, never abort the process.
 
+#[path = "slot/acquire.rs"]
+mod acquire_seat;
 #[path = "slot/api.rs"]
 mod api_seat;
 #[path = "slot/bank.rs"]
@@ -208,6 +210,7 @@ pub struct SlotScript {
     api: Option<Box<api_seat::ApiSeat>>,
     bank: Option<Box<bank_seat::BankSeat>>,
     shop: Option<Box<shop_seat::ShopSeat>>,
+    acquire: Option<Box<acquire_seat::AcquireSeat>>,
     retained: Option<Arc<std::sync::Mutex<RetainedMemory>>>,
     native_runtime: crate::native::ledger::Runtime,
     quest_pairs: Option<Arc<dyn crate::quester::pair::QuestPairPort>>,
@@ -324,6 +327,7 @@ struct SlotPageSources<'a> {
     api: Option<&'a api_seat::ApiSeat>,
     bank: Option<&'a bank_seat::BankSeat>,
     shop: Option<&'a shop_seat::ShopSeat>,
+    acquire: Option<&'a acquire_seat::AcquireSeat>,
     compiled: Option<&'a CompiledRun>,
     seat_compiled_owner: Option<RequestId>,
 }
@@ -369,6 +373,7 @@ impl SlotScript {
             api: None,
             bank: None,
             shop: None,
+            acquire: None,
             retained: None,
             native_runtime: Default::default(),
             quest_pairs: None,
@@ -768,29 +773,4 @@ fn trapped_failure(ctx: &ScriptCtx<'_>) -> Option<ScriptFailure> {
         )
         .into(),
     })
-}
-
-/// Best-effort panic payload to string. Downcasts the usual `&str` and
-/// `String` payloads; also unwraps a re-boxed `Box<dyn Any + Send>` payload,
-/// the shape `catch_unwind` can re-arm in some unwind runtimes.
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        return (*s).to_string();
-    }
-    if let Some(s) = payload.downcast_ref::<String>() {
-        return s.clone();
-    }
-    if let Some(inner) = payload.downcast_ref::<Box<dyn std::any::Any + Send>>() {
-        if let Some(s) = inner.downcast_ref::<&str>() {
-            return (*s).to_string();
-        }
-        if let Some(s) = inner.downcast_ref::<String>() {
-            return s.clone();
-        }
-    }
-    "(no message)".to_string()
-}
-
-fn settings_fp(bag: &serde_json::Map<String, serde_json::Value>) -> String {
-    serde_json::to_string(bag).unwrap_or_default()
 }

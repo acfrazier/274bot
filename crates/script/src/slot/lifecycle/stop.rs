@@ -382,6 +382,7 @@ impl SlotScript {
         self.bank_runtime_boundary();
         self.bank_preferences = Default::default();
         self.shop_runtime_boundary();
+        self.acquire_runtime_boundary();
         self.native_runtime.revoke();
         self.evidence_wait_run = None;
         self.retained = None;

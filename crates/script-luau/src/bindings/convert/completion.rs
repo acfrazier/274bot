@@ -42,6 +42,8 @@ fn terminal_result(
         session_terminal_result(lua, outcome)
     } else if is_shop(awaited) {
         shop_receipt(lua, outcome, value)
+    } else if is_acquire(awaited) {
+        acquire_receipt(lua, outcome, value)
     } else {
         bank_result(lua, outcome, value)
     }
@@ -60,6 +62,9 @@ fn aborted_result(
         }
         Awaited::Seat { .. } if is_shop(Some(awaited)) => {
             shop_receipt(lua, SeatTerminal::Aborted(reason), None).map(Value::Table)
+        }
+        Awaited::Seat { .. } if is_acquire(Some(awaited)) => {
+            acquire_receipt(lua, SeatTerminal::Aborted(reason), None).map(Value::Table)
         }
         Awaited::Seat { .. } => {
             bank_result(lua, SeatTerminal::Aborted(reason), None).map(Value::Table)
@@ -85,6 +90,47 @@ fn is_shop(awaited: Option<Awaited>) -> bool {
             ..
         })
     )
+}
+
+fn is_acquire(awaited: Option<Awaited>) -> bool {
+    matches!(
+        awaited,
+        Some(Awaited::Seat {
+            kind: NativeKind::Acquire,
+            ..
+        })
+    )
+}
+
+fn acquire_receipt(lua: &Lua, outcome: SeatTerminal, value: Option<&[u8]>) -> mlua::Result<Table> {
+    let result = lua.create_table()?;
+    match (outcome, value) {
+        (SeatTerminal::Done, Some(bytes)) => {
+            let receipt = script::channel::decode(bytes).map_err(|error| {
+                mlua::Error::RuntimeError(format!("acquire receipt is invalid: {error}"))
+            })?;
+            return match channel_value(lua, receipt)? {
+                Value::Table(table) => Ok(table),
+                _ => Err(mlua::Error::RuntimeError(
+                    "acquire receipt is not a record".to_owned(),
+                )),
+            };
+        }
+        (SeatTerminal::Refused(reason), _) => {
+            result.raw_set("reason", format!("refused: {reason:?}"))?;
+        }
+        (SeatTerminal::Aborted(reason), _) => {
+            result.raw_set("reason", format!("aborted: {}", abort_reason(reason)))?;
+        }
+        (SeatTerminal::Done | SeatTerminal::Failed, _) => {
+            result.raw_set("reason", "failed")?;
+        }
+    }
+    result.raw_set("ok", false)?;
+    result.raw_set("complete", false)?;
+    result.raw_set("status", "blocked")?;
+    result.raw_set("held", 0)?;
+    Ok(result)
 }
 
 /// The keeper purchase receipt `{ bought, held, refusal }`. A purchase that

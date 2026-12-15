@@ -9,6 +9,7 @@ pub mod dag;
 pub mod flax_pocket;
 pub mod plan;
 pub mod run;
+pub mod seat;
 pub(crate) mod shop_run;
 /// The gathering-tool vendors, prices and planners of `ToolAcquire.ts`.
 pub mod tool;

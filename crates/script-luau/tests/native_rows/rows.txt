@@ -5,6 +5,7 @@
 # Shop: script-js/src/shim/shop.js and host-play/tests/compat_v1_shop_trade_live.rs.
 # Combat/Gather/QuestProgress Luau: bindings/mod.rs -> host.rs -> runtime.rs.
 # Combat/Gather/QuestProgress Luau cells: host-play/tests/luau_sessions_live.rs.
+Acquire - - acquire -
 Bank - - bank.openNearest host.luau-bank-interact
 CastNpc rs2b0t:Game.castOnNpc - - -
 Combat - - combat.fight host.luau-combat-session

@@ -89,6 +89,7 @@ impl SlotScript {
         self.bank_session_boundary(reconnect);
         self.update_bank_preferences(Default::default());
         self.shop_session_boundary(reconnect);
+        self.acquire_session_boundary(reconnect);
         if !self.surface_active() {
             self.card_abort_owed = true;
         }

@@ -67,6 +67,7 @@ impl SlotScript {
         self.tick_api(ctx);
         self.tick_bank_scoped(ctx, bank_seat::BankPoll::All);
         self.tick_shop(ctx);
+        self.tick_acquire(ctx);
         self.capture_native_seat_rows();
         self.settle_api_seat_terminals();
     }

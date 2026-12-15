@@ -24,11 +24,11 @@ pub(crate) use completion::completion;
 #[cfg(feature = "neural-combat")]
 pub(crate) use completion::neural_completion;
 pub(crate) use interact::{
-    bank_request, close_request, continue_dialog_request, deposit_request, dialog_answer_request,
-    held_by_name_request, held_request, inspect_route_request, interface_button_request,
-    loc_interact_request, loc_request, npc_request, obj_request, player_request,
-    puzzle_move_request, set_note_mode_request, shop_buy_args, walk_nearest_bank_request,
-    walk_request, withdraw_request,
+    acquire_args, bank_request, close_request, continue_dialog_request, deposit_request,
+    dialog_answer_request, held_by_name_request, held_request, inspect_route_request,
+    interface_button_request, loc_interact_request, loc_request, npc_request, obj_request,
+    player_request, puzzle_move_request, set_note_mode_request, shop_buy_args,
+    walk_nearest_bank_request, walk_request, withdraw_request,
 };
 pub(crate) use items::{
     bank_count_out, item_count_out, open_booth_request, open_stand_request, option_request,

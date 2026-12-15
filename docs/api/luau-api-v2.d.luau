@@ -504,6 +504,30 @@ export type PaintContext = {
     createRadialGradient: (self: PaintContext, x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) -> Gradient,
 }
 
+-- acquire -------------------------------------------------------------------
+
+export type AcquireMethod = "auto" | "bank" | "shop" | "ground" | "gather" | "craft"
+
+export type AcquireOptions = {
+    method: AcquireMethod?,
+    allow_wilderness: boolean?,
+    allow_teleports: boolean?,
+    allow_bank_fetch: boolean?,
+}
+
+export type AcquireResult = {
+    ok: boolean,
+    complete: boolean,
+    status: string,
+    held: number,
+    bought: number?,
+    deposited: number?,
+    steps: number?,
+    coins: number?,
+    trips: number?,
+    reason: string?,
+}
+
 -- entries ------------------------------------------------------------------
 
 -- The table that a script returns. `tick` is required. `onPaint` draws one
@@ -692,6 +716,10 @@ declare api: {
     questPaths: () -> { QuestPathRow },
     --- Run one owned quest progress read and return its typed progress page. (Await)
     questProgress: (quest: string) -> QuestProgressOutcome,
+    --- Acquire an item via bank, ground spawn, shop, gather, or craft and return the receipt. (Await)
+    acquire: (item: string, quantity: number?, opts: AcquireOptions?) -> AcquireResult,
+    --- Dry-run the recipe DAG for an item without moving and return the plan or refusal. (Await)
+    can_acquire: (item: string, quantity: number?, opts: AcquireOptions?) -> AcquireResult,
 }
 
 export type Api = typeof(api)

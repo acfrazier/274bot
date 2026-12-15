@@ -266,10 +266,7 @@ impl SlotScript {
         start: &mut crate::native::seat_rows::SeatStartInput,
         nav: Option<&nav_planner::contract::NavLease>,
     ) {
-        if cancels.iter().any(|cancel| {
-            cancel.of == start.id
-                && cancel.reason == api::script_contract::CallbackCancelReason::HookThrew
-        }) {
+        if has_hook_throw_cancel(cancels, start.id) {
             if let Err(error) = self.seat.as_mut().expect("armed").cancel(
                 start.id,
                 api::script_contract::CallbackCancelReason::HookThrew,
@@ -279,25 +276,34 @@ impl SlotScript {
             }
             return;
         }
-        match std::mem::replace(&mut start.args, SeatStartArgs::Empty) {
+        let args = std::mem::replace(&mut start.args, SeatStartArgs::Empty);
+        self.dispatch_seat_start_args(start.id, args, nav);
+    }
+
+    fn dispatch_seat_start_args(
+        &mut self,
+        id: RequestId,
+        args: SeatStartArgs,
+        nav: Option<&nav_planner::contract::NavLease>,
+    ) {
+        match args {
             SeatStartArgs::Gather(settings) => {
-                self.start_api_gather(start.id.get(), &Arc::new(settings));
+                self.start_api_gather(id.get(), &Arc::new(settings));
             }
             SeatStartArgs::Combat(request) => {
-                self.start_api_combat(start.id.get(), &Arc::new(request));
+                self.start_api_combat(id.get(), &Arc::new(request));
             }
             SeatStartArgs::CastNpc(request) => {
-                self.start_api_cast_npc(start.id, request);
+                self.start_api_cast_npc(id, request);
             }
             SeatStartArgs::QuestProgress { name, journal_only } => {
-                self.start_api_progress(start.id.get(), &name, journal_only, nav.cloned());
+                self.start_api_progress(id.get(), &name, journal_only, nav.cloned());
             }
-            SeatStartArgs::Bank(request) => {
-                self.start_bank(start.id, request);
-            }
-            SeatStartArgs::Shop(request) => self.start_shop(start.id, request),
+            SeatStartArgs::Bank(request) => self.start_bank(id, request),
+            SeatStartArgs::Shop(request) => self.start_shop(id, request),
+            SeatStartArgs::Acquire(request) => self.start_acquire(id, request),
             #[cfg(feature = "neural-combat")]
-            SeatStartArgs::Neural(config) => self.start_api_neural(start.id.get(), config),
+            SeatStartArgs::Neural(config) => self.start_api_neural(id.get(), config),
             SeatStartArgs::Empty => {}
         }
     }
@@ -371,4 +377,13 @@ impl SlotScript {
             }
         }
     }
+}
+
+fn has_hook_throw_cancel(
+    cancels: &[crate::native::seat_rows::SeatCancelDecoded],
+    id: RequestId,
+) -> bool {
+    cancels.iter().any(|cancel| {
+        cancel.of == id && cancel.reason == api::script_contract::CallbackCancelReason::HookThrew
+    })
 }
