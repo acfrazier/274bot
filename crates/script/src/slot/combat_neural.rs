@@ -39,6 +39,13 @@ impl SlotScript {
     /// What this slot's neural combat seat asks of the host.
     pub fn neural_seat(&self) -> crate::neural_combat::NeuralSeatState {
         use crate::neural_combat::NeuralSeatState;
+        if let Some(token) = self
+            .compiled
+            .as_ref()
+            .and_then(|run| run.script.neural_combat_token())
+        {
+            return NeuralSeatState::Running(token);
+        }
         match self.api.as_ref().map(|seat| &seat.combat) {
             Some(CombatSeat::Neural {
                 token,
@@ -52,6 +59,30 @@ impl SlotScript {
                 | CombatSeat::NativeNeural { token, .. },
             ) => NeuralSeatState::Running(*token),
             _ => NeuralSeatState::Idle,
+        }
+    }
+
+    /// Pending neural PvE combat offer from a running compiled script (e.g. Quester v2).
+    pub fn compiled_neural_offer(&self) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
+        if self.state != RunState::Running {
+            return None;
+        }
+        self.compiled
+            .as_ref()
+            .and_then(|run| run.script.neural_combat_offer())
+    }
+
+    /// Transition a compiled script's offered combat into active neural control.
+    pub fn adopt_compiled_neural(&mut self, token: u64) -> bool {
+        self.compiled
+            .as_mut()
+            .is_some_and(|run| run.script.begin_neural_combat(token))
+    }
+
+    /// Record that neural policy load failed for a compiled script's combat offer.
+    pub fn decline_compiled_neural(&mut self, token: u64) {
+        if let Some(run) = self.compiled.as_mut() {
+            run.script.decline_neural_combat(token);
         }
     }
 
@@ -189,6 +220,13 @@ impl SlotScript {
         ticks: u32,
         error: Option<String>,
     ) -> bool {
+        if let Some(run) = self.compiled.as_mut() {
+            if run.script.neural_combat_token() == Some(token) {
+                return run
+                    .script
+                    .finish_neural_combat(token, outcome, ticks, error);
+            }
+        }
         let Some(seat) = self.api.as_mut() else {
             return false;
         };

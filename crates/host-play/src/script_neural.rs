@@ -62,6 +62,7 @@ struct SlotSeatSnapshot {
     state: NeuralSeatState,
     pending: Option<(u64, NeuralCombatConfig)>,
     offer: Option<NativeCombatNeuralOffer>,
+    compiled_offer: Option<NativeCombatNeuralOffer>,
 }
 
 impl ScriptNeural<'_> {
@@ -78,10 +79,13 @@ impl ScriptNeural<'_> {
         };
         match snapshot.state {
             NeuralSeatState::Idle => {
-                if !snapshot
+                let delegated = snapshot
                     .offer
                     .is_some_and(|offer| self.try_delegate_native_combat(&cell, offer))
-                {
+                    || snapshot
+                        .compiled_offer
+                        .is_some_and(|offer| self.try_delegate_compiled_combat(&cell, offer));
+                if !delegated {
                     self.hub.stop_script_slot(self.account);
                 }
                 false
@@ -103,10 +107,14 @@ impl ScriptNeural<'_> {
         let offer = matches!(state, NeuralSeatState::Idle)
             .then(|| slot.native_combat_neural_offer())
             .flatten();
+        let compiled_offer = matches!(state, NeuralSeatState::Idle)
+            .then(|| slot.compiled_neural_offer())
+            .flatten();
         Some(SlotSeatSnapshot {
             state,
             pending,
             offer,
+            compiled_offer,
         })
     }
 
@@ -194,6 +202,56 @@ impl ScriptNeural<'_> {
                 );
                 if let Ok(mut slot) = cell.lock() {
                     slot.decline_native_combat_neural(offer.token);
+                }
+                false
+            }
+        }
+    }
+
+    /// Delegate a compiled script's (e.g. Quester v2) combat offer to `NeuralCombatHub`,
+    /// defaulting to the bundled `"pve"` model when no custom `.rlg` policy is configured.
+    fn try_delegate_compiled_combat(
+        &self,
+        cell: &crate::script_runtime::ScriptSlot,
+        offer: NativeCombatNeuralOffer,
+    ) -> bool {
+        if !self.has_game_data {
+            return false;
+        }
+        let pref = self.combat_engine.get();
+        let policy_path = pref
+            .active_neural_policy_path()
+            .unwrap_or(crate::combat_engine::BUNDLED_PVE_POLICY);
+        let mut config = NeuralCombatConfig::new(policy_path)
+            .with_stochastic(1.0)
+            .with_stop_on_npc_dead(offer.target_npc_id)
+            .with_ripcord(native_combat_ripcord(self.snapshot));
+        if offer.budget_ticks > 0 {
+            config = config.with_max_ticks(u32::from(offer.budget_ticks));
+        }
+        match self
+            .hub
+            .start_script_slot(self.account, config, self.world.clone(), offer.token)
+        {
+            Ok(()) => {
+                let adopted = cell
+                    .lock()
+                    .ok()
+                    .is_some_and(|mut slot| slot.adopt_compiled_neural(offer.token));
+                if !adopted {
+                    self.hub.stop_script_slot(self.account);
+                }
+                adopted
+            }
+            Err(err) => {
+                host_log!(
+                    Category::Lifecycle,
+                    Level::Warn,
+                    slot = self.account,
+                    "compiled script neural PvE load failed ({policy_path}): {err}; falling back to legacy"
+                );
+                if let Ok(mut slot) = cell.lock() {
+                    slot.decline_compiled_neural(offer.token);
                 }
                 false
             }

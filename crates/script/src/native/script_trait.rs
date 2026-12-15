@@ -86,4 +86,33 @@ pub trait Script: Send {
     fn recovery_anchor(&self) -> Option<WorldTile> {
         None
     }
+    /// Active neural PvE combat token owned by this compiled script, if any.
+    #[cfg(feature = "neural-combat")]
+    fn neural_combat_token(&self) -> Option<u64> {
+        None
+    }
+    /// Pending neural PvE combat delegation offer from this compiled script (e.g. Quester v2).
+    #[cfg(feature = "neural-combat")]
+    fn neural_combat_offer(&self) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
+        None
+    }
+    /// Acknowledge that `NeuralCombatHub` started the offered session for `token`.
+    #[cfg(feature = "neural-combat")]
+    fn begin_neural_combat(&mut self, _token: u64) -> bool {
+        false
+    }
+    /// Record that neural policy load failed so the script falls back to deterministic combat.
+    #[cfg(feature = "neural-combat")]
+    fn decline_neural_combat(&mut self, _token: u64) {}
+    /// Fold a finished neural combat report back into the compiled script.
+    #[cfg(feature = "neural-combat")]
+    fn finish_neural_combat(
+        &mut self,
+        _token: u64,
+        _outcome: crate::neural_combat::NeuralOutcome,
+        _ticks: u32,
+        _error: Option<String>,
+    ) -> bool {
+        false
+    }
 }
