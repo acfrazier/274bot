@@ -346,6 +346,7 @@ impl TuiApp {
             Err(reason) => Err(reason.as_str()),
         });
         pane.with_start_zone_view(view, self.quester_start_zone_scroll)
+            .with_quester_live(self.quester_live.as_ref())
             .with_browse_filter(&self.browse_filter, self.browse_filter_editing)
             .with_browse_cursor(self.browse_cursor_stop(), self.browse_scroll)
     }

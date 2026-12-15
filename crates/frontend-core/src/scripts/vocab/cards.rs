@@ -29,6 +29,14 @@ impl CompiledCardId {
     /// The built-in Quester card.
     pub const QUESTER: Self = Self(script::quester::card::CARD.id.0);
 
+    /// The Questionable-style Quester v2 card.
+    pub const QUESTER_V2: Self = Self(script::quester_v2::CARD.id.0);
+
+    /// Whether this card is a Quester card (v1 or v2).
+    pub const fn is_quester(self) -> bool {
+        matches!(self.0.as_bytes(), b"Quester" | b"QuesterV2")
+    }
+
     /// The compiled card with this exact id, if one is built in.
     pub fn lookup(name: &str) -> Option<Self> {
         script::compiled_id(name).map(Self::from_script)

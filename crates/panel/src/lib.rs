@@ -23,6 +23,7 @@ pub mod paint;
 pub mod picker;
 pub mod profile_script;
 pub mod qualify;
+pub mod quester_window;
 pub mod rail;
 pub mod script_picker;
 pub mod servers;

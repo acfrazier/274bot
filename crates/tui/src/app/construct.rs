@@ -156,6 +156,7 @@ impl TuiApp {
             script_load_last_dir: None,
             quester_start_zones: None,
             quester_start_zone_scroll: 0,
+            quester_live: None,
             params_schema: OwnedSchema::default(),
             params_unavailable: None,
             params_bag: serde_json::Map::new(),

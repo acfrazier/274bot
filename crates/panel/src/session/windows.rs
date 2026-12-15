@@ -18,6 +18,7 @@ pub enum PanelWindow {
     GeneralConfig,
     NavConfig,
     Loadouts,
+    Quester,
     Servers,
     ScriptPrefs,
     Log,
@@ -33,11 +34,12 @@ pub enum PanelWindow {
 
 impl PanelWindow {
     #[cfg(feature = "js")]
-    pub const ALL: [PanelWindow; 13] = [
+    pub const ALL: [PanelWindow; 14] = [
         PanelWindow::Profiles,
         PanelWindow::GeneralConfig,
         PanelWindow::NavConfig,
         PanelWindow::Loadouts,
+        PanelWindow::Quester,
         PanelWindow::Servers,
         PanelWindow::ScriptPrefs,
         PanelWindow::Log,
@@ -50,11 +52,12 @@ impl PanelWindow {
     ];
 
     #[cfg(all(not(feature = "js"), feature = "luau"))]
-    pub const ALL: [PanelWindow; 12] = [
+    pub const ALL: [PanelWindow; 13] = [
         PanelWindow::Profiles,
         PanelWindow::GeneralConfig,
         PanelWindow::NavConfig,
         PanelWindow::Loadouts,
+        PanelWindow::Quester,
         PanelWindow::Servers,
         PanelWindow::ScriptPrefs,
         PanelWindow::Log,
@@ -66,11 +69,12 @@ impl PanelWindow {
     ];
 
     #[cfg(not(any(feature = "js", feature = "luau")))]
-    pub const ALL: [PanelWindow; 11] = [
+    pub const ALL: [PanelWindow; 12] = [
         PanelWindow::Profiles,
         PanelWindow::GeneralConfig,
         PanelWindow::NavConfig,
         PanelWindow::Loadouts,
+        PanelWindow::Quester,
         PanelWindow::Servers,
         PanelWindow::ScriptPrefs,
         PanelWindow::Log,
@@ -88,6 +92,7 @@ impl PanelWindow {
             | PanelWindow::GeneralConfig
             | PanelWindow::NavConfig
             | PanelWindow::Loadouts
+            | PanelWindow::Quester
             | PanelWindow::Servers => self.config_window_title(),
             PanelWindow::ScriptPrefs | PanelWindow::Log | PanelWindow::Fleet => {
                 self.tool_window_title()
@@ -107,6 +112,7 @@ impl PanelWindow {
             PanelWindow::GeneralConfig => "General config",
             PanelWindow::NavConfig => "Nav config",
             PanelWindow::Loadouts => "Loadouts",
+            PanelWindow::Quester => "Quester###quester-window",
             PanelWindow::Servers => "Servers",
             _ => unreachable!(),
         }
@@ -137,6 +143,7 @@ impl Session {
             | PanelWindow::GeneralConfig
             | PanelWindow::NavConfig
             | PanelWindow::Loadouts
+            | PanelWindow::Quester
             | PanelWindow::Servers => self.config_window_flag(window),
             PanelWindow::ScriptPrefs | PanelWindow::Log | PanelWindow::Fleet => {
                 self.tool_window_flag(window)
@@ -156,6 +163,7 @@ impl Session {
             PanelWindow::GeneralConfig => &mut self.global_settings_open,
             PanelWindow::NavConfig => &mut self.nav_settings_open,
             PanelWindow::Loadouts => &mut self.loadouts_open,
+            PanelWindow::Quester => &mut self.quester_open,
             PanelWindow::Servers => &mut self.servers_open,
             _ => unreachable!(),
         }

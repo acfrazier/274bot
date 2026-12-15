@@ -67,6 +67,7 @@ pub struct ScriptPane<'a> {
     pub start_zones: Option<&'a frontend_core::scripts::QuesterStartZones>,
     pub start_zones_error: Option<&'a str>,
     pub start_zone_scroll: u16,
+    pub quester_live: Option<&'a frontend_core::scripts::QuesterLiveView>,
     /// The Browse filter text, shown in the title (frontend-core matched the
     /// cards).
     pub browse_filter: &'a str,
@@ -131,6 +132,7 @@ impl<'a> ScriptPane<'a> {
             start_zones: None,
             start_zones_error: None,
             start_zone_scroll: 0,
+            quester_live: None,
             browse_filter: "",
             browse_filter_editing: false,
             browse_cursor: None,
@@ -207,16 +209,29 @@ impl<'a> ScriptPane<'a> {
         self
     }
 
-    fn start_zone_disclosure_shown(&self) -> bool {
+    pub fn with_quester_live(
+        mut self,
+        live: Option<&'a frontend_core::scripts::QuesterLiveView>,
+    ) -> Self {
+        self.quester_live = live;
+        self
+    }
+
+    pub(super) fn quester_pane_shown(&self) -> bool {
         #[cfg(any(feature = "js", feature = "luau"))]
         let load_open = self.load_open;
         #[cfg(not(any(feature = "js", feature = "luau")))]
         let load_open = false;
         !self.browse_open
             && !load_open
-            && matches!(self.state, ScriptRunState::Idle | ScriptRunState::Error)
-            && self.sel.and_then(ScriptChoice::compiled_id) == Some(CompiledCardId::QUESTER)
-            && (self.start_zones.is_some() || self.start_zones_error.is_some())
+            && self
+                .sel
+                .and_then(ScriptChoice::compiled_id)
+                .is_some_and(CompiledCardId::is_quester)
+    }
+
+    fn start_zone_disclosure_shown(&self) -> bool {
+        false
     }
 
     /// The main row's buttons, left to right (Pause reads Resume while

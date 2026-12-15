@@ -272,6 +272,7 @@ fn overlay_windows(ui: &Ui, session: &mut Session, panel_dock_node: Option<Id>) 
     restart_settings_popup(ui, session);
     crate::world_picker::popup(ui, session);
     crate::loadouts::window(ui, session);
+    crate::quester_window::window(ui, session);
     crate::servers::window(ui, session);
     render_all_warn_window(ui, session);
     background_ack_window(ui, session);

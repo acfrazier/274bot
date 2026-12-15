@@ -338,18 +338,21 @@ impl TuiSession {
     }
 
     fn pump_quester_zones(&mut self, app: &mut TuiApp) {
-        let zone_view_changed = match app.script_sel.as_ref().and_then(ScriptChoice::compiled_id) {
-            Some(frontend_core::scripts::CompiledCardId::QUESTER) => {
-                let profile = self.core.selected();
-                self.scripts
-                    .refresh_quester_start_zones(&self.core, profile)
-            }
-            _ => self.scripts.clear_quester_start_zones(),
+        self.scripts.clear_quester_start_zones();
+        app.set_quester_start_zone_view(None);
+        app.quester_start_zone_scroll = 0;
+        let is_quester = app
+            .script_sel
+            .as_ref()
+            .and_then(ScriptChoice::compiled_id)
+            .is_some_and(frontend_core::scripts::CompiledCardId::is_quester);
+        app.quester_live = if is_quester {
+            self.core
+                .selected()
+                .and_then(frontend_core::scripts::live_quester_view)
+        } else {
+            None
         };
-        app.set_quester_start_zone_view(self.scripts.shared_quester_start_zone_view());
-        if zone_view_changed {
-            app.quester_start_zone_scroll = 0;
-        }
     }
 
     fn pump_params_state(&mut self, app: &mut TuiApp) {

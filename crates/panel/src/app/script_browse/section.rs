@@ -245,58 +245,47 @@ pub(crate) fn script_section(ui: &Ui, session: &mut Session) {
         return;
     }
     let state = session.focused_script_state();
-    let active = script_active(state);
     script_heading(ui, session);
     script_parameter_draft_recovery(ui, session);
     script_action_row(ui, session, state);
-    quester_start_zone_disclosure(ui, session, active);
+    quester_launcher_row(ui, session);
     script_run_row(ui, session, state);
     script_status_readout(ui, session, state);
 }
 
-fn quester_start_zone_disclosure(ui: &Ui, session: &mut Session, active: bool) {
-    let selected = session
+fn quester_launcher_row(ui: &Ui, session: &mut Session) {
+    let is_quester = session
         .script_sel
         .as_ref()
         .and_then(ScriptChoice::compiled_id)
-        == Some(frontend_core::scripts::CompiledCardId::QUESTER);
-    if !selected {
+        .is_some_and(frontend_core::scripts::CompiledCardId::is_quester);
+    if !is_quester {
         session.scripts.clear_quester_start_zones();
         return;
     }
-    if active {
-        return;
-    }
-    let profile = session.core.selected();
-    session
-        .scripts
-        .refresh_quester_start_zones(&session.core, profile);
     ui.spacing();
-    ui.separator();
-    ui.text_colored(ACCENT, frontend_core::scripts::START_ZONE_SCOPE_TITLE);
-    match session.scripts.quester_start_zone_view() {
-        Some(Ok(zones)) => {
-            if let Some(warning) = zones.unqualified_warning() {
-                let _color = ui.push_style_color(StyleColor::Text, WARN);
-                ui.text_wrapped(warning);
-            }
-            ui.text_wrapped(zones.notice());
-            if !zones.is_empty() {
-                ui.text_disabled(frontend_core::scripts::START_ZONE_PANEL_SCROLL_HINT);
-                for scope in &zones.scopes {
-                    ui.text_colored(ACCENT, scope.display_label.as_str());
-                    for zone in &scope.zones {
-                        ui.text_wrapped(zone.display_label.as_str());
-                        ui.text_disabled("Guide reason:");
-                        ui.text_wrapped(zone.reason.as_str());
-                    }
-                }
-            }
+    let live = session
+        .focused_name()
+        .and_then(|name| frontend_core::scripts::live_quester_view(&name));
+    if let Some(view) = live.as_ref() {
+        if let Some(display) = view.active_quest_display.as_deref() {
+            ui.text_colored(ACCENT, format!("Quest: {display}"));
         }
-        Some(Err(reason)) => {
-            ui.text_wrapped(frontend_core::scripts::START_ZONE_UNAVAILABLE_NOTICE);
-            ui.text_wrapped(reason);
+        if !view.preflight_shortages.is_empty() {
+            ui.text_colored(
+                WARN,
+                format!("{} preflight shortage(s)", view.preflight_shortages.len()),
+            );
         }
-        None => {}
     }
+    let avail = ui.content_region_avail()[0];
+    let label = if session.quester_open {
+        "Focus Quester Window"
+    } else {
+        "Open Quester Window"
+    };
+    if ui.button_with_size(label, [avail, 0.0]) {
+        session.open_window(PanelWindow::Quester);
+    }
+    ui.set_item_tooltip("open the floating Quester window for the focused account");
 }

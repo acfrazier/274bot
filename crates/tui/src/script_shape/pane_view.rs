@@ -57,11 +57,22 @@ impl<'a> ScriptPane<'a> {
         if self.load_open {
             lines.push(Line::from("load: browse for script files"));
         }
-        if self.start_zone_disclosure_shown() {
-            lines.push(Line::from(frontend_core::scripts::START_ZONE_SCOPE_TITLE));
-            self.push_start_zone_lines(&mut lines);
+        if self.quester_pane_shown() {
+            self.push_quester_lines(&mut lines);
         }
         lines
+    }
+
+    /// Questionable-style compact Quester status pane for the focused account.
+    fn push_quester_lines(&self, lines: &mut Vec<Line<'a>>) {
+        let Some(live) = self.quester_live else {
+            lines.push(Line::from("Quester: idle (configure queue via [Params])"));
+            return;
+        };
+        let bold = Style::default().add_modifier(ratatui::style::Modifier::BOLD);
+        let dim = Style::default().add_modifier(ratatui::style::Modifier::DIM);
+        push_quester_header(live, bold, lines);
+        push_quester_details(live, bold, dim, lines);
     }
 
     /// The bulk row and the park reason and status rows under it.
@@ -96,35 +107,6 @@ impl<'a> ScriptPane<'a> {
         }
         for (label, value) in script_status_rows(status) {
             lines.push(Line::from(format!("{label}: {value}")));
-        }
-    }
-
-    /// The start-zone disclosure: the unqualified warning, the notice and
-    /// the scroll hint, or the unavailable notice.
-    fn push_start_zone_lines(&self, lines: &mut Vec<Line<'a>>) {
-        match self.start_zones {
-            Some(zones) => {
-                if let Some(warning) = zones.unqualified_warning() {
-                    lines.push(Line::styled(
-                        warning,
-                        Style::default().add_modifier(ratatui::style::Modifier::BOLD),
-                    ));
-                }
-                lines.push(Line::from(zones.notice()));
-                if !zones.is_empty() {
-                    lines.push(Line::from(
-                        frontend_core::scripts::START_ZONE_TUI_SCROLL_HINT,
-                    ));
-                }
-            }
-            None => {
-                lines.push(Line::from(
-                    frontend_core::scripts::START_ZONE_UNAVAILABLE_NOTICE,
-                ));
-                lines.push(Line::from(
-                    frontend_core::scripts::START_ZONE_TUI_SCROLL_HINT,
-                ));
-            }
         }
     }
 
@@ -302,4 +284,56 @@ fn zone_lines<'s>(scope: &'s QuesterStartZoneScope) -> Vec<Line<'s>> {
         lines.push(Line::from(zone.reason.as_str()));
     }
     lines
+}
+
+fn push_quester_header(
+    live: &frontend_core::scripts::QuesterLiveView,
+    bold: Style,
+    lines: &mut Vec<Line<'_>>,
+) {
+    let title = live
+        .active_quest_display
+        .as_deref()
+        .unwrap_or("No active quest");
+    let stage = live
+        .stage
+        .map_or_else(String::new, |s| format!(" [stage {s}]"));
+    let steps = if live.step_total > 0 {
+        format!("  {}/{}", live.step_index, live.step_total)
+    } else {
+        String::new()
+    };
+    lines.push(Line::styled(format!("Quest: {title}{stage}{steps}"), bold));
+    if live.in_combat {
+        let mode = if live.neural_combat {
+            "Neural PvE"
+        } else {
+            "Legacy"
+        };
+        lines.push(Line::styled(format!("Combat: {mode}"), bold));
+    } else if !live.current_task.is_empty() {
+        lines.push(Line::from(format!("Task: {}", live.current_task)));
+    }
+}
+
+fn push_quester_details(
+    live: &frontend_core::scripts::QuesterLiveView,
+    bold: Style,
+    dim: Style,
+    lines: &mut Vec<Line<'_>>,
+) {
+    for shortage in &live.preflight_shortages {
+        lines.push(Line::styled(format!("Missing: {shortage}"), bold));
+    }
+    for (idx, task) in live.remaining_tasks.iter().take(5).enumerate() {
+        let short = frontend_core::scripts::truncate_task_label(task);
+        let style = if idx == 0 && live.running { bold } else { dim };
+        lines.push(Line::styled(format!("  {short}"), style));
+    }
+    if !live.queue.is_empty() {
+        lines.push(Line::styled(
+            format!("Queue: {}", live.queue.join(", ")),
+            dim,
+        ));
+    }
 }

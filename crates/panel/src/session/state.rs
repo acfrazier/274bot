@@ -296,6 +296,10 @@ pub struct Session {
     pub(crate) script_parameter_label: String,
     /// Loadouts CRUD window (non-modal).
     pub loadouts_open: bool,
+    /// Questionable-style floating Quester window (non-modal).
+    pub quester_open: bool,
+    /// Per-account isolated Quester window UI state (zero cross-account bleed).
+    pub quester_ui: frontend_core::scripts::QuesterUiStore,
     /// Item search box for the active slot or supply row.
     pub loadouts_search: String,
     /// Equipment slot currently picking an item.
@@ -532,6 +536,8 @@ impl Session {
             script_param_schema: frontend_core::scripts::OwnedSchema::default(),
             script_parameter_label: defaults.script_parameter_label,
             loadouts_open: false,
+            quester_open: false,
+            quester_ui: frontend_core::scripts::QuesterUiStore::default(),
             loadouts_search: defaults.loadouts_search,
             loadouts_search_slot: None,
             loadouts_search_supply: None,
