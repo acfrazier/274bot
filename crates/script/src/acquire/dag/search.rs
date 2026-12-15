@@ -409,6 +409,7 @@ impl Fail {
             BlockReason::TooFewCoins { .. } => 4,
             BlockReason::MissingQuest { .. } => 3,
             BlockReason::MembersOnlyItem { .. } => 2,
+            BlockReason::WildernessDisabled { .. } => 1,
             _ => 0,
         }
     }

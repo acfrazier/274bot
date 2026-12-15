@@ -1,6 +1,7 @@
 //! Settlement of the active bank operation and live-count frame planning.
 
 use super::*;
+use crate::acquire_dag_steps::stations::effective_allow_wilderness;
 use api::game_data::SelectedGameData;
 
 pub(super) struct LiveCounts<'a> {
@@ -103,6 +104,8 @@ pub(crate) fn resolved_current(
         data: data.as_deref(),
         owned_data: data.as_ref(),
         members: snapshot.world().is_some_and(|w| w.value.members),
+        allow_wilderness: effective_allow_wilderness(request.walk, cx),
+        wilderness: cx.wilderness(),
         stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
         quests: Some(&quests),
         ..WorldFacts::default()
@@ -135,6 +138,8 @@ fn plan_frame(
         recipes: None,
         gather: None,
         members: snapshot.world().is_some_and(|w| w.value.members),
+        allow_wilderness: effective_allow_wilderness(request.walk, cx),
+        wilderness: cx.wilderness(),
         stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
         quests: Some(&quests),
         protected_slots: unbankable_pack_slots(data, snapshot.inventory().map(|r| r.value)),

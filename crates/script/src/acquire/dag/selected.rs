@@ -1,13 +1,15 @@
 //! The planner's facts read from the selected revision's catalogs.
 
 use super::model::{
-    GatherOption, ItemFact, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply, ToolOption,
+    GatherOption, GroundSpawns, ItemFact, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply,
+    ToolOption,
 };
+use crate::native::WildernessLevels;
 use api::game_data::SelectedGameData;
 use api::gather_methods::{known_rows, GatherCatalog, GatherMethod, GatherSkill};
 use api::recipes::{shop_offers, RecipeCatalog};
 use api::selected::{Knowledge, QuestGate, RequirementKind, SkillMinimum};
-use api::snapshot::{QuestListStatus, QuestStatusView, StatView};
+use api::snapshot::{QuestListStatus, QuestStatusView, StatView, WorldTile};
 use std::sync::Arc;
 
 /// Quest completion read from the quest tab against the selected quest identity table.
@@ -41,6 +43,34 @@ pub struct CatalogSupply<'a> {
     pub data: &'a SelectedGameData,
     pub recipes: &'a RecipeCatalog,
     pub gather: Option<&'a GatherCatalog>,
+    pub allow_wilderness: bool,
+    pub wilderness: Option<&'a dyn WildernessLevels>,
+}
+
+impl CatalogSupply<'_> {
+    fn tile_allowed(&self, tile: WorldTile) -> bool {
+        self.allow_wilderness || self.wilderness.is_none_or(|rules| rules.level(tile) <= 0)
+    }
+
+    fn keeper_allowed(&self, keeper: &str) -> bool {
+        if self.allow_wilderness || self.wilderness.is_none() {
+            return true;
+        }
+        let (Some(names), Some(placements)) = (self.data.npc_names(), self.data.npc_placements())
+        else {
+            return true;
+        };
+        let mut saw_placement = false;
+        for row in names.rows.iter().filter(|row| row.config == keeper) {
+            for p in placements.rows.iter().filter(|p| p.npc_id == row.id) {
+                saw_placement = true;
+                if self.tile_allowed(WorldTile::new(p.x, p.z, p.plane)) {
+                    return true;
+                }
+            }
+        }
+        !saw_placement
+    }
 }
 
 /// Stat levels from the observed stat table, by the client's skill names.
@@ -71,7 +101,11 @@ impl Supply for CatalogSupply<'_> {
 
     fn shop_offer(&self, id: i32, members_world: bool) -> Option<ShopQuote> {
         shop_offers(self.data, self.recipes, id)
-            .filter(|offer| offer.baseline > 0 && (members_world || !offer.members))
+            .filter(|offer| {
+                offer.baseline > 0
+                    && (members_world || !offer.members)
+                    && self.keeper_allowed(offer.keeper)
+            })
             .min_by_key(|offer| offer.unit_price)
             .map(|offer| ShopQuote {
                 cost: offer.cost,
@@ -82,9 +116,20 @@ impl Supply for CatalogSupply<'_> {
             })
     }
 
-    fn ground_spawns(&self, id: i32, members_world: bool) -> u32 {
-        let rows = api::service_pick::ground_rows_for(self.data, id, members_world).count();
-        u32::try_from(rows).unwrap_or(u32::MAX)
+    fn ground_spawns(&self, id: i32, members_world: bool) -> GroundSpawns {
+        let mut allowed = 0u32;
+        let mut wildy = 0u32;
+        for (_, row) in api::service_pick::ground_rows_for(self.data, id, members_world) {
+            if self.tile_allowed(WorldTile::new(row.x, row.z, row.plane)) {
+                allowed = allowed.saturating_add(1);
+            } else {
+                wildy = wildy.saturating_add(1);
+            }
+        }
+        GroundSpawns {
+            allowed,
+            wilderness_only: allowed == 0 && wildy > 0,
+        }
     }
 
     fn gather_options(&self, id: i32) -> Vec<GatherOption> {
@@ -94,7 +139,7 @@ impl Supply for CatalogSupply<'_> {
         catalog
             .methods()
             .iter()
-            .filter_map(|method| method_option(method, id, self.recipes))
+            .filter_map(|method| method_option(method, id, self))
             .collect()
     }
 }
@@ -118,7 +163,11 @@ fn gate_of(minimum: SkillMinimum) -> SkillGate {
 /// facts are incomplete (an unknown gate never counts as satisfied) or it has
 /// no known placement at all. A method none of whose placements lies in a
 /// free-to-play zone is a members method: a free world never loads it.
-fn method_option(method: &GatherMethod, id: i32, recipes: &RecipeCatalog) -> Option<GatherOption> {
+fn method_option(
+    method: &GatherMethod,
+    id: i32,
+    supply: &CatalogSupply<'_>,
+) -> Option<GatherOption> {
     let yielded = known_rows(&method.products)
         .iter()
         .find(|yielded| yielded.item == id)?;
@@ -163,13 +212,22 @@ fn method_option(method: &GatherMethod, id: i32, recipes: &RecipeCatalog) -> Opt
         }
     }
     let spots = known_rows(&method.spots);
-    if spots.is_empty() {
+    let mut has_allowed = false;
+    let mut has_free_allowed = false;
+    for spot in spots {
+        let tile = WorldTile::new(spot.origin.x, spot.origin.z, spot.origin.level);
+        if !supply.tile_allowed(tile) {
+            continue;
+        }
+        has_allowed = true;
+        if supply.recipes.free_tile(spot.origin.x, spot.origin.z) {
+            has_free_allowed = true;
+        }
+    }
+    if !has_allowed {
         return None;
     }
-    if !spots
-        .iter()
-        .any(|spot| recipes.free_tile(spot.origin.x, spot.origin.z))
-    {
+    if !has_free_allowed {
         option.members = true;
     }
     Some(option)

@@ -339,6 +339,8 @@ impl DagCraftStep {
             snapshot: tick.cx.snapshot(),
             here,
             excluded: &self.excluded,
+            allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
+            wilderness: tick.cx.wilderness(),
         };
         let Some((anchor, loc_ids)) = stations::nearest_station(&query, station) else {
             return Err(ActionError::Blocked(Arc::from(
@@ -440,6 +442,8 @@ impl DagCraftStep {
             snapshot: tick.cx.snapshot(),
             here,
             excluded: &self.excluded,
+            allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
+            wilderness: tick.cx.wilderness(),
         };
         let Some(mill) = stations::nearest_windmill(&query).cloned() else {
             return Err(ActionError::Blocked(Arc::from(

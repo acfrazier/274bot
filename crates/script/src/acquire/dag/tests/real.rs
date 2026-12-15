@@ -41,12 +41,27 @@ pub(super) fn real() -> Option<Real> {
     })
 }
 
+/// Surface Wilderness envelope matching 289 `wilderness_zones.dbrow` for unit tests.
+#[derive(Debug)]
+struct SurfaceWilderness;
+
+impl crate::native::WildernessLevels for SurfaceWilderness {
+    fn level(&self, tile: api::snapshot::WorldTile) -> i32 {
+        if tile.level == 0 && tile.z >= 3520 && (2944..=3392).contains(&tile.x) {
+            (tile.z - 3520) / 8 + 1
+        } else {
+            0
+        }
+    }
+}
+
 /// A player standing in the 289 world.
 pub(super) struct Player<'a> {
     pub real: &'a Real,
     pub stock: Stock,
     pub skills: Skills,
     pub members: bool,
+    pub allow_wilderness: bool,
 }
 
 impl<'a> Player<'a> {
@@ -56,7 +71,13 @@ impl<'a> Player<'a> {
             stock: Stock::default(),
             skills: Skills::default(),
             members,
+            allow_wilderness: false,
         }
+    }
+
+    pub(super) fn allow_wilderness(mut self, allow: bool) -> Self {
+        self.allow_wilderness = allow;
+        self
     }
 
     pub(super) fn skill(mut self, name: &'static str, level: u8) -> Self {
@@ -106,10 +127,13 @@ impl<'a> Player<'a> {
         target: i32,
         sources: SourceSet,
     ) -> Result<DagVerdict, BlockReason> {
+        let wildy = SurfaceWilderness;
         let supply = CatalogSupply {
             data: &self.real.data,
             recipes: &self.real.recipes,
             gather: Some(&self.real.gather),
+            allow_wilderness: self.allow_wilderness,
+            wilderness: Some(&wildy),
         };
         let quests = Quests::default();
         let world = DagWorld {

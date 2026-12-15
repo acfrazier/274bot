@@ -256,6 +256,8 @@ impl Provisioner {
             recipes: None,
             gather: None,
             members: snapshot.world().is_some_and(|w| w.value.members),
+            allow_wilderness: cx.tick.cx.bank_preferences.use_mage_bank,
+            wilderness: cx.tick.cx.wilderness(),
             stats: snapshot.stats().map_or(&[][..], |rows| rows.value),
             quests: Some(&quests),
             protected_slots: protected_pack_slots(pack.inventory, safe_slots),

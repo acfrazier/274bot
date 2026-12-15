@@ -330,6 +330,7 @@ fn refusal_rank(reason: &BlockReason) -> u8 {
         BlockReason::MissingSkill { .. } => 5,
         BlockReason::MissingQuest { .. } => 4,
         BlockReason::MembersOnlyItem { .. } => 3,
+        BlockReason::WildernessDisabled { .. } => 3,
         BlockReason::NoSpace { .. } => 2,
         _ => 1,
     }

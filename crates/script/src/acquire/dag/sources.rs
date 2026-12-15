@@ -52,12 +52,17 @@ impl Search<'_> {
             return;
         }
         let spawns = self.world.supply.ground_spawns(item, self.world.members);
-        if spawns == 0 {
+        if spawns.allowed == 0 {
+            if spawns.wilderness_only {
+                found.refuse(Fail(BlockReason::WildernessDisabled {
+                    step_item: super::search::alias(self.world, item),
+                }));
+            }
             return;
         }
         let mut trial = base.clone();
         let step = RawStep::leaf(item, qty, DagNodeOp::GroundTake);
-        trial.push(step, ground_cost(qty, spawns));
+        trial.push(step, ground_cost(qty, spawns.allowed));
         found.offer(base, trial, KIND_GROUND);
     }
 

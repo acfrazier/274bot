@@ -1,8 +1,8 @@
 //! Fixture world: counts, stats, quests, supply and a synthetic recipe catalog.
 
 use crate::acquire::dag::{
-    DagNeed, DagPlan, DagVerdict, DagWorld, GatherOption, ItemFact, QuestProgress, ShopQuote,
-    SkillGate, SkillLevels, Supply, ToolOption,
+    DagNeed, DagPlan, DagVerdict, DagWorld, GatherOption, GroundSpawns, ItemFact, QuestProgress,
+    ShopQuote, SkillGate, SkillLevels, Supply, ToolOption,
 };
 use crate::acquire::plan::Counts;
 use crate::acquire::{BankSeen, BlockReason, SourceSet};
@@ -141,8 +141,11 @@ impl Supply for Shelf {
     fn shop_offer(&self, id: i32, _members_world: bool) -> Option<ShopQuote> {
         self.shops.get(&id).copied()
     }
-    fn ground_spawns(&self, id: i32, _members_world: bool) -> u32 {
-        self.ground.get(&id).copied().unwrap_or(0)
+    fn ground_spawns(&self, id: i32, _members_world: bool) -> GroundSpawns {
+        GroundSpawns {
+            allowed: self.ground.get(&id).copied().unwrap_or(0),
+            wilderness_only: false,
+        }
     }
     fn gather_options(&self, id: i32) -> Vec<GatherOption> {
         self.gather.get(&id).cloned().unwrap_or_default()

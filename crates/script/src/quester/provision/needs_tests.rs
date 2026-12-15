@@ -104,6 +104,8 @@ fn plan_supply(
         recipes: None,
         gather: None,
         members: true,
+        allow_wilderness: false,
+        wilderness: None,
         stats: &[],
         quests: None,
         protected_slots: 0,

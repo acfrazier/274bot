@@ -137,6 +137,8 @@ impl DagShopStep {
             snapshot: tick.cx.snapshot(),
             here,
             excluded: &self.excluded,
+            allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
+            wilderness: tick.cx.wilderness(),
         };
         let candidates = stations::shop_candidates(&query, self.item_id);
         let Some(chosen) = candidates.first().cloned() else {

@@ -21,8 +21,9 @@ mod selected;
 mod sources;
 
 pub use model::{
-    DagNeed, DagNodeOp, DagPlan, DagStep, DagVerdict, DagWorld, GatherOption, HarvestOp, ItemFact,
-    Process, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply, ToolOption,
+    DagNeed, DagNodeOp, DagPlan, DagStep, DagVerdict, DagWorld, GatherOption, GroundSpawns,
+    HarvestOp, ItemFact, Process, QuestProgress, ShopQuote, SkillGate, SkillLevels, Supply,
+    ToolOption,
 };
 pub use selected::{CatalogSupply, SnapshotQuests, StatLevels};
 

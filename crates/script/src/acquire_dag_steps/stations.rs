@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::native::{ActionContext, WalkBit, WalkOptions, WildernessLevels};
 use api::cook_locations::{CookSurface, CookSurfaceKind};
 use api::game_data::SelectedGameData;
 use api::recipes::{shop_offers, Harvest, RecipeCatalog, SiteTile, Station, Windmill};
@@ -23,6 +24,24 @@ pub(crate) struct PlacementQuery<'a> {
     pub snapshot: SnapshotView<'a>,
     pub here: WorldTile,
     pub excluded: &'a [WorldTile],
+    pub allow_wilderness: bool,
+    pub wilderness: Option<&'a dyn WildernessLevels>,
+}
+
+pub(crate) fn effective_allow_wilderness(walk: WalkOptions, cx: &ActionContext<'_>) -> bool {
+    match walk.allow_wilderness {
+        WalkBit::Allow => true,
+        WalkBit::Forbid => false,
+        WalkBit::Inherit => cx.bank_preferences.use_mage_bank,
+    }
+}
+
+pub(crate) fn wilderness_allowed(
+    allow_wilderness: bool,
+    wilderness: Option<&dyn WildernessLevels>,
+    tile: WorldTile,
+) -> bool {
+    allow_wilderness || wilderness.is_none_or(|rules| rules.level(tile) <= 0)
 }
 
 pub(crate) fn tile_dist_sq(a: WorldTile, b: WorldTile) -> i64 {
@@ -38,6 +57,7 @@ fn world_members(snapshot: SnapshotView<'_>) -> bool {
 
 fn tile_allowed(query: &PlacementQuery<'_>, tile: WorldTile) -> bool {
     (world_members(query.snapshot) || query.recipes.free_tile(tile.x, tile.z))
+        && wilderness_allowed(query.allow_wilderness, query.wilderness, tile)
         && !query.excluded.contains(&tile)
 }
 
@@ -281,7 +301,11 @@ pub(crate) fn nearest_ground_spawn(query: &PlacementQuery<'_>, item_id: i32) -> 
         if let Some(live) = items
             .value
             .iter()
-            .filter(|g| g.def.id == item_id && !query.excluded.contains(&g.tile))
+            .filter(|g| {
+                g.def.id == item_id
+                    && wilderness_allowed(query.allow_wilderness, query.wilderness, g.tile)
+                    && !query.excluded.contains(&g.tile)
+            })
             .min_by_key(|g| tile_dist_sq(query.here, g.tile))
         {
             return Some(live.tile);
@@ -289,6 +313,9 @@ pub(crate) fn nearest_ground_spawn(query: &PlacementQuery<'_>, item_id: i32) -> 
     }
     api::service_pick::ground_rows_for(query.data, item_id, members)
         .map(|(_, row)| WorldTile::new(row.x, row.z, row.plane))
-        .filter(|tile| !query.excluded.contains(tile))
+        .filter(|tile| {
+            wilderness_allowed(query.allow_wilderness, query.wilderness, *tile)
+                && !query.excluded.contains(tile)
+        })
         .min_by_key(|tile| tile_dist_sq(query.here, *tile))
 }

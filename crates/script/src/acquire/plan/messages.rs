@@ -43,8 +43,34 @@ pub(crate) fn rebank_message(
     Arc::from(format!("{}{phrase}{}", &message[..start], &message[end..]))
 }
 
+fn dag_waiting_clause(item: &str, reason: &BlockReason) -> Option<String> {
+    match reason {
+        BlockReason::MissingSkill {
+            skill,
+            have,
+            need,
+            step_item,
+        } => Some(format!(
+            "train {skill} to {need} (have {have}) for {step_item}, or put a {item} in the pack"
+        )),
+        BlockReason::MissingQuest { quest, step_item } => Some(format!(
+            "complete the {quest} quest for {step_item}, or put a {item} in the pack"
+        )),
+        BlockReason::MembersOnlyItem { step_item } => Some(format!(
+            "log in to a members world for {step_item}, or put a {item} in the pack"
+        )),
+        BlockReason::WildernessDisabled { step_item } => Some(format!(
+            "enable Allow wilderness for {step_item}, or put a {item} in the pack"
+        )),
+        _ => None,
+    }
+}
+
 /// The waiting clause a block reason leaves the operator with.
 fn waiting_clause(item: &str, reason: &BlockReason, now_tick: u64) -> String {
+    if let Some(clause) = dag_waiting_clause(item, reason) {
+        return clause;
+    }
     match reason {
         BlockReason::AuthoredShortage => unreachable!(),
         BlockReason::SupplyMissing | BlockReason::NoVendor => {
@@ -67,20 +93,7 @@ fn waiting_clause(item: &str, reason: &BlockReason, now_tick: u64) -> String {
             "free {slots_needed} pack {}",
             if *slots_needed == 1 { "slot" } else { "slots" }
         ),
-        BlockReason::MissingSkill {
-            skill,
-            have,
-            need,
-            step_item,
-        } => format!(
-            "train {skill} to {need} (have {have}) for {step_item}, or put a {item} in the pack"
-        ),
-        BlockReason::MissingQuest { quest, step_item } => {
-            format!("complete the {quest} quest for {step_item}, or put a {item} in the pack")
-        }
-        BlockReason::MembersOnlyItem { step_item } => {
-            format!("log in to a members world for {step_item}, or put a {item} in the pack")
-        }
+        _ => unreachable!("dag_waiting_clause handled above"),
     }
 }
 

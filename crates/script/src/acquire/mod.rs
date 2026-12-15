@@ -100,6 +100,49 @@ impl SourceSet {
     pub const fn or(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
+
+    /// Sources allowed for one explicit [`AcquireMethod`].
+    pub const fn for_method(method: AcquireMethod) -> Self {
+        match method {
+            AcquireMethod::Auto => Self::SELF_SUFFICIENT,
+            AcquireMethod::Bank => Self::PACK.or(Self::WORN).or(Self::BANK),
+            AcquireMethod::Shop => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::SHOP),
+            AcquireMethod::Ground => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::GROUND),
+            AcquireMethod::Gather => Self::PACK.or(Self::WORN).or(Self::BANK).or(Self::GATHER),
+            AcquireMethod::Craft => Self::PACK
+                .or(Self::WORN)
+                .or(Self::BANK)
+                .or(Self::SHOP)
+                .or(Self::GATHER)
+                .or(Self::CRAFT),
+        }
+    }
+}
+
+/// Optional caller method filter for [`SourceSet`] acquisition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AcquireMethod {
+    #[default]
+    Auto,
+    Bank,
+    Shop,
+    Ground,
+    Gather,
+    Craft,
+}
+
+impl AcquireMethod {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Some(Self::Auto),
+            "bank" => Some(Self::Bank),
+            "shop" | "buy" => Some(Self::Shop),
+            "ground" | "spawn" => Some(Self::Ground),
+            "gather" | "harvest" => Some(Self::Gather),
+            "craft" | "make" | "smelt" | "smith" | "cook" => Some(Self::Craft),
+            _ => None,
+        }
+    }
 }
 
 impl std::ops::BitOr for SourceSet {
@@ -241,6 +284,8 @@ pub struct WorldFacts<'a> {
     pub recipes: Option<&'a Arc<api::recipes::RecipeCatalog>>,
     pub gather: Option<&'a Arc<api::gather_methods::GatherCatalog>>,
     pub members: bool,
+    pub allow_wilderness: bool,
+    pub wilderness: Option<&'a dyn crate::native::WildernessLevels>,
     pub stats: &'a [api::snapshot::StatView],
     pub quests: Option<&'a dyn dag::QuestProgress>,
     pub protected_slots: u8,
@@ -353,6 +398,10 @@ pub enum BlockReason {
     MembersOnlyItem {
         step_item: Arc<str>,
     },
+    /// The only available source lies in the Wilderness and Wilderness travel is disabled.
+    WildernessDisabled {
+        step_item: Arc<str>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -397,8 +446,23 @@ pub struct AcquireBlock {
     pub message: Arc<str>,
 }
 
+impl BlockReason {
+    fn dag_code(&self) -> Option<&'static str> {
+        match self {
+            Self::MissingSkill { .. } => Some("missing-skill"),
+            Self::MissingQuest { .. } => Some("missing-quest"),
+            Self::MembersOnlyItem { .. } => Some("members-only-item"),
+            Self::WildernessDisabled { .. } => Some("wilderness-disabled"),
+            _ => None,
+        }
+    }
+}
+
 impl AcquireBlock {
     pub fn code(&self) -> &'static str {
+        if let Some(code) = self.reason.dag_code() {
+            return code;
+        }
         match self.reason {
             BlockReason::AuthoredShortage | BlockReason::SupplyMissing => "supply-missing",
             BlockReason::TooFewCoins { .. } => "too-few-coins",
@@ -407,9 +471,7 @@ impl AcquireBlock {
             BlockReason::NoVendor => "no-vendor",
             BlockReason::NoStock { .. } => "no-stock",
             BlockReason::NoSpace { .. } => "no-space",
-            BlockReason::MissingSkill { .. } => "missing-skill",
-            BlockReason::MissingQuest { .. } => "missing-quest",
-            BlockReason::MembersOnlyItem { .. } => "members-only-item",
+            _ => unreachable!("dag_code handled above"),
         }
     }
 

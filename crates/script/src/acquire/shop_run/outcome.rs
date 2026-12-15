@@ -228,7 +228,8 @@ impl ShopRun {
             | BlockReason::SupplyMissing
             | BlockReason::MissingSkill { .. }
             | BlockReason::MissingQuest { .. }
-            | BlockReason::MembersOnlyItem { .. } => {
+            | BlockReason::MembersOnlyItem { .. }
+            | BlockReason::WildernessDisabled { .. } => {
                 unreachable!("shop refusal reason")
             }
         }

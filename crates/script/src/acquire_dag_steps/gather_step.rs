@@ -259,6 +259,8 @@ impl DagGatherStep {
             snapshot: tick.cx.snapshot(),
             here,
             excluded: &self.excluded,
+            allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
+            wilderness: tick.cx.wilderness(),
         };
         let Some(tile) = stations::nearest_ground_spawn(&query, self.item_id) else {
             return Err(ActionError::Blocked(Arc::from(
@@ -319,7 +321,7 @@ impl DagGatherStep {
             method_idx,
             here,
             &self.excluded,
-            tick,
+            (request, tick),
         )?;
         self.active_tile = Some(spot);
         if stations::tile_dist_sq(here, spot) > 144 {
@@ -470,6 +472,8 @@ impl DagGatherStep {
             snapshot: tick.cx.snapshot(),
             here,
             excluded: &self.excluded,
+            allow_wilderness: stations::effective_allow_wilderness(request.walk, &tick.cx),
+            wilderness: tick.cx.wilderness(),
         };
         let Some(tile) = stations::nearest_harvest_tile(&query, row) else {
             return Err(ActionError::Blocked(Arc::from(format!(
@@ -530,39 +534,58 @@ impl DagGatherStep {
     }
 }
 
+fn live_catalog_loc(
+    method: &api::gather_methods::GatherMethod,
+    here: WorldTile,
+    excluded: &[WorldTile],
+    allow_wilderness: bool,
+    tick: &NativeTick<'_>,
+) -> Option<WorldTile> {
+    let locs = tick.cx.snapshot().locs()?;
+    let wilderness = tick.cx.wilderness();
+    let target_ids: Vec<i32> = known_rows(&method.targets)
+        .iter()
+        .filter_map(|t| match t.entity {
+            api::selected::EntityId::Loc(id) => Some(id),
+            api::selected::EntityId::Npc(_) | api::selected::EntityId::Obj(_) => None,
+        })
+        .collect();
+    let live = locs
+        .value
+        .iter()
+        .filter(|l| {
+            target_ids.contains(&l.id)
+                && stations::wilderness_allowed(allow_wilderness, wilderness, l.tile)
+                && !excluded.contains(&l.tile)
+        })
+        .min_by_key(|l| stations::tile_dist_sq(here, l.tile))?;
+    (stations::tile_dist_sq(here, live.tile) <= 196).then_some(live.tile)
+}
+
 fn pick_catalog_spot(
     catalog: &GatherCatalog,
     recipes: &api::recipes::RecipeCatalog,
     method_idx: usize,
     here: WorldTile,
     excluded: &[WorldTile],
-    tick: &NativeTick<'_>,
+    ctx: (&AcquireRequest, &NativeTick<'_>),
 ) -> Result<WorldTile, ActionError> {
+    let (request, tick) = ctx;
     let method = &catalog.methods()[method_idx];
-    let members = tick.cx.snapshot().world().is_some_and(|w| w.value.members);
-    if let Some(locs) = tick.cx.snapshot().locs() {
-        let target_ids: Vec<i32> = known_rows(&method.targets)
-            .iter()
-            .filter_map(|t| match t.entity {
-                api::selected::EntityId::Loc(id) => Some(id),
-                api::selected::EntityId::Npc(_) | api::selected::EntityId::Obj(_) => None,
-            })
-            .collect();
-        if let Some(live) = locs
-            .value
-            .iter()
-            .filter(|l| target_ids.contains(&l.id) && !excluded.contains(&l.tile))
-            .min_by_key(|l| stations::tile_dist_sq(here, l.tile))
-        {
-            if stations::tile_dist_sq(here, live.tile) <= 196 {
-                return Ok(live.tile);
-            }
-        }
+    let allow_wilderness = stations::effective_allow_wilderness(request.walk, &tick.cx);
+    if let Some(tile) = live_catalog_loc(method, here, excluded, allow_wilderness, tick) {
+        return Ok(tile);
     }
+    let members = tick.cx.snapshot().world().is_some_and(|w| w.value.members);
+    let wilderness = tick.cx.wilderness();
     known_rows(&method.spots)
         .iter()
         .map(|s| s.origin)
-        .filter(|t| (members || recipes.free_tile(t.x, t.z)) && !excluded.contains(t))
+        .filter(|t| {
+            (members || recipes.free_tile(t.x, t.z))
+                && stations::wilderness_allowed(allow_wilderness, wilderness, *t)
+                && !excluded.contains(t)
+        })
         .min_by_key(|t| stations::tile_dist_sq(here, *t))
         .ok_or_else(|| ActionError::Blocked(Arc::from("no reachable gather spot remains")))
 }

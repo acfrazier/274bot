@@ -317,6 +317,10 @@ fn format_blocked_item(
             "{} x{} (members-only-item: {step_item} requires a members world)",
             missing.item, missing.need
         )),
+        Some(BlockReason::WildernessDisabled { step_item }) => Arc::from(format!(
+            "{} x{} (wilderness-disabled: {step_item} requires Allow wilderness)",
+            missing.item, missing.need
+        )),
         Some(BlockReason::TooFewCoins {
             needed,
             held,

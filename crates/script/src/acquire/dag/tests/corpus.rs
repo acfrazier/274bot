@@ -423,6 +423,8 @@ fn gather_methods_with_no_free_placement_are_members_options() {
         data: &real.data,
         recipes: &real.recipes,
         gather: Some(&real.gather),
+        allow_wilderness: false,
+        wilderness: None,
     };
     let members_only = |alias: &str, method: &str| {
         supply
@@ -583,5 +585,58 @@ fn an_unseen_bank_is_scanned_before_a_real_plan_is_made() {
     assert_eq!(
         player.verdict("nails", 12, all_sources()),
         Ok(DagVerdict::NeedsBankScan)
+    );
+}
+
+#[test]
+fn iron_bar_uses_wilderness_spawn_at_level_one_only_when_allowed() {
+    with_real!(real);
+    let low_safe = Player::new(&real, true)
+        .skill("mining", 1)
+        .skill("smithing", 1)
+        .coins(500);
+    // Without wilderness, level-1 account cannot grab the Wilderness iron bar spawn and fails on smelting skill.
+    assert!(matches!(
+        low_safe.verdict("iron_bar", 1, all_sources()),
+        Err(BlockReason::MissingSkill { .. })
+    ));
+    // Requesting ground method explicitly surfaces WildernessDisabled cleanly.
+    assert!(matches!(
+        low_safe.verdict(
+            "iron_bar",
+            1,
+            SourceSet::for_method(crate::acquire::AcquireMethod::Ground)
+        ),
+        Err(BlockReason::WildernessDisabled { .. })
+    ));
+    // With wilderness enabled, zero-stat account grabs the Wilderness ground spawn.
+    let low_wildy = Player::new(&real, true)
+        .allow_wilderness(true)
+        .skill("mining", 1)
+        .skill("smithing", 1);
+    let Ok(DagVerdict::Plan(plan)) = low_wildy.verdict("iron_bar", 1, all_sources()) else {
+        panic!("expected Wilderness GroundTake plan for iron_bar");
+    };
+    assert!(
+        plan.steps
+            .iter()
+            .any(|step| matches!(step.op, DagNodeOp::GroundTake)),
+        "expected GroundTake step in {plan:?}"
+    );
+    // Without wilderness, Mining 15 + Smithing 15 mines and smelts safely.
+    let skilled_safe = Player::new(&real, true)
+        .skill("mining", 15)
+        .skill("smithing", 15)
+        .coins(500);
+    let Ok(DagVerdict::Plan(smelt_plan)) = skilled_safe.verdict("iron_bar", 1, all_sources())
+    else {
+        panic!("expected mine+smelt plan for iron_bar with 15/15");
+    };
+    assert!(
+        smelt_plan
+            .steps
+            .iter()
+            .any(|step| matches!(step.op, DagNodeOp::Smelt(_))),
+        "expected Smelt step in {smelt_plan:?}"
     );
 }

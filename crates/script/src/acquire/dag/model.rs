@@ -186,13 +186,20 @@ pub struct GatherOption {
     pub consumes: Vec<(i32, i32)>,
 }
 
+/// Ground spawn availability for one item under the active world & wilderness rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GroundSpawns {
+    pub allowed: u32,
+    pub wilderness_only: bool,
+}
+
 /// Item, shop, ground and gather facts of the selected revision.
 pub trait Supply {
     fn item(&self, id: i32) -> Option<ItemFact<'_>>;
     /// The cheapest shop stocking `id` for this world, if any.
     fn shop_offer(&self, id: i32, members_world: bool) -> Option<ShopQuote>;
     /// Ground spawns of `id` this world loads.
-    fn ground_spawns(&self, id: i32, members_world: bool) -> u32;
+    fn ground_spawns(&self, id: i32, members_world: bool) -> GroundSpawns;
     fn gather_options(&self, id: i32) -> Vec<GatherOption>;
 }
 

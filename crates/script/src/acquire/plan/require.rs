@@ -186,6 +186,8 @@ impl Planner<'_> {
             data,
             recipes: &catalogs.recipes,
             gather: catalogs.gather.as_deref(),
+            allow_wilderness: world.allow_wilderness,
+            wilderness: world.wilderness,
         };
         let skills = dag::StatLevels(world.stats);
         let empty_quests = EmptyQuests;

@@ -109,6 +109,7 @@ fn reason_resolved(
             .and_then(|q| q.complete(quest))
             .unwrap_or(false),
         BlockReason::MembersOnlyItem { .. } => world.members,
+        BlockReason::WildernessDisabled { .. } => world.allow_wilderness,
         _ => false,
     }
 }
