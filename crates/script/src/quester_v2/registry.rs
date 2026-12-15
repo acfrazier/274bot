@@ -7,7 +7,13 @@ use std::sync::{Arc, LazyLock};
 
 const BUNDLED_289: &[(&str, &str)] = &[
     ("cook", include_str!("../../paths_v2/289/cook.json")),
+    ("dragon", include_str!("../../paths_v2/289/dragon.json")),
+    (
+        "elemental_workshop",
+        include_str!("../../paths_v2/289/elemental_workshop.json"),
+    ),
     ("hunt", include_str!("../../paths_v2/289/hunt.json")),
+    ("upass", include_str!("../../paths_v2/289/upass.json")),
 ];
 
 static PARSED_289: LazyLock<BTreeMap<String, Arc<QuestDoc>>> = LazyLock::new(|| {

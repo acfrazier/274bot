@@ -34,6 +34,7 @@ pub(super) struct PreparedV2 {
     pub walk_opts: WalkOptions,
     pub selected: Arc<SelectedGameData>,
     pub banks: Arc<NamedBankFacts>,
+    pub quest_catalog: Arc<api::quest_facts::QuestCatalog>,
     pub settings_revision: u64,
 }
 
@@ -113,6 +114,10 @@ fn prepare(
             .map_err(|msg| StartError::Config(ConfigError::new("quests", "unknown-quest", msg)))?;
         docs.push(doc);
     }
+    let quest_catalog = Arc::new(
+        api::quest_facts::QuestCatalog::from_identity(cx.selected.quest_identity())
+            .map_err(StartError::Facts)?,
+    );
     let walk_opts = parse_walk_opts(&bag);
     Ok(PreparedConfig::new(
         CARD.id,
@@ -124,6 +129,7 @@ fn prepare(
             walk_opts,
             selected: Arc::clone(&cx.selected),
             banks: Arc::clone(&cx.banks),
+            quest_catalog,
             settings_revision: revision,
         },
     ))

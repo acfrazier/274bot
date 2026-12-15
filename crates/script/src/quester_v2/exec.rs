@@ -2,6 +2,7 @@
 //! `acquire`, `equip`, `combat`, `walk`, `custom`).
 
 use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
+use super::custom_upass::UpassGridExec;
 use super::dialogue::DialogueDrive;
 use super::exec_interact::{InteractExec, TalkExec, UseExec};
 use super::schema::{
@@ -39,6 +40,7 @@ pub enum StepExec {
     Use(UseExec),
     Equip(EquipExec),
     Combat(Box<CombatStepRunner>),
+    UpassGrid(Box<UpassGridExec>),
 }
 
 pub struct EquipExec {
@@ -80,10 +82,12 @@ pub fn should_skip(
     skip: &SkipCondition,
     snapshot: &SnapshotView<'_>,
     data: &SelectedGameData,
+    quest_varp: Option<i32>,
 ) -> bool {
     if skip_has_item(skip, snapshot, data)
         || skip_lacks_item(skip, snapshot, data)
         || skip_worn_item(skip, snapshot, data)
+        || skip_chat_or_bits(skip, snapshot, quest_varp)
     {
         return true;
     }
@@ -95,6 +99,36 @@ pub fn should_skip(
     }
     if let Some(lvl) = skip.on_level {
         return here.is_some_and(|h| h.level == lvl);
+    }
+    false
+}
+
+fn skip_chat_or_bits(
+    skip: &SkipCondition,
+    snapshot: &SnapshotView<'_>,
+    quest_varp: Option<i32>,
+) -> bool {
+    if let Some(needle) = skip.chat_contains.as_deref() {
+        let lower = needle.to_ascii_lowercase();
+        if let Some(lines) = snapshot.chat_lines(0) {
+            if lines
+                .value
+                .iter()
+                .any(|row| row.text.to_ascii_lowercase().contains(&lower))
+            {
+                return true;
+            }
+        }
+    }
+    if let (Some(bit), Some(val)) = (skip.varp_bit_set, quest_varp) {
+        if bit < 31 && (val & (1i32 << bit)) != 0 {
+            return true;
+        }
+    }
+    if let (Some(bit), Some(val)) = (skip.varp_bit_clear, quest_varp) {
+        if bit < 31 && (val & (1i32 << bit)) == 0 {
+            return true;
+        }
     }
     false
 }
@@ -157,6 +191,9 @@ pub fn start_step(
         QuestStep::Use { .. } => Ok(start_use(step)),
         QuestStep::Equip { .. } => start_equip(step, tick, selected),
         QuestStep::Combat { .. } => Ok(start_combat(step)),
+        QuestStep::Custom { handler, .. } if handler == "upass_grid" => Ok(StepExec::UpassGrid(
+            Box::new(UpassGridExec::new(selected, walk_opts)),
+        )),
         QuestStep::Custom { handler, .. } => Err(ActionError::Blocked(Arc::from(format!(
             "custom handler `{handler}` is not yet bound in quester_v2"
         )))),
@@ -410,6 +447,7 @@ impl StepExec {
             Self::Use(exec) => exec.poll(tick.actions, &mut tick.cx, selected, walk_opts),
             Self::Equip(exec) => exec.poll(tick, selected, banks, walk_opts),
             Self::Combat(runner) => poll_combat(runner, tick, selected, walk_opts),
+            Self::UpassGrid(exec) => exec.poll(tick),
         }
     }
 }

@@ -4,6 +4,7 @@
 
 mod card;
 pub mod combat;
+mod custom_upass;
 pub mod dialogue;
 pub mod exec;
 mod exec_interact;

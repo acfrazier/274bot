@@ -27,8 +27,12 @@ pub struct QuestDoc {
     pub display: String,
     /// Progress varp name in content (e.g. `"cookquest"`, `"hunt"`).
     pub varp: String,
-    /// Varp value at which the quest is complete.
+    /// Varp value at which the quest is complete (for linear stage varps).
+    #[serde(default)]
     pub complete: i32,
+    /// Completion bit index for bitmask varps (e.g. `elemental_workshop_bits` bit 20).
+    #[serde(default)]
+    pub complete_bit: Option<u8>,
     #[serde(default)]
     pub members: bool,
     #[serde(default)]
@@ -100,7 +104,20 @@ pub struct QuestSequence {
     pub stage_max: Option<i32>,
     #[serde(default)]
     pub comment: Option<String>,
+    /// Exact substrings from `*_journal.rs2` used to resume mid-quest when varps are not transmitted.
+    #[serde(default)]
+    pub journal_markers: Vec<String>,
     pub steps: Vec<QuestStep>,
+}
+
+impl QuestDoc {
+    /// Whether `varp_value` marks this quest complete (supporting both linear and bitmask varps).
+    pub fn is_complete_varp(&self, varp_value: i32) -> bool {
+        if let Some(bit) = self.complete_bit {
+            return bit < 31 && (varp_value & (1i32 << bit)) != 0;
+        }
+        self.complete > 0 && varp_value >= self.complete
+    }
 }
 
 impl QuestSequence {
@@ -137,6 +154,12 @@ pub struct SkipCondition {
     pub in_area: Option<[i32; 5]>,
     #[serde(default)]
     pub on_level: Option<i32>,
+    #[serde(default)]
+    pub chat_contains: Option<String>,
+    #[serde(default)]
+    pub varp_bit_set: Option<u8>,
+    #[serde(default)]
+    pub varp_bit_clear: Option<u8>,
 }
 
 /// The 8 crisp step verbs of Quester v2.

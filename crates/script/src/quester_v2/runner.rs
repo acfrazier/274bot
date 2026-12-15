@@ -1,5 +1,6 @@
-//! Quester v2 runner: upfront 1-scan preflight, stage/step execution,
-//! per-account UI publishing, and Neural PvE combat delegation.
+//! Quester v2 runner: upfront 1-scan preflight, transmitted & non-transmitted
+//! rev-289 stage tracking (with 1-time journal resume), per-account UI
+//! publishing, and Neural PvE combat delegation.
 
 use super::card::{PreparedV2, CARD};
 use super::exec::{should_skip, start_step, walk_near, StepExec, StepPoll};
@@ -13,9 +14,10 @@ use crate::native::{
 };
 use crate::native_bank::{nearest_eligible_bank, BankAction, BankMachine, BankRequest};
 use crate::prep::preflight::{self, PreflightVerdict, PreflightWorld};
-use api::game_data::SelectedGameData;
+use crate::quest_journal::{JournalMachine, JournalRequest};
+use api::game_data::{SelectedGameData, Transmission};
 use api::named_banks::{NamedBank, NamedBankFacts};
-use api::selected::RunKey;
+use api::quest_facts::QuestCatalog;
 use api::snapshot::{QuestListStatus, SnapshotView};
 use std::sync::Arc;
 use std::task::Poll;
@@ -46,17 +48,29 @@ enum BankScan {
     Open(ActionHandle<BankMachine>),
 }
 
+enum ProgressRead {
+    Waiting,
+    Complete,
+    Transmitted(i32),
+    NotStarted,
+    InProgressLocal,
+}
+
 pub struct QuesterV2 {
-    run: RunKey,
+    run: api::selected::RunKey,
     settings_revision: u64,
     queue: Vec<Arc<QuestDoc>>,
     walk_opts: WalkOptions,
     selected: Arc<SelectedGameData>,
     banks: Arc<NamedBankFacts>,
+    quest_catalog: Arc<QuestCatalog>,
     account: String,
     quest_index: usize,
     preflight_ok: bool,
     bank_scan: Option<BankScan>,
+    journal_probe: Option<ActionHandle<JournalMachine>>,
+    journal_synced: bool,
+    seq_index: usize,
     last_stage: Option<i32>,
     step_index: usize,
     active_step: Option<StepExec>,
@@ -64,7 +78,7 @@ pub struct QuesterV2 {
 }
 
 impl QuesterV2 {
-    pub(super) fn from_prepared(run: RunKey, prepared: &PreparedV2) -> Self {
+    pub(super) fn from_prepared(run: api::selected::RunKey, prepared: &PreparedV2) -> Self {
         Self {
             run,
             settings_revision: prepared.settings_revision,
@@ -72,10 +86,14 @@ impl QuesterV2 {
             walk_opts: prepared.walk_opts,
             selected: Arc::clone(&prepared.selected),
             banks: Arc::clone(&prepared.banks),
+            quest_catalog: Arc::clone(&prepared.quest_catalog),
             account: String::new(),
             quest_index: 0,
             preflight_ok: false,
             bank_scan: None,
+            journal_probe: None,
+            journal_synced: false,
+            seq_index: 0,
             last_stage: None,
             step_index: 0,
             active_step: None,
@@ -87,25 +105,20 @@ impl QuesterV2 {
         self.queue.get(self.quest_index)
     }
 
-    fn quest_stage(&self, doc: &QuestDoc, snapshot: &SnapshotView<'_>) -> Option<i32> {
-        let row = self.selected.quest_identity()?.rows.iter().find(|r| {
-            r.id.eq_ignore_ascii_case(&doc.id) || r.varp.eq_ignore_ascii_case(&doc.varp)
-        })?;
-        if let Some(rows) = snapshot.varps() {
-            if let Some(v) = rows.value.iter().find(|v| v.index == row.varp_id) {
-                return Some(v.value);
-            }
+    fn read_progress(&self, doc: &QuestDoc, snapshot: &SnapshotView<'_>) -> ProgressRead {
+        let Some(row) = find_quest_row(&self.selected, doc) else {
+            return ProgressRead::Waiting;
+        };
+        if let Some(read) = read_list_status(row, snapshot) {
+            return read;
         }
-        let st = snapshot
-            .quest_statuses()?
-            .value
-            .iter()
-            .find(|s| s.name.trim().eq_ignore_ascii_case(row.display.trim()))?;
-        match st.status() {
-            QuestListStatus::NotStarted => Some(0),
-            QuestListStatus::Complete => Some(doc.complete),
-            QuestListStatus::InProgress => Some(1),
-            QuestListStatus::Unknown => None,
+        let Some(rows) = snapshot.varps() else {
+            return ProgressRead::Waiting;
+        };
+        match rows.value.iter().find(|v| v.index == row.varp_id) {
+            Some(v) if doc.is_complete_varp(v.value) => ProgressRead::Complete,
+            Some(v) => ProgressRead::Transmitted(v.value),
+            None => ProgressRead::Waiting,
         }
     }
 
@@ -142,10 +155,10 @@ impl QuesterV2 {
     }
 
     fn stage_ui_fields(&self, doc: Option<&Arc<QuestDoc>>) -> (usize, String, Vec<String>) {
-        let (Some(d), Some(stage)) = (doc, self.last_stage) else {
+        let Some(d) = doc else {
             return (0, String::new(), Vec::new());
         };
-        let Some(seq) = d.sequences.iter().find(|s| s.matches_stage(stage)) else {
+        let Some(seq) = d.sequences.get(self.seq_index) else {
             return (0, String::new(), Vec::new());
         };
         let rem = seq
@@ -271,8 +284,7 @@ impl QuesterV2 {
 
     fn start_bank_scan(&mut self, tick: &mut NativeTick<'_>) -> Result<(), ScriptFailure> {
         let here = tick.cx.snapshot().here().map(|h| h.value);
-        let bank = self.pick_scan_bank(here);
-        let Some(bank) = bank else {
+        let Some(bank) = self.pick_scan_bank(here) else {
             return Err(ScriptFailure {
                 code: "no-bank".into(),
                 message: "No bank available to scan for preflight".into(),
@@ -297,6 +309,53 @@ impl QuesterV2 {
         self.banks.banks().first().copied()
     }
 
+    fn poll_journal_resume(
+        &mut self,
+        doc: &QuestDoc,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<bool, ScriptFailure> {
+        if self.journal_synced {
+            return Ok(false);
+        }
+        let has_markers = doc.sequences.iter().any(|s| !s.journal_markers.is_empty());
+        if !has_markers {
+            self.journal_synced = true;
+            self.seq_index = usize::from(doc.sequences.len() > 1);
+            return Ok(false);
+        }
+        if let Some(handle) = self.journal_probe.take() {
+            return match tick.actions.poll(&handle, &mut tick.cx) {
+                Poll::Pending => {
+                    self.journal_probe = Some(handle);
+                    self.publish_ui("Reading quest journal to resume...", UI_RUNNING);
+                    Ok(true)
+                }
+                Poll::Ready(Ok(read)) => {
+                    self.seq_index = match_journal_sequence(doc, &read.lines);
+                    self.journal_synced = true;
+                    Ok(false)
+                }
+                Poll::Ready(Err(_)) => {
+                    self.seq_index = usize::from(doc.sequences.len() > 1);
+                    self.journal_synced = true;
+                    Ok(false)
+                }
+            };
+        }
+        let req = JournalRequest {
+            quest: api::selected::FactKey::new(&doc.id),
+            facts: Arc::clone(&self.quest_catalog),
+            modal_close: crate::interact::ModalCloseCapability::any_open_root(),
+        };
+        if let Ok(handle) = tick.actions.begin::<JournalMachine>(req, &mut tick.cx) {
+            self.journal_probe = Some(handle);
+            self.publish_ui("Reading quest journal to resume...", UI_RUNNING);
+            return Ok(true);
+        }
+        self.journal_synced = true;
+        Ok(false)
+    }
+
     fn emit_status(&self, tick: &mut NativeTick<'_>, summary: &str) {
         tick.output.status(ScriptStatus {
             run: self.run,
@@ -317,6 +376,9 @@ impl QuesterV2 {
     fn advance_quest_complete(&mut self, display: &str) {
         self.quest_index += 1;
         self.preflight_ok = false;
+        self.journal_probe = None;
+        self.journal_synced = false;
+        self.seq_index = 0;
         self.last_stage = None;
         self.step_index = 0;
         self.active_step = None;
@@ -337,38 +399,49 @@ impl QuesterV2 {
         }
     }
 
-    fn resolve_stage_step<'a>(
+    fn resolve_step<'a>(
         &mut self,
         doc: &'a QuestDoc,
-        stage: i32,
+        varp_value: Option<i32>,
         snapshot: &SnapshotView<'_>,
     ) -> Result<Option<&'a QuestStep>, ScriptFailure> {
-        if self.last_stage != Some(stage) {
-            self.last_stage = Some(stage);
-            self.step_index = 0;
-            self.active_step = None;
+        if let Some(stage) = varp_value {
+            if self.last_stage != Some(stage) {
+                self.last_stage = Some(stage);
+                self.step_index = 0;
+                self.active_step = None;
+                self.seq_index = doc
+                    .sequences
+                    .iter()
+                    .position(|s| s.matches_stage(stage))
+                    .ok_or_else(|| missing_stage_error(&doc.display, stage))?;
+            }
         }
-        let Some(seq) = doc.sequences.iter().find(|s| s.matches_stage(stage)) else {
-            let msg = format!("{}: no sequence for stage {stage}", doc.display);
-            self.publish_ui(&msg, UI_STOPPED);
-            return Err(ScriptFailure {
-                code: "missing-stage".into(),
-                message: Arc::from(msg),
-            });
+        let Some(seq) = doc.sequences.get(self.seq_index) else {
+            return Ok(None);
         };
+        self.last_stage = Some(varp_value.unwrap_or(seq.stage));
         while let Some(step) = seq.steps.get(self.step_index) {
             let can_skip = self.active_step.is_none()
                 && step
                     .skip_if()
-                    .is_some_and(|s| should_skip(s, snapshot, &self.selected));
+                    .is_some_and(|s| should_skip(s, snapshot, &self.selected, varp_value));
             if can_skip {
                 self.step_index += 1;
                 continue;
             }
             return Ok(Some(step));
         }
-        self.step_index = 0;
+        self.advance_after_sequence(doc, varp_value.is_none());
         Ok(None)
+    }
+
+    fn advance_after_sequence(&mut self, doc: &QuestDoc, local_mode: bool) {
+        self.step_index = 0;
+        self.active_step = None;
+        if local_mode && self.seq_index + 1 < doc.sequences.len() {
+            self.seq_index += 1;
+        }
     }
 
     fn drive_step(
@@ -423,16 +496,11 @@ impl Script for QuesterV2 {
                 return Ok(flow);
             }
         }
-        let snapshot = tick.cx.snapshot();
-        let Some(stage) = self.quest_stage(&doc, &snapshot) else {
-            self.publish_ui("Waiting for quest state...", UI_RUNNING);
+        let Some(varp_value) = self.prepare_progress(&doc, tick)? else {
             return Ok(ScriptFlow::Continue);
         };
-        if stage >= doc.complete {
-            self.advance_quest_complete(&doc.display);
-            return Ok(ScriptFlow::Continue);
-        }
-        match self.resolve_stage_step(&doc, stage, &snapshot) {
+        let snapshot = tick.cx.snapshot();
+        match self.resolve_step(&doc, varp_value, &snapshot) {
             Err(failure) => Ok(ScriptFlow::Blocked(failure)),
             Ok(None) => Ok(ScriptFlow::Continue),
             Ok(Some(step)) => self.drive_step(step, tick),
@@ -486,6 +554,97 @@ impl Script for QuesterV2 {
             Some(StepExec::Combat(runner)) => runner.finish_neural(token, outcome, &self.selected),
             _ => false,
         }
+    }
+}
+
+fn match_journal_sequence(doc: &QuestDoc, lines: &[Arc<str>]) -> usize {
+    for (idx, seq) in doc.sequences.iter().enumerate().rev() {
+        for marker in &seq.journal_markers {
+            if journal_contains(lines, marker) {
+                return idx;
+            }
+        }
+    }
+    usize::from(doc.sequences.len() > 1)
+}
+
+fn journal_contains(lines: &[Arc<str>], marker: &str) -> bool {
+    let needle = marker.to_ascii_lowercase();
+    lines
+        .iter()
+        .any(|l| l.to_ascii_lowercase().contains(&needle))
+}
+
+fn find_quest_row<'a>(
+    selected: &'a SelectedGameData,
+    doc: &QuestDoc,
+) -> Option<&'a api::game_data::QuestIdentityRow> {
+    selected
+        .quest_identity()?
+        .rows
+        .iter()
+        .find(|r| r.id.eq_ignore_ascii_case(&doc.id) || r.varp.eq_ignore_ascii_case(&doc.varp))
+}
+
+fn read_list_status(
+    row: &api::game_data::QuestIdentityRow,
+    snapshot: &SnapshotView<'_>,
+) -> Option<ProgressRead> {
+    let statuses = snapshot.quest_statuses()?;
+    let st = statuses
+        .value
+        .iter()
+        .find(|s| s.name.trim().eq_ignore_ascii_case(row.display.trim()))?;
+    if st.status() == QuestListStatus::Complete {
+        return Some(ProgressRead::Complete);
+    }
+    if row.transmission != Transmission::NotTransmitted {
+        return None;
+    }
+    Some(match st.status() {
+        QuestListStatus::NotStarted => ProgressRead::NotStarted,
+        QuestListStatus::InProgress => ProgressRead::InProgressLocal,
+        QuestListStatus::Complete => ProgressRead::Complete,
+        QuestListStatus::Unknown => ProgressRead::Waiting,
+    })
+}
+
+impl QuesterV2 {
+    fn prepare_progress(
+        &mut self,
+        doc: &QuestDoc,
+        tick: &mut NativeTick<'_>,
+    ) -> Result<Option<Option<i32>>, ScriptFailure> {
+        let snapshot = tick.cx.snapshot();
+        match self.read_progress(doc, &snapshot) {
+            ProgressRead::Waiting => {
+                self.publish_ui("Waiting for quest state...", UI_RUNNING);
+                Ok(None)
+            }
+            ProgressRead::Complete => {
+                self.advance_quest_complete(&doc.display);
+                Ok(None)
+            }
+            ProgressRead::Transmitted(v) => Ok(Some(Some(v))),
+            ProgressRead::NotStarted => {
+                self.journal_synced = true;
+                self.seq_index = 0;
+                Ok(Some(None))
+            }
+            ProgressRead::InProgressLocal => {
+                if self.poll_journal_resume(doc, tick)? {
+                    return Ok(None);
+                }
+                Ok(Some(None))
+            }
+        }
+    }
+}
+
+fn missing_stage_error(display: &str, stage: i32) -> ScriptFailure {
+    ScriptFailure {
+        code: "missing-stage".into(),
+        message: Arc::from(format!("{display}: no sequence for stage {stage}")),
     }
 }
 

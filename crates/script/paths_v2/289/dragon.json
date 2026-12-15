@@ -1,0 +1,484 @@
+{
+  "id": "dragon",
+  "display": "Dragon Slayer",
+  "varp": "dragonquest",
+  "complete": 10,
+  "members": false,
+  "min_qp": 32,
+  "extra_coins": 12000,
+  "must_keep": [
+    "antidragonbreathshield",
+    "melzarkey",
+    "mappart1",
+    "mappart2",
+    "mappart3",
+    "dragonmap"
+  ],
+  "items": [
+    { "item": "hammer", "qty": 1 },
+    { "item": "woodplank", "qty": 3 },
+    { "item": "nails", "qty": 12 },
+    { "item": "silk", "qty": 1 },
+    { "item": "lobster_pot", "qty": 1 },
+    { "item": "wizards_mind_bomb", "qty": 1 },
+    { "item": "bowl_unfired", "qty": 1 }
+  ],
+  "gear": {
+    "style": "melee",
+    "locked_slots": { "lefthand": "antidragonbreathshield" }
+  },
+  "food_hp": 220,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Speak to Guildmaster in Champions' Guild to start Dragon Slayer",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Guildmaster",
+          "tile": [3191, 3362, 0],
+          "radius": 4,
+          "choices": [
+            "Can I have a quest?",
+            "Yes"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Speak to Oziach in Edgeville about rune platebody and Elvarg",
+      "journal_markers": ["Oziach"],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Oziach",
+          "tile": [3069, 3517, 0],
+          "radius": 4,
+          "choices": [
+            "Can you sell me some Rune plate mail?",
+            "The guildmaster of the Champions' Guild told me.",
+            "I thought you were going to give me a quest.",
+            "A dragon, that sounds like fun."
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Get map clues & Maze key from Guildmaster, Dragonfire shield from Duke, 3 map parts, and buy Lady Lumbridge",
+      "journal_markers": ["three pieces of a map", "Melzar", "Wormbrain", "Oracle"],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Guildmaster",
+          "tile": [3191, 3362, 0],
+          "radius": 4,
+          "choices": [
+            "About my quest to kill the dragon...",
+            "How can I find the route to Crandor?",
+            "Where is Melzar's map piece?",
+            "Where is Thalzar's map piece?",
+            "Where is Lozar's map piece?",
+            "How can I protect myself from the dragon's breath?",
+            "How can I get to Crandor?"
+          ],
+          "skip_if": { "has_item": "melzarkey" }
+        },
+        {
+          "kind": "talk",
+          "npc": "Duke Horacio",
+          "tile": [3212, 3220, 1],
+          "radius": 4,
+          "choices": [
+            "I seek a shield that will protect me from dragonbreath."
+          ],
+          "skip_if": { "has_item": "antidragonbreathshield" }
+        },
+        {
+          "kind": "talk",
+          "npc": "Oracle",
+          "tile": [3015, 3504, 0],
+          "radius": 4,
+          "choices": [
+            "I seek a piece of the map to the island of Crandor."
+          ],
+          "skip_if": { "has_item": "mappart3" }
+        },
+        { "kind": "acquire", "item": "silk", "qty": 1 },
+        { "kind": "acquire", "item": "lobster_pot", "qty": 1 },
+        { "kind": "acquire", "item": "wizards_mind_bomb", "qty": 1 },
+        { "kind": "acquire", "item": "bowl_unfired", "qty": 1 },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2586,
+          "name": "Magic door",
+          "action": "Open",
+          "tile": [3051, 9840, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart3" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [3054, 9840, 0],
+          "radius": 3,
+          "skip_if": { "has_item": "mappart3" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [3054, 9840, 0],
+          "radius": 3,
+          "skip_if": { "has_item": "mappart3" }
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 12000,
+          "method": "bank",
+          "skip_if": { "has_item": "mappart2" }
+        },
+        {
+          "kind": "talk",
+          "npc": "Wormbrain",
+          "tile": [3014, 3186, 0],
+          "radius": 4,
+          "choices": [
+            "I believe you've got a piece of map that I need.",
+            "I suppose I could pay you for the map piece...",
+            "Alright then, 10,000 it is."
+          ],
+          "skip_if": { "has_item": "mappart2" }
+        },
+        {
+          "kind": "talk",
+          "npc": "Klarense",
+          "tile": [3047, 3204, 0],
+          "radius": 4,
+          "choices": [
+            "I'd like to buy her.",
+            "Yep, sounds good."
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "stage_max": 6,
+      "comment": "Repair Lady Lumbridge with 3 planks, 12 nails, and hammer",
+      "journal_markers": ["bought the Lady Lumbridge", "repair"],
+      "steps": [
+        { "kind": "acquire", "item": "hammer", "qty": 1 },
+        { "kind": "acquire", "item": "woodplank", "qty": 3 },
+        { "kind": "acquire", "item": "nails", "qty": 12 },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2593,
+          "name": "Gangplank",
+          "action": "Cross",
+          "tile": [3047, 3205, 0],
+          "radius": 2
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2590,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [3049, 3208, 1],
+          "radius": 2
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "Hole",
+          "target_id": 2589,
+          "tile": [3047, 9639, 1],
+          "radius": 2
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "Hole",
+          "target_id": 2589,
+          "tile": [3047, 9639, 1],
+          "radius": 2
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "Hole",
+          "target_id": 2589,
+          "tile": [3047, 9639, 1],
+          "radius": 2
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Clear Melzar's Maze for mappart1, assemble Crandor map, hire Ned",
+      "journal_markers": ["repaired the Lady Lumbridge", "hired Ned"],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": { "lefthand": "antidragonbreathshield" },
+          "food_hp": 140,
+          "reserved_slots": 10
+        },
+        {
+          "kind": "use",
+          "item": "melzarkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2595,
+          "tile": [2941, 3248, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Giant rat",
+          "tile": [2934, 3248, 0],
+          "radius": 8,
+          "neural": true,
+          "loot": "redkey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "redkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2596,
+          "tile": [2926, 3253, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Ghost",
+          "tile": [2927, 3253, 1],
+          "radius": 8,
+          "neural": true,
+          "loot": "orangekey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "orangekey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2597,
+          "tile": [2931, 3253, 1],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Skeleton",
+          "tile": [2933, 3253, 2],
+          "radius": 8,
+          "neural": true,
+          "loot": "yellowkey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "yellowkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2598,
+          "tile": [2936, 3256, 2],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2605,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [2932, 3240, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Zombie",
+          "tile": [2933, 9641, 0],
+          "radius": 8,
+          "neural": true,
+          "loot": "bluekey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "bluekey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2599,
+          "tile": [2931, 9643, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Melzar the Mad",
+          "npc_id": 753,
+          "tile": [2929, 9649, 0],
+          "radius": 8,
+          "neural": true,
+          "loot": "magentakey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "magentakey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2600,
+          "tile": [2929, 9652, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "combat",
+          "npc": "Lesser demon",
+          "tile": [2933, 9655, 0],
+          "radius": 8,
+          "neural": true,
+          "loot": "greenkey",
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "greenkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 2601,
+          "tile": [2936, 9655, 0],
+          "radius": 2,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [2935, 9657, 0],
+          "radius": 3,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [2935, 9657, 0],
+          "radius": 3,
+          "skip_if": { "has_item": "mappart1" }
+        },
+        {
+          "kind": "use",
+          "item": "mappart1",
+          "target_kind": "item",
+          "target": "mappart2",
+          "skip_if": { "has_item": "dragonmap" }
+        },
+        {
+          "kind": "talk",
+          "npc": "Ned",
+          "tile": [3100, 3258, 0],
+          "radius": 4,
+          "choices": [
+            "You're a sailor? Could you take me to Crandor?"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "stage_max": 9,
+      "comment": "Equip best legal melee gear + Dragonfire shield + food, sail to Crandor, slay Elvarg with Neural PvE",
+      "journal_markers": ["sail", "Crandor", "Elvarg"],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": { "lefthand": "antidragonbreathshield" },
+          "food_hp": 220,
+          "reserved_slots": 4
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2593,
+          "name": "Gangplank",
+          "action": "Cross",
+          "tile": [3047, 3205, 0],
+          "radius": 2,
+          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2590,
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [3049, 3208, 1],
+          "radius": 2,
+          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+        },
+        {
+          "kind": "talk",
+          "npc": "Ned",
+          "tile": [3048, 9640, 3],
+          "radius": 5,
+          "choices": ["Yep lets go!"],
+          "skip_if": { "in_area": [2815, 3220, 2875, 3310, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2609,
+          "name": "Hole",
+          "action": "Climb-down",
+          "tile": [2833, 3255, 0],
+          "radius": 2,
+          "skip_if": { "in_area": [2820, 9590, 2870, 9670, 0] }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2607,
+          "name": "Gate",
+          "action": "Open",
+          "tile": [2847, 9636, 0],
+          "radius": 2
+        },
+        {
+          "kind": "combat",
+          "npc": "Elvarg",
+          "npc_id": 742,
+          "tile": [2852, 9637, 0],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 450
+        }
+      ]
+    }
+  ]
+}

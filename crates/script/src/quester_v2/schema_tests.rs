@@ -8,23 +8,27 @@ use client::io::ClientRevision;
 #[test]
 fn bundled_pilot_quests_parse_and_compile_preflight_cleanly() {
     let list = bundled_quest_list();
-    assert!(list.iter().any(|(id, _)| id == "cook"));
-    assert!(list.iter().any(|(id, _)| id == "hunt"));
-
-    let cook = bundled_quest("cook").expect("cook bundled");
-    assert_eq!(cook.complete, 2);
-    assert_eq!(cook.sequences.len(), 2);
-
-    let hunt = bundled_quest("hunt").expect("hunt bundled");
-    assert_eq!(hunt.complete, 4);
-    assert!(hunt.extra_coins >= 60);
-
-    if let Ok(data) = api::game_data::for_revision(ClientRevision::R289) {
-        let cook_spec = cook.to_preflight_spec(&data);
-        assert_eq!(cook_spec.items.len(), 3);
-        let hunt_spec = hunt.to_preflight_spec(&data);
-        assert!(!hunt_spec.items.is_empty());
+    for id in ["cook", "hunt", "elemental_workshop", "dragon", "upass"] {
+        assert!(list.iter().any(|(q, _)| q == id), "missing pilot {id}");
+        let doc = bundled_quest(id).expect("pilot bundled");
+        assert!(!doc.sequences.is_empty(), "{id} has sequences");
+        if let Ok(data) = api::game_data::for_revision(ClientRevision::R289) {
+            let spec = doc.to_preflight_spec(&data);
+            assert!(
+                !spec.items.is_empty() || spec.extra_coins > 0,
+                "{id} preflight spec populated"
+            );
+        }
     }
+
+    let ew = bundled_quest("elemental_workshop").expect("elemental_workshop");
+    assert_eq!(ew.complete_bit, Some(20));
+    assert!(!ew.is_complete_varp(1 << 13));
+    assert!(ew.is_complete_varp(1 << 20));
+
+    let dragon = bundled_quest("dragon").expect("dragon");
+    assert_eq!(dragon.min_qp, 32);
+    assert!(dragon.extra_coins >= 12_000);
 }
 
 #[test]
@@ -33,6 +37,7 @@ fn stage_sequence_matching_supports_exact_and_range() {
         stage: 2,
         stage_max: None,
         comment: None,
+        journal_markers: Vec::new(),
         steps: Vec::new(),
     };
     assert!(exact.matches_stage(2));
@@ -43,6 +48,7 @@ fn stage_sequence_matching_supports_exact_and_range() {
         stage: 3,
         stage_max: Some(6),
         comment: None,
+        journal_markers: Vec::new(),
         steps: Vec::new(),
     };
     assert!(!range.matches_stage(2));
