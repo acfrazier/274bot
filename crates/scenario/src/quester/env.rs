@@ -32,18 +32,9 @@ pub fn quester_path_scenario_from_env() -> Result<Scenario, String> {
         None => None,
     };
     let (extra_items, explicit_seed_vars, skills) = seed_lists(seeds.as_ref());
-    let merged_seed_vars = merge_seed_vars(
-        prereq_seed_vars(&inputs.path, &inputs.selected, seed_mode)?,
-        &explicit_seed_vars,
-    );
-    let seed_var_refs: Vec<(&str, i32)> = merged_seed_vars
-        .iter()
-        .map(|(varp, value)| (varp.as_str(), *value))
-        .collect();
-    let mut before_relog = bank_seed_steps(&inputs.path, seed_mode);
-    if let Some(seeds) = seeds.as_ref() {
-        before_relog.extend(seeds.before_relog_steps());
-    }
+    let merged_seed_vars = resolve_seed_vars(&inputs, seed_mode, &explicit_seed_vars)?;
+    let seed_var_refs = as_seed_var_refs(&merged_seed_vars);
+    let before_relog = collect_before_relog(&inputs.path, seed_mode, seeds.as_ref());
     let mut fixture = build_quester_path_fixture(QuesterPathFixture {
         name: "quester_path",
         quest_display: inputs.row.display,
@@ -57,11 +48,7 @@ pub fn quester_path_scenario_from_env() -> Result<Scenario, String> {
         stand,
         before_relog,
     })?;
-    if allow_unqualified {
-        fixture
-            .start_settings
-            .insert("include_draft_guides".into(), serde_json::json!(true));
-    }
+    apply_start_overrides(&mut fixture.start_settings, allow_unqualified);
     fixture.scenario.settings.script_settings_overrides = Some(fixture.start_settings);
     fixture.scenario.settings.deadline = deadline;
     fixture.scenario.settings.terminal_shot = Some("quester_path");
@@ -133,20 +120,66 @@ fn allow_unqualified_from_env() -> Result<bool, String> {
     }
 }
 
+/// Resolve automatic prerequisite varps merged with explicit `QUESTER_SEEDS` varps.
+fn resolve_seed_vars(
+    inputs: &PathInputs,
+    seed_mode: QuesterSeedMode,
+    explicit_vars: &[(&str, i32)],
+) -> Result<Vec<(String, i32)>, String> {
+    let prereq_vars = prereq_seed_vars(&inputs.path, &inputs.selected, seed_mode)?;
+    Ok(merge_seed_vars(prereq_vars, explicit_vars))
+}
+
+/// Borrow owned `(varp, value)` pairs as slice-compatible references for the fixture.
+fn as_seed_var_refs(vars: &[(String, i32)]) -> Vec<(&str, i32)> {
+    vars.iter()
+        .map(|(varp, value)| (varp.as_str(), *value))
+        .collect()
+}
+
+/// Combine automatic bank-kit seed steps with any explicit `QUESTER_SEEDS` steps.
+fn collect_before_relog(
+    path: &PathDocument,
+    seed_mode: QuesterSeedMode,
+    seeds: Option<&QuesterPathSeeds>,
+) -> Vec<crate::Step> {
+    let mut steps = bank_seed_steps(path, seed_mode);
+    if let Some(seeds) = seeds {
+        steps.extend(seeds.before_relog_steps());
+    }
+    steps
+}
+
+/// Apply env-controlled script setting overrides on top of the fixture defaults.
+fn apply_start_overrides(
+    start_settings: &mut serde_json::Map<String, serde_json::Value>,
+    allow_unqualified: bool,
+) {
+    if allow_unqualified {
+        start_settings.insert("include_draft_guides".into(), serde_json::json!(true));
+    }
+}
+
 /// Merge automatic prerequisite varps with explicit `QUESTER_SEEDS` varps;
 /// explicit seeds win on duplicate varp names.
 fn merge_seed_vars(
     prereq_vars: Vec<(String, i32)>,
     explicit_vars: &[(&str, i32)],
 ) -> Vec<(String, i32)> {
-    let mut merged: Vec<(String, i32)> = prereq_vars
-        .into_iter()
-        .filter(|(varp, _)| !explicit_vars.iter().any(|(exp, _)| exp == varp))
-        .collect();
+    let mut merged = Vec::with_capacity(prereq_vars.len() + explicit_vars.len());
+    for (varp, value) in prereq_vars {
+        if !contains_varp(explicit_vars, &varp) {
+            merged.push((varp, value));
+        }
+    }
     for &(varp, value) in explicit_vars {
         merged.push((varp.to_owned(), value));
     }
     merged
+}
+
+fn contains_varp(vars: &[(&str, i32)], target: &str) -> bool {
+    vars.iter().any(|(name, _)| *name == target)
 }
 
 /// The `(name, count)` shape shared by the item, varp and skill seed lists.
