@@ -1,0 +1,417 @@
+//! Combat step execution for Quester v2.
+//!
+//! Walks to the target area, verifies the target NPC is alive in the scene,
+//! and delegates to Neural PvE combat (`"pve"`) by default when compiled with
+//! `neural-combat` (unless `neural: false` is set on the step). Falls back
+//! seamlessly to deterministic `crate::combat::Combat` if neural policy load
+//! fails or `neural: false`, and handles optional loot pickup after the kill.
+
+use super::exec::walk_near;
+use super::schema::{resolve_item_id, tile_from_array};
+use crate::combat::{Combat, CombatEnd, CombatRequest, CombatTables, Pick, Target};
+use crate::interact::InteractReq;
+use crate::native::walk::Walk;
+use crate::native::{
+    ActionContext, ActionError, ActionHandle, NativeActions, PvpGlobals, WalkOptions,
+};
+use api::game_data::SelectedGameData;
+use api::snapshot::SnapshotView;
+use api::WorldTile;
+#[cfg(feature = "neural-combat")]
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::task::Poll;
+
+#[cfg(feature = "neural-combat")]
+static NEURAL_TOKENS: AtomicU64 = AtomicU64::new(0x274B_0000_0001);
+
+#[derive(Debug, Clone)]
+pub struct CombatStepArgs {
+    pub npc_name: Option<String>,
+    pub npc_id: Option<i32>,
+    pub tile: Option<[i32; 3]>,
+    pub radius: i32,
+    pub use_neural: bool,
+    pub loot_item: Option<String>,
+    pub kill_count: u32,
+    pub budget_ticks: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CombatStepPoll {
+    Working { in_combat: bool, neural: bool },
+    Done,
+    Failed(&'static str),
+}
+
+enum CombatPhase {
+    Approach(ActionHandle<Walk>),
+    #[cfg(feature = "neural-combat")]
+    OfferNeural {
+        token: u64,
+        npc_id: i32,
+    },
+    #[cfg(feature = "neural-combat")]
+    RunningNeural {
+        token: u64,
+    },
+    Legacy(Box<ActionHandle<Combat>>),
+    Loot {
+        item_id: i32,
+        wait_ticks: u8,
+    },
+}
+
+pub struct CombatStepRunner {
+    npc_name: Option<String>,
+    npc_id: Option<i32>,
+    tile: Option<WorldTile>,
+    radius: i32,
+    #[cfg(feature = "neural-combat")]
+    use_neural: bool,
+    loot_item: Option<String>,
+    kills_left: u32,
+    budget_ticks: u16,
+    #[cfg(feature = "neural-combat")]
+    neural_declined: bool,
+    phase: Option<CombatPhase>,
+    last_loot_tick: Option<u64>,
+}
+
+impl CombatStepRunner {
+    pub fn new(args: CombatStepArgs) -> Self {
+        Self {
+            npc_name: args.npc_name,
+            npc_id: args.npc_id,
+            tile: args.tile.map(tile_from_array),
+            radius: args.radius.max(1),
+            #[cfg(feature = "neural-combat")]
+            use_neural: args.use_neural,
+            loot_item: args.loot_item,
+            kills_left: args.kill_count.max(1),
+            budget_ticks: args.budget_ticks.max(50),
+            #[cfg(feature = "neural-combat")]
+            neural_declined: false,
+            phase: None,
+            last_loot_tick: None,
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    pub fn neural_token(&self) -> Option<u64> {
+        match self.phase {
+            Some(CombatPhase::RunningNeural { token }) => Some(token),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    pub fn neural_offer(&self) -> Option<crate::neural_combat::NativeCombatNeuralOffer> {
+        match self.phase {
+            Some(CombatPhase::OfferNeural { token, npc_id }) => {
+                Some(crate::neural_combat::NativeCombatNeuralOffer {
+                    token,
+                    target_npc_id: npc_id,
+                    budget_ticks: self.budget_ticks,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    pub fn begin_neural(&mut self, token: u64) -> bool {
+        match self.phase {
+            Some(CombatPhase::OfferNeural { token: live, .. }) if live == token => {
+                self.phase = Some(CombatPhase::RunningNeural { token });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    pub fn decline_neural(&mut self, token: u64) {
+        if matches!(
+            self.phase,
+            Some(CombatPhase::OfferNeural { token: live, .. }) if live == token
+        ) {
+            self.neural_declined = true;
+            self.phase = None;
+        }
+    }
+
+    #[cfg(feature = "neural-combat")]
+    pub fn finish_neural(
+        &mut self,
+        token: u64,
+        outcome: crate::neural_combat::NeuralOutcome,
+        selected: &SelectedGameData,
+    ) -> bool {
+        use crate::neural_combat::NeuralOutcome;
+        if !matches!(
+            self.phase,
+            Some(CombatPhase::RunningNeural { token: live }) if live == token
+        ) {
+            return false;
+        }
+        match outcome {
+            NeuralOutcome::TargetNpcDead => self.on_kill_complete(selected),
+            NeuralOutcome::Failed => {
+                self.neural_declined = true;
+                self.phase = None;
+            }
+            NeuralOutcome::PlayerDead
+            | NeuralOutcome::Flee(_)
+            | NeuralOutcome::MaxTicks
+            | NeuralOutcome::Stopped
+            | NeuralOutcome::LoggedOut => {
+                self.phase = None;
+            }
+        }
+        true
+    }
+
+    fn on_kill_complete(&mut self, selected: &SelectedGameData) {
+        self.kills_left = self.kills_left.saturating_sub(1);
+        if let Some(loot) = self.loot_item.as_deref() {
+            if let Some(item_id) = resolve_item_id(selected, loot) {
+                self.phase = Some(CombatPhase::Loot {
+                    item_id,
+                    wait_ticks: 12,
+                });
+                return;
+            }
+        }
+        self.phase = None;
+    }
+
+    pub fn poll(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        selected: &Arc<SelectedGameData>,
+        walk_opts: WalkOptions,
+    ) -> Result<CombatStepPoll, ActionError> {
+        if self.kills_left == 0 && self.phase.is_none() {
+            return Ok(CombatStepPoll::Done);
+        }
+        let snapshot = cx.snapshot();
+        if self.phase.is_none() {
+            return self.start_phase(actions, cx, &snapshot, selected, walk_opts);
+        }
+        self.poll_active(actions, cx, &snapshot, selected)
+    }
+
+    fn start_phase(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        snapshot: &SnapshotView<'_>,
+        selected: &Arc<SelectedGameData>,
+        walk_opts: WalkOptions,
+    ) -> Result<CombatStepPoll, ActionError> {
+        if let Some(npc_id) = self.find_live_npc(snapshot) {
+            return self.engage_npc(npc_id, actions, cx, selected);
+        }
+        let Some(dest) = self.tile else {
+            return Ok(POLL_IDLE);
+        };
+        let here = snapshot.here().map(|o| o.value);
+        if here.is_some_and(|h| chebyshev(h, dest) <= self.radius) {
+            return Ok(POLL_IDLE);
+        }
+        let req = walk_near(dest, self.radius, walk_opts, cx.evidence());
+        let handle = actions.begin::<Walk>(req, cx)?;
+        self.phase = Some(CombatPhase::Approach(handle));
+        Ok(POLL_IDLE)
+    }
+
+    fn engage_npc(
+        &mut self,
+        npc_id: i32,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        selected: &Arc<SelectedGameData>,
+    ) -> Result<CombatStepPoll, ActionError> {
+        #[cfg(feature = "neural-combat")]
+        if self.use_neural && !self.neural_declined {
+            let token = NEURAL_TOKENS.fetch_add(1, Ordering::Relaxed);
+            self.phase = Some(CombatPhase::OfferNeural { token, npc_id });
+            return Ok(POLL_NEURAL);
+        }
+        let tables = CombatTables::build(Arc::clone(selected))
+            .map_err(|_| ActionError::Blocked("combat tables unavailable".into()))?;
+        let req = Arc::new(self.build_legacy_request(npc_id));
+        let handle = actions.begin::<Combat>((req, tables, PvpGlobals::fail_closed()), cx)?;
+        self.phase = Some(CombatPhase::Legacy(Box::new(handle)));
+        Ok(POLL_LEGACY)
+    }
+
+    fn poll_active(
+        &mut self,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        snapshot: &SnapshotView<'_>,
+        selected: &Arc<SelectedGameData>,
+    ) -> Result<CombatStepPoll, ActionError> {
+        match self.phase.take() {
+            Some(CombatPhase::Approach(handle)) => self.poll_approach(handle, actions, cx),
+            #[cfg(feature = "neural-combat")]
+            Some(phase @ (CombatPhase::OfferNeural { .. } | CombatPhase::RunningNeural { .. })) => {
+                self.phase = Some(phase);
+                Ok(POLL_NEURAL)
+            }
+            Some(CombatPhase::Legacy(handle)) => self.poll_legacy(handle, actions, cx, selected),
+            Some(CombatPhase::Loot {
+                item_id,
+                wait_ticks,
+            }) => self.poll_loot(cx, snapshot, item_id, wait_ticks),
+            None => Ok(CombatStepPoll::Done),
+        }
+    }
+
+    fn poll_approach(
+        &mut self,
+        handle: ActionHandle<Walk>,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+    ) -> Result<CombatStepPoll, ActionError> {
+        match actions.poll(&handle, cx) {
+            Poll::Pending => {
+                self.phase = Some(CombatPhase::Approach(handle));
+                Ok(POLL_IDLE)
+            }
+            Poll::Ready(Ok(_)) => Ok(POLL_IDLE),
+            Poll::Ready(Err(err)) => Err(err),
+        }
+    }
+
+    fn poll_legacy(
+        &mut self,
+        handle: Box<ActionHandle<Combat>>,
+        actions: &mut NativeActions,
+        cx: &mut ActionContext<'_>,
+        selected: &Arc<SelectedGameData>,
+    ) -> Result<CombatStepPoll, ActionError> {
+        match actions.poll(&handle, cx) {
+            Poll::Pending => {
+                self.phase = Some(CombatPhase::Legacy(handle));
+                Ok(POLL_LEGACY)
+            }
+            Poll::Ready(Ok(report)) if report.end == CombatEnd::Killed => {
+                self.on_kill_complete(selected);
+                Ok(if self.kills_left == 0 && self.phase.is_none() {
+                    CombatStepPoll::Done
+                } else {
+                    POLL_IDLE
+                })
+            }
+            Poll::Ready(Ok(_)) => Ok(CombatStepPoll::Failed("combat did not defeat target")),
+            Poll::Ready(Err(err)) => Err(err),
+        }
+    }
+
+    fn poll_loot(
+        &mut self,
+        cx: &mut ActionContext<'_>,
+        snapshot: &SnapshotView<'_>,
+        item_id: i32,
+        wait_ticks: u8,
+    ) -> Result<CombatStepPoll, ActionError> {
+        if snapshot.stock().held(item_id).unwrap_or(0) > 0 {
+            return Ok(self.loot_finished());
+        }
+        let tick = cx.evidence().tick;
+        if let Some(rows) = snapshot.ground_items() {
+            if let Some(ground) = rows.value.iter().find(|g| g.def.id == item_id) {
+                if self.last_loot_tick != Some(tick) {
+                    let _ = cx.emit(InteractReq::Obj {
+                        x: ground.tile.x,
+                        z: ground.tile.z,
+                        level: ground.tile.level,
+                        name: ground.def.name.clone(),
+                        action: "Take".to_owned(),
+                        id: Some(ground.def.id),
+                    });
+                    self.last_loot_tick = Some(tick);
+                }
+            }
+        }
+        if wait_ticks == 0 {
+            return Ok(self.loot_finished());
+        }
+        self.phase = Some(CombatPhase::Loot {
+            item_id,
+            wait_ticks: wait_ticks - 1,
+        });
+        Ok(POLL_IDLE)
+    }
+
+    fn loot_finished(&self) -> CombatStepPoll {
+        if self.kills_left == 0 {
+            CombatStepPoll::Done
+        } else {
+            POLL_IDLE
+        }
+    }
+
+    fn find_live_npc(&self, snapshot: &SnapshotView<'_>) -> Option<i32> {
+        let npcs = snapshot.npcs()?.value;
+        for npc in npcs {
+            let Some(npc_type) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
+                continue;
+            };
+            if let Some(want_id) = self.npc_id {
+                if npc_type == want_id {
+                    return Some(npc_type);
+                }
+                continue;
+            }
+            if let Some(want_name) = self.npc_name.as_deref() {
+                if npc
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(want_name))
+                {
+                    return Some(npc_type);
+                }
+            }
+        }
+        None
+    }
+
+    fn build_legacy_request(&self, npc_id: i32) -> CombatRequest {
+        CombatRequest {
+            target: Target::Npc {
+                types: Arc::from([npc_id]),
+                pick: Pick::Nearest,
+                not_targeting_others: false,
+            },
+            budget_ticks: self.budget_ticks,
+            ..CombatRequest::default()
+        }
+    }
+}
+
+const POLL_IDLE: CombatStepPoll = CombatStepPoll::Working {
+    in_combat: false,
+    neural: false,
+};
+const POLL_LEGACY: CombatStepPoll = CombatStepPoll::Working {
+    in_combat: true,
+    neural: false,
+};
+#[cfg(feature = "neural-combat")]
+const POLL_NEURAL: CombatStepPoll = CombatStepPoll::Working {
+    in_combat: true,
+    neural: true,
+};
+
+fn chebyshev(a: WorldTile, b: WorldTile) -> i32 {
+    if a.level != b.level {
+        i32::MAX
+    } else {
+        (a.x - b.x).abs().max((a.z - b.z).abs())
+    }
+}

@@ -63,6 +63,8 @@ pub mod local_state;
 pub mod manifest;
 /// Shared gear, food, inventory juggling, and preflight planners for Quester v2 and scripts.
 pub mod prep;
+/// Questionable-style thin quest choreography engine backed by shared host capabilities.
+pub mod quester_v2;
 
 pub mod native;
 pub mod native_bank;

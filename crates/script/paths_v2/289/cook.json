@@ -1,0 +1,49 @@
+{
+  "id": "cook",
+  "display": "Cook's Assistant",
+  "varp": "cookquest",
+  "complete": 2,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [],
+  "items": [
+    { "item": "egg", "qty": 1 },
+    { "item": "bucket_milk", "qty": 1 },
+    { "item": "pot_flour", "qty": 1 }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept Cook's Assistant in Lumbridge Castle kitchen",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Cook",
+          "tile": [3207, 3214, 0],
+          "radius": 6,
+          "choices": ["What's wrong?", "Yes, I'll help you."],
+          "comment": "Start Cook's Assistant"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Acquire egg, milk, and flour, then hand them to the Cook",
+      "steps": [
+        { "kind": "acquire", "item": "egg", "qty": 1, "comment": "Acquire an egg" },
+        { "kind": "acquire", "item": "bucket_milk", "qty": 1, "comment": "Acquire a bucket of milk" },
+        { "kind": "acquire", "item": "pot_flour", "qty": 1, "comment": "Acquire a pot of flour" },
+        {
+          "kind": "talk",
+          "npc": "Cook",
+          "tile": [3207, 3214, 0],
+          "radius": 6,
+          "comment": "Deliver cake ingredients to the Cook"
+        }
+      ]
+    }
+  ]
+}

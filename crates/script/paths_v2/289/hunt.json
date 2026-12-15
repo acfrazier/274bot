@@ -1,0 +1,155 @@
+{
+  "id": "hunt",
+  "display": "Pirate's Treasure",
+  "varp": "hunt",
+  "complete": 4,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 90,
+  "must_keep": ["chest_key", "pirate_message"],
+  "items": [
+    { "item": "spade", "qty": 1 },
+    { "item": "white_apron", "qty": 1 }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Talk to Redbeard Frank in Port Sarim",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Redbeard Frank",
+          "tile": [3053, 3251, 0],
+          "radius": 6,
+          "choices": ["I'm in search of treasure."],
+          "comment": "Start Pirate's Treasure with Redbeard Frank"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Smuggle Karamjan rum to Wydin's store and bring it to Frank",
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "white_apron",
+          "qty": 1,
+          "skip_if": { "has_item": "karamja_rum" },
+          "comment": "Acquire a white apron"
+        },
+        {
+          "kind": "acquire",
+          "item": "karamja_rum",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": { "has_item": "karamja_rum" },
+          "comment": "Buy Karamjan rum on Karamja"
+        },
+        {
+          "kind": "talk",
+          "npc": "Luthas",
+          "tile": [2938, 3152, 0],
+          "radius": 6,
+          "choices": ["Could you offer me employment on your plantation?"],
+          "comment": "Get banana-packing job from Luthas"
+        },
+        {
+          "kind": "use",
+          "item": "karamja_rum",
+          "target_kind": "loc",
+          "target": "Crate",
+          "tile": [2943, 3151, 0],
+          "radius": 4,
+          "comment": "Stash Karamjan rum in Luthas's crate"
+        },
+        {
+          "kind": "acquire",
+          "item": "banana",
+          "qty": 10,
+          "comment": "Pick 10 bananas on Karamja"
+        },
+        {
+          "kind": "use",
+          "item": "banana",
+          "target_kind": "loc",
+          "target": "Crate",
+          "tile": [2943, 3151, 0],
+          "radius": 4,
+          "comment": "Pack bananas into Luthas's crate"
+        },
+        {
+          "kind": "talk",
+          "npc": "Luthas",
+          "tile": [2938, 3152, 0],
+          "radius": 6,
+          "choices": ["Thank you, I'll be on my way"],
+          "comment": "Ship the crate with Luthas"
+        },
+        {
+          "kind": "talk",
+          "npc": "Wydin",
+          "tile": [3014, 3204, 0],
+          "radius": 6,
+          "choices": ["Can I get a job here?"],
+          "comment": "Get hired by Wydin in Port Sarim"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [3009, 3207, 0],
+          "radius": 5,
+          "comment": "Recover Karamjan rum from Wydin's backroom crate"
+        },
+        {
+          "kind": "talk",
+          "npc": "Redbeard Frank",
+          "tile": [3053, 3251, 0],
+          "radius": 6,
+          "choices": ["Ok thanks, I'll go and get it."],
+          "comment": "Trade Karamjan rum for Hector's chest key"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Open Hector's chest upstairs in the Blue Moon Inn",
+      "steps": [
+        {
+          "kind": "use",
+          "item": "chest_key",
+          "target_kind": "loc",
+          "target": "Chest",
+          "tile": [3219, 3396, 1],
+          "radius": 4,
+          "comment": "Unlock Hector's chest for the pirate message"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Pirate message",
+          "action": "Read",
+          "comment": "Read the pirate message"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Dig in Falador Park",
+      "steps": [
+        { "kind": "acquire", "item": "spade", "qty": 1, "comment": "Ensure spade is held" },
+        { "kind": "walk", "tile": [2999, 3383, 0], "radius": 0, "comment": "Stand by the Falador Park statue" },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Spade",
+          "action": "Dig",
+          "comment": "Dig up Hector's treasure"
+        }
+      ]
+    }
+  ]
+}

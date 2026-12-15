@@ -1,0 +1,18 @@
+//! Quester v2: thin Questionable-style quest choreography sitting on top of
+//! shared Rust host capabilities (`acquire`, `prep::{gear, food, juggle, preflight}`,
+//! `bank`, `nav`, and Neural PvE combat by default).
+
+mod card;
+pub mod combat;
+pub mod dialogue;
+pub mod exec;
+mod exec_interact;
+pub mod registry;
+pub mod runner;
+pub mod schema;
+pub mod ui_state;
+
+pub use card::CARD;
+pub use runner::QuesterV2;
+pub use schema::{QuestDoc, QuestSequence, QuestStep};
+pub use ui_state::{clear_ui_state, publish_ui_state, read_ui_state, QuesterUiSnapshot};
