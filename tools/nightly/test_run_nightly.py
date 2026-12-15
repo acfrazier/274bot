@@ -4266,6 +4266,8 @@ class UnchangedRunTests(unittest.TestCase):
             self.assertEqual(env["QUESTER_PATH"], "mm")
             self.assertEqual(env["QUESTER_SUSTAIN_RUN"], "1")
             self.assertEqual(env["QUESTER_PATH_DEADLINE_S"], "2700")
+            self.assertEqual(env["QUESTER_SEED_MODE"], "exec")
+            self.assertEqual(env["QUESTER_ALLOW_UNQUALIFIED"], "1")
             self.assertNotIn("QUESTER_TICK_MS", env)
             cmd = rn.tui_cmd(Path("/bin/tui-play"), "quester_path_mm")
             self.assertIn("script_quester_path", cmd)

@@ -5,9 +5,11 @@
 //! so every seeded item still flows through real bank-withdrawal code.
 
 use super::fixture_build::command_step;
+use super::path_source::load_quester_path_document;
 use crate::{Proof, Step};
-use script::quester::path::{PathDocument, StepDocument};
-use std::collections::BTreeMap;
+use api::game_data::SelectedGameData;
+use script::quester::path::{PathDocument, QuestRequirementKindDocument, StepDocument};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Automatic bank seeding for `script_quester_path` runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -92,6 +94,64 @@ pub fn bank_seed_commands(path: &PathDocument, mode: QuesterSeedMode) -> Vec<Str
         .into_iter()
         .map(|(alias, qty)| format!("givebank {alias} {qty}"))
         .collect()
+}
+
+/// Prerequisite quest completion varps and quest points for `path` under `mode`.
+///
+/// Follows transitive quest prerequisites through bundled Path documents so
+/// multi-quest chains (e.g. `regicide -> upass -> biohazard -> elena`) satisfy
+/// both Quester's start gate and engine quest triggers before the final relog.
+pub fn prereq_seed_vars(
+    path: &PathDocument,
+    selected: &SelectedGameData,
+    mode: QuesterSeedMode,
+) -> Result<Vec<(String, i32)>, String> {
+    if mode == QuesterSeedMode::None {
+        return Ok(Vec::new());
+    }
+    let Some(identity) = selected.quest_identity() else {
+        return Err("selected game data has no quest identity table".into());
+    };
+    let self_id = path.id.0.as_ref();
+    let mut vars = BTreeMap::<String, i32>::new();
+    let mut visited = BTreeSet::<String>::from([self_id.to_owned()]);
+    let mut queue = VecDeque::<String>::new();
+    let mut max_qp = 0u16;
+    collect_path_prereqs(path, &mut queue, &mut max_qp);
+
+    while let Some(req_id) = queue.pop_front() {
+        if !visited.insert(req_id.clone()) {
+            continue;
+        }
+        let row = identity
+            .rows
+            .iter()
+            .find(|row| row.id == req_id)
+            .ok_or_else(|| format!("prerequisite quest {req_id:?} has no quest identity row"))?;
+        vars.entry(row.varp.clone()).or_insert(row.complete);
+        if let Ok((prereq_path, _)) = load_quester_path_document(&req_id) {
+            collect_path_prereqs(&prereq_path, &mut queue, &mut max_qp);
+        }
+    }
+    if max_qp > 0 {
+        vars.insert("qp".to_owned(), i32::from(max_qp));
+    }
+    Ok(vars.into_iter().collect())
+}
+
+fn collect_path_prereqs(path: &PathDocument, queue: &mut VecDeque<String>, max_qp: &mut u16) {
+    let Some(header) = path.quest.as_ref() else {
+        return;
+    };
+    for req in &header.requirements {
+        match &req.kind {
+            QuestRequirementKindDocument::Quest(id) => queue.push_back(id.clone()),
+            QuestRequirementKindDocument::QuestPoints(points) => {
+                *max_qp = (*max_qp).max(*points);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Pre-relog scenario steps for `bank_seed_commands`.

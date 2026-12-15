@@ -29,6 +29,16 @@ pub fn quester_path_start_anchor(path: &PathDocument) -> Result<WorldTile, Strin
             return Ok(tile);
         }
     }
+    for fallback in &role.sequences {
+        if fallback.stage.0.as_ref() == not_started {
+            continue;
+        }
+        for step in &fallback.steps {
+            if let Some(tile) = find_anchor_tile(&step.args)? {
+                return Ok(tile);
+            }
+        }
+    }
     Err(format!(
         "Path not-started sequence {not_started} has no authored anchor.tile"
     ))

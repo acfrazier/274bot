@@ -59,6 +59,8 @@ def cell_env(home: Path, tmp: Path, evidence: Path, cell: str, prefix: str,
         env["QUESTER_PATH"] = quest_id
         env["QUESTER_SUSTAIN_RUN"] = "1"
         env["QUESTER_PATH_DEADLINE_S"] = "2700"
+        env["QUESTER_SEED_MODE"] = "exec"
+        env["QUESTER_ALLOW_UNQUALIFIED"] = "1"
     if run_nightly.ISOHOME:
         env["ISOHOME_DIR"] = str(home)
         if run_nightly.os.environ.get("ISOHOME_ROOT"):
