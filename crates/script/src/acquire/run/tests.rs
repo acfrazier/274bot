@@ -383,3 +383,33 @@ fn survival_cure_with_no_antipoison_anywhere_is_bought_through_the_acquire_run()
     assert!(receipt.complete);
     assert_eq!(sim.held_count(ANTIPOISON4), 1);
 }
+
+#[test]
+fn resolve_catalog_bank_name_matches_nearby_approach_tiles_and_rejects_far_ones() {
+    use api::named_banks::{NamedBank, NamedBankFacts};
+    use api::snapshot::WorldTile;
+
+    let banks = NamedBankFacts::from_banks(vec![
+        NamedBank::new("Varrock East", WorldTile::new(3254, 3419, 0)),
+        NamedBank::new("Shilo Village", WorldTile::new(2852, 2955, 0)),
+    ]);
+    assert_eq!(
+        crate::acquire::run::resolve_catalog_bank_name(&banks, WorldTile::new(3254, 3419, 0))
+            .as_deref(),
+        Some("Varrock East")
+    );
+    assert_eq!(
+        crate::acquire::run::resolve_catalog_bank_name(&banks, WorldTile::new(3253, 3420, 0))
+            .as_deref(),
+        Some("Varrock East")
+    );
+    assert_eq!(
+        crate::acquire::run::resolve_catalog_bank_name(&banks, WorldTile::new(2853, 2956, 0))
+            .as_deref(),
+        Some("Shilo Village")
+    );
+    assert_eq!(
+        crate::acquire::run::resolve_catalog_bank_name(&banks, WorldTile::new(3222, 3218, 0)),
+        None
+    );
+}

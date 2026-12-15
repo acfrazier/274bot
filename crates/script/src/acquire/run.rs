@@ -145,11 +145,9 @@ impl AcquireRun {
         let wanted_tile = request.bank.bank.map(|wanted| wanted.tile);
         let explicit = match request.bank.explicit.clone() {
             Some(explicit) => Some(explicit),
-            None if request.bank.required => banks
-                .banks()
-                .iter()
-                .find(|bank| Some(bank.tile) == wanted_tile)
-                .map(|bank| Arc::from(bank.name)),
+            None if request.bank.required => {
+                wanted_tile.and_then(|tile| resolve_catalog_bank_name(banks, tile))
+            }
             None => None,
         };
         let required_bank_missing = request.bank.required && explicit.is_none();
@@ -743,4 +741,42 @@ fn take_purchases(plan: &AcquirePlan) -> Option<Arc<[Purchase]>> {
             .map(|index| plan.purchases[index].expect("counted purchase"))
             .collect(),
     )
+}
+
+/// Match an authored bank approach tile to its catalog bank: exact tile first,
+/// else the unique nearest bank on the same level within the same bank room.
+pub(super) fn resolve_catalog_bank_name(
+    banks: &NamedBankFacts,
+    wanted: WorldTile,
+) -> Option<Arc<str>> {
+    const ROOM_RADIUS: i32 = 8;
+    if let Some(exact) = banks.banks().iter().find(|bank| bank.tile == wanted) {
+        return Some(Arc::from(exact.name));
+    }
+    let mut best: Option<(i32, &str)> = None;
+    let mut tied = false;
+    for bank in banks.banks() {
+        if bank.tile.level != wanted.level {
+            continue;
+        }
+        let dist = (bank.tile.x - wanted.x)
+            .abs()
+            .max((bank.tile.z - wanted.z).abs());
+        if dist > ROOM_RADIUS {
+            continue;
+        }
+        match best {
+            None => best = Some((dist, bank.name)),
+            Some((best_dist, _)) if dist < best_dist => {
+                best = Some((dist, bank.name));
+                tied = false;
+            }
+            Some((best_dist, _)) if dist == best_dist => tied = true,
+            Some(_) => {}
+        }
+    }
+    if tied {
+        return None;
+    }
+    best.map(|(_, name)| Arc::from(name))
 }
