@@ -4,3 +4,4 @@
 pub mod food;
 pub mod gear;
 pub mod juggle;
+pub mod preflight;

@@ -3,13 +3,15 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
 
+use api::bank_memory::Origin;
 use api::snapshot::WorldTile;
 use nav_planner::bank_fetch::{
-    plan_bank_fetch, planning_rows, BankFetch, BankFetchRequest, BankStep,
+    fetchable_state, plan_bank_fetch, planning_rows, BankFetch, BankFetchRequest, BankStep,
 };
 use nav_planner::contract::{LegView, NavLease, RoutePlanLease, RouteView};
 use nav_planner::router::{
-    find_missing_item_reqs_with_avoid, find_with_avoid, AvoidRect, FindOptions, Route, SearchEnv,
+    find_missing_item_reqs_with_avoid, find_with_avoid, missing_item_reqs, AvoidRect, FindOptions,
+    Route, SearchEnv,
 };
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
@@ -298,11 +300,18 @@ pub(super) struct RouteLeg {
     pub(super) opts: FindOptions,
 }
 
-/// Strict `find_with`, then — only when `allow_bank_fetch` is on and the
-/// failure is solely missing item/worn reqs — plan a BankBudget session
-/// over [`planning_rows`] of the bank memory's `origin` and `bank` rows and
-/// re-find against the session's post state. Never inserts a virtual bank
-/// edge into Dijkstra. Every search keeps out of `avoid`.
+/// Only probe a bank-detour shortcut when the direct walk is at least this long.
+const BANK_DETOUR_MIN_DIRECT_TICKS: f64 = 45.0;
+/// Fixed tick allowance for opening a bank, withdrawing runes/coins, and closing.
+const BANK_DETOUR_OVERHEAD_TICKS: f64 = 12.0;
+/// Minimum tick savings required to choose a bank-detour over a direct walk.
+const BANK_DETOUR_MIN_SAVINGS_TICKS: f64 = 20.0;
+
+/// Strict `find_with`, then — when `allow_bank_fetch` is on:
+/// - on `NoPath` due to missing item/worn reqs, plans a BankBudget session to unblock;
+/// - on a long `Ok(route)` with a known bank, checks whether fetching banked teleport
+///   runes or transport fares yields a strictly shorter total trip.
+/// Never inserts a virtual bank edge into Dijkstra. Every search keeps out of `avoid`.
 pub(super) fn route_or_bank_fetch(
     world: &NavWorld,
     leg: RouteLeg,
@@ -321,7 +330,16 @@ pub(super) fn route_or_bank_fetch(
         leg.to,
         leg.opts,
     ) {
-        Ok(route) => RouteOutcome::Routed(route),
+        Ok(route) => {
+            if leg.opts.allow_bank_fetch {
+                if let Some(shorter) =
+                    shorter_bank_fetch_route(world, leg, state, bank, avoid, &route)
+                {
+                    return shorter;
+                }
+            }
+            RouteOutcome::Routed(route)
+        }
         Err(error) => {
             let incomplete = error == nav_planner::router::RouteError::BudgetExhausted;
             let fetched = leg
@@ -340,6 +358,109 @@ pub(super) fn route_or_bank_fetch(
             })
         }
     }
+}
+
+/// Checks whether detouring to a known bank for teleport runes / fares beats `direct`.
+fn shorter_bank_fetch_route(
+    world: &NavWorld,
+    leg: RouteLeg,
+    state: &WorldState,
+    bank: &nav_planner::bank_fetch::BankRows,
+    avoid: &[AvoidRect],
+    direct: &Route,
+) -> Option<RouteOutcome> {
+    if bank.origin == Origin::Unknown
+        || bank.rows.is_empty()
+        || direct.ticks < BANK_DETOUR_MIN_DIRECT_TICKS
+    {
+        return None;
+    }
+    let strict_opts = FindOptions {
+        allow_bank_fetch: false,
+        ..leg.opts
+    };
+    let fetchable = fetchable_state(state, &bank.rows, world.banks());
+    let candidate = find_with_avoid(
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &fetchable,
+            avoid,
+        },
+        leg.from,
+        leg.to,
+        strict_opts,
+    )
+    .ok()?;
+    if candidate.ticks + BANK_DETOUR_MIN_SAVINGS_TICKS >= direct.ticks {
+        return None;
+    }
+    let missing = missing_item_reqs(&candidate, state);
+    if missing.is_empty() {
+        return None;
+    }
+    let fetch = plan_bank_fetch(
+        BankFetchRequest {
+            missing: &missing,
+            bank: &bank.rows,
+            stands: world.banks(),
+            from: leg.from,
+            options: strict_opts,
+        },
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state,
+            avoid,
+        },
+    )
+    .ok()?;
+    let (bank_tile, bank_ticks) =
+        bank_approach_cost(world, leg.from, &fetch, state, strict_opts, avoid)?;
+    let post = find_with_avoid(
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state: &fetch.state,
+            avoid,
+        },
+        bank_tile,
+        leg.to,
+        strict_opts,
+    )
+    .ok()?;
+    let total_ticks = bank_ticks + BANK_DETOUR_OVERHEAD_TICKS + post.ticks;
+    if total_ticks + BANK_DETOUR_MIN_SAVINGS_TICKS >= direct.ticks {
+        return None;
+    }
+    session_route(world, leg.from, leg.to, fetch, leg.opts, avoid)
+}
+
+fn bank_approach_cost(
+    world: &NavWorld,
+    from: WorldTile,
+    fetch: &BankFetch,
+    state: &WorldState,
+    opts: FindOptions,
+    avoid: &[AvoidRect],
+) -> Option<(WorldTile, f64)> {
+    let Some(&BankStep::Walk { x, z, level }) = fetch.steps.first() else {
+        return Some((from, 0.0));
+    };
+    let bank_tile = WorldTile { x, z, level };
+    let approach = find_with_avoid(
+        SearchEnv {
+            collision: &world.collision,
+            graph: &world.graph,
+            state,
+            avoid,
+        },
+        from,
+        bank_tile,
+        opts,
+    )
+    .ok()?;
+    Some((bank_tile, approach.ticks))
 }
 
 /// Plans the bank-fetch session for the missing item and worn reqs, then

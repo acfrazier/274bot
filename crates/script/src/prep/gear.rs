@@ -109,7 +109,7 @@ pub fn is_two_handed(item: &GameItem) -> bool {
     item.wear_position_2 == lh || item.wear_position_3 == lh
 }
 
-fn base_level(stats: &[StatView], skill: &str) -> i32 {
+pub(super) fn base_level(stats: &[StatView], skill: &str) -> i32 {
     stats
         .iter()
         .find(|row| row.name.eq_ignore_ascii_case(skill))
