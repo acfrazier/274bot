@@ -27,7 +27,7 @@ impl QuestProgress for SnapshotQuests<'_> {
             .quest_identity()?
             .rows
             .iter()
-            .find(|row| row.id.eq_ignore_ascii_case(quest))
+            .find(|row| row.id.eq_ignore_ascii_case(quest) || row.varp.eq_ignore_ascii_case(quest))
             .map(|row| row.display.as_str())?;
         let status = rows
             .iter()

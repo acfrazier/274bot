@@ -192,6 +192,9 @@ pub struct SelectedGameData {
     /// Melee attack tiers from the `levelrequire` scripts.
     #[serde(default)]
     melee_weapon_tiers: Vec<MeleeWeaponTier>,
+    /// Complete wear skill and quest gates from `levelrequire/scripts/tier*.rs2`.
+    #[serde(default)]
+    wear_requirements: Vec<WearRequirement>,
     /// Duel zone constants from the content dbrows.
     #[serde(default)]
     duel_zones: Option<DuelZoneFacts>,

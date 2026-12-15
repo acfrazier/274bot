@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 /// A worn equipment slot: its loadout identifier, named as the content
 /// wearpos decoder names it, and its content wearpos id (the discriminant).
 /// Appearance-only wearpos 6/8/11 (arms/head/jaw) are no slot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(i32)]
 pub enum WornSlot {
     /// Helmets and hats.

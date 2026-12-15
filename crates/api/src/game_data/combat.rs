@@ -277,6 +277,25 @@ pub struct MeleeWeaponTier {
     pub strength: u8,
 }
 
+/// Complete wear/wield skill and quest gates for one wearable obj, extracted
+/// from `scripts/levelrequire/scripts/tier*.rs2`.
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+pub struct WearRequirement {
+    pub obj_id: i32,
+    #[serde(default)]
+    pub attack: u8,
+    #[serde(default)]
+    pub defence: u8,
+    #[serde(default)]
+    pub strength: u8,
+    #[serde(default)]
+    pub ranged: u8,
+    #[serde(default)]
+    pub magic: u8,
+    #[serde(default)]
+    pub quest_varp: Option<String>,
+}
+
 #[derive(Debug, Deserialize, Clone, Copy)]
 pub struct StyleSequenceFact {
     pub seq_id: i32,

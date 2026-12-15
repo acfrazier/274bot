@@ -1673,6 +1673,16 @@ export type MeleeWeaponTierFacts = {
     unknown: { obj_id: number; alias: string; reason: string }[];
 };
 
+export type WearRequirementWire = {
+    obj_id: number;
+    attack: number;
+    defence: number;
+    strength: number;
+    ranged: number;
+    magic: number;
+    quest_varp: string | null;
+};
+
 const MELEE_TIER_FILES = [
     'scripts/levelrequire/scripts/tier1.rs2',
     'scripts/levelrequire/scripts/tier5.rs2',
@@ -1858,4 +1868,164 @@ export function extractMeleeWeaponTiers(
         rows.push({ obj_id: weapon.obj_id, tier: gate?.tier ?? 0, quest_gated: gate?.quest_gated ?? false, strength: gate?.strength ?? 0 });
     }
     return { rows: rows.sort((a, b) => a.obj_id - b.obj_id), unknown: unknownRows.sort((a, b) => a.obj_id - b.obj_id) };
+}
+
+type WearGate = { attack: number; defence: number; strength: number; ranged: number; magic: number; quest_varp: string | null };
+
+function applyWearHandler(gate: WearGate, handler: string, args: string): boolean {
+    const nums = args.split(',').map((p) => Number(p.trim()));
+    const n0 = Number.isInteger(nums[0]) ? (nums[0] as number) : 0;
+    const n1 = Number.isInteger(nums[1]) ? (nums[1] as number) : 0;
+    const bump = (k: 'attack' | 'defence' | 'strength' | 'ranged' | 'magic', v: number) => {
+        if (v > gate[k]) gate[k] = v;
+    };
+    switch (handler) {
+        case 'levelrequire_attack':
+        case 'levelrequire_attack_caps':
+            bump('attack', n0);
+            return true;
+        case 'levelrequire_defence':
+        case 'levelrequire_defence_caps':
+            bump('defence', n0);
+            return true;
+        case 'levelrequire_ranged':
+        case 'levelrequire_ranged_lower':
+            bump('ranged', n0);
+            return true;
+        case 'levelrequire_magic':
+            bump('magic', n0);
+            return true;
+        case 'levelrequire_magic_and_attack':
+            bump('magic', n0);
+            bump('attack', n1);
+            return true;
+        case 'levelrequire_attack_and_magic_combined':
+            bump('attack', n0);
+            bump('magic', n0);
+            return true;
+        case 'levelrequire_ranged_and_defence':
+            bump('ranged', n0);
+            bump('defence', n1);
+            return true;
+        case 'levelrequire_defence_and_ranged':
+            bump('defence', n0);
+            bump('ranged', n1);
+            return true;
+        case 'levelrequire_defence_and_ranged2':
+            bump('defence', n0);
+            bump('ranged', n0);
+            return true;
+        case 'levelrequire_magic_and_defence':
+        case 'levelrequire_magic_and_defence_caps':
+            bump('magic', n0);
+            bump('defence', n1);
+            return true;
+        case 'levelrequire_defence_and_magic':
+            bump('defence', n0);
+            bump('magic', n1);
+            return true;
+        case 'levelrequire_defence_and_strength':
+            bump('defence', n0);
+            bump('strength', n0);
+            return true;
+        case 'levelrequire_attack_and_strength':
+            bump('attack', n0);
+            bump('strength', n1);
+            return true;
+        case 'levelrequire_attack_and_strength2':
+            bump('attack', n0);
+            bump('strength', n0);
+            return true;
+        case 'levelrequire_iban_staff':
+            bump('magic', 50);
+            bump('attack', 50);
+            return true;
+        case 'levelrequire_dragon_slayer_quest_defence':
+            bump('defence', n0);
+            gate.quest_varp = 'dragonquest';
+            return true;
+        case 'levelrequire_dragon_slayer_quest_ranged_and_defence':
+            bump('ranged', n0);
+            bump('defence', n1);
+            gate.quest_varp = 'dragonquest';
+            return true;
+        case 'levelrequire_heroes_quest_attack':
+            bump('attack', n0);
+            gate.quest_varp = 'heroquest';
+            return true;
+        case 'levelrequire_legends_quest_defence':
+            bump('defence', n0);
+            gate.quest_varp = 'legendsquest';
+            return true;
+        case 'levelrequire_zanaris_quest_attack':
+            bump('attack', n0);
+            gate.quest_varp = 'zanaris';
+            return true;
+        case 'levelrequire_viking_quest_helm':
+        case 'levelrequire_viking_quest_defence':
+            bump('defence', n0);
+            gate.quest_varp = 'viking';
+            return true;
+        case 'levelrequire_regicide_quest_attack_strength':
+            bump('attack', n0);
+            bump('strength', n1);
+            gate.quest_varp = 'regicide_quest';
+            return true;
+        case 'levelrequire_mm_quest_attack':
+            bump('attack', n0);
+            gate.quest_varp = 'mm';
+            return true;
+        default:
+            return false;
+    }
+}
+
+export function extractWearRequirements(
+    content: string,
+    aliasToId: ReadonlyMap<string, number>,
+): WearRequirementWire[] {
+    const byObj = new Map<number, WearGate>();
+    for (const file of MELEE_TIER_FILES) {
+        const text = requireGatherText(content, file);
+        let currentAlias: string | null = null;
+        let gate: WearGate | null = null;
+        const flush = () => {
+            if (!currentAlias || !gate) return;
+            const id = aliasToId.get(currentAlias);
+            if (id === undefined) return;
+            const nonZero = gate.attack > 0 || gate.defence > 0 || gate.strength > 0
+                || gate.ranged > 0 || gate.magic > 0 || gate.quest_varp !== null;
+            if (!nonZero) return;
+            const prev = byObj.get(id);
+            if (!prev) {
+                byObj.set(id, { ...gate });
+            } else {
+                prev.attack = Math.max(prev.attack, gate.attack);
+                prev.defence = Math.max(prev.defence, gate.defence);
+                prev.strength = Math.max(prev.strength, gate.strength);
+                prev.ranged = Math.max(prev.ranged, gate.ranged);
+                prev.magic = Math.max(prev.magic, gate.magic);
+                prev.quest_varp ??= gate.quest_varp;
+            }
+        };
+        for (const raw of stripComments(text).split(/\r?\n/)) {
+            const line = raw.trim();
+            const header = /^\[opheld2,([A-Za-z][A-Za-z0-9_]*)\]/.exec(line);
+            if (header) {
+                flush();
+                currentAlias = header[1]!;
+                gate = { attack: 0, defence: 0, strength: 0, ranged: 0, magic: 0, quest_varp: null };
+            }
+            if (!gate) continue;
+            const qm = /%(\w+)\s*<\s*\^\w+_complete/.exec(line);
+            if (qm) gate.quest_varp = qm[1]!;
+            for (const call of line.matchAll(/@([A-Za-z][A-Za-z0-9_]*)\(([^)]*)\)\s*;/g)) {
+                applyWearHandler(gate, call[1]!, call[2]!);
+            }
+        }
+        flush();
+    }
+    return [...byObj.entries()]
+        .map(([obj_id, g]) => ({ obj_id, ...g }))
+        .sort((a, b) => a.obj_id - b.obj_id);
 }

@@ -135,6 +135,19 @@ impl SelectedGameData {
             .copied()
     }
 
+    /// Wear skill and quest gates extracted from `levelrequire/scripts/tier*.rs2`.
+    pub fn wear_requirement_rows(&self) -> &[WearRequirement] {
+        &self.wear_requirements
+    }
+
+    /// Wear requirement for one obj id, or `None` when the obj has no tier gate.
+    pub fn wear_requirement(&self, obj_id: i32) -> Option<&WearRequirement> {
+        self.wear_requirements
+            .binary_search_by_key(&obj_id, |row| row.obj_id)
+            .ok()
+            .map(|idx| &self.wear_requirements[idx])
+    }
+
     /// Duel zone constants from the content dbrows, or `None` for older generated data.
     pub fn duel_zones(&self) -> Option<&DuelZoneFacts> {
         self.duel_zones.as_ref()

@@ -61,6 +61,8 @@ pub mod loadout_plan;
 pub mod loadouts_store;
 pub mod local_state;
 pub mod manifest;
+/// Shared gear, food, inventory juggling, and preflight planners for Quester v2 and scripts.
+pub mod prep;
 
 pub mod native;
 pub mod native_bank;

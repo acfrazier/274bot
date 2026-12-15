@@ -6,7 +6,7 @@ import { extractGatheringFamily, compareCodepoint, gatherResources, gatherSites,
 import { extractQuestIdentityFacts } from './extractors/quests.ts';
 import { assertPrereqStepFacts, deriveStageJournals, extractPrereqStepsFacts, PREREQ_STEPS_SCHEMA } from './extractors/prereq-steps.ts';
 import { extractQuestStartFacts } from './extractors/quest-starts.ts';
-import { extractCombatStyleFacts, parseCombatScripts, buildSpellMaxHits, extractSpecialWeaponFacts, extractItemCombatBonus, extractMeleeWeaponTiers, type MeleeWeaponTierFacts } from './extractors/combat.ts';
+import { extractCombatStyleFacts, parseCombatScripts, buildSpellMaxHits, extractSpecialWeaponFacts, extractItemCombatBonus, extractMeleeWeaponTiers, extractWearRequirements, type MeleeWeaponTierFacts } from './extractors/combat.ts';
 import { extractDuelRuleButtons, extractDuelZones, type DuelRuleButtonWire } from './extractors/duel.ts';
 import { extractPoisonItems } from './extractors/poison-items.ts';
 import { consumptionRule, parseConsumeMessageDelays, parseConsumptionEffects } from './extractors/consumption.ts';
@@ -2639,6 +2639,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
             : extractSpecialWeaponFacts(spec.content, objModule.default.configs, combatStyles.weapon_styles, aliasToId);
         const itemCombatBonus = extractItemCombatBonus(spec.content, objModule.default.configs);
         meleeWeaponTiers = extractMeleeWeaponTiers(spec.content, combatStyles.weapon_styles, idToAlias, spec.revision);
+        const wearRequirements = extractWearRequirements(spec.content, aliasToId);
         duelRuleButtons = extractDuelRuleButtons(spec.content, spec.revision);
         if (spec.revision !== 377 && !duelRuleButtons.every((button, index) => button.bit === index)) throw new Error(`${spec.revision}: duel rule bits are not contiguous`);
         ruleButtons = Array<number>(14).fill(0);
@@ -2650,6 +2651,7 @@ async function generate(spec: Revision, stage: GenerationStage) {
             item_combat_bonus: itemCombatBonus,
             poison_items: extractPoisonItems(spec.content, objModule.default.configs),
             melee_weapon_tiers: meleeWeaponTiers.rows,
+            wear_requirements: wearRequirements,
             duel_zones: duelZones,
         });
     }
