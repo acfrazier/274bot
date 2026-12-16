@@ -36,8 +36,7 @@
   "items": [
     {
       "item": "death_climbingboots",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "knife",
@@ -53,8 +52,7 @@
     },
     {
       "item": "raw_chicken",
-      "qty": 5,
-      "method": "shop"
+      "qty": 5
     },
     {
       "item": "grain",
@@ -62,23 +60,19 @@
     },
     {
       "item": "vodka",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "pineapple",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "pestle_and_mortar",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "vial_empty",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "unidentified_ranarr",
@@ -87,10 +81,6 @@
     {
       "item": "coins",
       "qty": 100
-    },
-    {
-      "item": "lobster",
-      "qty": 5
     }
   ],
   "gear": {

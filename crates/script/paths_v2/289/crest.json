@@ -42,8 +42,7 @@
     },
     {
       "item": "ruby",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "ring_mould",
@@ -59,13 +58,11 @@
     },
     {
       "item": "tuna",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "swordfish",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "bass",

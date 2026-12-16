@@ -24,10 +24,6 @@
   ],
   "items": [
     {
-      "item": "lobster",
-      "qty": 20
-    },
-    {
       "item": "coins",
       "qty": 1000
     }

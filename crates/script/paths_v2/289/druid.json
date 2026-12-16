@@ -17,23 +17,19 @@
   "items": [
     {
       "item": "raw_beef",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "raw_chicken",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "raw_rat_meat",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "raw_bear_meat",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     }
   ],
   "gear": {

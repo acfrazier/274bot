@@ -513,10 +513,9 @@ fn doc_has_fight(doc: &script::quester_v2::schema::QuestDoc) -> bool {
     false
 }
 
-fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
-    let mut cheats = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    collect_prereq_cheats(&doc.id, &mut visited, &mut cheats);
+fn sweep_stat_levels(
+    doc: &script::quester_v2::schema::QuestDoc,
+) -> std::collections::BTreeMap<String, i32> {
     let mut levels: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
     if doc_has_fight(doc) {
         for (skill, lvl) in [
@@ -536,7 +535,14 @@ fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String>
         let entry = levels.entry(key).or_insert(1);
         *entry = (*entry).max(req.level);
     }
-    for (skill, lvl) in levels {
+    levels
+}
+
+fn build_sweep_cheats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<String> {
+    let mut cheats = Vec::new();
+    let mut visited = std::collections::HashSet::new();
+    collect_prereq_cheats(&doc.id, &mut visited, &mut cheats);
+    for (skill, lvl) in sweep_stat_levels(doc) {
         cheats.push(format!("setstat {skill} {lvl}"));
     }
     cheats
@@ -571,22 +577,369 @@ fn splice_post_relog_cheats(scenario: &mut scenario::Scenario, cheats: Vec<Strin
     );
 }
 
-fn build_sweep_items(doc: &script::quester_v2::schema::QuestDoc) -> &'static [(&'static str, i32)] {
-    let coins_override = std::env::var("QUESTER_V2_COINS")
-        .ok()
-        .and_then(|s| s.parse::<i32>().ok());
-    let coins = coins_override
+struct SweepPrereqs;
+
+impl script::acquire::dag::QuestProgress for SweepPrereqs {
+    fn complete(&self, _quest: &str) -> Option<bool> {
+        Some(true)
+    }
+}
+
+#[derive(Debug)]
+struct SweepWilderness;
+
+impl script::native::WildernessLevels for SweepWilderness {
+    fn level(&self, tile: WorldTile) -> i32 {
+        if tile.level == 0 && tile.z >= 3525 {
+            ((tile.z - 3520) / 8) + 1
+        } else {
+            0
+        }
+    }
+}
+
+fn resolve_sweep_alias(
+    data: &api::game_data::SelectedGameData,
+    doc: &script::quester_v2::schema::QuestDoc,
+    name: &str,
+    already_seeded: &[(String, i32)],
+) -> Option<String> {
+    let trimmed = name.trim();
+    if let Some(req) = doc
+        .items
+        .iter()
+        .find(|it| {
+            (it.item.eq_ignore_ascii_case(trimmed)
+                || data
+                    .item_by_alias(&it.item)
+                    .and_then(|row| row.name.as_deref())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(trimmed)))
+                && !already_seeded.iter().any(|(a, _)| a == &it.item)
+        })
+        .or_else(|| {
+            doc.items.iter().find(|it| {
+                it.item.eq_ignore_ascii_case(trimmed)
+                    || data
+                        .item_by_alias(&it.item)
+                        .and_then(|row| row.name.as_deref())
+                        .is_some_and(|n| n.eq_ignore_ascii_case(trimmed))
+            })
+        })
+    {
+        if data.item_by_alias(&req.item).is_some() {
+            return Some(req.item.clone());
+        }
+    }
+    if let Some(row) = data.item_by_alias(trimmed) {
+        return row.alias.clone();
+    }
+    data.items()
+        .iter()
+        .find(|item| {
+            item.certificate_template == -1
+                && !item.stack_variant
+                && item
+                    .name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(trimmed))
+                && !item
+                    .alias
+                    .as_deref()
+                    .is_some_and(|al| already_seeded.iter().any(|(a, _)| a == al))
+        })
+        .and_then(|row| row.alias.clone())
+}
+
+fn build_sweep_pack_views(
+    data: &api::game_data::SelectedGameData,
+    items: &[(&str, i32)],
+) -> Vec<api::snapshot::ItemView> {
+    let mut views = Vec::new();
+    let mut slot = 0_i32;
+    for &(alias, qty) in items {
+        let Some(row) = data.item_by_alias(alias) else {
+            continue;
+        };
+        let copies = if row.stackable { 1 } else { qty.max(1) };
+        let count = if row.stackable { qty.max(1) } else { 1 };
+        for _ in 0..copies {
+            views.push(api::snapshot::ItemView {
+                def: api::obj_names::ItemDefView {
+                    id: row.id,
+                    name: row.name.clone(),
+                    stackable: row.stackable,
+                    members: row.members,
+                    base_value: row.cost,
+                    noted: false,
+                    certificate_link: -1,
+                    certificate_template: -1,
+                },
+                container: api::snapshot::ItemContainer::Inventory,
+                action_family: api::snapshot::ItemActionFamily::Held,
+                slot,
+                count,
+                actions: Vec::new(),
+                component_id: -1,
+            });
+            slot += 1;
+        }
+    }
+    views
+}
+
+fn build_sweep_stats(doc: &script::quester_v2::schema::QuestDoc) -> Vec<api::snapshot::StatView> {
+    let levels = sweep_stat_levels(doc);
+    let mut stats = Vec::new();
+    for (idx, name) in [
+        "Attack",
+        "Defence",
+        "Strength",
+        "Hitpoints",
+        "Ranged",
+        "Prayer",
+        "Magic",
+        "Cooking",
+        "Woodcutting",
+        "Fletching",
+        "Fishing",
+        "Firemaking",
+        "Crafting",
+        "Smithing",
+        "Mining",
+        "Herblore",
+        "Agility",
+        "Thieving",
+        "Runecraft",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let default_lvl = if *name == "Hitpoints" { 10 } else { 1 };
+        let base = levels
+            .get(&name.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(default_lvl)
+            .max(default_lvl);
+        stats.push(api::snapshot::StatView {
+            index: idx as i32,
+            name: (*name).to_owned(),
+            effective: base,
+            base,
+            xp: 0,
+            used: true,
+        });
+    }
+    stats
+}
+
+struct SweepSeedPlan {
+    coins: i32,
+    bank_items: Vec<(String, i32)>,
+}
+
+fn build_sweep_bank_views(
+    data: &api::game_data::SelectedGameData,
+    items: &[(&str, i32)],
+) -> api::bank_memory::BankMemory {
+    let mut views = Vec::new();
+    for (slot, &(alias, qty)) in items.iter().enumerate() {
+        let Some(row) = data.item_by_alias(alias) else {
+            continue;
+        };
+        views.push(api::snapshot::ItemView {
+            def: api::obj_names::ItemDefView {
+                id: row.id,
+                name: row.name.clone(),
+                stackable: true,
+                members: row.members,
+                base_value: row.cost,
+                noted: false,
+                certificate_link: -1,
+                certificate_template: -1,
+            },
+            container: api::snapshot::ItemContainer::Bank,
+            action_family: api::snapshot::ItemActionFamily::Held,
+            slot: slot as i32,
+            count: qty.max(1),
+            actions: Vec::new(),
+            component_id: -1,
+        });
+    }
+    let mut bank = api::bank_memory::BankMemory::default();
+    bank.observe(
+        &views,
+        views.len() as i32,
+        api::bank_memory::ObservedAt {
+            unix_secs: 1,
+            tick: 1,
+            bank_session: 1,
+        },
+    );
+    bank
+}
+
+fn build_sweep_seed_plan(
+    doc: &script::quester_v2::schema::QuestDoc,
+    allow_wilderness: bool,
+    coins_override: Option<i32>,
+) -> SweepSeedPlan {
+    let mut coins = coins_override
         .unwrap_or_else(|| i32::try_from(doc.extra_coins.max(500)).unwrap_or(i32::MAX));
-    let mut items: Vec<(&'static str, i32)> = vec![("coins", coins)];
-    if doc_has_fight(doc) {
-        items.extend_from_slice(&[
+    let mut bank_items: Vec<(String, i32)> = Vec::new();
+    let has_fight = doc_has_fight(doc);
+    if has_fight {
+        for (alias, qty) in [
             ("rune_scimitar", 1),
             ("rune_chainbody", 1),
             ("adamant_platelegs", 1),
-            ("swordfish", 12),
-        ]);
+        ] {
+            bank_items.push((alias.to_owned(), qty));
+        }
     }
-    Box::leak(items.into_boxed_slice())
+    let need_hp = doc
+        .food_hp
+        .unwrap_or(0)
+        .max(if has_fight { 168 } else { 0 });
+    let mut shark_qty = if need_hp > 0 {
+        ((need_hp + 19) / 20).max(10)
+    } else {
+        0
+    };
+    if let Ok(data) = api::game_data::for_revision(client::io::ClientRevision::R289) {
+        let stats = build_sweep_stats(doc);
+        let spec = doc.to_preflight_spec(&data);
+        let mut bank_refs: Vec<(&str, i32)> =
+            bank_items.iter().map(|(a, q)| (a.as_str(), *q)).collect();
+        if shark_qty > 0 {
+            bank_refs.push(("shark", shark_qty));
+        }
+        let bank = build_sweep_bank_views(&data, &bank_refs);
+        let pack = build_sweep_pack_views(&data, &[("coins", coins)]);
+        let stock = api::stock::Stock {
+            pack: Some(&pack),
+            capacity: Some(28),
+            worn: Some(&[]),
+            bank: Some(&bank),
+        };
+        let world = script::prep::preflight::PreflightWorld {
+            data: &data,
+            recipes: None,
+            gather: None,
+            stats: &stats,
+            quests: Some(&SweepPrereqs),
+            quest_points: Some(doc.min_qp),
+            members: true,
+            allow_wilderness,
+            wilderness: Some(&SweepWilderness),
+            walk: script::native::WalkOptions::default(),
+            evidence: api::quest_progress::EvidenceStamp {
+                run: api::selected::RunKey {
+                    slot: 1,
+                    run: 1,
+                    session: 1,
+                },
+                tick: 1,
+                sequence: 1,
+            },
+        };
+        if let script::prep::preflight::PreflightVerdict::Blocked { shortages } =
+            script::prep::preflight::evaluate(&spec, &stock, world)
+        {
+            for shortage in shortages {
+                match shortage {
+                    script::prep::preflight::PreflightShortage::Item { item, qty, .. } => {
+                        if let Some(alias) = resolve_sweep_alias(&data, doc, &item, &bank_items) {
+                            if let Some(existing) = bank_items.iter_mut().find(|(a, _)| a == &alias)
+                            {
+                                existing.1 = existing.1.max(qty);
+                            } else {
+                                bank_items.push((alias, qty));
+                            }
+                        }
+                    }
+                    script::prep::preflight::PreflightShortage::LockedGear { item, .. } => {
+                        if let Some(alias) = resolve_sweep_alias(&data, doc, &item, &bank_items) {
+                            if !bank_items.iter().any(|(a, _)| a == &alias) {
+                                bank_items.push((alias, 1));
+                            }
+                        }
+                    }
+                    script::prep::preflight::PreflightShortage::Coins { need, .. } => {
+                        if coins_override.is_none() {
+                            coins = coins.max(i32::try_from(need).unwrap_or(i32::MAX));
+                        }
+                    }
+                    script::prep::preflight::PreflightShortage::Food { need_hp, .. } => {
+                        shark_qty = shark_qty.max((need_hp + 19) / 20);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if shark_qty > 0 {
+        bank_items.push(("shark".to_owned(), shark_qty));
+    }
+    SweepSeedPlan { coins, bank_items }
+}
+
+#[test]
+fn sweep_preflight_passes_for_every_bundled_quest() {
+    let Ok(data) = api::game_data::for_revision(client::io::ClientRevision::R289) else {
+        return;
+    };
+    let mut failures = Vec::new();
+    for (quest_id, _) in script::quester_v2::registry::bundled_quest_list() {
+        let doc = script::quester_v2::registry::bundled_quest(&quest_id)
+            .unwrap_or_else(|| panic!("missing bundled quest {quest_id}"));
+        let plan = build_sweep_seed_plan(&doc, false, None);
+        let bank_refs: Vec<(&str, i32)> = plan
+            .bank_items
+            .iter()
+            .map(|(a, q)| (a.as_str(), *q))
+            .collect();
+        let bank = build_sweep_bank_views(&data, &bank_refs);
+        let pack = build_sweep_pack_views(&data, &[("coins", plan.coins)]);
+        let stats = build_sweep_stats(&doc);
+        let spec = doc.to_preflight_spec(&data);
+        let stock = api::stock::Stock {
+            pack: Some(&pack),
+            capacity: Some(28),
+            worn: Some(&[]),
+            bank: Some(&bank),
+        };
+        let world = script::prep::preflight::PreflightWorld {
+            data: &data,
+            recipes: None,
+            gather: None,
+            stats: &stats,
+            quests: Some(&SweepPrereqs),
+            quest_points: Some(doc.min_qp),
+            members: true,
+            allow_wilderness: false,
+            wilderness: Some(&SweepWilderness),
+            walk: script::native::WalkOptions::default(),
+            evidence: api::quest_progress::EvidenceStamp {
+                run: api::selected::RunKey {
+                    slot: 1,
+                    run: 1,
+                    session: 1,
+                },
+                tick: 1,
+                sequence: 1,
+            },
+        };
+        if let script::prep::preflight::PreflightVerdict::Blocked { shortages } =
+            script::prep::preflight::evaluate(&spec, &stock, world)
+        {
+            failures.push(format!("{quest_id}: {shortages:?}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "quests still blocked in sweep preflight:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -604,15 +957,21 @@ fn live_v2_quest_by_env() {
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(900);
     let allow_wilderness = std::env::var("QUESTER_V2_ALLOW_WILDY").as_deref() == Ok("1");
+    let coins_override = std::env::var("QUESTER_V2_COINS")
+        .ok()
+        .and_then(|s| s.parse::<i32>().ok());
+    let seed_plan = build_sweep_seed_plan(&doc, allow_wilderness, coins_override);
     let display_static = leak_str(&doc.display);
     let quest_static = leak_str(&doc.id);
+    let pack_items: &'static [(&'static str, i32)] =
+        Box::leak(vec![("coins", seed_plan.coins)].into_boxed_slice());
     let mut scenario = scenario::quester_stage_with_watch(
         scenario::QuesterStageSpec {
             name: leak_str(&format!("qv2-sweep-{quest_id}")),
             quest_display: display_static,
             varp: leak_str(&doc.varp),
             value: 0,
-            items: build_sweep_items(&doc),
+            items: pack_items,
             stand: WorldTile {
                 x: 3222,
                 z: 3218,
@@ -621,7 +980,11 @@ fn live_v2_quest_by_env() {
         },
         5400,
     );
-    splice_pre_start_cheats(&mut scenario, build_sweep_cheats(&doc));
+    let mut cheats = build_sweep_cheats(&doc);
+    for (alias, qty) in &seed_plan.bank_items {
+        cheats.push(format!("givebank {alias} {qty}"));
+    }
+    splice_pre_start_cheats(&mut scenario, cheats);
     if doc.min_qp > 0 {
         splice_post_relog_cheats(&mut scenario, vec![format!("setvar qp {}", doc.min_qp)]);
     }

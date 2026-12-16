@@ -18,8 +18,7 @@
     },
     {
       "item": "raw_sardine",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "bucket_empty",
@@ -27,8 +26,7 @@
     },
     {
       "item": "doogleleaves",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     }
   ],
   "sequences": [

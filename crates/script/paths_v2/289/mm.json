@@ -60,8 +60,7 @@
     },
     {
       "item": "ball_of_wool",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     }
   ],
   "gear": {

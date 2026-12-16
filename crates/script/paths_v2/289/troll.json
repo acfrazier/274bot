@@ -26,13 +26,8 @@
   ],
   "items": [
     {
-      "item": "shark",
-      "qty": 5
-    },
-    {
       "item": "death_climbingboots",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     }
   ],
   "gear": {

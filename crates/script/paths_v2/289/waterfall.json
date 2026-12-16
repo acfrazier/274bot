@@ -24,22 +24,15 @@
     },
     {
       "item": "airrune",
-      "qty": 6,
-      "method": "shop"
+      "qty": 6
     },
     {
       "item": "earthrune",
-      "qty": 6,
-      "method": "shop"
+      "qty": 6
     },
     {
       "item": "waterrune",
-      "qty": 6,
-      "method": "shop"
-    },
-    {
-      "item": "lobster",
-      "qty": 12
+      "qty": 6
     }
   ],
   "gear": {
@@ -388,10 +381,10 @@
           "comment": "Withdraw 6 water runes for the pillar puzzle"
         },
         {
-          "kind": "acquire",
-          "item": "lobster",
-          "qty": 12,
-          "method": "bank",
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 144,
+          "reserved_slots": 10,
           "comment": "Withdraw food for the level 84 giants inside Baxtorian Falls"
         },
         {

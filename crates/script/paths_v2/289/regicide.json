@@ -40,13 +40,11 @@
   "items": [
     {
       "item": "limestone",
-      "qty": 2,
-      "method": "gather"
+      "qty": 2
     },
     {
       "item": "coal",
-      "qty": 4,
-      "method": "gather"
+      "qty": 4
     },
     {
       "item": "pot_empty",
@@ -75,14 +73,6 @@
     {
       "item": "rope",
       "qty": 1
-    },
-    {
-      "item": "bread",
-      "qty": 4
-    },
-    {
-      "item": "stew",
-      "qty": 2
     }
   ],
   "gear": {

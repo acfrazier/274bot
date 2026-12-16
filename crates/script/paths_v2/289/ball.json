@@ -17,18 +17,11 @@
   "items": [
     {
       "item": "cheese",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "leather_gloves",
-      "qty": 1,
-      "method": "shop"
-    },
-    {
-      "item": "lobster",
-      "qty": 15,
-      "method": "bank"
+      "qty": 1
     }
   ],
   "gear": {

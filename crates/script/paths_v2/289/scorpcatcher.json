@@ -26,18 +26,12 @@
   ],
   "items": [
     {
-      "item": "bread",
-      "qty": 10,
-      "method": "shop"
-    },
-    {
       "item": "coins",
       "qty": 1000
     },
     {
       "item": "3doseantipoison",
       "qty": 1,
-      "method": "shop",
       "optional": true
     }
   ],
@@ -107,39 +101,6 @@
         "I'll need to talk to a Seer again once I've caught the first Kharid Scorpion"
       ],
       "steps": [
-        {
-          "kind": "acquire",
-          "item": "bread",
-          "qty": 10,
-          "method": "shop",
-          "skip_if": {
-            "any": [
-              {
-                "has_item": "bread",
-                "has_qty": 10
-              },
-              {
-                "has_item": "jail_key"
-              },
-              {
-                "has_item": "dusty_key"
-              },
-              {
-                "has_item": "scorpioncagea"
-              },
-              {
-                "has_item": "scorpioncageab"
-              },
-              {
-                "has_item": "scorpioncageac"
-              },
-              {
-                "has_item": "scorpioncagefull"
-              }
-            ]
-          },
-          "comment": "Buy bread from the Baker to feed the Jailer"
-        },
         {
           "kind": "equip",
           "style": "melee",

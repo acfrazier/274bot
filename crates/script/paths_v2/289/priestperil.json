@@ -26,8 +26,7 @@
   "items": [
     {
       "item": "bucket_empty",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "blankrune",
@@ -36,10 +35,6 @@
     {
       "item": "bronze_pickaxe",
       "qty": 1
-    },
-    {
-      "item": "lobster",
-      "qty": 8
     },
     {
       "item": "coins",

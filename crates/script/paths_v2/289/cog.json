@@ -17,13 +17,7 @@
   "items": [
     {
       "item": "bucket_empty",
-      "qty": 1,
-      "method": "ground"
-    },
-    {
-      "item": "bread",
-      "qty": 5,
-      "method": "bank"
+      "qty": 1
     }
   ],
   "sequences": [
@@ -458,5 +452,6 @@
         }
       ]
     }
-  ]
+  ],
+  "food_hp": 40
 }

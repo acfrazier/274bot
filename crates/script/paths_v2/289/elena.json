@@ -33,18 +33,15 @@
     },
     {
       "item": "chocolate_dust",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "bucket_milk",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "snape_grass",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "coins",

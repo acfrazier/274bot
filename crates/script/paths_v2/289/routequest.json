@@ -36,58 +36,43 @@
   "items": [
     {
       "item": "steel_longsword",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "steel_sword",
-      "qty": 2,
-      "method": "bank"
+      "qty": 2
     },
     {
       "item": "steel_dagger",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "steel_mace",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "steel_warhammer",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "druid_pouch",
-      "qty": 5,
-      "method": "bank"
+      "qty": 5
     },
     {
       "item": "woodplank",
-      "qty": 6,
-      "method": "bank"
+      "qty": 6
     },
     {
       "item": "nails",
-      "qty": 30,
-      "method": "bank"
+      "qty": 30
     },
     {
       "item": "hammer",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "coins",
-      "qty": 10,
-      "method": "bank"
-    },
-    {
-      "item": "lobster",
-      "qty": 10,
-      "method": "bank"
+      "qty": 10
     }
   ],
   "gear": {
@@ -178,10 +163,10 @@
           "comment": "Ten gold boat loan fee"
         },
         {
-          "kind": "acquire",
-          "item": "lobster",
-          "qty": 10,
-          "method": "bank",
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
           "comment": "Food for Mort Myre and the level-97 Skeleton Hellhound"
         },
         {

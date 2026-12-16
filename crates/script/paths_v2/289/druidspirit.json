@@ -27,17 +27,11 @@
   "items": [
     {
       "item": "sickle_mould",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "silver_bar",
-      "qty": 1,
-      "method": "shop"
-    },
-    {
-      "item": "lobster",
-      "qty": 6
+      "qty": 1
     }
   ],
   "gear": {

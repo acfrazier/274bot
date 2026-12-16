@@ -8,10 +8,19 @@
   "prereqs": [],
   "skills": [],
   "extra_coins": 90,
-  "must_keep": ["chest_key", "piratemessage"],
+  "must_keep": [
+    "chest_key",
+    "piratemessage"
+  ],
   "items": [
-    { "item": "spade", "qty": 1 },
-    { "item": "white_apron", "qty": 1, "method": "shop" }
+    {
+      "item": "spade",
+      "qty": 1
+    },
+    {
+      "item": "white_apron",
+      "qty": 1
+    }
   ],
   "sequences": [
     {
@@ -21,9 +30,15 @@
         {
           "kind": "talk",
           "npc": "Redbeard Frank",
-          "tile": [3053, 3251, 0],
+          "tile": [
+            3053,
+            3251,
+            0
+          ],
           "radius": 6,
-          "choices": ["I'm in search of treasure."],
+          "choices": [
+            "I'm in search of treasure."
+          ],
           "comment": "Start Pirate's Treasure with Redbeard Frank"
         }
       ]
@@ -37,7 +52,9 @@
           "item": "white_apron",
           "qty": 1,
           "method": "shop",
-          "skip_if": { "has_item": "karamja_rum" },
+          "skip_if": {
+            "has_item": "karamja_rum"
+          },
           "comment": "Buy a white apron from Thessalia in Varrock"
         },
         {
@@ -45,15 +62,23 @@
           "item": "karamja_rum",
           "qty": 1,
           "method": "shop",
-          "skip_if": { "has_item": "karamja_rum" },
+          "skip_if": {
+            "has_item": "karamja_rum"
+          },
           "comment": "Buy Karamjan rum on Karamja"
         },
         {
           "kind": "talk",
           "npc": "Luthas",
-          "tile": [2938, 3152, 0],
+          "tile": [
+            2938,
+            3152,
+            0
+          ],
           "radius": 6,
-          "choices": ["Could you offer me employment on your plantation?"],
+          "choices": [
+            "Could you offer me employment on your plantation?"
+          ],
           "comment": "Get banana-packing job from Luthas"
         },
         {
@@ -61,7 +86,11 @@
           "item": "karamja_rum",
           "target_kind": "loc",
           "target": "Crate",
-          "tile": [2943, 3151, 0],
+          "tile": [
+            2943,
+            3151,
+            0
+          ],
           "radius": 4,
           "comment": "Stash Karamjan rum in Luthas's crate"
         },
@@ -70,11 +99,18 @@
           "target_kind": "loc",
           "name": "Banana Tree",
           "action": "Search",
-          "tile": [2918, 3161, 0],
+          "tile": [
+            2918,
+            3161,
+            0
+          ],
           "radius": 2,
           "until_item": "banana",
           "until_qty": 5,
-          "skip_if": { "has_item": "banana", "has_qty": 5 },
+          "skip_if": {
+            "has_item": "banana",
+            "has_qty": 5
+          },
           "comment": "Pick first 5 bananas on Karamja plantation"
         },
         {
@@ -82,11 +118,18 @@
           "target_kind": "loc",
           "name": "Banana Tree",
           "action": "Search",
-          "tile": [2915, 3161, 0],
+          "tile": [
+            2915,
+            3161,
+            0
+          ],
           "radius": 2,
           "until_item": "banana",
           "until_qty": 10,
-          "skip_if": { "has_item": "banana", "has_qty": 10 },
+          "skip_if": {
+            "has_item": "banana",
+            "has_qty": 10
+          },
           "comment": "Pick next 5 bananas on Karamja plantation"
         },
         {
@@ -94,7 +137,11 @@
           "item": "banana",
           "target_kind": "loc",
           "target": "Crate",
-          "tile": [2943, 3151, 0],
+          "tile": [
+            2943,
+            3151,
+            0
+          ],
           "radius": 4,
           "repeat": 0,
           "comment": "Pack all 10 bananas into Luthas's crate"
@@ -104,32 +151,53 @@
           "target_kind": "loc",
           "name": "Banana Tree",
           "action": "Search",
-          "tile": [2912, 3161, 0],
+          "tile": [
+            2912,
+            3161,
+            0
+          ],
           "radius": 2,
           "until_item": "banana",
           "until_qty": 5,
-          "skip_if": { "has_item": "banana", "has_qty": 5 },
+          "skip_if": {
+            "has_item": "banana",
+            "has_qty": 5
+          },
           "comment": "Grab 5 free bananas as food for the Falador Park gardener"
         },
         {
           "kind": "talk",
           "npc": "Luthas",
-          "tile": [2938, 3152, 0],
+          "tile": [
+            2938,
+            3152,
+            0
+          ],
           "radius": 6,
-          "choices": ["Thank you, I'll be on my way"],
+          "choices": [
+            "Thank you, I'll be on my way"
+          ],
           "comment": "Ship the crate with Luthas"
         },
         {
           "kind": "talk",
           "npc": "Wydin",
-          "tile": [3014, 3204, 0],
+          "tile": [
+            3014,
+            3204,
+            0
+          ],
           "radius": 6,
-          "choices": ["Can I get a job here?"],
+          "choices": [
+            "Can I get a job here?"
+          ],
           "comment": "Get hired by Wydin in Port Sarim"
         },
         {
           "kind": "equip",
-          "locked_slots": { "torso": "white_apron" },
+          "locked_slots": {
+            "torso": "white_apron"
+          },
           "comment": "Wear white apron to enter Wydin's backroom"
         },
         {
@@ -138,7 +206,11 @@
           "id": 2069,
           "name": "Door",
           "action": "Open",
-          "tile": [3012, 3204, 0],
+          "tile": [
+            3012,
+            3204,
+            0
+          ],
           "radius": 2,
           "comment": "Enter Wydin's backroom"
         },
@@ -148,9 +220,15 @@
           "id": 2071,
           "name": "Crate",
           "action": "Search",
-          "tile": [3009, 3207, 0],
+          "tile": [
+            3009,
+            3207,
+            0
+          ],
           "radius": 2,
-          "choices": ["No"],
+          "choices": [
+            "No"
+          ],
           "comment": "Recover Karamjan rum from Wydin's backroom crate"
         },
         {
@@ -159,16 +237,26 @@
           "id": 2069,
           "name": "Door",
           "action": "Open",
-          "tile": [3011, 3204, 0],
+          "tile": [
+            3011,
+            3204,
+            0
+          ],
           "radius": 2,
           "comment": "Exit Wydin's backroom"
         },
         {
           "kind": "talk",
           "npc": "Redbeard Frank",
-          "tile": [3053, 3251, 0],
+          "tile": [
+            3053,
+            3251,
+            0
+          ],
           "radius": 6,
-          "choices": ["Ok thanks, I'll go and get it."],
+          "choices": [
+            "Ok thanks, I'll go and get it."
+          ],
           "comment": "Trade Karamjan rum for Hector's chest key"
         }
       ]
@@ -183,7 +271,11 @@
           "target_kind": "loc",
           "target": "Chest",
           "target_id": 2079,
-          "tile": [3219, 3396, 1],
+          "tile": [
+            3219,
+            3396,
+            1
+          ],
           "radius": 1,
           "repeat": 0,
           "comment": "Unlock Hector's chest for the pirate message"
@@ -201,18 +293,40 @@
       "stage": 3,
       "comment": "Dig in Falador Park",
       "steps": [
-        { "kind": "acquire", "item": "spade", "qty": 1, "comment": "Ensure spade is held" },
-        { "kind": "equip", "style": "melee", "comment": "Equip best owned melee gear if any" },
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "comment": "Ensure spade is held"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "comment": "Equip best owned melee gear if any"
+        },
         {
           "kind": "combat",
           "npc": "Gardener",
-          "tile": [2999, 3383, 0],
+          "tile": [
+            2999,
+            3383,
+            0
+          ],
           "radius": 8,
           "neural": false,
           "kill_count": 1,
           "comment": "Defeat the Falador Park gardener before digging"
         },
-        { "kind": "walk", "tile": [2999, 3383, 0], "radius": 0, "comment": "Stand by the Falador Park statue" },
+        {
+          "kind": "walk",
+          "tile": [
+            2999,
+            3383,
+            0
+          ],
+          "radius": 0,
+          "comment": "Stand by the Falador Park statue"
+        },
         {
           "kind": "interact",
           "target_kind": "item",

@@ -16,38 +16,31 @@
   "items": [
     {
       "item": "woodplank",
-      "qty": 3,
-      "method": "ground"
+      "qty": 3
     },
     {
       "item": "bronze_bar",
-      "qty": 1,
-      "method": "craft"
+      "qty": 1
     },
     {
       "item": "molten_glass",
-      "qty": 1,
-      "method": "craft"
+      "qty": 1
     },
     {
       "item": "bucket_empty",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "seaweed",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "copper_ore",
-      "qty": 1,
-      "method": "gather"
+      "qty": 1
     },
     {
       "item": "tin_ore",
-      "qty": 1,
-      "method": "gather"
+      "qty": 1
     }
   ],
   "reserved_slots": 10,

@@ -43,38 +43,31 @@
     },
     {
       "item": "rope",
-      "qty": 2,
-      "method": "shop"
+      "qty": 2
     },
     {
       "item": "vial_empty",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "pestle_and_mortar",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "tinderbox",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "chisel",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "leather_gloves",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     },
     {
       "item": "leather_boots",
-      "qty": 1,
-      "method": "bank"
+      "qty": 1
     }
   ],
   "food_hp": 60,

@@ -49,8 +49,7 @@
   "items": [
     {
       "item": "deathrune",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "rope",

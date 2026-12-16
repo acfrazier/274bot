@@ -12,18 +12,15 @@
   "items": [
     {
       "item": "bronze_med_helm",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "iron_chainbody",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "cabbage",
-      "qty": 1,
-      "method": "gather"
+      "qty": 1
     }
   ],
   "gear": {

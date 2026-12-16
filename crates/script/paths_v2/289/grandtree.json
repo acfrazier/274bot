@@ -34,28 +34,19 @@
   "items": [
     {
       "item": "chaosrune",
-      "qty": 70,
-      "method": "shop"
+      "qty": 70
     },
     {
       "item": "airrune",
-      "qty": 210,
-      "method": "shop"
+      "qty": 210
     },
     {
       "item": "firerune",
-      "qty": 280,
-      "method": "shop"
-    },
-    {
-      "item": "lobster",
-      "qty": 6,
-      "method": "bank"
+      "qty": 280
     },
     {
       "item": "coins",
-      "qty": 9480,
-      "method": "bank"
+      "qty": 9480
     }
   ],
   "gear": {
@@ -105,13 +96,10 @@
           "comment": "Four fire runes per Fire Bolt cast"
         },
         {
-          "kind": "acquire",
-          "item": "lobster",
-          "qty": 6,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "lobster"
-          },
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 72,
+          "reserved_slots": 14,
           "comment": "Food for the Karamja crossing; there is no bank on Karamja"
         },
         {
@@ -364,13 +352,10 @@
           "comment": "Draw the 30 coin boat fare from Musa Point plus a buffer"
         },
         {
-          "kind": "acquire",
-          "item": "lobster",
-          "qty": 6,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "lobster"
-          },
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 72,
+          "reserved_slots": 14,
           "comment": "Food for the Karamja jungle; jogres attack before the shipyard"
         },
         {
@@ -525,13 +510,10 @@
       ],
       "steps": [
         {
-          "kind": "acquire",
-          "item": "lobster",
-          "qty": 15,
-          "method": "bank",
-          "skip_if": {
-            "has_item": "lobster"
-          },
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 180,
+          "reserved_slots": 14,
           "comment": "Restock food before the Black Demon fight"
         },
         {
