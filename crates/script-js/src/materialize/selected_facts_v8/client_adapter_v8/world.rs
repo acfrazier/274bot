@@ -868,9 +868,7 @@ pub(super) fn item_icon_pixels<'s>(
     let Some(id) = attached_icon_id(scope, facts, id)? else {
         return Ok(v8::null(scope).into());
     };
-    let Some(pixels) = client_adapter::snapshot::client_adapter_cache()
-        .and_then(|cache| cache.item_icon_pixels(id))
-    else {
+    let Some(pixels) = api::snapshot::item_icon_pixels(id) else {
         return Ok(v8::null(scope).into());
     };
     let data = pixel_array(scope, pixels.data())?;
