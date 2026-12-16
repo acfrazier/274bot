@@ -160,8 +160,6 @@ impl TalkExec {
                 "{reason} for `{label}` after {MAX_ACTION_RETRIES} retries"
             ))));
         }
-        // Only pull `tile` to `npc.tile` when no explicit tile was authored;
-        // authored counter/jail-bar tiles stay pinned and merely tighten radius.
         if self.authored_tile.is_none() {
             if let Some(npc) = find_npc(snapshot, self.npc.as_deref().unwrap_or(""), self.npc_id) {
                 self.tile = Some(npc.tile);

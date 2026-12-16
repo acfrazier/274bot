@@ -115,7 +115,6 @@ fn requests_bank_scan_when_bank_is_unknown_and_passes_once_known() {
         stat("Strength", 40),
     ];
 
-    // Unknown bank -> NeedsBankScan instead of false shortage.
     let unknown_bank = BankMemory::default();
     let stock_unknown = Stock {
         pack: Some(&[]),
@@ -132,7 +131,6 @@ fn requests_bank_scan_when_bank_is_unknown_and_passes_once_known() {
         PreflightVerdict::NeedsBankScan
     );
 
-    // Known bank with 2,000 coins + 10 lobsters (120 HP) -> Ready!
     let bank = session_bank(&[(COINS_ITEM_ID, 2_000), (379, 10)]);
     let stock_ready = Stock {
         pack: Some(&[]),
@@ -152,7 +150,6 @@ fn requests_bank_scan_when_bank_is_unknown_and_passes_once_known() {
         other => panic!("expected Ready, got {other:?}"),
     }
 
-    // Known empty bank -> Blocked upfront with both coin and food shortages!
     let empty_bank = session_bank(&[]);
     let stock_short = Stock {
         pack: Some(&[]),
@@ -215,7 +212,6 @@ fn iron_bar_preflight_respects_allow_wilderness_at_level_one() {
         bank: Some(&empty_bank),
     };
 
-    // Wilderness off + level 1 Mining/Smithing -> blocked upfront.
     assert!(matches!(
         evaluate(
             &spec,
@@ -225,7 +221,6 @@ fn iron_bar_preflight_respects_allow_wilderness_at_level_one() {
         PreflightVerdict::Blocked { .. }
     ));
 
-    // Wilderness on -> Ready via Wilderness iron bar spawn!
     assert!(matches!(
         evaluate(
             &spec,

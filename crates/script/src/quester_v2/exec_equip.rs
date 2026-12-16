@@ -127,8 +127,6 @@ fn build_withdraw_queue(
     selected: &SelectedGameData,
     members: bool,
 ) -> Vec<(i32, i32)> {
-    // Push food first, then gear on top so `.pop()` withdraws & equips all gear
-    // before filling remaining free inventory slots with food.
     let mut withdraw_queue = Vec::new();
     if let Some(hp) = food_hp.filter(|v| *v > 0) {
         let food = plan_food_supply(
@@ -160,6 +158,8 @@ fn needed_free_slots(
     (need > 0).then_some(need)
 }
 
+type EquipJugglePlan = (Arc<[i32]>, u8);
+
 fn plan_equip_juggle(
     min_free: Option<usize>,
     must_keep: &[String],
@@ -167,7 +167,7 @@ fn plan_equip_juggle(
     wear_ids: &[i32],
     stock: &Stock<'_>,
     selected: &SelectedGameData,
-) -> Result<Option<(Arc<[i32]>, u8)>, ActionError> {
+) -> Result<Option<EquipJugglePlan>, ActionError> {
     let Some(want_free) = min_free.filter(|&n| n > 0) else {
         return Ok(None);
     };
@@ -259,7 +259,6 @@ impl EquipExec {
     }
 
     fn try_local_equipment_step(&mut self, tick: &mut NativeTick<'_>, now: u64) -> bool {
-        // Unequip forbidden/conflicting slots first (e.g. 1H+shield before 2H weapon).
         if let Some(slot) = self.pending_unequip.last().copied() {
             if self.last_send_tick != Some(now) {
                 self.pending_unequip.pop();

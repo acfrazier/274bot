@@ -349,7 +349,7 @@ impl QuesterV2 {
     fn sync_account(&mut self, tick: &NativeTick<'_>) {
         if let Some(acct) = tick.output.account().filter(|a| !a.is_empty()) {
             if self.account != acct {
-                self.account = acct.to_owned();
+                acct.clone_into(&mut self.account);
             }
             return;
         }
@@ -361,7 +361,7 @@ impl QuesterV2 {
                 .and_then(|lp| lp.value.player.actor.name.as_deref())
                 .filter(|n| !n.is_empty())
             {
-                self.account = name.to_owned();
+                name.clone_into(&mut self.account);
             }
         }
     }

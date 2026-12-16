@@ -595,12 +595,10 @@ fn iron_bar_uses_wilderness_spawn_at_level_one_only_when_allowed() {
         .skill("mining", 1)
         .skill("smithing", 1)
         .coins(500);
-    // Without wilderness, level-1 account cannot grab the Wilderness iron bar spawn and fails on smelting skill.
     assert!(matches!(
         low_safe.verdict("iron_bar", 1, all_sources()),
         Err(BlockReason::MissingSkill { .. })
     ));
-    // Requesting ground method explicitly surfaces WildernessDisabled cleanly.
     assert!(matches!(
         low_safe.verdict(
             "iron_bar",
@@ -609,7 +607,6 @@ fn iron_bar_uses_wilderness_spawn_at_level_one_only_when_allowed() {
         ),
         Err(BlockReason::WildernessDisabled { .. })
     ));
-    // With wilderness enabled, zero-stat account grabs the Wilderness ground spawn.
     let low_wildy = Player::new(&real, true)
         .allow_wilderness(true)
         .skill("mining", 1)
@@ -623,7 +620,6 @@ fn iron_bar_uses_wilderness_spawn_at_level_one_only_when_allowed() {
             .any(|step| matches!(step.op, DagNodeOp::GroundTake)),
         "expected GroundTake step in {plan:?}"
     );
-    // Without wilderness, Mining 15 + Smithing 15 mines and smelts safely.
     let skilled_safe = Player::new(&real, true)
         .skill("mining", 15)
         .skill("smithing", 15)

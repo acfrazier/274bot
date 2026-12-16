@@ -24,7 +24,6 @@ fn account_store_isolates_drafts_filters_and_policies_across_account_switches() 
         bob.queue_draft = vec!["hunt".to_owned()];
     }
 
-    // Flipping back to alice sees alice's exact untouched state.
     let alice = store.for_account("alice").expect("alice retained");
     assert!(alice.minimized);
     assert_eq!(alice.search, "dragon");
@@ -32,7 +31,6 @@ fn account_store_isolates_drafts_filters_and_policies_across_account_switches() 
     assert!(alice.allow_wilderness);
     assert!(!alice.allow_teleports);
 
-    // Removing alice leaves bob untouched.
     store.remove_account("alice");
     assert!(store.for_account("alice").is_none());
     let bob = store.for_account("bob").expect("bob untouched");

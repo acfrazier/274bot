@@ -311,6 +311,7 @@ const BANK_DETOUR_MIN_SAVINGS_TICKS: f64 = 20.0;
 /// - on `NoPath` due to missing item/worn reqs, plans a BankBudget session to unblock;
 /// - on a long `Ok(route)` with a known bank, checks whether fetching banked teleport
 ///   runes or transport fares yields a strictly shorter total trip.
+///
 /// Never inserts a virtual bank edge into Dijkstra. Every search keeps out of `avoid`.
 pub(super) fn route_or_bank_fetch(
     world: &NavWorld,

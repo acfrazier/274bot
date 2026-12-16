@@ -228,7 +228,11 @@ fn draw_queue_section(ui: &Ui, session: &mut Session, account: &str) {
         let mut changed = draw_queue_rows(ui, &mut queue);
         changed |= draw_quest_picker(ui, session, account, &mut queue);
         if changed {
-            session.quester_ui.for_account_mut(account).queue_draft = queue.clone();
+            session
+                .quester_ui
+                .for_account_mut(account)
+                .queue_draft
+                .clone_from(&queue);
             commit_queue(session, account, &queue);
         }
     }
@@ -285,7 +289,11 @@ fn draw_quest_picker(
         .hint("Filter quests...")
         .build()
     {
-        session.quester_ui.for_account_mut(account).search = search.clone();
+        session
+            .quester_ui
+            .for_account_mut(account)
+            .search
+            .clone_from(&search);
     }
     let needle = search.trim().to_ascii_lowercase();
     let mut added = false;

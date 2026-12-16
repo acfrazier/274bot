@@ -316,20 +316,20 @@ fn current_hitpoints(snapshot: &api::snapshot::SnapshotView<'_>) -> i32 {
         .map_or(99, |r| r.effective)
 }
 
+fn is_hand_holds(loc: &api::snapshot::LocView, hand_holds_id: Option<i32>) -> bool {
+    hand_holds_id == Some(loc.id)
+        || loc
+            .name
+            .as_deref()
+            .is_some_and(|n| n.eq_ignore_ascii_case("Hand holds"))
+}
+
 fn find_hand_holds<'a>(
     snapshot: &'a api::snapshot::SnapshotView<'_>,
     hand_holds_id: Option<i32>,
 ) -> Option<&'a api::snapshot::LocView> {
     let rows = snapshot.locs()?;
-    for loc in rows.value {
-        if hand_holds_id == Some(loc.id)
-            || loc
-                .name
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case("Hand holds"))
-        {
-            return Some(loc);
-        }
-    }
-    None
+    rows.value
+        .iter()
+        .find(|loc| is_hand_holds(loc, hand_holds_id))
 }

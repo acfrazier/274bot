@@ -306,8 +306,6 @@ fn live_v2_pilot_dragon_bare_minimum_neural() {
     splice_pre_start_cheats(
         &mut scenario,
         vec![
-            // LostCity recalculates %qp from completed quest varps on login
-            // (~update_questpoints), so seed real completed quests (34 QP total).
             "setvar arthur 7".into(),
             "setvar rjquest 100".into(),
             "setvar goblinquest 6".into(),
@@ -316,9 +314,6 @@ fn live_v2_pilot_dragon_bare_minimum_neural() {
             "setvar haunted 3".into(),
             "setvar druidquest 4".into(),
             "setvar qp 34".into(),
-            // Keep repair supplies, F2P melee upgrades, and spare boss food in bank so
-            // preflight scans bank once up front, Stage 2 equips best legal gear across
-            // pack + bank, and Stage 8 refills fresh swordfish before Elvarg.
             "givebank hammer 1".into(),
             "givebank woodplank 3".into(),
             "givebank nails 12".into(),
