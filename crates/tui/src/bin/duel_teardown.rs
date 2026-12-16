@@ -1,6 +1,7 @@
 //! The duel-teardown state machine and its receipt.
 
 use super::*;
+use client_adapter::SnapshotExt;
 
 #[derive(Debug, Clone)]
 pub(super) struct DuelTeardownReceipt {
@@ -268,7 +269,8 @@ impl LiveDuelLogout {
 
     pub(super) fn dispatch_frame(&mut self, client: &mut Client, session_boundary: bool) {
         if session_boundary {
-            self.snapshot.reset_session(client.gens);
+            self.snapshot
+                .reset_session(client_adapter::from_client_gens(client.gens));
         }
         self.snapshot.rebuild(client);
         if self.pending.is_none() {

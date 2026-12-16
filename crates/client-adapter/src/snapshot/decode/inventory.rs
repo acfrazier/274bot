@@ -232,14 +232,6 @@ pub(in crate::snapshot) fn read_inv_component(
     out
 }
 
-/// The live inv container: the side-tab-3 TYPE_INV container (the same the
-/// `inventory()` family reads); a naive first-TYPE_INV scan can pick an
-/// unrelated empty container (a shop/trade modal) and fail the nav
-/// `WorldState` gate closed. Tests/stub clients without a side tab fall
-/// back to the first TYPE_INV that actually holds decoded slots, else the
-/// first TYPE_INV in the table. The bank's withdraw grid is never the
-/// backpack: with no side tab bound it would otherwise read the banked
-/// objs as carried.
 fn first_holding_inv_component(client: &Client) -> Option<IfTypeView<'_>> {
     if let Some(id) = tab_inv_component(client, 3) {
         if let Some(com) = client.if_(id as usize) {

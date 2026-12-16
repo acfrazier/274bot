@@ -79,9 +79,6 @@ pub enum Family {
     World,
     Loc,
     GroundItem,
-    /// Task 4 iface-derived families. They re-read the materialized
-    /// `client.ifaces` (and the inv slot data) instead of deep-copying
-    /// the world; each tracks its own gen gate.
     Inventory,
     Equipment,
     Bank,
@@ -92,8 +89,6 @@ pub enum Family {
     SideTabs,
     ChatOptions,
     MakeProducts,
-    /// Main-modal TYPE_INV rows whose component ops start with Make
-    /// (the anvil skill-multi panel). Distinct from chat `MakeProducts`.
     MainMake,
     QuestStatuses,
     Modals,
@@ -165,7 +160,6 @@ pub struct SceneView {
 
 /// Backing storage for a shared read-only collision plane.
 pub trait CollisionBacking: Send + Sync {
-    /// Flat row-major collision flags for the scene plane.
     fn flat_flags(&self) -> &[i32];
 }
 
@@ -174,9 +168,7 @@ pub trait CollisionBacking: Send + Sync {
 /// the same allocation); writing through `DerefMut` first copies it.
 #[derive(Clone)]
 pub enum CollisionFlags {
-    /// The client's plane, shared.
     Shared(std::sync::Arc<dyn CollisionBacking>),
-    /// Flags this view owns.
     Owned(Vec<i32>),
 }
 

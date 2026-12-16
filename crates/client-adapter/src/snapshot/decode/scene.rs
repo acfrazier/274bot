@@ -185,9 +185,6 @@ impl Snap<'_> {
         dirty
     }
 
-    /// Rebuild the projection loc rows. Names and model extents come from
-    /// the per-scene definition cache, and an unchanged row list keeps the
-    /// published `Arc`.
     fn rebuild_projection_locs(&mut self, client: &Client) {
         if !(self.projection_scene.available && self.projection_locs_wanted) {
             if !self.projection_scene.locs.is_empty() {
@@ -337,28 +334,24 @@ impl Snap<'_> {
     }
 }
 
-/// The packed typecode and info words one loc layer reads.
 #[derive(Clone, Copy)]
 struct LocWord {
     typecode: i32,
     info: i32,
 }
 
-/// A square's offset inside the 104x104 scene.
 #[derive(Clone, Copy)]
 struct SceneSquare {
     sx: i32,
     sz: i32,
 }
 
-/// A loc row's scene-local anchor.
 #[derive(Clone, Copy)]
 struct ScenePos {
     scene_x: i32,
     scene_z: i32,
 }
 
-/// The tile bounds, wall angle and corner heights a projected loc spans.
 #[derive(Clone, Copy)]
 struct LocExtent {
     tiles: (i32, i32, i32, i32),
@@ -366,7 +359,6 @@ struct LocExtent {
     heights: [i32; 4],
 }
 
-/// Borrowed decode context for one placed loc layer.
 #[derive(Clone, Copy)]
 struct LocViewRequest<'a> {
     word: LocWord,
@@ -378,10 +370,6 @@ struct LocViewRequest<'a> {
     client: &'a Client,
 }
 
-/// One `LocView` from a placed layer: decode the loc id and the
-/// shape/angle info byte, then resolve the definition from the loc table.
-/// An unloaded loc id reads the `LocType` defaults (the m8aq `LocType.list`
-/// dummy type). `reuse` is the row it replaces; its text buffers are kept.
 fn loc_view(request: LocViewRequest<'_>, reuse: Option<&mut LocView>) -> LocView {
     let id = (request.word.typecode >> 14) & 0x7fff;
     let shape = request.word.info & 0x1f;
@@ -446,8 +434,6 @@ fn loc_view(request: LocViewRequest<'_>, reuse: Option<&mut LocView>) -> LocView
     }
 }
 
-/// The loc's published name, description and menu ops, written into the
-/// buffers of the row they replace.
 fn loc_texts(
     loc: Option<&LocType>,
     reuse: Option<&mut LocView>,
@@ -472,7 +458,6 @@ fn has_text(text: &&str) -> bool {
     !text.is_empty()
 }
 
-/// The snapshot layer of a client `LocLayer` constant.
 fn api_layer(layer: i32) -> LocLayer {
     match layer {
         client::dash3d::LocLayer::WALL => LocLayer::Wall,
@@ -482,8 +467,6 @@ fn api_layer(layer: i32) -> LocLayer {
     }
 }
 
-/// The collision/animation fields one loc's definition contributes; an
-/// unloaded id reads the m8aq `LocType.list` defaults.
 struct LocPlacement {
     width: i32,
     length: i32,
@@ -536,9 +519,6 @@ pub(in crate::snapshot) fn loc_dirty_bits(client: &Client) -> (u64, u64) {
     )
 }
 
-/// `loc_dirty_bits` of a client that never built a scene.
-/// The ground menu ops for an obj: the type's `op` table padded to five
-/// slots with a `Take` default filling an empty third (m8aq `groundOps`).
 fn ground_ops(cache: &Cache, id: i32) -> Vec<Option<String>> {
     let mut ops = cache
         .objs
@@ -554,8 +534,6 @@ fn ground_ops(cache: &Cache, id: i32) -> Vec<Option<String>> {
     ops
 }
 
-/// One plane's flattened 105x105 height grid; `None` when the plane's map
-/// is missing or a row is short.
 fn plane_heights(ground: &[Vec<i32>]) -> Option<Vec<i32>> {
     let mut heights = Vec::with_capacity(105 * 105);
     for x in 0..=104 {

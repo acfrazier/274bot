@@ -77,13 +77,9 @@ impl PacketCheckpoint {
 /// A received identity whose operation requires a current client-built row.
 #[derive(Clone, Copy)]
 pub enum NativeMenuTarget<'a> {
-    /// Operation one on an NPC whose current operation is Talk-to.
     NpcTalk(&'a crate::snapshot::NpcView),
-    /// One exact visible component and its requested minimenu action.
     Component {
-        /// The received component identity and open-root path.
         widget: &'a crate::snapshot::WidgetView,
-        /// The client's minimenu action, not a network opcode.
         action: i32,
     },
 }
@@ -114,18 +110,12 @@ pub struct TryMoveLoc {
 /// The send-side driver the kernel writes through. `Client` implements it
 /// over `doAction`/`tryMove`/`out`; tests use a recording stub.
 pub trait Driver {
-    /// Protocol revision captured by the bound session. Legacy recorders and
-    /// stubs keep the existing revision-274 behavior by default.
     fn revision(&self) -> ClientRevision {
         ClientRevision::R274
     }
-    /// Host-owned admission. Recorders and unbound stubs deny by default.
     fn cheat_admission(&self) -> crate::domain::CheatAdmission {
         crate::domain::CheatAdmission::Denied
     }
-    /// Send through the concrete driver's cheat boundary. Unbound stubs cannot
-    /// encode this packet; the real client implementation delegates to
-    /// `Client::send_cheat`, the sole native encoder.
     fn send_cheat(&mut self, _cmd: &str) -> crate::domain::CheatSend {
         match self.cheat_admission() {
             crate::domain::CheatAdmission::Denied => {
@@ -141,13 +131,8 @@ pub trait Driver {
             }
         }
     }
-    /// Write a menu option at `slot` (the `doAction` path).
     fn set_menu(&mut self, slot: i32, action: i32, a: i32, b: i32, c: i32);
-    /// Dispatch the menu option at `slot`. Returns true iff the driver
-    /// accepted the action.
     fn do_action(&mut self, slot: i32) -> bool;
-    /// Build and immediately dispatch one exact current client row.
-    /// Drivers without native menu construction refuse without a send.
     fn dispatch_native_menu(
         &mut self,
         _snapshot: &GameSnapshot,
@@ -155,11 +140,7 @@ pub trait Driver {
     ) -> Result<(), SendReason> {
         Err(SendReason::MenuUnavailable)
     }
-    /// Queue a walk (the `tryMove` path). Returns true iff a route exists.
     fn try_move(&mut self, request: TryMoveRequest) -> bool;
-    /// Emit the already-validated cardinal step after opening a door, without
-    /// consulting local collision before the server's door update arrives.
-    /// Revision 377 requires the native client's encoder; unbound drivers deny.
     fn send_pending_door_step(&mut self, x: i32, z: i32) -> bool {
         if self.revision() == ClientRevision::R377 {
             return false;
@@ -168,99 +149,52 @@ pub trait Driver {
             .and_then(|send| self.send_packet(&send))
             .is_ok()
     }
-    /// The route origin tile (local player), in the client's build-area
-    /// (scene-relative) space, as `route_x[0]`/`route_z[0]`.
     fn local_route(&self) -> Option<(i32, i32)>;
-    /// The scene origin (`map_build_base_x`, `map_build_base_z`): absolute
-    /// world tiles are `base + scene` coords, so walk targets and loc
-    /// tiles from the nav grid (absolute) translate by subtracting this.
-    /// Test drivers return `(0, 0)` so absolute == scene.
     fn build_base(&self) -> (i32, i32);
-    /// Packed loc typecode at a scene tile (`wall.typecode` / scenery),
-    /// the value `interact_with_loc` matches via `type_code2`. Test
-    /// drivers return `None` so [`op_loc`] falls back to the loc id.
     fn loc_typecode(&self, scene_x: i32, scene_z: i32) -> Option<i32>;
-    /// Emit one typed packet using this driver's bound revision.
-    /// Required in every build, including opt-in test recorders.
     fn send_packet(&mut self, packet: &Send) -> Result<(), crate::prot::PacketError>;
-    /// Encode and send a typed MESSAGE_PUBLIC action. The default refuses;
-    /// the real Client implementation uses `prot::Send::message_public`.
     fn send_public_message(&mut self, _text: &str) -> bool {
         false
     }
-    /// Complete observation of the previous producer's packet without writing bytes.
-    /// Call before changing input lineage or measuring a new row's commits.
-    /// Recording drivers have no deferred packet observation.
     fn finish_pending_packet(&mut self) {}
-    /// Flush any buffered outbound packets to the stream as one write.
-    /// Returns `true` when non-empty buffered bytes were written; recording
-    /// stubs have no socket and default to `false`.
     fn flush_out(&mut self) -> bool {
         false
     }
-    /// Return the monotonic count of packets committed to the normal encrypted sink.
-    /// Drivers without a real sink return `None`; action costs are not a substitute.
     fn packet_commit_count(&self) -> Option<u64> {
         None
     }
-    /// Optional real-sink instrumentation, not an estimate from action costs.
     fn packet_checkpoint(&self) -> Option<Box<PacketCheckpoint>> {
         None
     }
-    /// Visit opcodes actually written since the checkpoint. `false` means the
-    /// sink could not be decoded completely and must not be used as proof.
     fn trace_packets(&self, _checkpoint: PacketCheckpoint, _visit: &mut dyn FnMut(u8)) -> bool {
         false
     }
-    /// Dismiss the local amount prompt after a successful count submission,
-    /// matching the client's keyboard path. Recorders may have no local UI.
     fn count_dialog_submitted(&mut self) {}
-    /// Queue a login handshake. Returns true iff the driver accepted it.
     fn login(&mut self, username: &str, password: &str, reconnect: bool) -> bool;
-    /// Switch the active side tab locally, the client's
-    /// `handle_tab_clicks` behavior (flip `active_icon` + redraw flags).
-    /// Returns false when `tab` is not a bound side icon. Defaults to
-    /// false for stubs that do not model the side icons.
     fn click_side_tab(&mut self, _tab: i32) -> bool {
         false
     }
-    /// Host-side orbit yaw write (`Client::orbit_camera_yaw`); no opcode.
-    /// Default no-op for recording stubs.
     fn set_orbit_camera_yaw(&mut self, _yaw: i32) -> bool {
         false
     }
-    /// Host-side orbit pitch write (`Client::orbit_camera_pitch`, clamped to
-    /// the client's 128-383); no opcode. Default no-op for recording stubs.
     fn set_orbit_camera_pitch(&mut self, _pitch: i32) -> bool {
         false
     }
-    /// Local amount prompt (`Client.dialog_input_open`). Stubs have none.
     fn count_dialog_open(&self) -> bool {
         false
     }
-    /// Social add/del/PM prompt, which `handle_chat_input` consumes before
-    /// the amount dialog. Stubs have none.
     fn social_prompt_open(&self) -> bool {
         false
     }
-    /// Whether `GameShell::apply_key` can enqueue without wrapping over an
-    /// unread slot of the 128-entry ring. Stubs have no ring.
     fn can_enqueue_key(&self) -> bool {
         true
     }
-    /// Existing GameShell key down/up. Default no-op for recorders.
     fn apply_key(&mut self, _down: bool, _java_code: i32, _ch: i32) {}
-    /// Existing `Client::handle_chat_input` poll of the GameShell ring.
     fn handle_chat_input(&mut self) {}
-    /// Unread GameShell ring entries. Stubs have none.
     fn unread_keys_pending(&self) -> bool {
         false
     }
-    /// Existing single-character chat-branch body, without a frame poll.
     fn consume_chat_key(&mut self, _key: i32) {}
-    /// Zero native GameShell idle after a successfully accepted input-class
-    /// send. Recorders default to no-op; the real client driver writes
-    /// `shell.idle_cycles = 0` the same way mouse/key entrypoints do.
     fn note_input_activity(&mut self) {}
 }
 

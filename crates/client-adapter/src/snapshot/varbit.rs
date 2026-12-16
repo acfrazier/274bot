@@ -5,22 +5,30 @@ use super::{GameSnapshot, VarpView};
 /// Why a varbit cannot be read from the current cache and snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarbitUnavailable {
-    /// The selected cache has no definition at this id.
-    MissingDefinition { id: i32 },
-    /// The cache definition has no usable base-varp index.
-    InvalidDefinition { id: i32, base_varp: i32 },
-    /// The inclusive bit bounds are outside `0..=31` or reversed.
+    MissingDefinition {
+        id: i32,
+    },
+    InvalidDefinition {
+        id: i32,
+        base_varp: i32,
+    },
     InvalidBounds {
         id: i32,
         start_bit: i32,
         end_bit: i32,
     },
-    /// The definition references no base varp in the selected cache.
-    MissingBaseVarp { id: i32, base_varp: i32 },
-    /// The snapshot has no row for the definition's base varp.
-    MissingSnapshotValue { id: i32, base_varp: i32 },
-    /// The caller has no independent receipt for the snapshot's base value.
-    UnobservedBaseVarp { id: i32, base_varp: i32 },
+    MissingBaseVarp {
+        id: i32,
+        base_varp: i32,
+    },
+    MissingSnapshotValue {
+        id: i32,
+        base_varp: i32,
+    },
+    UnobservedBaseVarp {
+        id: i32,
+        base_varp: i32,
+    },
 }
 
 /// Whether the selected base-varp value is known to have been received.
@@ -29,7 +37,6 @@ pub enum VarbitUnavailable {
 /// cannot distinguish an unobserved zero from a transmitted zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarbitObservation {
-    /// The snapshot has a candidate base-varp value but no per-index receipt.
     Unknown { base_varp: i32, base_value: i32 },
 }
 

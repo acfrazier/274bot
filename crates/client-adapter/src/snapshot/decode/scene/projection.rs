@@ -51,7 +51,6 @@ fn projection_model(
         .or_insert_with(|| model_extent(source, def))
 }
 
-/// The bounds of `projected_model`'s render model.
 fn model_extent(source: &ProjectionLocSource<'_>, def: &LocType) -> Option<ModelExtent> {
     let model = projected_model(source, def)?;
     Some(ModelExtent {
@@ -146,9 +145,6 @@ fn projected_loc_name(def: Option<&LocType>) -> Option<Arc<str>> {
     }
 }
 
-/// The half-extents a projected loc spans: the scene-tile footprint for
-/// ground locs, the definition footprint otherwise (both floored at half
-/// a tile).
 fn projected_half_extents(
     tiles: (i32, i32, i32, i32),
     width: i32,
@@ -177,12 +173,10 @@ fn projected_half_extents(
     }
 }
 
-/// A wall's thin dimension: `wallwidth` clamped into the engine's band.
 fn wall_thin(wallwidth: i32) -> i32 {
     if wallwidth == 0 { 16 } else { wallwidth }.clamp(8, 40)
 }
 
-/// Whether a wall's thin dimension applies to its length axis.
 fn wall_thins_length(wall_angle: i32) -> bool {
     let normalised = wall_angle.rem_euclid(2048);
     normalised < 256 || (896..1152).contains(&normalised) || normalised >= 1792
@@ -208,7 +202,6 @@ fn projected_model_angle(layer: LocLayer, shape: i32, angle: i32) -> i32 {
     }
 }
 
-/// The loc's render model, with the WALL_L fallback of the native renderer.
 fn projected_model(
     source: &ProjectionLocSource<'_>,
     def: &LocType,

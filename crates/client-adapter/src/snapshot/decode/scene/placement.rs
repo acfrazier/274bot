@@ -6,10 +6,8 @@ use client::core::region_cache::LocWord;
 use client::core::World;
 use client::dash3d::{LocLayer as L, LocShape, MapFlag};
 
-/// `ClientBuild` wall angle bits for straight and L walls, and for corners.
 const WSHAPE0: [i32; 4] = [1, 2, 4, 8];
 const WSHAPE1: [i32; 4] = [16, 32, 64, 128];
-/// `ClientBuild` offset wall-decoration direction per angle.
 const DECORXOF: [i32; 4] = [1, 0, -1, 0];
 const DECORZOF: [i32; 4] = [0, -1, 0, 1];
 
@@ -51,7 +49,6 @@ fn placed(
     )
 }
 
-/// The placement a 3D world recorded.
 fn world_placement(
     world: &World,
     level: i32,
@@ -86,7 +83,6 @@ fn world_placement(
     }
 }
 
-/// `projected_placement` without a 3D world.
 fn derived_placement(
     client: &Client,
     level: i32,
@@ -112,7 +108,6 @@ fn derived_placement(
     }
 }
 
-/// `setWall`'s first angle mask for a wall shape.
 fn wall_angle(shape: i32, angle: i32) -> i32 {
     if shape == LocShape::WALL_DIAGONAL_CORNER || shape == LocShape::WALL_SQUARE_CORNER {
         WSHAPE1[angle as usize]
@@ -121,8 +116,6 @@ fn wall_angle(shape: i32, angle: i32) -> i32 {
     }
 }
 
-/// The tile's corner heights `(sw, se, ne, nw)` on the level its locs were
-/// built on.
 fn built_corners(client: &Client, level: i32, sx: i32, sz: i32) -> [i32; 4] {
     let link_below = client
         .mapl
@@ -153,7 +146,6 @@ fn height(client: &Client, level: i32, x: i32, z: i32) -> i32 {
         .unwrap_or(0)
 }
 
-/// A scenery sprite: centred on its footprint.
 fn sprite_placement(
     client: &Client,
     level: i32,
@@ -182,8 +174,6 @@ fn sprite_placement(
     )
 }
 
-/// A wall decoration's position: the tile centre, pushed off an offset
-/// decoration's wall by that wall's width.
 fn decor_position(
     client: &Client,
     level: i32,
@@ -206,7 +196,6 @@ fn decor_position(
     )
 }
 
-/// A wall decoration's corner heights, rotated for a hill-skewed loc.
 fn decor_heights(client: &Client, word: LocWord, angle: i32, corners: [i32; 4]) -> [i32; 4] {
     let hillskew = client
         .cache

@@ -4,7 +4,6 @@ use super::super::*;
 use super::{api_layer, loc_view, LocViewRequest, LocWord, SceneSquare};
 use std::sync::Arc;
 
-/// The key of the rows `client` publishes now.
 fn current_key(client: &Client) -> LocRowsKey {
     LocRowsKey {
         region: client.region_build_generation(),
@@ -21,7 +20,6 @@ fn current_key(client: &Client) -> LocRowsKey {
     }
 }
 
-/// The rows another snapshot of `client` already published for `key`.
 fn shared_rows(client: &Client, key: LocRowsKey) -> Option<Arc<LocRows>> {
     client
         .derived
@@ -29,7 +27,6 @@ fn shared_rows(client: &Client, key: LocRowsKey) -> Option<Arc<LocRows>> {
         .filter(|rows| rows.key == Some(key))
 }
 
-/// Build the rows of `key` from the client's scene, in sweep order.
 fn build_rows(client: &Client, key: LocRowsKey) -> Box<[LocView]> {
     let mut count = 0;
     client.for_each_loc_on_level(key.level, |_, _, _, _| count += 1);

@@ -98,7 +98,6 @@ pub(super) struct NpcSlot<'a> {
 }
 
 impl ActorText {
-    /// Take the text buffers of a previous NPC row, or start empty.
     fn of_npc(row: Option<&mut NpcView>) -> Self {
         row.map_or_else(Self::default, |row| Self {
             name: std::mem::take(&mut row.name),
@@ -107,7 +106,6 @@ impl ActorText {
         })
     }
 
-    /// Take the text buffers of a previous actor row, or start empty.
     fn of_actor(row: Option<&mut ActorView>) -> Self {
         row.map_or_else(Self::default, |row| Self {
             name: std::mem::take(&mut row.name),
@@ -182,11 +180,6 @@ pub fn attacked_by_player(face_entity: i32) -> bool {
     face_entity >= PLAYER_FACE_BASE
 }
 
-/// Resolve `face_entity` with the client's own scheme (`entity_face` in
-/// `client.rs`): slots below 32768 are NPC table indexes, at or above are
-/// player slots offset by 32768. The player slot stays the raw server
-/// slot (the client only rewrites `self_slot` → 2047 for its internal
-/// turn lookup), so `targetingPlayer(self_slot)` matches the local player.
 fn decode_target(face_entity: i32) -> Option<ActorTargetView> {
     if face_entity == -1 {
         return None;
@@ -221,9 +214,6 @@ pub(in crate::snapshot) fn decode_projectile_target(target: i32) -> Option<Actor
     Some(ActorTargetView { kind, index })
 }
 
-/// Health-bar window: the client draws it while `combatCycle > loopCycle`.
-/// `combat_cycle > 0` is wrong — after a hit the expiry tick stays a large
-/// positive number, so `Game.inCombat()` would stick true forever.
 fn actor_in_combat(combat_cycle: i32, loop_cycle: i32) -> bool {
     combat_cycle > loop_cycle
 }

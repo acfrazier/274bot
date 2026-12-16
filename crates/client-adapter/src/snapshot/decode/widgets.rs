@@ -173,18 +173,6 @@ impl Snap<'_> {
         true
     }
 
-    /// Puzzle-board refresh: the open main modal's first depth-first
-    /// TYPE_INV with `obj_ops` (`find_inv_component` — the same helper the
-    /// bank's withdraw component uses; the hint panel is excluded because it
-    /// has no `obj_ops`). The board's identity and its `link_obj_type` slot
-    /// count are observed here, beside `main_modal_texts` (slot 248: the
-    /// board is slot 250 of the same observation); the rows are read from
-    /// the identified widget the widgets family already walked, never from
-    /// a world copy.
-    ///
-    /// The session generation advances on a session open, a session close or
-    /// a new board component — never on a piece move, so a stale generation
-    /// stays a publishable observation rather than a packet verdict.
     fn refresh_puzzle_board(&mut self, client: &Client) {
         let open = client.main_modal_id != -1;
         let component_id = if open {
@@ -236,12 +224,6 @@ impl Snap<'_> {
     }
 }
 
-/// The open widget roots: the main modal and overlay (both draw above the
-/// game view — the main modal carries the trade/bank/dialog tree), the
-/// side modal (else the active tab's interface), the chat modal and the
-/// tutorial overlay. Roots that are not cleanly resolvable (id not in the
-/// table) are skipped by the walk; every emitted widget keeps the root id
-/// and tag it was walked under.
 fn widget_roots(client: &Client) -> Vec<(i32, WidgetRoot)> {
     let mut roots = Vec::new();
     if client.main_modal_id != -1 {
@@ -271,12 +253,6 @@ fn widget_roots(client: &Client) -> Vec<(i32, WidgetRoot)> {
     roots
 }
 
-/// Walk one widget root's tree into `out`, tagging every component with
-/// `root`/`root_component_id`. `visited` is shared across roots so a
-/// component reachable from two open roots belongs to the first that
-/// walks it (its ancestor chain reaches that root first). Positions
-/// accumulate `child_x`/`child_y` from the root (m8aq
-/// `walkPositionedComponents`); the root itself has parent -1.
 fn walk_widget_tree(
     client: &Client,
     root_id: i32,
@@ -328,7 +304,6 @@ fn walk_widget_tree(
     }
 }
 
-/// The component, parent and root component ids a widget row reports.
 #[derive(Clone, Copy)]
 struct WidgetIds {
     component_id: i32,
@@ -336,7 +311,6 @@ struct WidgetIds {
     root_component_id: i32,
 }
 
-/// Borrowed decode context for one widget row.
 struct WidgetViewRequest<'a> {
     client: &'a Client,
     com: &'a IfTypeView<'a>,
@@ -346,9 +320,6 @@ struct WidgetViewRequest<'a> {
     y: i32,
 }
 
-/// One `WidgetView` from a component plus its walk context. `component_id`
-/// is the table id the walk found the component under (matches `com.id`
-/// for well-formed ifaces).
 fn widget_view(request: WidgetViewRequest<'_>) -> WidgetView {
     let WidgetViewRequest {
         client,
@@ -410,10 +381,6 @@ fn widget_view(request: WidgetViewRequest<'_>) -> WidgetView {
     }
 }
 
-/// The varp-bound scripts of a component: opcode-5 (`IF_VARP`) scripts
-/// whose first operand is the varp, with the per-script comparator and
-/// operand (m8aq `widgetVarpBindings`; the client's own toggle/select
-/// arms decode `scripts[0][0] === 5` the same way).
 fn varp_bindings(com: &IfType) -> Vec<WidgetVarpBindingView> {
     let mut out = Vec::new();
     let Some(scripts) = &com.scripts else {
@@ -436,8 +403,6 @@ fn varp_bindings(com: &IfType) -> Vec<WidgetVarpBindingView> {
     out
 }
 
-/// The TYPE_TEXT contents of a modal tree, in walk order (m8aq
-/// `mainModalTexts`/`chatModalTexts`).
 fn modal_texts(client: &Client, root: i32) -> Vec<String> {
     let mut out = Vec::new();
     if root == -1 {
@@ -482,7 +447,6 @@ pub(in crate::snapshot) fn bank_note_controls(
     bank_note_select_toggle(scan)
 }
 
-/// What one bank-main-modal tree scan found.
 struct BankNoteScan {
     note_id: i32,
     item_id: i32,
@@ -582,7 +546,6 @@ fn bank_note_select_toggle(scan: BankNoteScan) -> Option<ToggleControlsView> {
     }
 }
 
-/// The first SELECT box whose rect contains the point.
 fn select_at_center(selects: &[(i32, i32, i32, i32, i32)], cx: i32, cy: i32) -> Option<i32> {
     for (id, x, y, w, h) in selects {
         if cx >= *x && cy >= *y && cx < *x + *w && cy < *y + *h {
@@ -592,11 +555,6 @@ fn select_at_center(selects: &[(i32, i32, i32, i32, i32)], cx: i32, cy: i32) -> 
     None
 }
 
-/// The toggle pair of the player-controls overlay: the root with an
-/// "Auto retaliate" label among its children, reading `on_index`/
-/// `off_index` from its children list (m8aq `runControls` reads 5/4 for
-/// run, `readRetaliateControls` 2/3 for retaliate — the 274 `controls.if`
-/// com_2/com_3 and com_4/com_5 buttons).
 fn controls_pair(
     client: &Client,
     min_children: usize,
@@ -638,7 +596,6 @@ fn has_retaliate_child(client: &Client, children: &[i32]) -> bool {
     false
 }
 
-/// Whether a component's ops start with Make (case-insensitive).
 fn has_make_op(com: &IfTypeView) -> bool {
     com.iop
         .iter()
@@ -646,8 +603,6 @@ fn has_make_op(com: &IfTypeView) -> bool {
         .any(|op| op.to_ascii_lowercase().starts_with("make"))
 }
 
-/// The make/smelt button quantity: `"Make X"`/`"Smelt X"` reads -1,
-/// `"Make 10"` reads 10 (m8aq's button regex).
 fn make_quantity(button_text: &str) -> Option<i32> {
     let lower = button_text.to_ascii_lowercase();
     let start = lower.find("make ").or_else(|| lower.find("smelt "))?;
@@ -667,10 +622,6 @@ fn make_quantity(button_text: &str) -> Option<i32> {
     }
 }
 
-/// Make-X groups four quantity buttons per obj-model. A modal can carry
-/// TYPE_MODEL objs with no Make/Smelt buttons (the mysterious-cube random
-/// event) — do not invent products, and never slice `buttons[i*4..]` past
-/// the end. Collects the obj ids and the Make/Smelt buttons in walk order.
 fn scan_make_tree(client: &Client, root: i32) -> (Vec<i32>, Vec<MakeButtonView>) {
     let mut objs: Vec<i32> = Vec::new();
     let mut buttons: Vec<MakeButtonView> = Vec::new();

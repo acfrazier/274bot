@@ -41,9 +41,6 @@ pub(super) fn track(world: u64, tracked: &mut u64) -> bool {
     true
 }
 
-/// Overwrite row `at` of `rows`, or append it. `make` receives the old row
-/// so the new one can reuse its text buffers; steady rebuilds then copy
-/// unchanged names and ops without allocating.
 fn write_row<T>(rows: &mut Vec<T>, at: usize, make: impl FnOnce(Option<&mut T>) -> T) {
     match rows.get_mut(at) {
         Some(row) => {
@@ -54,7 +51,6 @@ fn write_row<T>(rows: &mut Vec<T>, at: usize, make: impl FnOnce(Option<&mut T>) 
     }
 }
 
-/// Copy `src` into `dst`, reusing `dst`'s buffer when both hold text.
 fn copy_text(dst: &mut Option<String>, src: Option<&str>) {
     match (dst.as_mut(), src) {
         (Some(buffer), Some(text)) => {
@@ -65,7 +61,6 @@ fn copy_text(dst: &mut Option<String>, src: Option<&str>) {
     }
 }
 
-/// An actor row's text, taken from its previous row for reuse.
 #[derive(Default)]
 struct ActorText {
     name: Option<String>,
@@ -74,7 +69,6 @@ struct ActorText {
 }
 
 impl ActorText {
-    /// Refill the kept buffers from the current definition and entity.
     fn fill(
         mut self,
         name: Option<&str>,
@@ -88,8 +82,6 @@ impl ActorText {
     }
 }
 
-/// The local player's world tile `(x, z)` from the live client (build
-/// base + route head); `None` before the first `PLAYER_INFO`.
 fn local_world_tile(client: &Client) -> Option<(i32, i32)> {
     client.local_player.as_ref().map(|lp| {
         (
@@ -99,10 +91,6 @@ fn local_world_tile(client: &Client) -> Option<(i32, i32)> {
     })
 }
 
-/// The absolute world tile of an entity: its scene-local pixel coords
-/// (`route * 128 + size * 64`) un-scaled by 128 and offset by the build
-/// base, so every actor view is in the same world-tile space as the local
-/// player's tile.
 fn entity_world_tile(entity: &ClientEntity, base: (i32, i32), level: i32) -> WorldTile {
     WorldTile {
         x: base.0 + (entity.x - entity.size * 64) / 128,
@@ -111,8 +99,6 @@ fn entity_world_tile(entity: &ClientEntity, base: (i32, i32), level: i32) -> Wor
     }
 }
 
-/// Path-head network SW: build base plus `route[0]`. Independent of rendered
-/// pixel `x`/`z` (those stay mid-route until rest pose).
 fn entity_network_tile(entity: &ClientEntity, base: (i32, i32), level: i32) -> WorldTile {
     WorldTile {
         x: base.0 + entity.route_x[0],
@@ -121,7 +107,6 @@ fn entity_network_tile(entity: &ClientEntity, base: (i32, i32), level: i32) -> W
     }
 }
 
-/// Projectile sources are encoded as scene-local tile centers in pixel space.
 fn projectile_source_tile(src_x: i32, src_z: i32, level: i32, base: (i32, i32)) -> WorldTile {
     WorldTile {
         x: base.0 + (src_x - 64) / 128,
@@ -135,18 +120,14 @@ fn player_weapon(appearance: &[u16; 12]) -> Option<i32> {
     (encoded >= 0x200).then_some(encoded - 0x200)
 }
 
-/// `Some(s)` for a non-empty string (iface strings are empty when unset).
 fn non_empty(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
-/// A component's children list, empty when it has none.
 fn children_of(com: &IfType) -> &[i32] {
     com.children.as_deref().unwrap_or_default()
 }
 
-/// Depth-first search for a TYPE_INV component satisfying `accept` under
-/// `root_id` (m8aq `findInvComponentIn`).
 fn find_inv_component<F>(client: &Client, root_id: i32, accept: F) -> Option<i32>
 where
     F: Fn(&IfType) -> bool,
@@ -164,8 +145,6 @@ where
     None
 }
 
-/// The slot count of iface component `com_id` (`link_obj_type` length;
-/// 0 when the component is absent or carries no slot table).
 fn component_slot_count(client: &Client, com_id: i32) -> i32 {
     let Some(com) = client.if_(com_id as usize) else {
         return 0;
@@ -173,9 +152,6 @@ fn component_slot_count(client: &Client, com_id: i32) -> i32 {
     com.link_obj_type.as_ref().map_or(0, |ids| ids.len() as i32)
 }
 
-/// The obj's definition view via Task 1's mapping. An unloaded obj id
-/// reads the `ObjType` defaults with the requested id (the m8aq
-/// `ObjType.list` dummy type).
 fn item_def_view(cache: &Cache, id: i32) -> ItemDefView {
     let mut def = match cache.objs.get(id as usize) {
         Some(o) => item_def_from_obj(o),

@@ -14,9 +14,7 @@ use client::dash3d::LocShape;
 
 use super::client_adapter_cache::shared_cache;
 
-/// Model ids carry a mirror flag above the low 16 bits.
 const MODEL_MASK: i32 = 0xffff;
-/// Stack variants and note templates nest at most this deep.
 const MAX_HOPS: usize = 4;
 
 /// A read-only view of the config cache's model references.
@@ -87,7 +85,6 @@ fn masked(models: &[i32]) -> Vec<i32> {
         .collect()
 }
 
-/// The obj a stack of `count` shows as, per the client's count table.
 fn stack_variant(obj: &client::config::ObjType, count: i32) -> Option<usize> {
     if count <= 1 {
         return None;

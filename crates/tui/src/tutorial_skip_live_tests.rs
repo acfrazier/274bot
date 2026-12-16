@@ -132,10 +132,12 @@ fn prime_cache(inputs: &Inputs) -> Result<(), String> {
     .enumerate()
     {
         client_adapter::Client::get_jag_file_for(
-            api::Transport::Tcp,
-            inputs.cache.to_str().ok_or("cache path is not UTF-8")?,
-            "127.0.0.1",
-            inputs.http_port,
+            client_adapter::JagFetch {
+                transport: api::Transport::Tcp,
+                cache_dir: inputs.cache.to_str().ok_or("cache path is not UTF-8")?,
+                host: "127.0.0.1",
+                port: inputs.http_port,
+            },
             file,
             index + 1,
             &checksums,

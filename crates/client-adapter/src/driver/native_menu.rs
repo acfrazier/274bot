@@ -108,8 +108,6 @@ fn npc_row(
     ))
 }
 
-/// Whether the received npc_ids table still carries `index` within the live
-/// npc count.
 fn npc_index_present(client: &Client, index: usize) -> bool {
     let Ok(count) = usize::try_from(client.npc_count) else {
         return false;
@@ -121,8 +119,6 @@ fn npc_index_present(client: &Client, index: usize) -> bool {
         .any(|&id| usize::try_from(id).ok() == Some(index))
 }
 
-/// The live client NPC for `npc.index`, when the received table still lists
-/// the index.
 fn resolved_npc<'a>(client: &'a Client, npc: &NpcView) -> Result<&'a ClientNpc, SendReason> {
     if !npc_index_present(client, npc.index) {
         return Err(SendReason::StaleTarget);
@@ -134,8 +130,6 @@ fn resolved_npc<'a>(client: &'a Client, npc: &NpcView) -> Result<&'a ClientNpc, 
         .ok_or(SendReason::StaleTarget)
 }
 
-/// Whether the resolved form and the received row both offer `Talk-to` first
-/// and carry the same name.
 fn talk_to_matches(form: &client::config::npc_type::NpcType, npc: &NpcView) -> bool {
     first_is_talk_to(&form.op)
         && first_is_talk_to(&npc.actions)
@@ -275,8 +269,6 @@ fn component_bounds(
     Ok((x, y, clip))
 }
 
-/// The client's live component for `widget`, matching its received identity
-/// and visible.
 fn live_component<'a>(
     client: &'a Client,
     widget: &WidgetView,
@@ -341,7 +333,6 @@ fn parent_origin(
     Ok((px + dx + live.x, py + dy - scroll + live.y, clip))
 }
 
-/// The one received widget matching `widget`'s parent identity.
 fn unique_parent<'a>(
     snapshot: &'a GameSnapshot,
     widget: &WidgetView,
@@ -358,7 +349,6 @@ fn unique_parent<'a>(
     Ok(parent)
 }
 
-/// The position of `widget.component_id` inside the parent's live child list.
 fn unique_child_index(
     parent_live: &IfTypeView<'_>,
     widget: &WidgetView,

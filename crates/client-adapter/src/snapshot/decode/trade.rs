@@ -1,19 +1,11 @@
 use super::super::*;
 use super::inventory::{inv_items, item_view, ItemViewSource};
 
-/// The 274 shop iface ids (the packed `interface.order` allocation):
-/// shop_template 3824 (main modal), shop_template:inv 3900 (stock),
-/// shop_template_side 3822 (side modal) and shop_template_side:inv 3823
-/// (the shop's player pack — the Sell 1/5/10 container).
 const SHOPMAIN: i32 = 3824;
 const SHOP_STOCK_INV: i32 = 3900;
 const SHOP_SIDE: i32 = 3822;
 const SHOP_SIDE_INV: i32 = 3823;
 
-/// The 274 trade iface ids (the packed `interface.order` allocation):
-/// trademain 3323 (offer screen), tradeconfirm 3443, trademain:inv 3415,
-/// trademain:otherinv 3416, trademain:otherplayer 3417, tradeside:inv
-/// 3322. The m8aq adapter reads the same hardcoded ids.
 const TRADEMAIN: i32 = 3323;
 const TRADECONFIRM: i32 = 3443;
 const TRADEMAIN_INV: i32 = 3415;
@@ -116,7 +108,6 @@ impl Snap<'_> {
     }
 }
 
-/// One offer container's items plus the packet facts the trade view needs.
 struct TradeOfferState {
     items: Vec<ItemView>,
     packet_generation: Option<u64>,
@@ -171,9 +162,6 @@ fn confirm_rows(
     rows
 }
 
-/// The trade partner's name: the `otherplayer` label ("Trading With: X")
-/// with the prefix stripped and whitespace trimmed (m8aq
-/// `normalizeTradePartner`); `None` for an empty label.
 fn trade_partner(client: &Client) -> Option<String> {
     let text = client
         .if_(TRADEMAIN_OTHER_PLAYER as usize)
@@ -186,10 +174,6 @@ fn trade_partner(client: &Client) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// The Accept / Decline controls on the open trade root (`TRADEMAIN` or
-/// `TRADECONFIRM`), discovered by walking the modal tree. The packed native
-/// interfaces put the label in a non-clickable TYPE_TEXT sibling next to the
-/// actual button, so the label itself must never be published as the target.
 fn trade_controls(client: &Client) -> (i32, i32) {
     let (root, accept_id, decline_id) = match client.main_modal_id {
         TRADECONFIRM => (TRADECONFIRM, 3546, 3548),
@@ -202,10 +186,6 @@ fn trade_controls(client: &Client) -> (i32, i32) {
     )
 }
 
-/// Validate one canonical packed trade control. The numeric identity is part
-/// of the native interface contract; labels are separate TYPE_TEXT siblings
-/// and therefore cannot identify a replacement button. Walking the tree with
-/// visibility state also rejects controls hidden by any ancestor.
 fn native_trade_control(client: &Client, root: i32, wanted: i32, button_type: i32) -> i32 {
     let mut queue = vec![root];
     let mut head = 0;

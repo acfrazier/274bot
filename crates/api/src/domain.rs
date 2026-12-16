@@ -4,12 +4,9 @@
 /// Protocol revision bound at client/session construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum ClientRevision {
-    /// Revision 274 (default).
     #[default]
     R274,
-    /// Revision 289.
     R289,
-    /// Revision 377.
     R377,
 }
 
@@ -42,9 +39,7 @@ impl ClientRevision {
 /// Paired game and asset transport for a bound client session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Transport {
-    /// Plain TCP game socket and HTTP asset requests.
     Tcp,
-    /// TLS WebSocket game socket and HTTPS asset requests.
     Wss,
 }
 
@@ -66,37 +61,25 @@ impl Transport {
 /// Host-owned admission for `::` debug commands on a bound session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CheatAdmission {
-    /// No host profile has authorized this session.
     #[default]
     Denied,
-    /// The selected profile targets a remote server.
     Remote(Transport),
-    /// The selected profile targets a local server.
     Granted,
 }
 
 /// Reason a `::` cheat command send was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheatRefusal {
-    /// Session has no cheat authorization.
     NotAuthorized,
-    /// Session is not currently ingame.
     NotIngame,
-    /// Remote profiles disallow local cheat commands.
-    RemoteProfile {
-        /// Transport bound to the refused remote profile.
-        transport: Transport,
-    },
-    /// Driver is offline or unbound.
+    RemoteProfile { transport: Transport },
     Offline,
 }
 
 /// Result of attempting to send a `::` cheat command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheatSend {
-    /// Command was queued to the outbound stream.
     Sent,
-    /// Command was refused before encoding.
     Refused(CheatRefusal),
 }
 
@@ -295,69 +278,70 @@ pub struct JavaKeyCode {
     pub ch: i32,
 }
 
+const NAMED_KEYS: &[(&str, i32, i32)] = &[
+    ("ArrowLeft", 37, 1),
+    ("ArrowRight", 39, 2),
+    ("ArrowUp", 38, 3),
+    ("ArrowDown", 40, 4),
+    ("Control", 17, 5),
+    ("Shift", 16, 6),
+    ("Alt", 18, 7),
+    ("Backspace", 8, 8),
+    ("Tab", 9, 9),
+    ("Enter", 10, 10),
+    ("\r", 10, 10),
+    ("\n", 10, 10),
+    ("Escape", 27, 27),
+    (" ", 32, 32),
+    ("Delete", 127, 8),
+    ("`", 192, 96),
+    ("~", 192, 126),
+    ("!", 49, 33),
+    ("@", 50, 64),
+    ("#", 51, 35),
+    ("£", 51, 163),
+    ("$", 52, 36),
+    ("%", 53, 37),
+    ("^", 54, 94),
+    ("&", 55, 38),
+    ("*", 56, 42),
+    ("(", 57, 40),
+    (")", 48, 41),
+    ("-", 45, 45),
+    ("_", 45, 95),
+    ("=", 61, 61),
+    ("+", 61, 43),
+    ("[", 91, 91),
+    ("{", 91, 123),
+    ("]", 93, 93),
+    ("}", 93, 125),
+    ("\\", 92, 92),
+    ("|", 92, 124),
+    (";", 59, 59),
+    (":", 59, 58),
+    ("'", 222, 39),
+    ("\"", 222, 34),
+    (",", 44, 44),
+    ("<", 44, 60),
+    (".", 46, 46),
+    (">", 46, 62),
+    ("/", 47, 47),
+    ("?", 47, 63),
+];
+
 /// Map a DOM `KeyboardEvent.key` string onto its Java keycode and shell char.
 pub fn lookup_key(name: &str) -> Option<JavaKeyCode> {
-    let (code, ch) = match name {
-        "ArrowLeft" => (37, 1),
-        "ArrowRight" => (39, 2),
-        "ArrowUp" => (38, 3),
-        "ArrowDown" => (40, 4),
-        "Control" => (17, 5),
-        "Shift" => (16, 6),
-        "Alt" => (18, 7),
-        "Backspace" => (8, 8),
-        "Tab" => (9, 9),
-        "Enter" | "\r" | "\n" => (10, 10),
-        "Escape" => (27, 27),
-        " " => (32, 32),
-        "Delete" => (127, 8),
-        "`" => (192, 96),
-        "~" => (192, 126),
-        "!" => (49, 33),
-        "@" => (50, 64),
-        "#" => (51, 35),
-        "£" => (51, 163),
-        "$" => (52, 36),
-        "%" => (53, 37),
-        "^" => (54, 94),
-        "&" => (55, 38),
-        "*" => (56, 42),
-        "(" => (57, 40),
-        ")" => (48, 41),
-        "-" => (45, 45),
-        "_" => (45, 95),
-        "=" => (61, 61),
-        "+" => (61, 43),
-        "[" => (91, 91),
-        "{" => (91, 123),
-        "]" => (93, 93),
-        "}" => (93, 125),
-        "\\" => (92, 92),
-        "|" => (92, 124),
-        ";" => (59, 59),
-        ":" => (59, 58),
-        "'" => (222, 39),
-        "\"" => (222, 34),
-        "," => (44, 44),
-        "<" => (44, 60),
-        "." => (46, 46),
-        ">" => (46, 62),
-        "/" => (47, 47),
-        "?" => (47, 63),
-        _ => {
-            let bytes = name.as_bytes();
-            if bytes.len() != 1 {
-                return None;
-            }
-            let b = bytes[0];
-            let (code, ch) = match b {
-                b'0'..=b'9' => (i32::from(b), i32::from(b)),
-                b'a'..=b'z' => (i32::from(b) - 32, i32::from(b)),
-                b'A'..=b'Z' => (i32::from(b), i32::from(b)),
-                _ => return None,
-            };
-            return Some(JavaKeyCode { code, ch });
-        }
+    if let Some(&(_, code, ch)) = NAMED_KEYS.iter().find(|&&(k, _, _)| k == name) {
+        return Some(JavaKeyCode { code, ch });
+    }
+    let &[b] = name.as_bytes() else {
+        return None;
+    };
+    let (code, ch) = match b {
+        b'0'..=b'9' => (i32::from(b), i32::from(b)),
+        b'a'..=b'z' => (i32::from(b) - 32, i32::from(b)),
+        b'A'..=b'Z' => (i32::from(b), i32::from(b)),
+        _ => return None,
     };
     Some(JavaKeyCode { code, ch })
 }

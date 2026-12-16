@@ -95,7 +95,6 @@ pub fn current_watermark(
     })
 }
 
-/// The inventory scope of `component` once the carried component resolved.
 fn inventory_scope_of(component: Option<i32>, carried: Option<i32>) -> Option<InventoryScope> {
     let (component, carried) = (component?, carried?);
     Some(if component == carried {

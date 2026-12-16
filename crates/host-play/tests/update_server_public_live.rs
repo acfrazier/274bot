@@ -20,10 +20,12 @@ fn public_readers(host: &str) {
         .expect("the public /crc body must pass its checksum");
     println!("{host}: /crc valid, title CRC={}", checksums[1]);
     let title = Client::get_jag_file_checked(
-        Transport::Wss,
-        root.to_str().expect("the evidence path is UTF-8"),
-        host,
-        443,
+        client_adapter::JagFetch {
+            transport: Transport::Wss,
+            cache_dir: root.to_str().expect("the evidence path is UTF-8"),
+            host,
+            port: 443,
+        },
         "title",
         1,
         &checksums,

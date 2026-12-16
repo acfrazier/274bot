@@ -4,63 +4,19 @@ use api::interact::{
     press, Driver, NativeMenuTarget, PacketCheckpoint, SendReason, TryMoveLoc, TryMoveRequest,
     CC_LOGOUT,
 };
-use api::prot::{Out, PacketError, PacketLength, Send as PacketSend};
+use api::prot::{PacketError, PacketLength, Send as PacketSend};
 use api::snapshot::GameSnapshot;
 use api::{CheatAdmission, CheatSend, ClientRevision};
 use client::client::Client as RawClient;
 use client::config::IfType;
-use client::io::{Isaac, Packet};
 
 use crate::client_handle::Client;
 
 mod native_menu;
+mod sink;
 
-/// Adapter implementing `api::prot::Out` over a live `client::io::Packet`.
-pub struct PacketSink<'a>(pub &'a mut Packet);
-
-impl Out for PacketSink<'_> {
-    fn p1_enc(&mut self, opcode: i32) {
-        self.0.p1_enc(opcode);
-    }
-
-    fn p1(&mut self, value: i32) {
-        self.0.p1(value);
-    }
-
-    fn p2(&mut self, value: i32) {
-        self.0.p2(value);
-    }
-
-    fn p4(&mut self, value: i32) {
-        self.0.p4(value);
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    fn pjstr(&mut self, s: &str) {
-        self.0.pjstr(s);
-    }
-
-    fn pbytes(&mut self, bytes: &[u8]) {
-        self.0.pdata(bytes, 0, bytes.len());
-    }
-
-    fn finish_packet(&mut self) {
-        self.0.finish_packet();
-    }
-}
-
-struct ClientCheckpointState {
-    start: usize,
-    cipher: Option<Isaac>,
-}
-
-/// Capture a packet checkpoint for a live `Client`.
-pub fn capture_packet_checkpoint(client: &Client) -> PacketCheckpoint {
-    PacketCheckpoint::new(ClientCheckpointState {
-        start: client.out.pos,
-        cipher: client.out.random.clone(),
-    })
-}
+use sink::ClientCheckpointState;
+pub use sink::{capture_packet_checkpoint, PacketSink};
 
 #[cfg(feature = "test-support")]
 fn driver_packet_scope_for_test<T>(client: &mut Client, write: impl FnOnce(&mut Client) -> T) -> T {

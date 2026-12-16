@@ -97,8 +97,6 @@ impl Snap<'_> {
         }
     }
 
-    /// Refresh cached spatial distances only when the local origin moves.
-    /// Definitions, actions and vector allocations stay put.
     fn refresh_scene_distances(&mut self, client: &Client) {
         let origin = local_world_tile(client);
         if origin == self.scene_distance_tile {
@@ -286,8 +284,6 @@ fn local_player_view(
     })
 }
 
-/// Rewrite `out` with the visible remote players, reusing each kept row's
-/// text buffers.
 fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerView>) {
     let level = client.minusedlevel;
     let local_tile = local_world_tile(client);
@@ -315,7 +311,6 @@ fn remote_player_views(client: &Client, base: (i32, i32), out: &mut Vec<PlayerVi
     out.truncate(rows);
 }
 
-/// One remote player's view; `reuse` is the row it replaces.
 fn remote_player_view(
     client: &Client,
     player: &ClientPlayer,
@@ -339,7 +334,6 @@ fn remote_player_view(
     }
 }
 
-/// Stat slot `index`; `reuse` is the row it replaces, whose name buffer is kept.
 fn stat_view(client: &Client, index: usize, reuse: Option<&mut StatView>) -> StatView {
     let mut name = reuse
         .map(|row| std::mem::take(&mut row.name))

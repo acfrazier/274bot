@@ -174,22 +174,34 @@ impl Client {
     ) -> Result<[i32; 9], AssetFetchError> {
         RawClient::get_jag_checksums_checked(to_client_transport(transport), host, port)
     }
+}
 
+/// Origin and cache destination for a single JAG archive fetch.
+#[derive(Clone, Copy, Debug)]
+pub struct JagFetch<'a> {
+    /// Transport protocol (`Tcp` / `Wss`).
+    pub transport: Transport,
+    /// Local cache directory path.
+    pub cache_dir: &'a str,
+    /// Origin hostname.
+    pub host: &'a str,
+    /// Origin HTTP(S) port.
+    pub port: u16,
+}
+
+impl Client {
     /// Fetch one jag file from disk or the web origin.
     pub fn get_jag_file_for(
-        transport: Transport,
-        cache_dir: &str,
-        host: &str,
-        port: u16,
+        fetch: JagFetch<'_>,
         filename: &str,
         index: usize,
         checksums: &[i32; 9],
     ) -> Option<Vec<u8>> {
         RawClient::get_jag_file_for(
-            to_client_transport(transport),
-            cache_dir,
-            host,
-            port,
+            to_client_transport(fetch.transport),
+            fetch.cache_dir,
+            fetch.host,
+            fetch.port,
             filename,
             index,
             checksums,
@@ -198,25 +210,24 @@ impl Client {
 
     /// Fetch one jag file with structured error reporting.
     pub fn get_jag_file_checked(
-        transport: Transport,
-        cache_dir: &str,
-        host: &str,
-        port: u16,
+        fetch: JagFetch<'_>,
         filename: &str,
         index: usize,
         checksums: &[i32; 9],
     ) -> Result<Vec<u8>, AssetFetchError> {
         RawClient::get_jag_file_checked(
-            to_client_transport(transport),
-            cache_dir,
-            host,
-            port,
+            to_client_transport(fetch.transport),
+            fetch.cache_dir,
+            fetch.host,
+            fetch.port,
             filename,
             index,
             checksums,
         )
     }
+}
 
+impl Client {
     /// Whether applet coordinate `(x, y)` lies inside the 3D world viewport.
     pub fn world_viewport_hit(x: i32, y: i32) -> bool {
         RawClient::world_viewport_hit(x, y)

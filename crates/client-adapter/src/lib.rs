@@ -65,7 +65,7 @@ pub mod scenario_observe;
 pub mod snapshot;
 
 #[cfg(feature = "live")]
-pub use client_handle::Client;
+pub use client_handle::{Client, JagFetch};
 #[cfg(feature = "live")]
 pub use driver::{capture_packet_checkpoint, logout, logout_iface_id, PacketSink};
 #[cfg(feature = "live")]

@@ -32,9 +32,6 @@ pub fn menu_entries(client: &Client) -> impl Iterator<Item = MenuEntryView> + '_
     })
 }
 
-/// The packed minimenu action words with a typed operation, in table order.
-/// Lookup keeps the flat action→operation mapping of the native menu decoder
-/// without a fifty-arm match; unmapped actions stay `Unknown`.
 const MENU_OPERATION_TABLE: [(i32, MenuOperation); 61] = [
     (MiniMenuAction::CANCEL, MenuOperation::Cancel),
     (MiniMenuAction::WALK, MenuOperation::Walk),
@@ -145,7 +142,6 @@ fn menu_operation(action: i32) -> MenuOperation {
         .map_or(MenuOperation::Unknown(action), |(_, operation)| *operation)
 }
 
-/// The target identity one operation reads from the entry's three params.
 fn menu_target(
     client: &Client,
     operation: MenuOperation,

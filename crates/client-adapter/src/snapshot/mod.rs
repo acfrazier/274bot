@@ -78,16 +78,12 @@ impl DerefMut for Snap<'_> {
 
 /// Extension methods decoding live `Client` state into `api::snapshot::GameSnapshot`.
 pub trait SnapshotExt {
-    /// Refresh one snapshot family from `client`.
     fn rebuild_family(&mut self, client: &AdaptedClient, family: Family) -> bool;
 
-    /// Refresh all families whose generation moved since the previous rebuild.
     fn rebuild(&mut self, client: &AdaptedClient) -> bool;
 
-    /// Refresh all families using an explicit `PLAYER_INFO` packet delta.
     fn rebuild_from_drain(&mut self, client: &AdaptedClient, packet_delta: u64) -> bool;
 
-    /// Refresh all families at a specific receive-observation instant.
     fn rebuild_from_drain_at(
         &mut self,
         client: &AdaptedClient,

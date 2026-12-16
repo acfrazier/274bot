@@ -255,7 +255,7 @@ reason = "host-play exposes api snapshot/interact types; dev enables api/test-su
 [[allow]]
 from = "host-play"
 to = "client-adapter"
-kinds = ["normal", "dev"]
+kinds = ["normal"]
 reason = "host-play owns and pumps Client slots through client-adapter."
 
 [[allow]]
