@@ -4,6 +4,7 @@
 use crate::compat::economy_host::{scene_lens, settle};
 use crate::compat::task_host::begin;
 use crate::machine::{Begin, Cx, Family, Step};
+use script::economy::duel::travel::TravelStep;
 use script::economy::duel::{self, close, handshake, travel};
 use script::interact::InteractReq;
 use serde_json::Value;

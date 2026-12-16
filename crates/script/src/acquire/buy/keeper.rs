@@ -260,16 +260,7 @@ impl BuyMachine {
 }
 
 pub(super) fn chat_watermark(cx: &ActionContext<'_>) -> i32 {
-    let snapshot = cx.snapshot();
-    let Some(lines) = snapshot.chat_lines(0) else {
-        return 0;
-    };
-    lines
-        .value
-        .iter()
-        .map(|line| line.sequence)
-        .max()
-        .unwrap_or(0)
+    crate::reach::last_chat_seq(cx)
 }
 
 fn open_facts(cx: &ActionContext<'_>) -> Facts {

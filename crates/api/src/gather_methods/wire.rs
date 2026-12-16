@@ -11,21 +11,13 @@ mod entities;
 mod types;
 mod types2;
 
-use crate::selected::{FactError, SourceSpan};
-use std::sync::Arc;
+use crate::selected::{invalid_family, FactError};
 
 /// The extractor schema this decoder reads from the local family file.
 pub(super) const SCHEMA: u16 = 4;
 
 pub(super) fn invalid(reason: impl Into<String>) -> FactError {
-    FactError::Invalid {
-        source: SourceSpan {
-            file: Arc::from("gathering.json"),
-            first: 0,
-            last: 0,
-        },
-        reason: Arc::from(reason.into()),
-    }
+    invalid_family("gathering.json", reason)
 }
 
 /// Decode one local family file into the typed catalog.

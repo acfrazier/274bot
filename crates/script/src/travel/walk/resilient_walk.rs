@@ -90,16 +90,8 @@ impl WalkResilient {
     /// One family step; `threw` is whether the hook this row last called
     /// rejected.
     pub fn poll(&mut self, host: &mut dyn Host, threw: bool) -> Poll<bool> {
-        if host.user_move_intent_interrupted() {
-            set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
-            if let Some(stop) = self.drive.release() {
-                host.emit(stop);
-            }
-            return Poll::Done(false);
-        }
-        if threw {
-            set_last_outcome(Some(WalkExecutorOutcome::Failed));
-            return Poll::Fail;
+        if let Some(poll) = poll_interrupted(host, threw, || self.drive.release()) {
+            return poll;
         }
         self.drain(host)
     }

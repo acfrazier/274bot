@@ -34,6 +34,10 @@ pub struct Tile {
 }
 
 impl Tile {
+    pub fn new(x: i32, z: i32, level: i32) -> Self {
+        Self { x, z, level }
+    }
+
     pub fn equals(self, other: Tile) -> bool {
         self.x == other.x && self.z == other.z && self.level == other.level
     }
@@ -138,11 +142,7 @@ impl NpcRef<'_> {
 
     /// The npc's rendered tile.
     pub fn tile(&self) -> Tile {
-        Tile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        Tile::new(self.x, self.z, self.level)
     }
 }
 
@@ -171,11 +171,7 @@ impl LocRef<'_> {
     }
 
     pub fn tile(&self) -> Tile {
-        Tile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
+        Tile::new(self.x, self.z, self.level)
     }
 }
 

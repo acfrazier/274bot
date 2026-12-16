@@ -183,17 +183,25 @@ fn maze_walk_door_phase<D: Driver>(
     true
 }
 
-fn maze_open_door_phase(st: &mut maze::MazeSolve, me: (i32, i32), from: (i32, i32)) -> bool {
+/// Clear the open-wait state, true once the phase ends: the player moved
+/// >= 2 tiles away, a wrong-door mesbox arrived, or the wait budget ran out.
+fn open_wait_done(st: &mut maze::MazeSolve, me: (i32, i32), from: (i32, i32)) -> bool {
     if cheb(me, from) >= 2 || st.refused || st.wait_ticks >= maze::OPEN_WAIT {
         st.refused = false;
-        st.next += 1;
-        st.phase = maze::MazePhase::WalkDoor;
         st.walk_from = None;
         st.walk_sends = 0;
         st.wait_ticks = 0;
         return true;
     }
     st.wait_ticks += 1;
+    false
+}
+
+fn maze_open_door_phase(st: &mut maze::MazeSolve, me: (i32, i32), from: (i32, i32)) -> bool {
+    if open_wait_done(st, me, from) {
+        st.next += 1;
+        st.phase = maze::MazePhase::WalkDoor;
+    }
     true
 }
 
@@ -216,15 +224,9 @@ fn maze_resync_phase<D: Driver>(st: &mut maze::MazeSolve, driver: &mut D, me: (i
 }
 
 fn maze_open_resync_phase(st: &mut maze::MazeSolve, me: (i32, i32), from: (i32, i32)) -> bool {
-    if cheb(me, from) >= 2 || st.refused || st.wait_ticks >= maze::OPEN_WAIT {
-        st.refused = false;
+    if open_wait_done(st, me, from) {
         st.phase = maze::MazePhase::WalkDoor;
-        st.walk_from = None;
-        st.walk_sends = 0;
-        st.wait_ticks = 0;
-        return true;
     }
-    st.wait_ticks += 1;
     true
 }
 
@@ -245,17 +247,11 @@ fn maze_shrine_door_phase<D: Driver>(
 }
 
 fn maze_open_shrine_phase(st: &mut maze::MazeSolve, me: (i32, i32), from: (i32, i32)) -> bool {
-    if cheb(me, from) >= 2 || st.refused || st.wait_ticks >= maze::OPEN_WAIT {
-        st.refused = false;
+    if open_wait_done(st, me, from) {
         st.phase = maze::MazePhase::Touch {
             pass: st.touch_pass,
         };
-        st.walk_from = None;
-        st.walk_sends = 0;
-        st.wait_ticks = 0;
-        return true;
     }
-    st.wait_ticks += 1;
     true
 }
 

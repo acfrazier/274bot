@@ -36,23 +36,63 @@ pub struct TalkExec {
     pub(super) emit: PendingEmit,
 }
 
+/// The busy emit and its accept/reject bookkeeping, shared by the interact
+/// and use executors.
+pub struct BusyEmit {
+    pub emit: PendingEmit,
+    pub accepted_tick: Option<u64>,
+    pub last_tile: Option<WorldTile>,
+    pub choices: Vec<String>,
+    pub dialogue: Option<DialogueDrive>,
+    pub radius: i32,
+}
+
+/// What a `BusyEmit::poll` returned.
+enum BusyEmitPoll {
+    Busy,
+    Accepted,
+    Rejected,
+}
+
+impl BusyEmit {
+    /// Drain a busy emit, recording the accepted tick and tile and the
+    /// dialogue it started, or resetting the accept bookkeeping on rejection.
+    fn poll(&mut self, actions: &mut NativeActions, cx: &mut ActionContext<'_>) -> BusyEmitPoll {
+        if !self.emit.busy() {
+            return BusyEmitPoll::Busy;
+        }
+        match self.emit.poll(actions, cx) {
+            None => BusyEmitPoll::Accepted,
+            Some(true) => {
+                self.accepted_tick = Some(cx.evidence().tick);
+                self.last_tile = cx.snapshot().here().map(|h| h.value);
+                if !self.choices.is_empty() {
+                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+                }
+                BusyEmitPoll::Accepted
+            }
+            Some(false) => {
+                self.accepted_tick = None;
+                self.dialogue = None;
+                self.radius = self.radius.min(1);
+                BusyEmitPoll::Rejected
+            }
+        }
+    }
+}
+
 pub struct InteractExec {
     pub kind: TargetKind,
     pub name: Option<String>,
     pub id: Option<i32>,
     pub action: String,
     pub tile: Option<WorldTile>,
-    pub radius: i32,
     pub walk: Option<ActionHandle<Walk>>,
-    pub dialogue: Option<DialogueDrive>,
-    pub choices: Vec<String>,
     pub until_item: Option<String>,
     pub until_qty: i32,
-    pub accepted_tick: Option<u64>,
-    pub last_tile: Option<WorldTile>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
-    pub(super) emit: PendingEmit,
+    pub(super) busy: BusyEmit,
 }
 
 pub struct UseExec {
@@ -61,17 +101,12 @@ pub struct UseExec {
     pub target: Option<String>,
     pub target_id: Option<i32>,
     pub tile: Option<WorldTile>,
-    pub radius: i32,
     pub walk: Option<ActionHandle<Walk>>,
-    pub dialogue: Option<DialogueDrive>,
-    pub choices: Vec<String>,
-    pub accepted_tick: Option<u64>,
-    pub last_tile: Option<WorldTile>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
     pub repeat: Option<u32>,
     pub uses_done: u32,
-    pub(super) emit: PendingEmit,
+    pub(super) busy: BusyEmit,
 }
 
 impl TalkExec {
@@ -215,7 +250,7 @@ impl InteractExec {
         if !poll_approach(
             &mut self.walk,
             self.tile,
-            self.radius,
+            self.busy.radius,
             actions,
             cx,
             walk_opts,
@@ -231,23 +266,10 @@ impl InteractExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        if !self.emit.busy() {
-            return Ok(false);
-        }
-        match self.emit.poll(actions, cx) {
-            None => Ok(true),
-            Some(true) => {
-                self.accepted_tick = Some(cx.evidence().tick);
-                self.last_tile = cx.snapshot().here().map(|h| h.value);
-                if !self.choices.is_empty() {
-                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
-                }
-                Ok(true)
-            }
-            Some(false) => {
-                self.accepted_tick = None;
-                self.dialogue = None;
-                self.radius = self.radius.min(1);
+        match self.busy.poll(actions, cx) {
+            BusyEmitPoll::Busy => Ok(false),
+            BusyEmitPoll::Accepted => Ok(true),
+            BusyEmitPoll::Rejected => {
                 self.bump_retry("interact action rejected")?;
                 Ok(true)
             }
@@ -260,22 +282,22 @@ impl InteractExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        if self.dialogue.is_some() {
+        if self.busy.dialogue.is_some() {
             return self.poll_dialogue_branch(actions, cx, selected);
         }
-        let Some(accepted) = self.accepted_tick else {
+        let Some(accepted) = self.busy.accepted_tick else {
             return Ok(None);
         };
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
-            self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            self.busy.dialogue = Some(DialogueDrive::new(self.busy.choices.clone()));
             return Ok(Some(idle_working()));
         }
         let now = cx.evidence().tick;
         let here = snapshot.here().map(|h| h.value);
-        if here.is_some() && here != self.last_tile {
-            self.last_tile = here;
-            self.accepted_tick = Some(now);
+        if here.is_some() && here != self.busy.last_tile {
+            self.busy.last_tile = here;
+            self.busy.accepted_tick = Some(now);
             return Ok(Some(idle_working()));
         }
         let settle = match self.kind {
@@ -294,19 +316,19 @@ impl InteractExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        let Some(drive) = self.dialogue.as_mut() else {
+        let Some(drive) = self.busy.dialogue.as_mut() else {
             return Ok(None);
         };
         match drive.poll(actions, cx) {
             DialoguePoll::Working => Ok(Some(idle_working())),
             DialoguePoll::Done => {
-                self.dialogue = None;
+                self.busy.dialogue = None;
                 Ok(Some(self.after_interact_cycle(selected, &cx.snapshot())))
             }
             DialoguePoll::TimedOut => {
-                self.dialogue = None;
-                self.accepted_tick = None;
-                self.radius = self.radius.min(1);
+                self.busy.dialogue = None;
+                self.busy.accepted_tick = None;
+                self.busy.radius = self.busy.radius.min(1);
                 self.bump_retry("interact dialogue timed out")?;
                 Ok(Some(idle_working()))
             }
@@ -330,7 +352,7 @@ impl InteractExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<(), ActionError> {
-        if close_open_modal(&mut self.emit, actions, cx) {
+        if close_open_modal(&mut self.busy.emit, actions, cx) {
             return Ok(());
         }
         let now = cx.evidence().tick;
@@ -345,7 +367,7 @@ impl InteractExec {
             }
             return Ok(());
         };
-        self.emit.send(actions, cx, req);
+        self.busy.emit.send(actions, cx, req);
         Ok(())
     }
 
@@ -363,7 +385,7 @@ impl InteractExec {
         if have >= self.until_qty {
             StepPoll::Done
         } else {
-            self.accepted_tick = None;
+            self.busy.accepted_tick = None;
             self.arrived_tick = None;
             idle_working()
         }
@@ -390,7 +412,7 @@ impl UseExec {
         if !poll_approach(
             &mut self.walk,
             self.tile,
-            self.radius,
+            self.busy.radius,
             actions,
             cx,
             walk_opts,
@@ -406,24 +428,13 @@ impl UseExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        if !self.emit.busy() {
-            return Ok(false);
-        }
-        match self.emit.poll(actions, cx) {
-            None => Ok(true),
-            Some(true) => {
-                self.accepted_tick = Some(cx.evidence().tick);
-                self.last_tile = cx.snapshot().here().map(|h| h.value);
+        match self.busy.poll(actions, cx) {
+            BusyEmitPoll::Busy => Ok(false),
+            BusyEmitPoll::Accepted => {
                 self.uses_done = self.uses_done.saturating_add(1);
-                if !self.choices.is_empty() {
-                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
-                }
                 Ok(true)
             }
-            Some(false) => {
-                self.accepted_tick = None;
-                self.dialogue = None;
-                self.radius = self.radius.min(1);
+            BusyEmitPoll::Rejected => {
                 self.bump_retry("use action rejected")?;
                 Ok(true)
             }
@@ -436,22 +447,22 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        if self.dialogue.is_some() {
+        if self.busy.dialogue.is_some() {
             return self.poll_dialogue_branch(actions, cx, selected);
         }
-        let Some(accepted) = self.accepted_tick else {
+        let Some(accepted) = self.busy.accepted_tick else {
             return Ok(None);
         };
         let snapshot = cx.snapshot();
         if chat_is_open(&snapshot) {
-            self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+            self.busy.dialogue = Some(DialogueDrive::new(self.busy.choices.clone()));
             return Ok(Some(idle_working()));
         }
         let now = cx.evidence().tick;
         let here = snapshot.here().map(|h| h.value);
-        if here.is_some() && here != self.last_tile {
-            self.last_tile = here;
-            self.accepted_tick = Some(now);
+        if here.is_some() && here != self.busy.last_tile {
+            self.busy.last_tile = here;
+            self.busy.accepted_tick = Some(now);
             return Ok(Some(idle_working()));
         }
         let settle_ticks = match self.target_kind {
@@ -470,20 +481,20 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<Option<StepPoll>, ActionError> {
-        let Some(drive) = self.dialogue.as_mut() else {
+        let Some(drive) = self.busy.dialogue.as_mut() else {
             return Ok(None);
         };
         match drive.poll(actions, cx) {
             DialoguePoll::Working => Ok(Some(idle_working())),
             DialoguePoll::Done => {
-                self.dialogue = None;
+                self.busy.dialogue = None;
                 Ok(Some(self.after_use_cycle(selected, &cx.snapshot())))
             }
             DialoguePoll::TimedOut => {
-                self.dialogue = None;
-                self.accepted_tick = None;
+                self.busy.dialogue = None;
+                self.busy.accepted_tick = None;
                 self.uses_done = self.uses_done.saturating_sub(1);
-                self.radius = self.radius.min(1);
+                self.busy.radius = self.busy.radius.min(1);
                 self.bump_retry("use dialogue timed out")?;
                 Ok(Some(idle_working()))
             }
@@ -513,7 +524,7 @@ impl UseExec {
         cx: &mut ActionContext<'_>,
         selected: &SelectedGameData,
     ) -> Result<(), ActionError> {
-        if close_open_modal(&mut self.emit, actions, cx) {
+        if close_open_modal(&mut self.busy.emit, actions, cx) {
             return Ok(());
         }
         let now = cx.evidence().tick;
@@ -528,7 +539,7 @@ impl UseExec {
             }
             return Ok(());
         };
-        self.emit.send(actions, cx, req);
+        self.busy.emit.send(actions, cx, req);
         Ok(())
     }
 
@@ -543,7 +554,7 @@ impl UseExec {
             Some(n) => self.uses_done < n && has_source_item(selected, &self.item, snapshot),
         };
         if continue_repeat {
-            self.accepted_tick = None;
+            self.busy.accepted_tick = None;
             self.arrived_tick = None;
             return idle_working();
         }

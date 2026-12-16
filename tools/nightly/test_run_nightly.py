@@ -47,6 +47,15 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from nightly_testutils import (
+    accept_loop,
+    assert_real_checkout_unchanged,
+    echo_socket,
+    enable_update_env,
+    make_branch_repo as shared_make_branch_repo,
+    record_real_checkout_state,
+    throwaway_only_self_update,
+)
 # The tests judge the runner's defaults, not the calling host's service
 # settings. A runner machine's environment (latency bands, a cells file,
 # the 274 revision) changes run_nightly's import-time constants and
@@ -67,60 +76,48 @@ _real_maybe_self_update = rn.maybe_self_update
 
 
 def _throwaway_only_maybe_self_update(repo, *args, **kwargs):
-    """The test-only self-update gate: only throwaway repos may be updated.
-
-    Every `repo` below is a directory the test itself created under the
-    system temp dir. The real checkout (`rn.RUNNER_REPO`) is never updated:
-    `maybe_self_update` force-checks out `origin/dev`, which would discard
-    uncommitted work. Any other caller fails loudly before git runs.
-    """
-    if not Path(repo).resolve().is_relative_to(_THROWAWAY_ROOT):
-        raise AssertionError(
-            f"refusing to self-update {repo}: tests only update throwaway repos "
-            f"they create under {_THROWAWAY_ROOT}")
-    return _real_maybe_self_update(repo, *args, **kwargs)
+    """The test-only self-update gate: only throwaway repos may be updated."""
+    return throwaway_only_self_update(_real_maybe_self_update, repo, *args, **kwargs)
 
 
 rn.maybe_self_update = _throwaway_only_maybe_self_update
 
 
 def _record_real_checkout_state():
-    """HEAD, branch and worktree state of the real checkout, if any.
-
-    `None` when this file does not run from a git checkout (the self-check
-    runs the candidate copy from a bare temporary directory).
-    """
-    repo = HERE.parent.parent
-    try:
-        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip()
-        branch = subprocess.run(["git", "-C", str(repo), "branch", "--show-current"],
-                                capture_output=True, text=True, check=True).stdout.strip()
-        porcelain = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
-                                   capture_output=True, text=True, check=True).stdout
-    except (subprocess.SubprocessError, OSError):
-        return None
-    return (head, branch, porcelain)
+    """HEAD, branch and worktree state of the real checkout, if any."""
+    return record_real_checkout_state(HERE.parent.parent)
 
 
 _REAL_CHECKOUT_STATE = _record_real_checkout_state()
 
 
 def tearDownModule():
-    """No test may touch the real checkout this file runs from.
-
-    A test that reaches `maybe_self_update` (or `main()`) with the real
-    `HERE`/runner path force-checks out `origin/dev` and discards uncommitted
-    edits (NIGHTLY-FROM-GITHUB-1026 finding 1). The gate above makes that
-    impossible; this teardown fails the suite if it ever happens anyway.
-    """
+    """No test may touch the real checkout this file runs from."""
     if _REAL_CHECKOUT_STATE is None:
         return
-    after = _record_real_checkout_state()
-    if after != _REAL_CHECKOUT_STATE:
-        raise AssertionError(
-            f"a test touched the real checkout {HERE.parent.parent}: "
-            f"before={_REAL_CHECKOUT_STATE!r} after={after!r}")
+    assert_real_checkout_unchanged(_REAL_CHECKOUT_STATE, HERE.parent.parent)
+
+
+def _fake_run_cell(calls):
+    def run_cell(cell, *_args, **_kwargs):
+        calls.append(cell)
+        return rn.CellResult(
+            cell=cell, result="PASS", branch="dev", commit="abcdef123",
+            platform="macOS", wall_s=1.0,
+        )
+    return run_cell
+
+
+def _fake_update_tree(entries, commit):
+    def fake_update_tree(_branch, tree, _build_log):
+        catalog = tree / rn.CATALOG_RS
+        catalog.parent.mkdir(parents=True)
+        catalog.write_text(
+            "const REGISTRY: &[Entry] = &[\n"
+            + "".join(f'    Entry::new("{name}"),\n' for name in entries)
+            + "];\n", encoding="utf-8")
+        return commit, commit[:9]
+    return fake_update_tree
 
 
 def make_target(root: Path, name: str, size: int) -> Path:
@@ -535,12 +532,7 @@ class RunBranchDiskGuardTests(unittest.TestCase):
             ci = make_target(root / "target", "dev-ci", 500)
             build_target = make_target(root / "target", "dev", 500)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n];\n', encoding="utf-8")
-                return "b" * 40, "b" * 9
+            fake_update_tree = _fake_update_tree(["walk"], "b" * 40)
 
             patches = [
                 mock.patch.object(rn, "ROOT", root),
@@ -830,12 +822,7 @@ class CatchUpTests(unittest.TestCase):
             root = Path(tmp)
             over_cap = make_target(root / "target", "dev-ci", 5000)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n];\n', encoding="utf-8")
-                return "b" * 40, "b" * 9
+            fake_update_tree = _fake_update_tree(["walk"], "b" * 40)
 
             guard = mock.Mock(side_effect=AssertionError("the disk guard ran during catch-up"))
             patches = [
@@ -1595,13 +1582,7 @@ class CellsFileTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
 
-        def fake_update_tree(_branch, tree, _build_log):
-            catalog = tree / rn.CATALOG_RS
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n'
-                '    Entry::new("cook_bot"),\n];\n', encoding="utf-8")
-            return "b" * 40, "b" * 9
+        fake_update_tree = _fake_update_tree(["walk", "cook_bot"], "b" * 40)
 
         patches = [
             mock.patch.object(rn, "ROOT", root),
@@ -2134,13 +2115,7 @@ class BuildFailureTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
 
-        def fake_update_tree(_branch, tree, _build_log):
-            catalog = tree / rn.CATALOG_RS
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n'
-                '    Entry::new("cook_bot"),\n];\n', encoding="utf-8")
-            return "b" * 40, "b" * 9
+        fake_update_tree = _fake_update_tree(["walk", "cook_bot"], "b" * 40)
 
         def failing_build(_tree, _target, _run_dir, _build_log, *, data_prepared=False):
             raise RuntimeError("tested tree's revision-274 nav inventory missing: "
@@ -2187,13 +2162,7 @@ class BuildFailureTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
 
-        def fake_update_tree(_branch, tree, _build_log):
-            catalog = tree / rn.CATALOG_RS
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n'
-                '    Entry::new("cook_bot"),\n];\n', encoding="utf-8")
-            return "b" * 40, "b" * 9
+        fake_update_tree = _fake_update_tree(["walk", "cook_bot"], "b" * 40)
 
         def empty_build(_tree, _target, _run_dir, _build_log, *, data_prepared=False):
             return {}
@@ -3001,27 +2970,8 @@ def _start_echo_server() -> tuple[socket.socket, int, threading.Thread, threadin
     listener.settimeout(0.25)
     stopping = threading.Event()
 
-    def echo(conn: socket.socket) -> None:
-        try:
-            while True:
-                data = conn.recv(65536)
-                if not data:
-                    return
-                conn.sendall(data)
-        except OSError:
-            return
-        finally:
-            conn.close()
-
     def accept() -> None:
-        while not stopping.is_set():
-            try:
-                conn, _addr = listener.accept()
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            threading.Thread(target=echo, args=(conn,), daemon=True).start()
+        accept_loop(listener, stopping, echo_socket)
 
     thread = threading.Thread(target=accept, daemon=True)
     thread.start()
@@ -3197,14 +3147,7 @@ class LatencyRunBranchTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
 
-        def fake_update_tree(_branch, tree, _build_log):
-            catalog = tree / rn.CATALOG_RS
-            catalog.parent.mkdir(parents=True)
-            catalog.write_text(
-                'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n'
-                '    Entry::new("cook_bot"),\n    Entry::new("quester_path"),\n];\n',
-                encoding="utf-8")
-            return "b" * 40, "b" * 9
+        fake_update_tree = _fake_update_tree(["walk", "cook_bot", "quester_path"], "b" * 40)
 
         patches = [
             mock.patch.object(rn, "ROOT", root),
@@ -3611,13 +3554,7 @@ class Rs2b0tApiDriftTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n];\n',
-                    encoding="utf-8")
-                return "b" * 40, "b" * 9
+            fake_update_tree = _fake_update_tree(["walk"], "b" * 40)
 
             patches = [
                 mock.patch.object(rn, "ROOT", root),
@@ -3643,18 +3580,8 @@ class Rs2b0tApiDriftTests(unittest.TestCase):
 def make_branch_repo(root: Path, name: str, *, branch: str = "dev",
                      files: dict | None = None) -> Path:
     """A git repo with `files` committed on `branch` (branch-list test helper)."""
-    repo = root / name
-    repo.mkdir(parents=True)
-    git("init", "-q", cwd=repo)
-    git("symbolic-ref", "HEAD", f"refs/heads/{branch}", cwd=repo)
-    for relative, text in (files or {"seed.txt": "seed\n"}).items():
-        path = repo / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    git("add", ".", cwd=repo)
-    git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
-        "commit", "-qm", "init", cwd=repo)
-    return repo
+    return shared_make_branch_repo(git, root, name, branch=branch, files=files,
+                                   user="test", email="test@example.invalid")
 
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
@@ -3720,12 +3647,7 @@ class SelfUpdateTests(unittest.TestCase):
 
     def enable_update_env(self):
         """Opt into the update path: NIGHTLY_SELF_UPDATE=1, no re-exec state."""
-        patcher = mock.patch.dict(os.environ)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for key in ("NIGHTLY_SELF_UPDATE_DONE", "NIGHTLY_SELF_UPDATE_FROM"):
-            os.environ.pop(key, None)
-        os.environ["NIGHTLY_SELF_UPDATE"] = "1"
+        enable_update_env(self)
 
     def test_update_is_off_unless_opted_in(self):
         off_values = [None, "0", "", "false", "no", "off"]
@@ -3949,13 +3871,7 @@ class BranchListSummaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n];\n',
-                    encoding="utf-8")
-                return "c" * 40, "c" * 9
+            fake_update_tree = _fake_update_tree(["walk"], "c" * 40)
 
             branch_list = {"source": "github", "commit": "a" * 40,
                            "note": "from origin/dev at " + "a" * 40}
@@ -3991,13 +3907,7 @@ class BranchListSummaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n    Entry::new("walk"),\n];\n',
-                    encoding="utf-8")
-                return "c" * 40, "c" * 9
+            fake_update_tree = _fake_update_tree(["walk"], "c" * 40)
 
             commits = {"engine": "e" * 40, "content": "f" * 40}
             patches = [
@@ -4042,16 +3952,7 @@ class UnchangedRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            def fake_update_tree(_branch, tree, _build_log):
-                catalog = tree / rn.CATALOG_RS
-                catalog.parent.mkdir(parents=True)
-                catalog.write_text(
-                    'const REGISTRY: &[Entry] = &[\n'
-                    '    Entry::new("walk"),\n'
-                    '    Entry::new("cook_bot"),\n'
-                    '];\n',
-                    encoding="utf-8")
-                return current_commit, current_commit[:9]
+            fake_update_tree = _fake_update_tree(["walk", "cook_bot"], current_commit)
 
             actual_git_head = rn.git_head
 
@@ -4438,12 +4339,7 @@ class MorningCutoffTests(unittest.TestCase):
                 platform="macOS",
             )
 
-            def run_cell(cell, *_args, **_kwargs):
-                calls.append(cell)
-                return rn.CellResult(
-                    cell=cell, result="PASS", branch="dev", commit="abcdef123",
-                    platform="macOS", wall_s=1.0,
-                )
+            run_cell = _fake_run_cell(calls)
 
             with mock.patch.object(rn, "cutoff_reached", side_effect=[False, False, True]), \
                     mock.patch.object(rn, "run_cell", side_effect=run_cell):
@@ -4482,12 +4378,7 @@ class CellSchedulingTests(unittest.TestCase):
                 platform="macOS",
             )
 
-            def run_cell(cell, *_args, **_kwargs):
-                calls.append(cell)
-                return rn.CellResult(
-                    cell=cell, result="PASS", branch="dev", commit="abcdef123",
-                    platform="macOS", wall_s=1.0,
-                )
+            run_cell = _fake_run_cell(calls)
 
             with mock.patch.object(rn, "CELL_RUNTIME_HINTS_S", {"tui": {"long": 30}}), \
                     mock.patch.object(rn, "cutoff_reached", return_value=False), \
@@ -4509,12 +4400,7 @@ class CellSchedulingTests(unittest.TestCase):
                 platform="macOS",
             )
 
-            def run_cell(cell, *_args, **_kwargs):
-                calls.append(cell)
-                return rn.CellResult(
-                    cell=cell, result="PASS", branch="dev", commit="abcdef123",
-                    platform="macOS", wall_s=1.0,
-                )
+            run_cell = _fake_run_cell(calls)
 
             with mock.patch.object(rn, "CELL_RUNTIME_HINTS_S", {"tui": {"long": 30}}), \
                     mock.patch.object(rn, "cutoff_reached", side_effect=[False, True]), \

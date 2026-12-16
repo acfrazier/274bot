@@ -168,6 +168,12 @@ struct ContinueExclusion {
 }
 
 impl ContinueExclusion {
+    /// Whether a page is already consumed by this fence.
+    fn page_excluded(self, page: ServerOrderedPageStamp) -> bool {
+        self.start_fingerprint == page.fingerprint
+            || self.consumed_phase_mask & (1u16 << page.phase) != 0
+    }
+
     fn reset_stage(self) -> ContinueResetStage {
         match self.phase_and_reset_stage >> 4 {
             0 => ContinueResetStage::Inactive,
@@ -423,10 +429,7 @@ impl ServerOrderedInputState {
 
     /// Whether a page is already consumed by the active contract fence.
     pub fn continue_page_excluded(&self, page: ServerOrderedPageStamp) -> bool {
-        self.continue_exclusion.is_some_and(|fence| {
-            fence.start_fingerprint == page.fingerprint
-                || fence.consumed_phase_mask & (1u16 << page.phase) != 0
-        })
+        self.snapshot().continue_page_excluded(page)
     }
 
     /// Record a newly acknowledged, contract-named successor phase without retiring the fence.

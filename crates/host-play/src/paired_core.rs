@@ -36,6 +36,74 @@ pub use duel::*;
 mod watch;
 pub use watch::*;
 
+/// The episode quantity and confirm reset a trade bind starts from.
+pub(crate) fn bind_episode_common(
+    latest: Option<&AirObservation>,
+    observation: &AirObservation,
+    episode_qty: &mut i32,
+    confirm_gap_tick: &mut Option<u32>,
+    transfer_close_tick: &mut Option<u32>,
+) {
+    let mine_stale = latest.is_some_and(|prev| {
+        !prev.trade_offer_open
+            && prev.trade_mine_essence == observation.trade_mine_essence
+            && observation.trade_mine_essence > 0
+    });
+    let authoritative_mine = observation.trade_offer_open && !mine_stale;
+    *episode_qty = observation.essence_unnoted
+        + if authoritative_mine {
+            observation.trade_mine_essence
+        } else {
+            0
+        };
+    *confirm_gap_tick = None;
+    *transfer_close_tick = None;
+}
+
+/// One `PAIR_TRADE_EDGE` line when a trade edge changed under `BOT_DEBUG`.
+pub(crate) fn debug_trade_edge<S: PartialEq + std::fmt::Debug>(
+    actor: &str,
+    previous: &Option<AirObservation>,
+    observation: &AirObservation,
+    stage_before: S,
+    stage_after: S,
+) {
+    if std::env::var_os("BOT_DEBUG").is_none() {
+        return;
+    }
+    let changed = previous.as_ref().is_none_or(|prev| {
+        prev.trade_offer_open != observation.trade_offer_open
+            || prev.trade_confirm_open != observation.trade_confirm_open
+            || prev.trade_partner != observation.trade_partner
+            || prev.trade_accept_id != observation.trade_accept_id
+            || stage_before != stage_after
+    });
+    if changed {
+        eprintln!(
+            "PAIR_TRADE_EDGE actor={actor} tick={} offer={} confirm={} partner={} accept_id={} held_ess={} held_air={} stage={stage_before:?}->{stage_after:?}",
+            observation.tick,
+            observation.trade_offer_open,
+            observation.trade_confirm_open,
+            observation.trade_partner.as_deref().unwrap_or("<none>"),
+            observation.trade_accept_id,
+            observation.essence_unnoted,
+            observation.air_runes,
+        );
+    }
+}
+
+/// A named trade partner other than the expected counterpart marks the slot.
+pub(crate) fn note_wrong_partner_common(
+    active: bool,
+    partner: Option<&str>,
+    expected: &str,
+    saw: &mut bool,
+) {
+    if flax::names_wrong_partner(active, partner, expected) {
+        *saw = true;
+    }
+}
+
 pub fn pair_settings(
     case: PairCase,
     schema: &[script::SettingDef],

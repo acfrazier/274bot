@@ -24,6 +24,14 @@ if os.name == "nt":
     raise unittest.SkipTest("macOS nightly controller tests require POSIX")
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from nightly_testutils import (
+    assert_real_checkout_unchanged,
+    enable_update_env,
+    make_branch_repo as shared_make_branch_repo,
+    record_real_checkout_state,
+    throwaway_only_self_update,
+)
 SPEC = importlib.util.spec_from_file_location("nightly_mac_guest", HERE / "nightly-mac-guest.py")
 if SPEC is None or SPEC.loader is None:
     raise RuntimeError("cannot load nightly-mac-guest.py")
@@ -37,60 +45,26 @@ _real_maybe_self_update = nightly.maybe_self_update
 
 
 def _throwaway_only_maybe_self_update(repo, *args, **kwargs):
-    """The test-only self-update gate: only throwaway repos may be updated.
-
-    Every `repo` below is a directory the test itself created under the
-    system temp dir. The real checkout is never updated: `maybe_self_update`
-    force-checks out `origin/dev`, which would discard uncommitted work.
-    Any other caller fails loudly before git runs.
-    """
-    if not Path(repo).resolve().is_relative_to(_THROWAWAY_ROOT):
-        raise AssertionError(
-            f"refusing to self-update {repo}: tests only update throwaway repos "
-            f"they create under {_THROWAWAY_ROOT}")
-    return _real_maybe_self_update(repo, *args, **kwargs)
+    """The test-only self-update gate: only throwaway repos may be updated."""
+    return throwaway_only_self_update(_real_maybe_self_update, repo, *args, **kwargs)
 
 
 nightly.maybe_self_update = _throwaway_only_maybe_self_update
 
 
 def _record_real_checkout_state():
-    """HEAD, branch and worktree state of the real checkout, if any.
-
-    `None` when this file does not run from a git checkout (the self-check
-    runs the candidate copy from a bare temporary directory).
-    """
-    repo = HERE.parent.parent
-    try:
-        head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"],
-                              capture_output=True, text=True, check=True).stdout.strip()
-        branch = subprocess.run(["git", "-C", str(repo), "branch", "--show-current"],
-                                capture_output=True, text=True, check=True).stdout.strip()
-        porcelain = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
-                                   capture_output=True, text=True, check=True).stdout
-    except (subprocess.SubprocessError, OSError):
-        return None
-    return (head, branch, porcelain)
+    """HEAD, branch and worktree state of the real checkout, if any."""
+    return record_real_checkout_state(HERE.parent.parent)
 
 
 _REAL_CHECKOUT_STATE = _record_real_checkout_state()
 
 
 def tearDownModule():
-    """No test may touch the real checkout this file runs from.
-
-    A test that reaches `maybe_self_update` (or `host_main()`) with the real
-    runner path force-checks out `origin/dev` and discards uncommitted edits
-    (NIGHTLY-FROM-GITHUB-1026 finding 1). The gate above makes that
-    impossible; this teardown fails the suite if it ever happens anyway.
-    """
+    """No test may touch the real checkout this file runs from."""
     if _REAL_CHECKOUT_STATE is None:
         return
-    after = _record_real_checkout_state()
-    if after != _REAL_CHECKOUT_STATE:
-        raise AssertionError(
-            f"a test touched the real checkout {HERE.parent.parent}: "
-            f"before={_REAL_CHECKOUT_STATE!r} after={after!r}")
+    assert_real_checkout_unchanged(_REAL_CHECKOUT_STATE, HERE.parent.parent)
 
 
 def git(*args, cwd=None):
@@ -1495,18 +1469,8 @@ class NightlyRefreshDocumentationTests(unittest.TestCase):
 def make_branch_repo(root: Path, name: str, *, branch: str = "dev",
                      files: dict | None = None) -> Path:
     """A git repo with `files` committed on `branch` (branch-list test helper)."""
-    repo = root / name
-    repo.mkdir(parents=True)
-    git("init", "-q", cwd=repo)
-    git("symbolic-ref", "HEAD", f"refs/heads/{branch}", cwd=repo)
-    for relative, text in (files or {"seed.txt": "seed\n"}).items():
-        path = repo / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    git("add", ".", cwd=repo)
-    git("-c", "user.name=nightly-test", "-c", "user.email=nightly@example.invalid",
-        "commit", "-qm", "init", cwd=repo)
-    return repo
+    return shared_make_branch_repo(git, root, name, branch=branch, files=files,
+                                   user="nightly-test")
 
 
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
@@ -1570,12 +1534,7 @@ class MacSelfUpdateTests(unittest.TestCase):
 
     def enable_update_env(self):
         """Opt into the update path: NIGHTLY_SELF_UPDATE=1, no re-exec state."""
-        patcher = mock.patch.dict(os.environ)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for key in ("NIGHTLY_SELF_UPDATE_DONE", "NIGHTLY_SELF_UPDATE_FROM"):
-            os.environ.pop(key, None)
-        os.environ["NIGHTLY_SELF_UPDATE"] = "1"
+        enable_update_env(self)
 
     def test_update_is_off_unless_opted_in(self):
         off_values = [None, "0", "", "false", "no", "off"]

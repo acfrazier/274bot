@@ -290,3 +290,45 @@ pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 pub(super) fn settings_fp(bag: &serde_json::Map<String, serde_json::Value>) -> String {
     serde_json::to_string(bag).unwrap_or_default()
 }
+
+/// Whether `results` carries a Done terminal for request `id`.
+pub(super) fn done_seat_result(results: &[crate::native::seat::SeatResult], id: RequestId) -> bool {
+    results.iter().any(|result| {
+        result.id == id && matches!(result.outcome, crate::native::seat::SeatTerminal::Done)
+    })
+}
+
+/// Copies the values of every Done request into `output`.
+pub(super) fn write_done_result_values<'a>(
+    values: &'a [(RequestId, Vec<u8>)],
+    results: &[crate::native::seat::SeatResult],
+    output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
+) -> usize {
+    let mut written = 0;
+    for (id, value) in values {
+        if !done_seat_result(results, *id) {
+            continue;
+        }
+        let Some(out) = output.get_mut(written) else {
+            break;
+        };
+        *out = crate::native::seat_rows::SeatResultValue { id: *id, value };
+        written += 1;
+    }
+    written
+}
+
+/// A seat whose values are exposed only once their request reports Done.
+pub(super) trait DoneSeatValues {
+    /// The request/result pairs to expose.
+    fn values(&self) -> &[(RequestId, Vec<u8>)];
+
+    /// Copies the Done values into `output`.
+    fn result_values<'a>(
+        &'a self,
+        results: &[crate::native::seat::SeatResult],
+        output: &mut [crate::native::seat_rows::SeatResultValue<'a>],
+    ) -> usize {
+        write_done_result_values(self.values(), results, output)
+    }
+}

@@ -27,7 +27,7 @@ fn slot_has_key(slots: &[TerrainSlot], key: TileKey) -> bool {
     slots.iter().any(|slot| slot.key == key)
 }
 
-fn slot_covers(slots: &[TerrainSlot], identity: ImageIdentity, key: TileKey) -> bool {
+pub(super) fn slot_covers(slots: &[TerrainSlot], identity: ImageIdentity, key: TileKey) -> bool {
     slots
         .iter()
         .any(|slot| slot.identity == identity && slot.key == key)

@@ -726,6 +726,54 @@ fn start_compiled_step() -> Step {
     }
 }
 
+/// Whether a named NPC is unengaged and in line of sight within `radius`.
+pub(crate) fn npc_unengaged_in_sight(snapshot: &GameSnapshot, name: &str, radius: i32) -> bool {
+    use api::line_of_sight::{has_line_of_sight_local, Footprint};
+
+    let Some((x, z, level)) = snapshot.tile() else {
+        return false;
+    };
+    let scene = snapshot.scene();
+    if !snapshot.ingame() || snapshot.scene_state() != 2 || !scene.available || scene.level != level
+    {
+        return false;
+    }
+    let flags = |lx: i32, lz: i32| {
+        if lx < 0 || lz < 0 || lx >= scene.width || lz >= scene.height {
+            return None;
+        }
+        scene
+            .collision_flags
+            .get((lx * scene.height + lz) as usize)
+            .copied()
+    };
+    let player_tile = WorldTile { x, z, level };
+    let player = Footprint {
+        lx: x - scene.base_x,
+        lz: z - scene.base_z,
+        size: 1,
+    };
+    if flags(player.lx, player.lz).is_none() {
+        return false;
+    }
+    snapshot.npcs().iter().any(|npc| {
+        let tile = npc.network;
+        let source = Footprint {
+            lx: tile.x - scene.base_x,
+            lz: tile.z - scene.base_z,
+            size: npc.size,
+        };
+        npc.name.as_deref() == Some(name)
+            && tile.level == level
+            && api::query::chebyshev_to(tile, player_tile) <= radius
+            && !npc.in_combat
+            && npc.target.is_none()
+            && (npc.total_health == 0 || npc.health > 0)
+            && flags(source.lx, source.lz).is_some()
+            && has_line_of_sight_local(&flags, source, player)
+    })
+}
+
 /// 377 `fail()`: print and exit 1. The headed runner calls this on a
 /// `Failed` status; the headless twin maps the same status through its own
 /// `common::fail` (same exit-1 contract).

@@ -1,3 +1,4 @@
+use super::world::approach_use;
 use super::*;
 
 /// One selected pickpocket spawn target, with the NPC's own respawn window.
@@ -253,9 +254,7 @@ impl NpcNameRow {
 
     /// The approach mode of an item used on this NPC.
     pub fn approach_use(&self) -> ApproachMode {
-        self.ap_triggers
-            .as_ref()
-            .map_or(ApproachMode::Never, |ap| ap.mode_for_use())
+        approach_use(self.ap_triggers.as_ref())
     }
 }
 

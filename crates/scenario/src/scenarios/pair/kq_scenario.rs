@@ -305,43 +305,18 @@ fn kq_arm_step(kq_handle: &crate::named_predicates::KqFleetWitnessHandle) -> Ste
     }
 }
 
-/// One KQ-witness gate bind plus its Await step, shared by the seven
-/// gated KQ observations.
-struct KqWitnessGateSpec {
-    gate_name: &'static str,
-    step_name: &'static str,
-    evidence: &'static str,
-    budget_ticks: u32,
-    expect_msg: &'static str,
-}
+type KqWitnessGateSpec = super::WitnessGateSpec;
 
 fn kq_witness_await_step(
     kq_handle: &crate::named_predicates::KqFleetWitnessHandle,
     spec: KqWitnessGateSpec,
     summary: Option<Box<dyn Fn() -> String + Send + Sync>>,
 ) -> Step {
-    let gate = crate::named_predicates::NamedPredicateGate::bind(
-        spec.gate_name,
+    super::witness_await_step(
         crate::named_predicates::NamedPredicateParams::KqWitness(kq_handle.clone()),
-        crate::named_predicates::PredicateAuthority::Table,
+        spec,
+        summary,
     )
-    .expect(spec.expect_msg);
-    Step {
-        name: spec.step_name,
-        kind: StepKind::Await {
-            evidence: spec.evidence,
-            ready: Box::new(move |snap| {
-                gate.check(crate::named_predicates::PredicateContext::snapshot_only(
-                    snap,
-                ))
-            }),
-            summary,
-        },
-        wait: Wait {
-            arm: Proof::Stat { id: 16, min: 0 },
-            budget_ticks: spec.budget_ticks,
-        },
-    }
 }
 
 /// Stop the KQ fleet once every witness is met (JIVE-KQ-1024).

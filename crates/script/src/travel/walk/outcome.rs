@@ -40,6 +40,26 @@ pub fn reset_executor_status() {
     set_last_outcome(None);
 }
 
+/// The interrupted/threw early exits a walk family's `poll` shares.
+pub fn poll_interrupted(
+    host: &mut dyn Host,
+    threw: bool,
+    release: impl FnOnce() -> Option<InteractReq>,
+) -> Option<Poll<bool>> {
+    if host.user_move_intent_interrupted() {
+        set_last_outcome(Some(WalkExecutorOutcome::Interrupted));
+        if let Some(stop) = release() {
+            host.emit(stop);
+        }
+        return Some(Poll::Done(false));
+    }
+    if threw {
+        set_last_outcome(Some(WalkExecutorOutcome::Failed));
+        return Some(Poll::Fail);
+    }
+    None
+}
+
 /// How one baked walk step ended, as [`outcome_for_walk`] reads it.
 pub struct WalkStop {
     /// The step's own result.

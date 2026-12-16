@@ -1,4 +1,5 @@
 use super::*;
+use crate::script_runtime::arc_slice_heap_bytes;
 use api::identity::Cancellation;
 use api::identity::RequestId;
 use api::identity::WorkIdentity;
@@ -403,14 +404,6 @@ pub(super) fn route_excluded_target_bytes(capacity: usize) -> Option<usize> {
 }
 
 pub(super) const ROUTE_WORK_LIMIT_BYTES: usize = 192 * 1024 * 1024;
-
-pub(super) fn arc_slice_heap_bytes<T>(length: usize) -> Option<usize> {
-    let payload = std::alloc::Layout::array::<T>(length).ok()?;
-    let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
-        .extend(payload)
-        .ok()?;
-    Some(layout.pad_to_align().size())
-}
 
 fn route_exclusions_heap_bytes(exclusions: &ScriptRouteExclusions) -> Option<usize> {
     let payload = std::alloc::Layout::new::<ScriptRouteExclusions>();

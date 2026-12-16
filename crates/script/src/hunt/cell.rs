@@ -115,32 +115,7 @@ pub fn on_reset() {
     CELL_RUNTIMES.with(|m| m.borrow_mut().clear());
 }
 
-pub fn dispatch(input: &Value) -> Value {
-    match input.get("op").and_then(Value::as_str).unwrap_or("") {
-        "begin" => {
-            let token = alloc_token();
-            CELL_RUNTIMES.with(|m| {
-                m.borrow_mut().insert(token, CellRuntime::new(token));
-            });
-            json!({ "kind": "started", "token": token })
-        }
-        "next" => {
-            let token = token_of(input);
-            let proj = parse_proj(input);
-            let reply = input.get("reply");
-            match with_cell(token, |rt| next_effect(rt, &proj, reply)) {
-                Some(v) => v,
-                None => json!({ "kind": "aborted", "reason": "unknown token", "token": token }),
-            }
-        }
-        "end" => {
-            let token = token_of(input);
-            let _ = CELL_RUNTIMES.with(|m| m.borrow_mut().remove(&token));
-            json!({ "kind": "ok", "token": token })
-        }
-        _ => json!({ "kind": "notImpl", "reason": "unknown op" }),
-    }
-}
+hunt_dispatch!(CELL_RUNTIMES, CellRuntime, with_cell);
 
 pub fn cell_token_alive(token: u64) -> bool {
     CELL_RUNTIMES.with(|m| m.borrow().contains_key(&token))

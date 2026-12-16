@@ -5,7 +5,10 @@
 
 use std::sync::Arc;
 
-use crate::native::{ActionContext, WalkBit, WalkOptions, WildernessLevels};
+use crate::acquire::AcquireRequest;
+use crate::native::{
+    ActionContext, NativeTick, WalkBit, WalkOptions, WalkRequest, WildernessLevels,
+};
 use api::cook_locations::{CookSurface, CookSurfaceKind};
 use api::game_data::SelectedGameData;
 use api::recipes::{shop_offers, Harvest, RecipeCatalog, SiteTile, Station, Windmill};
@@ -293,6 +296,31 @@ fn nearest_harvest_npc(query: &PlacementQuery<'_>, npc_ids: &[i32]) -> Option<Wo
 
 fn is_harvest_npc(npc: &NpcView, npc_ids: &[i32]) -> bool {
     npc.r#type.is_some_and(|t| npc_ids.contains(&(t as i32)))
+}
+
+/// The default acquisition walk to a station or shop target.
+pub(crate) fn walk_request(
+    request: &AcquireRequest,
+    target: WorldTile,
+    tick: &NativeTick<'_>,
+) -> WalkRequest {
+    WalkRequest {
+        dialogue_prefer: None,
+        target,
+        candidate_goals: None,
+        loc_id: None,
+        radius: 4,
+        arrival: nav_planner::contract::ArrivalKind::Area,
+        options: request.walk,
+        required_after: tick.cx.evidence(),
+        evidence: None,
+        cross: Box::default(),
+        avoid: Box::new([]),
+        protect: false,
+        food_guard: false,
+        cure_guard: false,
+        allow: Default::default(),
+    }
 }
 
 pub(crate) fn nearest_ground_spawn(query: &PlacementQuery<'_>, item_id: i32) -> Option<WorldTile> {

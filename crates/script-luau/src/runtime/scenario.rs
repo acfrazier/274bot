@@ -182,7 +182,7 @@ fn scenario_path_parent<'a>(
     let (parent, leaf) = path.rsplit_once('.').unwrap_or(("", path));
     let mut table = tree.clone();
     for component in parent.split('.').filter(|component| !component.is_empty()) {
-        table = group_table(lua, &table, Some(component))?;
+        table = super::dispatch::group_table(lua, &table, Some(component))?;
     }
     Ok((table, leaf))
 }
@@ -200,21 +200,6 @@ fn scenario_path_table(lua: &Lua, tree: &Table, path: &str) -> mlua::Result<Tabl
         _ => Err(Error::RuntimeError(
             "scenario extension namespace conflicts with a value".to_owned(),
         )),
-    }
-}
-
-#[cfg(feature = "scenario-luau")]
-fn group_table(lua: &Lua, tree: &Table, group: Option<&str>) -> mlua::Result<Table> {
-    let Some(group) = group else {
-        return Ok(tree.clone());
-    };
-    match tree.raw_get::<Value>(group)? {
-        Value::Table(table) => Ok(table),
-        _ => {
-            let table = lua.create_table()?;
-            tree.raw_set(group, table.clone())?;
-            Ok(table)
-        }
     }
 }
 

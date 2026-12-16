@@ -152,6 +152,7 @@ impl LeatherCrafterCycle {
         }
     }
 
+    /// Tanned leather was produced, deposited, and the stall restocked.
     pub fn qualified(&self) -> bool {
         self.further
             && self.produced.is_some()

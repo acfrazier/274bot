@@ -4,7 +4,7 @@
 //! never decodes the artifact.
 
 use super::{wire, RecipeCatalog};
-use crate::family_cache::RevisionFamilyCache;
+use crate::family_cache::{embedded_289, RevisionFamilyCache};
 use crate::game_data::SelectedGameData;
 use crate::selected::{ClientRevision, FactError, FamilyPreparation, RECIPES_FAMILY};
 use std::sync::Arc;
@@ -14,10 +14,7 @@ const RECIPES_289: &[u8] = include_bytes!("../../data/game-data/289/recipes.json
 
 #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
 fn embedded(revision: ClientRevision) -> Option<&'static [u8]> {
-    match revision {
-        ClientRevision::R289 => Some(RECIPES_289),
-        ClientRevision::R274 | ClientRevision::R377 => None,
-    }
+    embedded_289(revision, RECIPES_289)
 }
 
 #[cfg(not(all(feature = "embedded-game-data", not(no_local_game_data))))]

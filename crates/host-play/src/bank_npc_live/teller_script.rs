@@ -6,8 +6,8 @@ use api::named_banks::{BankPreferences, NamedBank};
 use api::snapshot::WorldTile;
 use parking_lot::Mutex;
 use script::bank::{
-    AccessKind, Close, Deposit, DepositArgs, Open, OpenArgs, Select, SelectArgs, Withdraw,
-    WithdrawArgs, Withdrawal,
+    AccessKind, BankStandAccess, Close, Deposit, DepositArgs, Open, OpenArgs, Select, SelectArgs,
+    Withdraw, WithdrawArgs, Withdrawal,
 };
 use script::native::{ActionHandle, NativeTick, Script, ScriptFailure, ScriptFlow};
 use script::native_bank::SelectedBank;
@@ -188,29 +188,19 @@ impl TellerScript {
     }
 
     fn begin_open(&mut self, tick: &mut NativeTick<'_>) -> ScriptFlow {
-        let snapshot = tick.cx.snapshot();
-        let inventory = observed_item_count(
-            snapshot.inventory().map(|observed| observed.value),
-            LAW_RUNE_ID,
-        );
-        if inventory != Some(1) {
-            return self.blocked(format!(
-                "Mage cellar Start lacks exactly one seeded law rune: inventory={inventory:?}"
-            ));
-        }
-        self.live.lock().trace.inventory_law_before = inventory;
-        let Some(access) = self.access.as_ref().cloned() else {
-            return self.blocked("native Open has no selected Teller access");
-        };
-        match tick
-            .actions
-            .begin::<Open>(OpenArgs { access }, &mut tick.cx)
-        {
+        let live = self.live.clone();
+        match begin_native_open(
+            tick,
+            &|message| self.blocked(message),
+            &|value| live.lock().trace.inventory_law_before = value,
+            &self.access,
+            "native Open has no selected Teller access",
+        ) {
             Ok(handle) => {
                 self.open = Some(handle);
                 ScriptFlow::Continue
             }
-            Err(error) => self.blocked(format!("native Open begin failed: {error:?}")),
+            Err(flow) => flow,
         }
     }
 
@@ -414,6 +404,35 @@ pub(super) fn observed_item_count(
     id: i32,
 ) -> Option<i32> {
     items.map(|items| count_item(items, id))
+}
+
+/// One seeded law rune is the bank-NPC Open precondition; then begin the Open.
+pub(super) fn begin_native_open(
+    tick: &mut NativeTick<'_>,
+    blocked: &dyn Fn(String) -> ScriptFlow,
+    set_law_before: &dyn Fn(Option<i32>),
+    access: &Option<Arc<BankStandAccess>>,
+    missing_access: &str,
+) -> Result<ActionHandle<Open>, ScriptFlow> {
+    let inventory = observed_item_count(
+        tick.cx
+            .snapshot()
+            .inventory()
+            .map(|observed| observed.value),
+        LAW_RUNE_ID,
+    );
+    if inventory != Some(1) {
+        return Err(blocked(format!(
+            "seeded law rune precondition: inventory={inventory:?}"
+        )));
+    }
+    set_law_before(inventory);
+    let Some(access) = access.as_ref().cloned() else {
+        return Err(blocked(missing_access.to_string()));
+    };
+    tick.actions
+        .begin::<Open>(OpenArgs { access }, &mut tick.cx)
+        .map_err(|error| blocked(format!("native Open begin failed: {error:?}")))
 }
 
 impl Script for TellerScript {

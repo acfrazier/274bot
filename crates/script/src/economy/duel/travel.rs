@@ -57,6 +57,24 @@ fn step_walk(
     out
 }
 
+/// A duel travel family: one pass forwarded through the row's log hook.
+pub trait TravelStep {
+    /// One pass, emitting ops and returning the final result.
+    fn drive(&mut self, host: &mut dyn Host) -> Option<bool>;
+
+    /// The queued log lines.
+    fn logs(&mut self) -> &mut VecDeque<String>;
+
+    /// One pass, its log lines forwarded through `log`.
+    fn step(&mut self, host: &mut dyn Host) -> Poll<bool> {
+        let out = self.drive(host);
+        if !flush_logs(host, LOG, self.logs()) {
+            return Tick::Wait;
+        }
+        out.map_or(Tick::Wait, Tick::Done)
+    }
+}
+
 #[derive(Deserialize)]
 pub struct HelperArgs {
     partner: String,
@@ -94,15 +112,6 @@ impl Helper {
             HelperPhase::Walking(walk) => walk.release(),
             _ => None,
         }
-    }
-
-    /// One pass, its log lines forwarded through `log`.
-    pub fn step(&mut self, host: &mut dyn Host) -> Poll<bool> {
-        let out = self.drive(host);
-        if !flush_logs(host, LOG, &mut self.logs) {
-            return Tick::Wait;
-        }
-        out.map_or(Tick::Wait, Tick::Done)
     }
 
     fn drive(&mut self, host: &mut dyn Host) -> Option<bool> {
@@ -163,6 +172,16 @@ impl Helper {
             }
             Err(_) => Some(true),
         }
+    }
+}
+
+impl TravelStep for Helper {
+    fn drive(&mut self, host: &mut dyn Host) -> Option<bool> {
+        self.drive(host)
+    }
+
+    fn logs(&mut self) -> &mut VecDeque<String> {
+        &mut self.logs
     }
 }
 
@@ -258,15 +277,6 @@ impl Travel {
             TravelState::WalkingLobby(walk) | TravelState::WalkingDest(walk) => walk.release(),
             _ => None,
         }
-    }
-
-    /// One family step, its log lines forwarded through `log`.
-    pub fn step(&mut self, host: &mut dyn Host) -> Poll<bool> {
-        let out = self.drive(host);
-        if !flush_logs(host, LOG, &mut self.logs) {
-            return Tick::Wait;
-        }
-        out.map_or(Tick::Wait, Tick::Done)
     }
 
     /// Drive one step: `Some(result)` once the travel ended, `None` while
@@ -431,5 +441,15 @@ impl Travel {
         }
         self.entry_attempt += 1;
         self.leave(host, AfterLeave::Retry)
+    }
+}
+
+impl TravelStep for Travel {
+    fn drive(&mut self, host: &mut dyn Host) -> Option<bool> {
+        self.drive(host)
+    }
+
+    fn logs(&mut self) -> &mut VecDeque<String> {
+        &mut self.logs
     }
 }

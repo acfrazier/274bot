@@ -10,6 +10,18 @@ use crate::selected::{ClientRevision, FactError, FactKey};
 use parking_lot::Mutex;
 use std::sync::Arc;
 
+/// The 289 family bytes for `revision`; every other revision embeds none.
+#[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
+pub(crate) fn embedded_289(
+    revision: ClientRevision,
+    bytes: &'static [u8],
+) -> Option<&'static [u8]> {
+    match revision {
+        ClientRevision::R289 => Some(bytes),
+        ClientRevision::R274 | ClientRevision::R377 => None,
+    }
+}
+
 pub(crate) struct RevisionFamilyCache<T> {
     slots: Mutex<[Option<Arc<T>>; 3]>,
     preparing: Mutex<()>,

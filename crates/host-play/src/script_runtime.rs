@@ -3,6 +3,7 @@
 use super::*;
 #[path = "script_bank.rs"]
 mod bank;
+pub(crate) use bank::arc_slice_heap_bytes;
 use bank::dispatch_observed_bank_op;
 #[cfg(all(target_os = "linux", feature = "test-support"))]
 pub use bank::harness::measures_captured_native_bank_pick_cpu;

@@ -19,14 +19,7 @@ enum MatcherRef<'a> {
 }
 
 impl MatcherRef<'_> {
-    fn kind(self) -> RecordKind {
-        match self {
-            Self::Stat(_) => RecordKind::Stat,
-            Self::Inventory(_) => RecordKind::Inventory,
-            Self::Message(_) => RecordKind::Message,
-            Self::Var(_) => RecordKind::Varp,
-        }
-    }
+    matcher_kind!(pub(super));
 }
 
 impl<'a> From<&'a RecordMatcher> for MatcherRef<'a> {

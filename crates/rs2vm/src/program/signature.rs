@@ -256,8 +256,7 @@ fn is_command_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'*'))
 }
 
-fn is_type_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
+fn is_name_body(bytes: &mut core::str::Bytes) -> bool {
     let Some(first) = bytes.next() else {
         return false;
     };
@@ -265,14 +264,13 @@ fn is_type_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
+fn is_type_name(name: &str) -> bool {
+    is_name_body(&mut name.bytes())
+}
+
 fn is_parameter_name(name: &str) -> bool {
     let Some(name) = name.strip_prefix('$') else {
         return false;
     };
-    let mut bytes = name.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == b'_')
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    is_name_body(&mut name.bytes())
 }

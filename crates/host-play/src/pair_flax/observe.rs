@@ -101,13 +101,12 @@ impl FlaxSlotRecord {
 
     /// A named trade partner other than the expected counterpart marks the slot.
     fn note_wrong_partner(&mut self, observation: &FlaxObservation) {
-        if names_wrong_partner(
+        note_wrong_partner_common(
             observation.trade_active(),
             observation.trade_partner.as_deref(),
             &self.partner,
-        ) {
-            self.saw_wrong_partner = true;
-        }
+            &mut self.saw_wrong_partner,
+        );
     }
 
     /// A newly open offer starts a fresh episode when the partner named it and
