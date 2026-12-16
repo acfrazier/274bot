@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::journal::JournalProofQueue;
 use crate::lock_order::Mutex as FrameMutex;
 use crate::render::{HeadIdentity, RenderRefusal};
-use client_adapter::client_types::{pack_rgb, APPLET_H, APPLET_W};
+use client_adapter::client_types::{present::pack_rgb, APPLET_H, APPLET_W};
 use client_adapter::render::backend::FrameOutput;
 
 /// Per-slot frame mailbox: the slot's attached render head publishes each
