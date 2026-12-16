@@ -1,7 +1,7 @@
 use super::super::*;
 use super::{children_of, non_empty, track};
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Chat-family rebuild: the ring head (`chat_text[0]`) is the most
     /// recent message, and the full ring becomes the `chat_lines` view
     /// (index 0 = newest). Each line's `sequence` is the client's own

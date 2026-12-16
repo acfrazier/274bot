@@ -1,4 +1,4 @@
-use client::io::{ClientProt, Packet};
+use super::wire::{pack_word_bytes, ClientProt};
 
 use super::errors::{AbuseReason, Base37Name, PacketError};
 use super::send::{integer, Send};
@@ -126,17 +126,17 @@ impl Send {
                 return Err(PacketError::InvalidText);
             }
         }
-        let mut packed = Packet::new(vec![0; prefix.len() + count]);
-        packed.pdata(prefix, 0, prefix.len());
-        client::wordfilter::WordPack::pack(&mut packed, text);
-        let packed_length = packed.pos - prefix.len();
+        let mut packed = Vec::with_capacity(prefix.len() + count);
+        packed.extend_from_slice(prefix);
+        pack_word_bytes(&mut packed, text);
+        let packed_length = packed.len() - prefix.len();
         if packed_length > 100 {
             return Err(PacketError::BodyTooLong {
                 length: packed_length,
                 max: 100,
             });
         }
-        Self::variable(named, packed.data()[..packed.pos].to_vec())
+        Self::variable(named, packed)
     }
 
     /// Resolve and format a command through the selected debug catalog.

@@ -8,16 +8,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api_read::game_data::for_revision;
-use api_read::identity::Deadline;
-use api_read::prereq_knowledge::Observation;
-use api_read::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api_read::selected::{
-    FactKey, FamilyPreparation, InclusiveRange, QuestGate, RunKey, StageWindow,
-};
-use api_read::snapshot::WorldTile;
-use api_read::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
-use client_data::io::ClientRevision;
+use api::game_data::for_revision;
+use api::identity::Deadline;
+use api::prereq_knowledge::Observation;
+use api::quest_progress::{EvidenceProvider, EvidenceStamp};
+use api::selected::{FactKey, FamilyPreparation, InclusiveRange, QuestGate, RunKey, StageWindow};
+use api::snapshot::WorldTile;
+use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
+use client_adapter::io::ClientRevision;
 use nav_planner::bank_fetch::{plan_bank_fetch, BankFetchRequest, BankStep};
 use nav_planner::collision::{
     pack_walk, WorldCollision, LEVELS, SQ_BLOCKED, WALL_NORTH, WALL_SOUTH,
@@ -488,7 +486,7 @@ fn local_289_game_data_available() -> bool {
             "1" | "true" | "yes"
         )
     });
-    if disabled || !api_read::game_data::local_game_data_available() {
+    if disabled || !api::game_data::local_game_data_available() {
         return false;
     }
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../api/data/game-data/289.json");

@@ -5,8 +5,8 @@
 use crate::collision::WorldCollision;
 use crate::movement::step_ok;
 use crate::service_pick::{counter_npc_access_tiles, touched_tile, wall_between};
-use api_read::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
-use api_read::snapshot::WorldTile;
+use api::named_banks::{BankDefinition, BankPlacement, NamedBank, NamedBankFacts};
+use api::snapshot::WorldTile;
 use std::cmp::Reverse;
 use std::collections::{HashSet, VecDeque};
 
@@ -319,10 +319,7 @@ fn matched_footprints(definition: &BankDefinition, placements: &[BankPlacement])
                 && placement.width > 0
                 && placement.length > 0
                 && (definition.npc.is_some()
-                    == matches!(
-                        placement.kind,
-                        api_read::named_banks::BankPlacementKind::Npc
-                    ))
+                    == matches!(placement.kind, api::named_banks::BankPlacementKind::Npc))
         })
         .map(Footprint::from)
         .collect()

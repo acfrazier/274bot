@@ -18,8 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
-use api_read::selected::{QuestGate, StageWindow, Truth};
-use api_read::snapshot::GameSnapshot;
+use api::selected::{QuestGate, StageWindow, Truth};
+use api::snapshot::GameSnapshot;
 
 use crate::contract::{ContractError, NavLease, PackId};
 use crate::quest_gates::{test_gate_list, QuestEvidence};
@@ -131,20 +131,20 @@ pub enum EntranceRequirement {
     /// The first inventory observation is pending. A later route request must
     /// check its contents before the edge can be used.
     #[error("inventory is not observed at entrance {at:?}")]
-    InventoryNotObserved { at: api_read::WorldTile },
+    InventoryNotObserved { at: api::WorldTile },
     /// The first equipment observation is pending. A later route request must
     /// check its contents before the edge can be used.
     #[error("equipment is not observed at entrance {at:?}")]
-    EquipmentNotObserved { at: api_read::WorldTile },
+    EquipmentNotObserved { at: api::WorldTile },
     /// A forbidden item is held.
     #[error("item {id} must not be carried through entrance {at:?}")]
-    ForbiddenHeld { id: i32, at: api_read::WorldTile },
+    ForbiddenHeld { id: i32, at: api::WorldTile },
     /// A forbidden item is equipped.
     #[error("item {id} must not be worn through entrance {at:?}")]
-    ForbiddenWorn { id: i32, at: api_read::WorldTile },
+    ForbiddenWorn { id: i32, at: api::WorldTile },
     /// A conjunctive equipment prerequisite is not currently worn.
     #[error("item {id} must be worn through entrance {at:?}")]
-    MissingWorn { id: i32, at: api_read::WorldTile },
+    MissingWorn { id: i32, at: api::WorldTile },
 }
 
 /// Checked map-capacity accounting for a bounded bank-state update.

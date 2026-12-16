@@ -1,5 +1,5 @@
-use crate::identity::SessionKey;
 use crate::snapshot::tab_inv_component;
+use api::identity::SessionKey;
 use client::client::{Client, DecodedDomainSelection as ClientDecodedDomainSelection};
 pub use client::client::{
     DecodedDomainDrain, DecodedDomainEvent, DecodedDomainFault, DecodedDomainStamp,

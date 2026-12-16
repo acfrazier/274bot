@@ -1,7 +1,7 @@
 use super::super::*;
 use super::{find_inv_component, item_def_view, track};
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// iface stores `obj_id + 1` (0 = empty), so the view carries the
     /// real obj ids — the same convention as `ItemView.def.id`, the
     /// `ObjNames` table and the evidence/`Proof::Item` consumers.
@@ -28,7 +28,8 @@ impl GameSnapshot {
     /// Inventory rebuild: the inv tab's (side tab 3) TYPE_INV component,
     /// with held ops from the obj defs. Gated on the iface + inv gens.
     pub(in crate::snapshot) fn rebuild_inventory(&mut self, client: &Client) -> bool {
-        if !self.inventory_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.inventory_gate, client, current) {
             return false;
         }
         self.inventory.clear();
@@ -82,7 +83,8 @@ impl GameSnapshot {
     /// Equipment rebuild: the worn-items tab's (side tab 4) TYPE_INV
     /// component with its own interface ops.
     pub(in crate::snapshot) fn rebuild_equipment(&mut self, client: &Client) -> bool {
-        if !self.equipment_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.equipment_gate, client, current) {
             return false;
         }
         let equipment_component = tab_inv_component(client, 4);
@@ -160,13 +162,13 @@ pub(in crate::snapshot) fn inv_items(
 }
 
 /// Borrowed decode context for one item slot.
-pub(in crate::snapshot) struct ItemViewSource<'a> {
-    pub(in crate::snapshot) cache: &'a Cache,
-    pub(in crate::snapshot) com: &'a IfTypeView<'a>,
-    pub(in crate::snapshot) slot: usize,
-    pub(in crate::snapshot) container: ItemContainer,
-    pub(in crate::snapshot) action_family: ItemActionFamily,
-    pub(in crate::snapshot) actions: Vec<Option<String>>,
+pub(super) struct ItemViewSource<'a> {
+    pub(super) cache: &'a Cache,
+    pub(super) com: &'a IfTypeView<'a>,
+    pub(super) slot: usize,
+    pub(super) container: ItemContainer,
+    pub(super) action_family: ItemActionFamily,
+    pub(super) actions: Vec<Option<String>>,
 }
 
 /// One `ItemView` from a stored slot (`link_obj_type` holds `obj_id + 1`,

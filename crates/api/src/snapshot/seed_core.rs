@@ -97,7 +97,8 @@ impl GameSnapshot {
         self.ingame && self.quest_statuses_available && self.login_quest_colours.eligible(index)
     }
 
-    pub(super) fn observe_login_quest_colours(&mut self, first_player_info_seen: bool) {
+    #[doc(hidden)]
+    pub fn observe_login_quest_colours(&mut self, first_player_info_seen: bool) {
         self.login_quest_colours.observe(
             self.quest_statuses_root,
             &self.quest_statuses,
@@ -156,9 +157,10 @@ impl GameSnapshot {
         };
     }
 
-    pub(super) fn refresh_event_watermarks(&mut self, client: &Client) {
-        self.local_player_teleport_watermark = client.local_player_teleport_watermark;
-        self.gens.invalidations = client.gens.invalidations;
+    #[doc(hidden)]
+    pub fn refresh_event_watermarks(&mut self, teleport_watermark: u64, invalidations: u64) {
+        self.local_player_teleport_watermark = teleport_watermark;
+        self.gens.invalidations = invalidations;
     }
 
     /// The published generation counters. Family counters describe their
@@ -177,7 +179,8 @@ impl GameSnapshot {
         }
     }
 
-    pub(crate) fn native_menu_scope(&self) -> Option<(u64, u64)> {
+    #[doc(hidden)]
+    pub fn native_menu_scope(&self) -> Option<(u64, u64)> {
         self.native_menu_scope_published
             .then_some((self.gens.session, self.gens.invalidations))
     }

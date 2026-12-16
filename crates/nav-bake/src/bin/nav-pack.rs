@@ -33,8 +33,8 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use api_read::prereq_steps::CrossingId;
-use api_read::selected::QuestGate;
+use api::prereq_steps::CrossingId;
+use api::selected::QuestGate;
 use nav_bake::bake::{self, config_jag_for, content_inputs, BakeRequest, BakedNav};
 use nav_planner::pack::{sha256_hex, PackTable, SectionEntry, REQUIRED};
 use nav_planner::transport::{Condition, EdgeFacts, EdgeRef, TransportGraph};

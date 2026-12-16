@@ -1,6 +1,8 @@
 use std::sync::LazyLock;
 
-use client::io::{map_client_prot, ClientProt, ClientProt377, ClientRevision};
+use crate::domain::ClientRevision;
+
+use super::wire::{map_client_prot, ClientProt, ClientProt377};
 
 /// One legal outbound packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -32,7 +32,7 @@ pub enum GenerationError {
     ConfigDecode377 {
         path: std::path::PathBuf,
         #[source]
-        source: client_data::config::config_377::DecodeError377,
+        source: client_adapter::config::config_377::DecodeError377,
     },
     /// A selected revision's local game data could not be decoded.
     #[error("game data revision {revision}: {detail}")]
@@ -260,5 +260,5 @@ impl From<GenerationError> for String {
 
 /// Verbose generator diagnostics use the shared host logging setting.
 pub fn debug_enabled() -> bool {
-    api_read::hostlog::debug_enabled()
+    api::hostlog::debug_enabled()
 }

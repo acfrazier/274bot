@@ -1,6 +1,6 @@
 use super::ContractKey;
+use crate::domain::ClientRevision;
 use crate::prot::{packet_metadata, PacketCategory};
-use client::io::ClientRevision;
 
 mod snapshot_view;
 

@@ -1,4 +1,4 @@
-use client::client::MiniMenuAction;
+use crate::domain::MiniMenuAction;
 
 use super::driver::{answer_count, login, walk, walk_nearest};
 use super::opcodes::{aim_at_opcode, button_opcode, opcode_for, use_on_opcode};

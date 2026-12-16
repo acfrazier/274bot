@@ -15,30 +15,22 @@ mod trade;
 mod widgets;
 
 pub use actors::{actor_observation, attacked_by_player, PLAYER_FACE_BASE};
-pub(super) use bank::BankInvSession;
 pub use inventory::{cache_held_ops, tab_inv_component};
 pub use menu::menu_entries;
-pub(super) use scene::{empty_loc_model_stamp, loc_dirty_bits, LocRows, ProjectionDefCache};
+pub(super) use scene::loc_dirty_bits;
 
-/// The two-counter gate of the item-bearing iface families: rebuild when
-/// either the iface or the inv gen moved (component ids on the iface gen,
-/// TYPE_INV slot data on the inv gen).
-#[derive(Default, Clone, Copy)]
-pub(super) struct InvIfaceGate {
-    pub(super) iface: u64,
-    pub(super) inv: u64,
-}
-
-impl InvIfaceGate {
-    fn moved(&mut self, client: &Client, inv_session_current: bool) -> bool {
-        if !inv_session_current {
-            return false;
-        }
-        let moved = client.gens.iface != self.iface || client.gens.inv != self.inv;
-        self.iface = client.gens.iface;
-        self.inv = client.gens.inv;
-        moved
+pub(super) fn gate_moved(
+    gate: &mut InvIfaceGate,
+    client: &Client,
+    inv_session_current: bool,
+) -> bool {
+    if !inv_session_current {
+        return false;
     }
+    let moved = client.gens.iface != gate.iface || client.gens.inv != gate.inv;
+    gate.iface = client.gens.iface;
+    gate.inv = client.gens.inv;
+    moved
 }
 
 pub(super) fn track(world: u64, tracked: &mut u64) -> bool {
@@ -186,8 +178,8 @@ fn component_slot_count(client: &Client, com_id: i32) -> i32 {
 /// `ObjType.list` dummy type).
 fn item_def_view(cache: &Cache, id: i32) -> ItemDefView {
     let mut def = match cache.objs.get(id as usize) {
-        Some(o) => ItemDefView::from_obj(o),
-        None => ItemDefView::from_obj(&ObjType::default()),
+        Some(o) => item_def_from_obj(o),
+        None => item_def_from_obj(&ObjType::default()),
     };
     def.id = id;
     def

@@ -220,7 +220,7 @@ fn npc_menu_target(client: &Client, a: i32) -> MenuTargetView {
     }
 }
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Menu rebuild: the minimenu entries and the login message. The menu
     /// is rebuilt locally every frame with no packet, so the entries copy
     /// every rebuild; the return value tracks the iface gen.

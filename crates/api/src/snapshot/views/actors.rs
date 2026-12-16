@@ -1,12 +1,12 @@
 use serde::Serialize;
 
 use super::*;
-use client::client::Skill;
+use crate::domain::Skill;
 
 /// The client login identity for a saved or displayed player name.
 /// Spaces and underscores produce the same base-37 identity. Zero is invalid.
 pub fn player_account_id(name: &str) -> Option<u64> {
-    let id = client::util::JString::to_userhash(name);
+    let id = crate::domain::to_userhash(name);
     (id != 0).then_some(id)
 }
 

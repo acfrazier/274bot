@@ -28,13 +28,14 @@ const TRADECONFIRM_INV2: i32 = 3538;
 const TRADECONFIRM_OTHER_INV1: i32 = 3532;
 const TRADECONFIRM_OTHER_INV2: i32 = 3539;
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Trade rebuild. The offer screens live at fixed iface ids; component
     /// ids are baked by the packed interface table, so the
     /// reads work whether or not a trade is open (m8aq reads the same
     /// hardcoded ids).
     pub(in crate::snapshot) fn rebuild_trade(&mut self, client: &Client) -> bool {
-        if !self.trade_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.trade_gate, client, current) {
             return false;
         }
         let my_offer = trade_offer(client, TRADEMAIN_INV, ItemContainer::TradeMyOffer);
@@ -92,7 +93,8 @@ impl GameSnapshot {
     /// shop side interface's player pack TYPE_INV. Both are empty while the
     /// matching root is not open — never the backpack.
     pub(in crate::snapshot) fn rebuild_shop(&mut self, client: &Client) -> bool {
-        if !self.shop_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.shop_gate, client, current) {
             return false;
         }
         let open = client.main_modal_id == SHOPMAIN;

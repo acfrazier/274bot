@@ -1,6 +1,6 @@
 //! Content-derived debugproc and engine-cheat metadata.
 
-use client::io::ClientRevision;
+use crate::domain::ClientRevision;
 use serde::Deserialize;
 
 const MAX_COMMAND_BYTES: usize = 80;

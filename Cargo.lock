@@ -162,7 +162,6 @@ version = "0.3.1"
 dependencies = [
  "allocation-counter",
  "api",
- "client",
  "flate2",
  "parking_lot 0.12.5",
  "schemars",
@@ -171,13 +170,6 @@ dependencies = [
  "sha2 0.10.9",
  "smallvec",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "api-read"
-version = "0.3.1"
-dependencies = [
- "api",
 ]
 
 [[package]]
@@ -654,10 +646,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "client-data"
+name = "client-adapter"
 version = "0.3.1"
 dependencies = [
+ "api",
  "client",
+ "client-adapter",
+ "parking_lot 0.12.5",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2683,8 +2680,8 @@ name = "nav-bake"
 version = "0.3.1"
 dependencies = [
  "allocation-counter",
- "api-read",
- "client-data",
+ "api",
+ "client-adapter",
  "nav-planner",
  "rs2vm",
  "serde",
@@ -2698,7 +2695,6 @@ version = "0.3.1"
 dependencies = [
  "allocation-counter",
  "api",
- "client",
  "nav-planner",
  "thiserror 2.0.21",
 ]
@@ -2709,8 +2705,7 @@ version = "0.3.1"
 dependencies = [
  "allocation-counter",
  "api",
- "api-read",
- "client-data",
+ "client-adapter",
  "libc",
  "png",
  "proc-macro2",

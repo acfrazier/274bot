@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 /// Logical applet size, bound to the client constants so script/host agree
 /// without a script→client import.
-pub const APPLET_W: i32 = client::client::APPLET_W;
-pub const APPLET_H: i32 = client::client::APPLET_H;
+pub const APPLET_W: i32 = crate::domain::APPLET_W;
+pub const APPLET_H: i32 = crate::domain::APPLET_H;
 
 /// Snapshot of the live identity and whether script input may consume.
 #[derive(Debug)]
@@ -262,7 +262,7 @@ impl GestureKey {
 
     /// The same remapped key value that normal canvas input uses.
     pub fn shell_char(self) -> i32 {
-        client::client::lookup(self.name())
+        crate::domain::lookup_key(self.name())
             .expect("admitted client arrow key")
             .ch
     }

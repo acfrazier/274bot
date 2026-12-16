@@ -1,4 +1,4 @@
-use client::client::MiniMenuAction;
+use crate::domain::MiniMenuAction;
 
 use super::wire::OpTarget;
 use crate::snapshot::{ItemActionFamily, ItemView};
@@ -94,7 +94,7 @@ pub(crate) fn aim_bit(target: &OpTarget<'_>) -> i32 {
 }
 
 /// The button-type → opcode table (the m8aq `BUTTON`).
-pub(crate) fn button_opcode(button_type: i32) -> Option<i32> {
+pub fn button_opcode(button_type: i32) -> Option<i32> {
     match button_type {
         1 => Some(MiniMenuAction::IF_BUTTON),
         3 => Some(MiniMenuAction::CLOSE_BUTTON),

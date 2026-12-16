@@ -3,8 +3,8 @@
 //! Geometry is `hasLineOfSightLocal` plus the Reachability wrapper. This is
 //! not the Reach flood.
 
+use crate::domain::CollisionFlag;
 use crate::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
 use std::sync::Arc;
 
 /// Frozen scene size used for v1/v2 size caps. Independent of published width.

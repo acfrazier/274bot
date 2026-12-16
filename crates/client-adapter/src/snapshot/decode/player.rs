@@ -8,7 +8,7 @@ use super::{
 };
 use client::client::ClientPlayer;
 
-impl GameSnapshot {
+impl Snap<'_> {
     pub(in crate::snapshot) fn rebuild_stat(&mut self, client: &Client) -> bool {
         if !track(client.gens.stat, &mut self.gens.stat) {
             return false;
@@ -144,7 +144,9 @@ impl GameSnapshot {
                     loop_cycle: client.loop_cycle,
                     client,
                 };
-                write_row(&mut self.npc, rows, |row| NpcView::from_slot(slot, row));
+                write_row(&mut self.npc, rows, |row| {
+                    super::actors::npc_view_from_slot(slot, row)
+                });
                 rows += 1;
             }
         }

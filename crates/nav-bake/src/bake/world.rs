@@ -6,10 +6,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use api_read::obj_names::LocDefs;
-use api_read::snapshot::WorldTile;
-use client_data::config::Cache;
-use client_data::io::JagFile;
+use api::obj_names::LocDefs;
+use api::snapshot::WorldTile;
+use client_adapter::config::Cache;
+use client_adapter::io::JagFile;
 
 use crate::canlight;
 use crate::collision::bake_from_maps;
@@ -122,8 +122,8 @@ struct ContentPhase<'a> {
     opened_door_ids: HashSet<i32>,
     parsed_door_configs: Vec<PathBuf>,
     loc_defs: LocDefs,
-    npc_types: Vec<client_data::config::NpcType>,
-    loc_types: Vec<client_data::config::LocType>,
+    npc_types: Vec<client_adapter::config::NpcType>,
+    loc_types: Vec<client_adapter::config::LocType>,
     client_varbits: Option<Vec<u8>>,
 }
 
@@ -180,7 +180,7 @@ fn derive_transport_phase(
     content: &ContentPhase<'_>,
     collision: &WorldCollision,
     quest_source: &crate::transport::QuestSource<'_>,
-    game_data: &api_read::game_data::SelectedGameData,
+    game_data: &api::game_data::SelectedGameData,
     shadow: Option<crate::transport::NavShadow>,
     notes: &mut Vec<String>,
 ) -> Result<TransportPhase, crate::GenerationError> {
@@ -225,8 +225,8 @@ fn resolve_server_loc_dat<'a>(
 /// records and the optional nav-shadow varbits.
 type ConfigJagRecords = (
     LocDefs,
-    Vec<client_data::config::NpcType>,
-    Vec<client_data::config::LocType>,
+    Vec<client_adapter::config::NpcType>,
+    Vec<client_adapter::config::LocType>,
     Option<Vec<u8>>,
 );
 
@@ -261,15 +261,15 @@ fn load_config_jag(
         let cache = Cache::unpack(&jag);
         (cache.npcs, cache.locs, None)
     };
-    let loc_defs = engine_loc_defs.unwrap_or_else(|| LocDefs::from_locs(&locs));
+    let loc_defs = engine_loc_defs.unwrap_or_else(|| client_adapter::loc_defs_from_locs(&locs));
     Ok((loc_defs, npcs, locs, client_varbits))
 }
 
 /// The revision-377 config decode: the server NPC/loc records, the client loc
 /// table and the optional server-then-client collision LocDefs.
 type Decoded377Config = (
-    Vec<client_data::config::NpcType>,
-    Vec<client_data::config::LocType>,
+    Vec<client_adapter::config::NpcType>,
+    Vec<client_adapter::config::LocType>,
     Option<LocDefs>,
 );
 
@@ -280,13 +280,13 @@ fn decode_377_config(
     jag: &JagFile,
     server_loc_dat_path: &Path,
 ) -> Result<Decoded377Config, crate::GenerationError> {
-    let cache = client_data::config::config_377::Cache377::unpack(jag).map_err(|source| {
+    let cache = client_adapter::config::config_377::Cache377::unpack(jag).map_err(|source| {
         crate::GenerationError::ConfigDecode377 {
             path: request.config_jag.to_path_buf(),
             source,
         }
     })?;
-    let mut locs: Vec<client_data::config::LocType> =
+    let mut locs: Vec<client_adapter::config::LocType> =
         cache.locs.into_iter().map(Into::into).collect();
     let server_loc_dat = std::fs::read(server_loc_dat_path).map_err(|source| {
         crate::GenerationError::SourceInput(crate::SourceInputError::Io {
@@ -318,7 +318,7 @@ fn decode_377_config(
 fn load_nav_shadow(
     request: &BakeRequest<'_>,
     content_root: &Path,
-    loc_types: &[client_data::config::LocType],
+    loc_types: &[client_adapter::config::LocType],
     client_varbits: Option<&[u8]>,
 ) -> Result<Option<crate::transport::NavShadow>, crate::GenerationError> {
     if !request.nav_shadow {
@@ -346,7 +346,7 @@ fn derive_validated_transports(
     content: &ContentPhase<'_>,
     collision: &WorldCollision,
     quest_source: &crate::transport::QuestSource<'_>,
-    game_data: &api_read::game_data::SelectedGameData,
+    game_data: &api::game_data::SelectedGameData,
     shadow: Option<crate::transport::NavShadow>,
 ) -> Result<
     (
@@ -504,8 +504,8 @@ fn parse_bank_zones(
 fn produce_pois(
     request: &BakeRequest<'_>,
     content_root: &Path,
-    npc_types: &[client_data::config::NpcType],
-    loc_types: &[client_data::config::LocType],
+    npc_types: &[client_adapter::config::NpcType],
+    loc_types: &[client_adapter::config::LocType],
 ) -> Result<Option<Vec<u8>>, crate::GenerationError> {
     request
         .revision
@@ -517,8 +517,8 @@ fn produce_pois(
 fn navpois_bytes(
     revision: u16,
     content_root: &Path,
-    npcs: &[client_data::config::NpcType],
-    locs: &[client_data::config::LocType],
+    npcs: &[client_adapter::config::NpcType],
+    locs: &[client_adapter::config::LocType],
 ) -> Result<Vec<u8>, crate::GenerationError> {
     crate::services::produce_navpois(&crate::services::ProduceRequest {
         revision,

@@ -2,8 +2,8 @@
 //! `LocApproach.ts`): a 4-bit force-approach mask rotated by the
 //! loc's angle, checked against the scene's directional wall flags.
 
+use crate::domain::CollisionFlag;
 use crate::snapshot::{GameSnapshot, LocView, SceneView, WorldTile};
-use client::dash3d::CollisionFlag;
 
 /// The loc shapes with a real footprint (the m8aq
 /// `FOOTPRINT_SHAPES`); other shapes read as "don't know".

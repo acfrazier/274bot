@@ -2,16 +2,14 @@ use super::super::*;
 use super::{copy_text, item_def_view, local_world_tile, track};
 use client::config::LocType;
 use client::dash3d::MapFlag;
-pub(in crate::snapshot) use loc_rows::LocRows;
 use placement::projected_placement;
-pub(in crate::snapshot) use projection::ProjectionDefCache;
 use projection::{projection_loc_view, ProjectionLocSource};
 
 mod loc_rows;
 mod placement;
 mod projection;
 
-impl GameSnapshot {
+impl Snap<'_> {
     fn loc_bits(&self, client: &Client) -> (u64, u64) {
         self.loc_bits_prelude
             .unwrap_or_else(|| loc_dirty_bits(client))
@@ -50,7 +48,9 @@ impl GameSnapshot {
                     level,
                     width: cmap.size_x,
                     height: cmap.size_z,
-                    collision_flags: CollisionFlags::Shared(cmap.clone()),
+                    collision_flags: CollisionFlags::Shared(Arc::new(SharedCollisionMap(
+                        cmap.clone(),
+                    ))),
                 };
             }
             None => {
@@ -197,13 +197,17 @@ impl GameSnapshot {
             self.projection_locs_built = self.projection_locs_wanted;
             return;
         }
+        let prev_len = self.projection_scene.locs.len();
         let defs = self.projection_def_cache.get_or_insert_with(Box::default);
-        defs.enter_scene((
-            client.cache.locs.as_ptr() as usize,
-            client.map_build_base_x,
-            client.map_build_base_z,
-        ));
-        let mut locs = Vec::with_capacity(self.projection_scene.locs.len());
+        projection::projection_enter_scene(
+            defs,
+            (
+                client.cache.locs.as_ptr() as usize,
+                client.map_build_base_x,
+                client.map_build_base_z,
+            ),
+        );
+        let mut locs = Vec::with_capacity(prev_len);
         let cache = &client.cache;
         for level in 0..4 {
             client.for_each_loc_on_level(level, |sx, sz, layer, word| {
@@ -533,10 +537,6 @@ pub(in crate::snapshot) fn loc_dirty_bits(client: &Client) -> (u64, u64) {
 }
 
 /// `loc_dirty_bits` of a client that never built a scene.
-pub(in crate::snapshot) const fn empty_loc_model_stamp() -> u64 {
-    0
-}
-
 /// The ground menu ops for an obj: the type's `op` table padded to five
 /// slots with a `Take` default filling an empty third (m8aq `groundOps`).
 fn ground_ops(cache: &Cache, id: i32) -> Vec<Option<String>> {

@@ -2,45 +2,27 @@
 //! when its family's generation moves and reads cheap local client state.
 //! Reads borrow cached views instead of deep-copying the world.
 
-use crate::obj_names::ItemDefView;
-use client::client::{Client, ClientGens, ClientNpc, Skill};
-use client::config::if_type::{ButtonType, ComponentType, IfType, IfTypeView};
-use client::config::{Cache, ObjType};
-use client::dash3d::client_entity::ClientEntity;
+use crate::domain::ClientGens;
 use serde::Serialize;
 mod attack_marks;
 pub use attack_marks::{AttackActor, AttackEvidence, AttackMarks, CombatWitness};
 mod views;
 pub use views::*;
-mod client_adapter_cache;
-#[cfg(feature = "test-support")]
-pub use client_adapter_cache::{
-    clear_client_adapter_cache_for_tests, isolate_client_adapter_cache_for_tests,
-    set_client_adapter_cache_for_tests, ClientAdapterCacheTestIsolation,
-};
-#[doc(hidden)]
-pub use client_adapter_cache::{client_adapter_cache, ClientAdapterCache, ItemIconPixels};
-mod config_models;
-pub use config_models::{config_models, ConfigModels};
 mod native;
 pub use native::{
     chat_page_fingerprint, chat_page_matches, ChatLines, ChatModalView, CombatView,
     JournalModalView, Observed, SnapshotView,
 };
-mod decode;
 mod login_quest_colours;
-pub use decode::{
-    actor_observation, attacked_by_player, cache_held_ops, menu_entries, tab_inv_component,
-    PLAYER_FACE_BASE,
+#[doc(hidden)]
+pub use login_quest_colours::LoginQuestColours;
+#[doc(hidden)]
+pub mod state;
+#[doc(hidden)]
+pub use state::{
+    empty_loc_model_stamp, BankInvSession, InvIfaceGate, LocObservation, LocRows, LocRowsKey,
+    ProjectionDefCache, ProjectionModelExtent, ProjectionModelKey,
 };
-mod varbit;
-pub(crate) use decode::npc_menu_form;
-use decode::{
-    empty_loc_model_stamp, loc_dirty_bits, track, BankInvSession, InvIfaceGate, LocRows,
-    ProjectionDefCache,
-};
-use login_quest_colours::LoginQuestColours;
-pub use varbit::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
 mod context;
 pub use context::ReadContext;
 mod reads_bank;
@@ -49,7 +31,6 @@ mod reads_inventory;
 mod reads_quests;
 mod reads_scene;
 mod reads_world;
-mod rebuild;
 mod seed_actors;
 mod seed_core;
 mod seed_inventory;
@@ -66,13 +47,8 @@ pub const MAX_PROJECTILES_PER_SNAPSHOT: usize = 32;
 const REPLAY_ZONE_SIDE: usize = 13;
 const REPLAY_ZONE_WORDS: usize = 3;
 
-#[derive(Default)]
-struct LocObservation {
-    replay_complete: [u64; REPLAY_ZONE_WORDS],
-    unsettled_slots: Vec<(WorldTile, LocLayer)>,
-}
-
-fn scene_zone_bit(scene: &SceneView, tile: WorldTile) -> Option<(usize, u64)> {
+#[doc(hidden)]
+pub fn scene_zone_bit(scene: &SceneView, tile: WorldTile) -> Option<(usize, u64)> {
     if !scene.available || tile.level != scene.level || scene.width <= 0 || scene.height <= 0 {
         return None;
     }
@@ -96,208 +72,335 @@ fn scene_zone_bit(scene: &SceneView, tile: WorldTile) -> Option<(usize, u64)> {
 #[derive(Serialize)]
 pub struct GameSnapshot {
     #[serde(skip)]
-    gens: ClientGens,
+    #[doc(hidden)]
+    pub gens: ClientGens,
     #[serde(skip)]
-    native_menu_scope_published: bool,
-    npc: Vec<NpcView>,
-    player: Option<LocalPlayerView>,
+    #[doc(hidden)]
+    pub native_menu_scope_published: bool,
+    #[doc(hidden)]
+    pub npc: Vec<NpcView>,
+    #[doc(hidden)]
+    pub player: Option<LocalPlayerView>,
     #[serde(skip)]
-    local_overhead_text: Option<String>,
+    #[doc(hidden)]
+    pub local_overhead_text: Option<String>,
     #[serde(skip)]
-    taking_damage: bool,
+    #[doc(hidden)]
+    pub taking_damage: bool,
     #[serde(skip)]
-    thieving_stun_tick: Option<u32>,
+    #[doc(hidden)]
+    pub thieving_stun_tick: Option<u32>,
     #[serde(skip)]
-    thieving_stun_stamp: Option<i32>,
+    #[doc(hidden)]
+    pub thieving_stun_stamp: Option<i32>,
     #[serde(skip)]
-    last_scene_rebuild_tick: Option<u32>,
+    #[doc(hidden)]
+    pub last_scene_rebuild_tick: Option<u32>,
     #[serde(skip)]
-    last_server_movement_tick: Option<u32>,
+    #[doc(hidden)]
+    pub last_server_movement_tick: Option<u32>,
     #[serde(skip)]
-    local_player_teleport_watermark: u64,
-    players: Vec<PlayerView>,
+    #[doc(hidden)]
+    pub local_player_teleport_watermark: u64,
+    #[doc(hidden)]
+    pub players: Vec<PlayerView>,
     #[serde(skip)]
-    players_available: bool,
-    projectiles: Vec<ProjectileView>,
-    hitmarks: Option<HitmarksView>,
-    stats: Vec<StatView>,
+    #[doc(hidden)]
+    pub players_available: bool,
+    #[doc(hidden)]
+    pub projectiles: Vec<ProjectileView>,
+    #[doc(hidden)]
+    pub hitmarks: Option<HitmarksView>,
+    #[doc(hidden)]
+    pub stats: Vec<StatView>,
     #[serde(skip)]
-    stats_ready: bool,
-    runenergy: i32,
-    base: Option<(i32, i32)>,
-    tile: Option<(i32, i32, i32)>,
+    #[doc(hidden)]
+    pub stats_ready: bool,
+    #[doc(hidden)]
+    pub runenergy: i32,
+    #[doc(hidden)]
+    pub base: Option<(i32, i32)>,
+    #[doc(hidden)]
+    pub tile: Option<(i32, i32, i32)>,
     #[serde(skip)]
-    last_walk_path_local: Vec<(i32, i32)>,
-    self_slot: i32,
-    tick: u32,
+    #[doc(hidden)]
+    pub last_walk_path_local: Vec<(i32, i32)>,
+    #[doc(hidden)]
+    pub self_slot: i32,
+    #[doc(hidden)]
+    pub tick: u32,
     #[serde(skip)]
-    tick_health: crate::tick_health::TickHealth,
-    inv: Vec<(i32, i32)>,
-    chat: Option<String>,
-    ingame: bool,
-    scene_state: i32,
-    attached: bool,
-    loc: std::sync::Arc<LocRows>,
+    #[doc(hidden)]
+    pub tick_health: crate::tick_health::TickHealth,
+    #[doc(hidden)]
+    pub inv: Vec<(i32, i32)>,
+    #[doc(hidden)]
+    pub chat: Option<String>,
+    #[doc(hidden)]
+    pub ingame: bool,
+    #[doc(hidden)]
+    pub scene_state: i32,
+    #[doc(hidden)]
+    pub attached: bool,
+    #[doc(hidden)]
+    pub loc: std::sync::Arc<LocRows>,
     #[serde(skip)]
-    loc_observation: LocObservation,
-    ground_item: Vec<GroundItemView>,
-    scene: SceneView,
+    #[doc(hidden)]
+    pub loc_observation: LocObservation,
+    #[doc(hidden)]
+    pub ground_item: Vec<GroundItemView>,
+    #[doc(hidden)]
+    pub scene: SceneView,
     #[serde(skip)]
-    projection_scene: ProjectionSceneView,
+    #[doc(hidden)]
+    pub projection_scene: ProjectionSceneView,
     #[serde(skip)]
-    projection_locs_wanted: bool,
+    #[doc(hidden)]
+    pub projection_locs_wanted: bool,
     #[serde(skip)]
-    projection_locs_built: bool,
+    #[doc(hidden)]
+    pub projection_locs_built: bool,
     #[serde(skip)]
-    projection_scene_wanted: bool,
+    #[doc(hidden)]
+    pub projection_scene_wanted: bool,
     #[serde(skip)]
-    projection_def_cache: Option<Box<ProjectionDefCache>>,
-    world: WorldStateView,
-    camera: CameraView,
-    map_flag: Option<MapFlagView>,
-    hint_tile: Option<HintTileView>,
+    #[doc(hidden)]
+    pub projection_def_cache: Option<Box<ProjectionDefCache>>,
+    #[doc(hidden)]
+    pub world: WorldStateView,
+    #[doc(hidden)]
+    pub camera: CameraView,
+    #[doc(hidden)]
+    pub map_flag: Option<MapFlagView>,
+    #[doc(hidden)]
+    pub hint_tile: Option<HintTileView>,
     #[serde(skip)]
-    loc_gen: u64,
+    #[doc(hidden)]
+    pub loc_gen: u64,
     #[serde(skip)]
-    loc_varp_gen: u64,
+    #[doc(hidden)]
+    pub loc_varp_gen: u64,
     #[serde(skip)]
-    npc_varp_gen: u64,
+    #[doc(hidden)]
+    pub npc_varp_gen: u64,
     #[serde(skip)]
-    loc_model_stamp: u64,
+    #[doc(hidden)]
+    pub loc_model_stamp: u64,
     #[serde(skip)]
-    loc_static_gen: u64,
+    #[doc(hidden)]
+    pub loc_static_gen: u64,
     #[serde(skip)]
-    loc_bits_prelude: Option<(u64, u64)>,
+    #[doc(hidden)]
+    pub loc_bits_prelude: Option<(u64, u64)>,
     #[serde(skip)]
-    scene_distance_tile: Option<(i32, i32)>,
+    #[doc(hidden)]
+    pub scene_distance_tile: Option<(i32, i32)>,
     #[serde(skip)]
-    ground_item_gen: u64,
+    #[doc(hidden)]
+    pub ground_item_gen: u64,
 
-    inventory: Vec<ItemView>,
-    equipment: Vec<ItemView>,
-    equipment_available: bool,
+    #[doc(hidden)]
+    pub inventory: Vec<ItemView>,
+    #[doc(hidden)]
+    pub equipment: Vec<ItemView>,
+    #[doc(hidden)]
+    pub equipment_available: bool,
     #[serde(skip)]
-    equipment_packet_generation: Option<u64>,
-    bank: Vec<ItemView>,
-    bank_side: Vec<ItemView>,
+    #[doc(hidden)]
+    pub equipment_packet_generation: Option<u64>,
+    #[doc(hidden)]
+    pub bank: Vec<ItemView>,
+    #[doc(hidden)]
+    pub bank_side: Vec<ItemView>,
     #[serde(skip)]
-    inventory_packet_generation: Option<u64>,
+    #[doc(hidden)]
+    pub inventory_packet_generation: Option<u64>,
     #[serde(skip)]
-    bank_side_packet_generation: Option<u64>,
+    #[doc(hidden)]
+    pub bank_side_packet_generation: Option<u64>,
     /// Whether the inv-tab component is transmitting and has received a full
     /// update (`login_logout/login.rs2:98` `inv_transmit(inv, inventory:inv)`;
     /// the m8aq `inventorySnapshotReady`).
     #[serde(skip)]
-    inventory_ready: bool,
+    #[doc(hidden)]
+    pub inventory_ready: bool,
     /// Whether the open bank's side (deposit) component is transmitting a
     /// full update received at or after this bank session opened
     /// (`interface_bank/scripts/bank.rs2:20` `inv_transmit(inv, bank_side:inv)`;
     /// the m8aq `bankSideSnapshotReady`).
     #[serde(skip)]
-    bank_side_ready: bool,
+    #[doc(hidden)]
+    pub bank_side_ready: bool,
     #[serde(skip)]
-    bank_side_com: i32,
+    #[doc(hidden)]
+    pub bank_side_com: i32,
     #[serde(skip)]
-    bank_side_last_generation: u64,
+    #[doc(hidden)]
+    pub bank_side_last_generation: u64,
     #[serde(skip)]
-    bank_side_last_full_observation: u64,
+    #[doc(hidden)]
+    pub bank_side_last_full_observation: u64,
     #[serde(skip)]
-    bank_side_full_generation: u64,
+    #[doc(hidden)]
+    pub bank_side_full_generation: u64,
     #[serde(skip)]
-    bank_prev_side_com: i32,
+    #[doc(hidden)]
+    pub bank_prev_side_com: i32,
     #[serde(skip)]
-    bank_prev_side_generation: u64,
-    inventory_size: i32,
-    bank_component_id: i32,
-    bank_size: i32,
-    puzzle_board_component_id: i32,
-    puzzle_board_size: i32,
-    puzzle_session_generation: u64,
-    bank_session_generation: u64,
+    #[doc(hidden)]
+    pub bank_prev_side_generation: u64,
+    #[doc(hidden)]
+    pub inventory_size: i32,
+    #[doc(hidden)]
+    pub bank_component_id: i32,
+    #[doc(hidden)]
+    pub bank_size: i32,
+    #[doc(hidden)]
+    pub puzzle_board_component_id: i32,
+    #[doc(hidden)]
+    pub puzzle_board_size: i32,
+    #[doc(hidden)]
+    pub puzzle_session_generation: u64,
+    #[doc(hidden)]
+    pub bank_session_generation: u64,
     #[serde(skip)]
-    bank_modal_generation_seen: u64,
-    bank_loaded: bool,
+    #[doc(hidden)]
+    pub bank_modal_generation_seen: u64,
+    #[doc(hidden)]
+    pub bank_loaded: bool,
     #[serde(skip)]
-    bank_inventory_session: Option<BankInvSession>,
+    #[doc(hidden)]
+    pub bank_inventory_session: Option<BankInvSession>,
     #[serde(skip)]
-    bank_prev_inv_com: i32,
+    #[doc(hidden)]
+    pub bank_prev_inv_com: i32,
     #[serde(skip)]
-    bank_prev_inv_generation: u64,
+    #[doc(hidden)]
+    pub bank_prev_inv_generation: u64,
     #[serde(skip)]
-    bank_full_generation: u64,
+    #[doc(hidden)]
+    pub bank_full_generation: u64,
     #[serde(skip)]
-    bank_full_com: i32,
+    #[doc(hidden)]
+    pub bank_full_com: i32,
     #[serde(skip)]
-    bank_last_inv_com: i32,
+    #[doc(hidden)]
+    pub bank_last_inv_com: i32,
     #[serde(skip)]
-    bank_last_inv_generation: u64,
+    #[doc(hidden)]
+    pub bank_last_inv_generation: u64,
     #[serde(skip)]
-    bank_last_full_observation: u64,
-    trade: TradeView,
-    shop: ShopView,
-    widgets: Vec<WidgetView>,
-    side_tabs: Vec<SideTabView>,
+    #[doc(hidden)]
+    pub bank_last_full_observation: u64,
+    #[doc(hidden)]
+    pub trade: TradeView,
+    #[doc(hidden)]
+    pub shop: ShopView,
+    #[doc(hidden)]
+    pub widgets: Vec<WidgetView>,
+    #[doc(hidden)]
+    pub side_tabs: Vec<SideTabView>,
     #[serde(skip)]
-    side_tabs_available: bool,
-    chat_lines: Vec<ChatLineView>,
-    chat_options: Vec<ChatOptionView>,
-    chat_continue_component_id: i32,
-    make_products: Vec<MakeProductView>,
-    main_make: Vec<ItemView>,
-    quest_statuses: Vec<QuestStatusView>,
-    quest_statuses_available: bool,
+    #[doc(hidden)]
+    pub side_tabs_available: bool,
+    #[doc(hidden)]
+    pub chat_lines: Vec<ChatLineView>,
+    #[doc(hidden)]
+    pub chat_options: Vec<ChatOptionView>,
+    #[doc(hidden)]
+    pub chat_continue_component_id: i32,
+    #[doc(hidden)]
+    pub make_products: Vec<MakeProductView>,
+    #[doc(hidden)]
+    pub main_make: Vec<ItemView>,
+    #[doc(hidden)]
+    pub quest_statuses: Vec<QuestStatusView>,
+    #[doc(hidden)]
+    pub quest_statuses_available: bool,
     #[serde(skip)]
-    quest_statuses_root: i32,
+    #[doc(hidden)]
+    pub quest_statuses_root: i32,
     #[serde(skip)]
-    login_quest_colours: LoginQuestColours,
-    run_controls: Option<ToggleControlsView>,
-    retaliate_controls: Option<ToggleControlsView>,
-    bank_note_controls: Option<ToggleControlsView>,
-    modals: ModalView,
-    tutorial_pending: bool,
-    menu_entries: Vec<String>,
-    main_modal_texts: Vec<String>,
-    chat_modal_texts: Vec<String>,
-    login_message: String,
-    count_dialog_open: bool,
-    active_side_tab: i32,
-    varps: Vec<VarpView>,
+    #[doc(hidden)]
+    pub login_quest_colours: LoginQuestColours,
+    #[doc(hidden)]
+    pub run_controls: Option<ToggleControlsView>,
+    #[doc(hidden)]
+    pub retaliate_controls: Option<ToggleControlsView>,
+    #[doc(hidden)]
+    pub bank_note_controls: Option<ToggleControlsView>,
+    #[doc(hidden)]
+    pub modals: ModalView,
+    #[doc(hidden)]
+    pub tutorial_pending: bool,
+    #[doc(hidden)]
+    pub menu_entries: Vec<String>,
+    #[doc(hidden)]
+    pub main_modal_texts: Vec<String>,
+    #[doc(hidden)]
+    pub chat_modal_texts: Vec<String>,
+    #[doc(hidden)]
+    pub login_message: String,
+    #[doc(hidden)]
+    pub count_dialog_open: bool,
+    #[doc(hidden)]
+    pub active_side_tab: i32,
+    #[doc(hidden)]
+    pub varps: Vec<VarpView>,
     #[serde(skip)]
-    inventory_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub inventory_gate: InvIfaceGate,
     #[serde(skip)]
-    equipment_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub equipment_gate: InvIfaceGate,
     #[serde(skip)]
-    bank_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub bank_gate: InvIfaceGate,
     #[serde(skip)]
-    bank_side_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub bank_side_gate: InvIfaceGate,
     #[serde(skip)]
-    trade_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub trade_gate: InvIfaceGate,
     #[serde(skip)]
-    shop_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub shop_gate: InvIfaceGate,
     #[serde(skip)]
-    widgets_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub widgets_gate: InvIfaceGate,
     #[serde(skip)]
-    side_tabs_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub side_tabs_gate: InvIfaceGate,
     #[serde(skip)]
-    chat_options_gate: u64,
+    #[doc(hidden)]
+    pub chat_options_gate: u64,
     #[serde(skip)]
-    make_products_gate: u64,
+    #[doc(hidden)]
+    pub make_products_gate: u64,
     #[serde(skip)]
-    main_make_gate: InvIfaceGate,
+    #[doc(hidden)]
+    pub main_make_gate: InvIfaceGate,
     #[serde(skip)]
-    puzzle_board_open: bool,
+    #[doc(hidden)]
+    pub puzzle_board_open: bool,
     #[serde(skip)]
-    quest_statuses_gate: u64,
+    #[doc(hidden)]
+    pub quest_statuses_gate: u64,
     #[serde(skip)]
-    modals_gate: u64,
+    #[doc(hidden)]
+    pub modals_gate: u64,
     #[serde(skip)]
-    controls_gate: u64,
+    #[doc(hidden)]
+    pub controls_gate: u64,
     #[serde(skip)]
-    menu_gate: u64,
+    #[doc(hidden)]
+    pub menu_gate: u64,
     #[serde(skip)]
-    inv_session_current: bool,
+    #[doc(hidden)]
+    pub inv_session_current: bool,
     #[serde(skip)]
-    session_start: Option<ClientGens>,
+    #[doc(hidden)]
+    pub session_start: Option<ClientGens>,
 }
 
 const _: () = assert!(std::mem::size_of::<GameSnapshot>() <= 2_776);

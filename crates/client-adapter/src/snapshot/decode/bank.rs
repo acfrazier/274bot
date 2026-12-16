@@ -1,21 +1,14 @@
 use super::super::*;
 use super::inventory::{inv_items, is_bank_withdraw_grid};
 use super::widgets::bank_note_controls;
-use super::{component_slot_count, find_inv_component};
+use super::{component_slot_count, find_inv_component, gate_moved};
 
-/// Session marker for bank snapshot readiness: last-full inv generation
-/// must be at least the inv generation recorded when this component closed.
-#[derive(Clone, Copy)]
-pub(in crate::snapshot) struct BankInvSession {
-    main_com_id: i32,
-    main_opened_at: u64,
-}
-
-impl GameSnapshot {
+impl Snap<'_> {
     /// Bank rebuild: the open main modal's withdraw component (m8aq
     /// `bankItems`).
     pub(in crate::snapshot) fn rebuild_bank(&mut self, client: &Client) -> bool {
-        if !self.bank_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !gate_moved(&mut self.bank_gate, client, current) {
             return false;
         }
         let bank_component_id = if client.main_modal_id == -1 {
@@ -46,7 +39,8 @@ impl GameSnapshot {
     /// Bank-side rebuild: the open side modal's deposit component (m8aq
     /// `bankSideItems`).
     pub(in crate::snapshot) fn rebuild_bank_side(&mut self, client: &Client) -> bool {
-        if !self.bank_side_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !gate_moved(&mut self.bank_side_gate, client, current) {
             return false;
         }
         self.bank_side_packet_generation = None;
@@ -66,18 +60,6 @@ impl GameSnapshot {
                 .unwrap_or_default();
         }
         true
-    }
-
-    pub(in crate::snapshot) fn open_bank_inv_session(&mut self, com_id: i32) {
-        let main_opened_at = if self.bank_prev_inv_com == com_id {
-            self.bank_prev_inv_generation
-        } else {
-            0
-        };
-        self.bank_inventory_session = Some(BankInvSession {
-            main_com_id: com_id,
-            main_opened_at,
-        });
     }
 
     fn note_bank_session_generation(

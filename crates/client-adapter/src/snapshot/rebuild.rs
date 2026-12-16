@@ -1,11 +1,14 @@
 use super::*;
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Refresh `family` from generation-gated packet data and local client state.
     /// Returns true when the family refreshes. `client` is borrowed immutably
     /// (the ground-item lists iterate through the `LinkList`'s shared iterator).
     pub fn rebuild_family(&mut self, client: &Client, family: Family) -> bool {
-        self.refresh_event_watermarks(client);
+        self.refresh_event_watermarks(
+            client.local_player_teleport_watermark,
+            client.gens.invalidations,
+        );
         if !self.family_observed(client, family) {
             return false;
         }
@@ -111,7 +114,7 @@ impl GameSnapshot {
         if family == Family::Player {
             client.gens.player_info != start.player_info
         } else {
-            let (now, before) = gen_pair(client.gens, start, family);
+            let (now, before) = gen_pair(from_client_gens(client.gens), start, family);
             now.wrapping_sub(before) != client.gens.invalidations.wrapping_sub(start.invalidations)
         }
     }
@@ -145,7 +148,10 @@ impl GameSnapshot {
         host_service_delay: Option<std::time::Duration>,
     ) -> bool {
         self.observe_drain_health(client, received_at, host_service_delay);
-        self.refresh_event_watermarks(client);
+        self.refresh_event_watermarks(
+            client.local_player_teleport_watermark,
+            client.gens.invalidations,
+        );
         client_adapter_cache::publish(&client.cache);
         let login_player_info = client
             .gens

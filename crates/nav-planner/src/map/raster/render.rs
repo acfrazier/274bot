@@ -8,9 +8,9 @@ use crate::map::client_cache::{
 };
 use crate::map::spatial::{TileKey, WorldBounds, TILE_PIXELS, TILE_RGBA_BYTES};
 use crate::map::MapError;
-use client_data::dash3d::MapFlag;
-use client_data::graphics::Pix8;
-use client_data::map_cache::{LocPlacement, MapIndexEntry};
+use client_adapter::dash3d::MapFlag;
+use client_adapter::graphics::Pix8;
+use client_adapter::map_cache::{LocPlacement, MapIndexEntry};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 

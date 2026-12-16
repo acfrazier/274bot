@@ -87,14 +87,14 @@ fn npc_actor_source(
 }
 
 /// Borrowed decode context for one NPC table slot.
-pub(in crate::snapshot) struct NpcSlot<'a> {
-    pub(in crate::snapshot) index: usize,
-    pub(in crate::snapshot) npc: &'a ClientNpc,
-    pub(in crate::snapshot) base: (i32, i32),
-    pub(in crate::snapshot) level: i32,
-    pub(in crate::snapshot) distance: i32,
-    pub(in crate::snapshot) loop_cycle: i32,
-    pub(in crate::snapshot) client: &'a Client,
+pub(super) struct NpcSlot<'a> {
+    pub(super) index: usize,
+    pub(super) npc: &'a ClientNpc,
+    pub(super) base: (i32, i32),
+    pub(super) level: i32,
+    pub(super) distance: i32,
+    pub(super) loop_cycle: i32,
+    pub(super) client: &'a Client,
 }
 
 impl ActorText {
@@ -117,62 +117,60 @@ impl ActorText {
     }
 }
 
-impl NpcView {
-    /// The view of one NPC slot. `reuse` is the row it replaces: its text
-    /// buffers receive the current name, ops and overhead text in place.
-    pub(in crate::snapshot) fn from_slot(slot: NpcSlot<'_>, reuse: Option<&mut NpcView>) -> Self {
-        let entity = &slot.npc.entity;
-        let cache = &slot.client.cache;
-        let placed = slot.npc.r#type.and_then(|id| cache.npcs.get(id));
-        let is_377 = slot.client.revision() == client::io::ClientRevision::R377;
-        let form = slot
-            .npc
-            .r#type
-            .and_then(|id| npc_menu_form(slot.client, id));
-        let text = ActorText::of_npc(reuse).fill(
-            form.map(|form| form.name.as_str()),
-            form.map_or(&[], |form| form.op.as_slice()),
-            entity.chat_message.as_deref(),
-        );
-        let (npc_level, size) = if is_377 {
-            (
-                form.map(|form| form.vislevel.max(0)).unwrap_or(0),
-                placed.map(|placed| placed.size).unwrap_or(entity.size),
-            )
-        } else {
-            placed
-                .map(|placed| (placed.vislevel.max(0), placed.size))
-                .unwrap_or((0, entity.size))
-        };
-        NpcView {
-            index: slot.index,
-            r#type: slot.npc.r#type,
-            name: text.name,
-            actions: text.actions,
-            tile: entity_world_tile(entity, slot.base, slot.level),
-            distance: slot.distance,
-            animation: entity.primary_anim,
-            animation_frame: entity.primary_anim_frame,
-            pose_animation: entity.secondary_anim,
-            orientation: entity.yaw,
-            target_orientation: entity.dst_yaw,
-            overhead_text: text.overhead_text,
-            spot_animation: entity.spotanim_id,
-            spot_animation_stamp: entity.spotanim_last_cycle,
-            health: entity.health,
-            total_health: entity.total_health,
-            face_entity: entity.face_entity,
-            target: decode_target(entity.face_entity),
-            moving: entity.route_length > 0,
-            running: entity.primary_anim == entity.runanim,
-            in_combat: actor_in_combat(entity.combat_cycle, slot.loop_cycle),
-            level: npc_level,
-            size,
-            network: entity_network_tile(entity, slot.base, slot.level),
-            x: entity.x,
-            z: entity.z,
-            yaw: entity.yaw,
-        }
+/// The view of one NPC slot. `reuse` is the row it replaces: its text
+/// buffers receive the current name, ops and overhead text in place.
+pub(super) fn npc_view_from_slot(slot: NpcSlot<'_>, reuse: Option<&mut NpcView>) -> NpcView {
+    let entity = &slot.npc.entity;
+    let cache = &slot.client.cache;
+    let placed = slot.npc.r#type.and_then(|id| cache.npcs.get(id));
+    let is_377 = slot.client.revision() == client::io::ClientRevision::R377;
+    let form = slot
+        .npc
+        .r#type
+        .and_then(|id| npc_menu_form(slot.client, id));
+    let text = ActorText::of_npc(reuse).fill(
+        form.map(|form| form.name.as_str()),
+        form.map_or(&[], |form| form.op.as_slice()),
+        entity.chat_message.as_deref(),
+    );
+    let (npc_level, size) = if is_377 {
+        (
+            form.map(|form| form.vislevel.max(0)).unwrap_or(0),
+            placed.map(|placed| placed.size).unwrap_or(entity.size),
+        )
+    } else {
+        placed
+            .map(|placed| (placed.vislevel.max(0), placed.size))
+            .unwrap_or((0, entity.size))
+    };
+    NpcView {
+        index: slot.index,
+        r#type: slot.npc.r#type,
+        name: text.name,
+        actions: text.actions,
+        tile: entity_world_tile(entity, slot.base, slot.level),
+        distance: slot.distance,
+        animation: entity.primary_anim,
+        animation_frame: entity.primary_anim_frame,
+        pose_animation: entity.secondary_anim,
+        orientation: entity.yaw,
+        target_orientation: entity.dst_yaw,
+        overhead_text: text.overhead_text,
+        spot_animation: entity.spotanim_id,
+        spot_animation_stamp: entity.spotanim_last_cycle,
+        health: entity.health,
+        total_health: entity.total_health,
+        face_entity: entity.face_entity,
+        target: decode_target(entity.face_entity),
+        moving: entity.route_length > 0,
+        running: entity.primary_anim == entity.runanim,
+        in_combat: actor_in_combat(entity.combat_cycle, slot.loop_cycle),
+        level: npc_level,
+        size,
+        network: entity_network_tile(entity, slot.base, slot.level),
+        x: entity.x,
+        z: entity.z,
+        yaw: entity.yaw,
     }
 }
 
@@ -252,12 +250,12 @@ pub(in crate::snapshot) fn local_player_taking_damage(client: &Client) -> bool {
 
 /// The entity-side fields one actor view reads, shared by the local and
 /// remote player views.
-pub(in crate::snapshot) struct ActorViewSource<'a> {
-    pub(in crate::snapshot) entity: &'a ClientEntity,
-    pub(in crate::snapshot) base: (i32, i32),
-    pub(in crate::snapshot) level: i32,
-    pub(in crate::snapshot) distance: i32,
-    pub(in crate::snapshot) loop_cycle: i32,
+pub(super) struct ActorViewSource<'a> {
+    pub(super) entity: &'a ClientEntity,
+    pub(super) base: (i32, i32),
+    pub(super) level: i32,
+    pub(super) distance: i32,
+    pub(super) loop_cycle: i32,
 }
 
 /// The shared actor fields from one entity, as the m8aq `ActorSnapshot`.

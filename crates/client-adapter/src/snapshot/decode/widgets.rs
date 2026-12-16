@@ -2,12 +2,13 @@ use super::super::*;
 use super::inventory::read_inv_component;
 use super::{children_of, component_slot_count, find_inv_component, non_empty, track};
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Widgets rebuild: walk every open root's tree into `WidgetView`s.
     /// Gated on the iface gen (tree/component state) and the inv gen
     /// (TYPE_INV slot contents).
     pub(in crate::snapshot) fn rebuild_widgets(&mut self, client: &Client) -> bool {
-        if !self.widgets_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.widgets_gate, client, current) {
             return false;
         }
         self.widgets.clear();
@@ -22,7 +23,8 @@ impl GameSnapshot {
     /// Side-tabs rebuild: all 14 slots with the tab state and each
     /// available tab's widget tree.
     pub(in crate::snapshot) fn rebuild_side_tabs(&mut self, client: &Client) -> bool {
-        if !self.side_tabs_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.side_tabs_gate, client, current) {
             return false;
         }
         self.side_tabs.clear();
@@ -102,7 +104,8 @@ impl GameSnapshot {
     /// make-products stay on `rebuild_make_products`; a shop/trade main
     /// modal has Buy/Sell/Remove ops and yields no rows.
     pub(in crate::snapshot) fn rebuild_main_make(&mut self, client: &Client) -> bool {
-        if !self.main_make_gate.moved(client, self.inv_session_current) {
+        let current = self.inv_session_current;
+        if !super::gate_moved(&mut self.main_make_gate, client, current) {
             return false;
         }
         self.main_make.clear();

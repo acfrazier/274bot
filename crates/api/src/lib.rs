@@ -1,6 +1,11 @@
 //! Kernel API: snapshot families, queries, interact/settle, ClientProt.
 #![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
+pub use domain::{
+    lookup_key, to_raw_username, to_userhash, CheatAdmission, CheatRefusal, CheatSend, ClientGens,
+    ClientRevision, CollisionFlag, JavaKeyCode, MiniMenuAction, Skill, Transport, APPLET_H,
+    APPLET_W,
+};
 pub use obj_names::{ItemDefView, LocDefView, LocDefs, ObjNames};
 pub use query::contains_ignore_ascii_case;
 pub use random::{DetectedRandom, RandomClaim, RandomKind};
@@ -14,6 +19,7 @@ pub mod content;
 pub mod cook_locations;
 pub mod crossing_dialogue;
 pub mod debug_commands;
+pub mod domain;
 pub mod ent;
 mod family_cache;
 pub mod fishing_gear;
@@ -42,8 +48,6 @@ pub mod quest_progress;
 pub mod random;
 pub mod recipes;
 pub mod run_policy;
-#[cfg(feature = "scenario-observe")]
-pub mod scenario_observe;
 pub mod script_contract;
 pub mod selected;
 pub mod service_pick;

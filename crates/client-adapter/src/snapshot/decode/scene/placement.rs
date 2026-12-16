@@ -19,7 +19,7 @@ const DECORZOF: [i32; 4] = [0, -1, 0, 1];
 /// wall's width), the sprite footprint, and the corner heights of the level
 /// the loc was built on (the level above a `LINK_BELOW` bridge tile),
 /// hill-skewed for wall decoration.
-pub(super) fn projected_placement(
+pub(in crate::snapshot) fn projected_placement(
     client: &Client,
     level: i32,
     (sx, sz): (i32, i32),

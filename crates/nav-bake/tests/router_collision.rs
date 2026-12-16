@@ -1,6 +1,6 @@
-use api_read::obj_names::LocDefs;
-use api_read::snapshot::WorldTile;
-use client_data::config::LocType;
+use api::obj_names::LocDefs;
+use api::snapshot::WorldTile;
+use client_adapter::config::LocType;
 use nav_bake::collision::bake_from_maps;
 use nav_planner::movement::step_ok;
 use nav_planner::router::{find, Leg};
@@ -33,7 +33,7 @@ impl Drop for FixDir {
 
 /// A one-loc `LocDefs` table.
 fn defs(locs: &[LocType]) -> LocDefs {
-    LocDefs::from_locs(locs)
+    client_adapter::loc_defs_from_locs(locs)
 }
 /// The wall-tile fixture from the live `nav_door` trace: wall 980
 /// (WALL_STRAIGHT, south) at (2816,3437) and door 1530 (WALL_STRAIGHT,

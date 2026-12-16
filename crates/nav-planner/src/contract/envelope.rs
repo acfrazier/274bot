@@ -1,6 +1,6 @@
 //! Service envelope: permissions/admission, typed route terminals, and the
 //! [`RouteService`] binding of [`BoundRouteRequest`] onto
-//! [`api_read::work::WorkFamily::Route`]. Concrete views borrow the originating
+//! [`api::work::WorkFamily::Route`]. Concrete views borrow the originating
 //! [`super::NavLease`]; a request is bound to the lease it is searched on.
 //!
 //! [`RouteRequest`] freezes endpoints, arrival and the permission flags
@@ -10,8 +10,8 @@
 
 use std::mem;
 
-use api_read::snapshot::WorldTile;
-use api_read::work::{InputRevision, Track, WorkCharge, WorkFamily, WorkFamilySpec, WorkPhase};
+use api::snapshot::WorldTile;
+use api::work::{InputRevision, Track, WorkCharge, WorkFamily, WorkFamilySpec, WorkPhase};
 
 use crate::router::{RouteError, TargetError};
 
@@ -86,7 +86,7 @@ impl RoutePermissions {
 
 /// A route request: endpoints, arrival rule, permissions and the family's
 /// input revision. Session and job identity travel on
-/// [`api_read::identity::WorkIdentity`].
+/// [`api::identity::WorkIdentity`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteRequest {
     from: WorldTile,
@@ -205,7 +205,7 @@ pub enum RoutePhase {
 }
 
 impl RoutePhase {
-    /// Stable index for [`api_read::work::WorkProgress::phase`].
+    /// Stable index for [`api::work::WorkProgress::phase`].
     pub const fn index(self) -> u16 {
         match self {
             Self::Search => 0,
@@ -301,9 +301,7 @@ impl WorkFamilySpec for RouteService {
         WorkCharge::new(mem::size_of_val(input), 0, 0, 0)
     }
 
-    fn map_cancellation(
-        reason: api_read::identity::Cancellation,
-    ) -> api_read::identity::Cancellation {
+    fn map_cancellation(reason: api::identity::Cancellation) -> api::identity::Cancellation {
         reason
     }
 }

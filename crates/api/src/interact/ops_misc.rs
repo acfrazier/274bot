@@ -1,14 +1,14 @@
-use client::client::MiniMenuAction;
+use crate::domain::MiniMenuAction;
 
 use super::dispatch::{
     button_is_legacy_target, counts_as_input_activity, live_npc_talks_to,
     npc_first_action_is_talk_to, refuse,
 };
 use super::identity::{still_present, tile_scene_gate};
-use super::native_menu::NativeMenuTarget;
 use super::opcodes::{button_opcode, SCENE_READY};
 use super::ops_core::Interactions;
 use super::wire::{OpTarget, SendReason, SendResult, WireCommand};
+use super::NativeMenuTarget;
 use crate::snapshot::{GameSnapshot, ItemActionFamily, ReadContext, ToggleControlsView, WorldTile};
 
 /// The tile-addressed target of `target`, if any (`Loc` or `GroundItem`).

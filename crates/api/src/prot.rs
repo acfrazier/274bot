@@ -13,8 +13,9 @@ mod send;
 mod send_builders;
 mod send_social;
 mod sink;
+mod wire;
 
-#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
 pub use sink::Out;
 
 pub use effects::{effects, Effect, PacketEffects};
@@ -24,3 +25,4 @@ pub use registry::{
     legal_sends_for, packet_metadata, LegalSend, PacketCategory, PacketMetadata, LEGAL_SEND,
 };
 pub use send::Send;
+pub use wire::{map_client_prot, ClientProt, ClientProt289, ClientProt377};

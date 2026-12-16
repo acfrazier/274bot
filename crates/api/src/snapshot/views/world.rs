@@ -163,13 +163,19 @@ pub struct SceneView {
     pub collision_flags: CollisionFlags,
 }
 
+/// Backing storage for a shared read-only collision plane.
+pub trait CollisionBacking: Send + Sync {
+    /// Flat row-major collision flags for the scene plane.
+    fn flat_flags(&self) -> &[i32];
+}
+
 /// A scene's collision flags as a flat `[i32]`. A snapshot of a live client
 /// shares the client's collision plane (every snapshot of one slot reads
 /// the same allocation); writing through `DerefMut` first copies it.
 #[derive(Clone)]
 pub enum CollisionFlags {
     /// The client's plane, shared.
-    Shared(std::sync::Arc<client::dash3d::CollisionMap>),
+    Shared(std::sync::Arc<dyn CollisionBacking>),
     /// Flags this view owns.
     Owned(Vec<i32>),
 }

@@ -34,5 +34,5 @@ pub use world_state::{EdgeAdmission, MissingRequirement, WorldState, WorldStateG
 
 /// Verbose navigation dumps (`BOT_DEBUG=1` or host `--debug`).
 pub fn debug_enabled() -> bool {
-    api_read::hostlog::debug_enabled()
+    api::hostlog::debug_enabled()
 }

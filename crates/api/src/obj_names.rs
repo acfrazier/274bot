@@ -4,7 +4,6 @@
 //! reads; these keep only the definition surface, indexed by id, built
 //! once per `Play` and shared by every slot.
 
-use client::config::{LocType, ObjType};
 use serde::Serialize;
 
 /// Owned view of one obj definition, mapped to the surface the snapshot
@@ -25,21 +24,6 @@ pub struct ItemDefView {
     pub certificate_template: i32,
 }
 
-impl ItemDefView {
-    pub(crate) fn from_obj(o: &ObjType) -> Self {
-        ItemDefView {
-            id: o.id,
-            name: (!o.name.is_empty()).then(|| o.name.clone()),
-            stackable: o.stackable,
-            members: o.members,
-            base_value: o.cost,
-            noted: o.certlink != -1,
-            certificate_link: o.certlink,
-            certificate_template: o.certtemplate,
-        }
-    }
-}
-
 /// Owned view of one loc definition, mapped to the surface the snapshot
 /// and queries read.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -54,21 +38,6 @@ pub struct LocDefView {
     pub force_approach: i32,
 }
 
-impl LocDefView {
-    fn from_loc(l: &LocType) -> Self {
-        LocDefView {
-            name: (!l.name.is_empty()).then(|| l.name.clone()),
-            ops: l.op.iter().flatten().cloned().collect(),
-            width: l.width,
-            length: l.length,
-            block_walk: l.blockwalk,
-            block_range: l.blockrange,
-            active: l.active,
-            force_approach: l.forceapproach,
-        }
-    }
-}
-
 /// Obj-id → item definition view, `items[id]` for `0 <= id < items.len()`;
 /// ids outside that range (negative or not-yet-loaded) read as `None`.
 #[derive(Default)]
@@ -77,29 +46,8 @@ pub struct ObjNames {
 }
 
 impl ObjNames {
-    /// Map each type's id onto the definition view. Obj ids are small
-    /// non-negative ints (`ObjType::unpack` assigns `0..count` in table
-    /// order), so the table is sized to `max(id)+1` and indexed directly;
-    /// a missing id reads `None`.
-    pub fn from_objs(objs: &[ObjType]) -> Self {
-        let max_id = objs.iter().map(|o| o.id).max().unwrap_or(-1);
-        let mut items = vec![None; (max_id + 1).max(0) as usize];
-        for o in objs {
-            if o.id >= 0 && (o.id as usize) < items.len() {
-                items[o.id as usize] = Some(ItemDefView::from_obj(o));
-            }
-        }
-        for o in objs {
-            if o.certtemplate == -1 || o.certlink < 0 {
-                continue;
-            }
-            let unnoted = o.certlink as usize;
-            if let Some(Some(view)) = items.get_mut(unnoted) {
-                if !view.noted && view.certificate_link < 0 {
-                    view.certificate_link = o.id;
-                }
-            }
-        }
+    /// Construct from a pre-indexed table of item definition views.
+    pub fn from_views(items: Vec<Option<ItemDefView>>) -> Self {
         Self { items }
     }
 
@@ -147,35 +95,15 @@ pub struct LocDefs {
 }
 
 impl LocDefs {
-    /// Map each loc's id onto the definition view, sized to `max(id)+1`
-    /// and indexed directly like [`ObjNames::from_objs`].
-    pub fn from_locs(locs: &[LocType]) -> Self {
-        let max_id = locs.iter().map(|l| l.id).max().unwrap_or(-1);
-        let len = (max_id + 1).max(0) as usize;
-        let mut views = vec![None; len];
-        let mut op_slot_offsets = vec![usize::MAX; len];
-        let mut op_slot_lengths = vec![0; len];
-        let op_slot_count = locs.iter().map(|loc| loc.op.len()).sum();
-        let mut op_slots = Vec::with_capacity(op_slot_count);
-        for l in locs {
-            if l.id >= 0 && (l.id as usize) < views.len() {
-                let id = l.id as usize;
-                views[id] = Some(LocDefView::from_loc(l));
-                op_slot_offsets[id] = op_slots.len();
-                op_slot_lengths[id] = l.op.len();
-                let mut op_index = 0;
-                for op in &l.op {
-                    if op.is_some() {
-                        op_slots.push(op_index);
-                        op_index += 1;
-                    } else {
-                        op_slots.push(usize::MAX);
-                    }
-                }
-            }
-        }
+    /// Construct from pre-indexed loc definition views and option slot maps.
+    pub fn from_parts(
+        locs: Vec<Option<LocDefView>>,
+        op_slot_offsets: Vec<usize>,
+        op_slot_lengths: Vec<usize>,
+        op_slots: Vec<usize>,
+    ) -> Self {
         Self {
-            locs: views,
+            locs,
             op_slot_offsets,
             op_slot_lengths,
             op_slots,

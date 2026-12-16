@@ -1,5 +1,5 @@
-use api_read::snapshot::WorldTile;
-use client_data::dash3d::CollisionFlag;
+use api::snapshot::WorldTile;
+use client_adapter::dash3d::CollisionFlag;
 use nav_bake::pack::{encode, encode_grid};
 use nav_planner::collision::WorldCollision;
 use nav_planner::grid::StepGrid;

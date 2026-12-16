@@ -8,12 +8,12 @@ use super::types::{
     BANK_COUNT_PHASE, MAX_ADVANCED_BYTES, MAX_ROWS,
 };
 use super::{DispatchPlan, MoveArgs, PlannedRow};
+use crate::domain::ClientRevision;
 use crate::{
     interact::{Driver, TryMoveLoc, TryMoveRequest},
     prot::{PacketCategory, PacketMetadata, Send},
     snapshot::{GameSnapshot, ItemContainer, ItemView, NpcView, SceneView, WorldTile},
 };
-use client::io::ClientRevision;
 
 /// Shared catalog/snapshot/driver/context inputs for the plan builders.
 #[derive(Clone, Copy)]

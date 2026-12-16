@@ -2,8 +2,8 @@
 
 use std::hash::{Hash, Hasher};
 
-use api_read::query::loc_approach::LocApproach;
-use api_read::snapshot::WorldTile;
+use api::query::loc_approach::LocApproach;
+use api::snapshot::WorldTile;
 
 use crate::transport::{DoorDir, TransportEdge, TransportKind};
 

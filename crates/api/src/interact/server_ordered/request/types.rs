@@ -6,12 +6,12 @@ use super::super::{
     ServerOrderedInputSnapshot,
 };
 use super::plan::{loc_packet, npc_packet, validate_advanced_rows};
+use crate::domain::ClientRevision;
 use crate::{
     debug_commands::DebugCatalog,
     prot::{PacketError, Send},
     snapshot::{GameSnapshot, ItemContainer, ItemView, LocView, NpcView, WorldTile},
 };
-use client::io::ClientRevision;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NpcOperationAdmission {

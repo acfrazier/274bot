@@ -1,6 +1,19 @@
 use super::*;
 
 impl GameSnapshot {
+    #[doc(hidden)]
+    pub fn open_bank_inv_session(&mut self, com_id: i32) {
+        let main_opened_at = if self.bank_prev_inv_com == com_id {
+            self.bank_prev_inv_generation
+        } else {
+            0
+        };
+        self.bank_inventory_session = Some(BankInvSession {
+            main_com_id: com_id,
+            main_opened_at,
+        });
+    }
+
     /// Offline fixture observation of a trade page; production uses decoded widgets.
     pub fn seed_trade(&mut self, trade: TradeView) {
         self.trade = trade;

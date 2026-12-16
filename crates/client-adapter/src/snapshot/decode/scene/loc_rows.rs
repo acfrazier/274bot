@@ -4,60 +4,6 @@ use super::super::*;
 use super::{api_layer, loc_view, LocViewRequest, LocWord, SceneSquare};
 use std::sync::Arc;
 
-/// The loc rows one client state publishes, shared by every snapshot of
-/// that client. `key` is `None` for offline seeded rows.
-#[derive(Clone)]
-pub(in crate::snapshot) struct LocRows {
-    key: Option<LocRowsKey>,
-    rows: Box<[LocView]>,
-}
-
-/// Everything a client's loc rows depend on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct LocRowsKey {
-    region: u64,
-    locs: u64,
-    level: i32,
-    base: (i32, i32),
-    /// Revision 377 resolves loc names through varps.
-    varp: u64,
-    /// The origin the row distances are measured from.
-    origin: Option<(i32, i32)>,
-    /// Rows read from a resident 3D world rather than the region.
-    world: bool,
-}
-
-impl LocRows {
-    /// The shared empty list every snapshot starts with.
-    pub(in crate::snapshot) fn empty() -> Arc<LocRows> {
-        static EMPTY: std::sync::LazyLock<Arc<LocRows>> = std::sync::LazyLock::new(|| {
-            Arc::new(LocRows {
-                key: None,
-                rows: Box::new([]),
-            })
-        });
-        EMPTY.clone()
-    }
-
-    /// Offline fixture rows.
-    pub(in crate::snapshot) fn seeded(rows: Vec<LocView>) -> Arc<LocRows> {
-        Arc::new(LocRows {
-            key: None,
-            rows: rows.into_boxed_slice(),
-        })
-    }
-
-    pub(in crate::snapshot) fn rows(&self) -> &[LocView] {
-        &self.rows
-    }
-}
-
-impl Serialize for LocRows {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.rows.iter())
-    }
-}
-
 /// The key of the rows `client` publishes now.
 fn current_key(client: &Client) -> LocRowsKey {
     LocRowsKey {
@@ -106,11 +52,11 @@ fn build_rows(client: &Client, key: LocRowsKey) -> Box<[LocView]> {
     rows.into_boxed_slice()
 }
 
-impl GameSnapshot {
+impl Snap<'_> {
     /// Publish the loc rows of the client's current scene state. Every
     /// snapshot of one client shares one exact-size row list: the first to
     /// see a state builds it and leaves it on the client's derived slot.
-    pub(super) fn publish_loc_rows(&mut self, client: &Client) {
+    pub(in crate::snapshot) fn publish_loc_rows(&mut self, client: &Client) {
         let key = current_key(client);
         if self.loc.key == Some(key) {
             return;

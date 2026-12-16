@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/client", "crates/host", "crates/vault", "crates/client-data", "crates/api", "crates/api-read", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/nav-bake", "crates/rs2vm", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc", "tools/xtask"]
-default-members = ["crates/client", "crates/host", "crates/vault", "crates/client-data", "crates/api", "crates/api-read", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc"]
+members = ["crates/client", "crates/client-adapter", "crates/host", "crates/vault", "crates/api", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/nav-bake", "crates/rs2vm", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc", "tools/xtask"]
+default-members = ["crates/client", "crates/client-adapter", "crates/host", "crates/vault", "crates/api", "crates/host-play", "crates/frontend-core", "crates/panel", "crates/nav-planner", "crates/nav-executor", "crates/script", "crates/script-js", "crates/script-luau", "crates/scenario", "crates/tui", "tools/seed-calc"]
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
@@ -39,6 +39,7 @@ version = "0.3.1"
 
 [workspace.dependencies]
 client = { path = "crates/client" }
+client-adapter = { path = "crates/client-adapter" }
 
 # Pix3D is a software 3D painter. Unoptimized debug `cargo run` pins a core
 # and looks like a hung client. Optimize that crate even in dev; bot crates

@@ -3,13 +3,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use api_read::game_data::decode_quest_identity;
-use api_read::obj_names::LocDefs;
-use api_read::prereq_knowledge::Observation;
-use api_read::quest_progress::{EvidenceProvider, EvidenceStamp};
-use api_read::selected::{FactKey, InclusiveRange, QuestGate, RunKey, StageWindow};
-use api_read::snapshot::WorldTile;
-use client_data::config::LocType;
+use api::game_data::decode_quest_identity;
+use api::obj_names::LocDefs;
+use api::prereq_knowledge::Observation;
+use api::quest_progress::{EvidenceProvider, EvidenceStamp};
+use api::selected::{FactKey, InclusiveRange, QuestGate, RunKey, StageWindow};
+use api::snapshot::WorldTile;
+use client_adapter::config::LocType;
 use nav_planner::quest_gates::{QuestEvidence, QuestGates};
 use nav_planner::router::{find_with, FindOptions, RouteError};
 use nav_planner::transport::{DoorDir, EdgeFacts, TransportKind};
@@ -101,7 +101,7 @@ fn write_legends_door_content(root: &Path) {
     write_file(root, "maps/m42_52.jm2", &jm2);
 }
 
-fn legends_quest_facts() -> api_read::game_data::QuestIdentityFacts {
+fn legends_quest_facts() -> api::game_data::QuestIdentityFacts {
     let raw = br#"{
       "schema": 2,
       "facts": {
@@ -151,7 +151,7 @@ fn loc_defs() -> LocDefs {
             ..LocType::default()
         });
     }
-    LocDefs::from_locs(&locs)
+    client_adapter::loc_defs_from_locs(&locs)
 }
 
 fn stamp() -> EvidenceStamp {
@@ -365,7 +365,7 @@ fn write_minecart_content(root: &Path) {
     write_file(root, "maps/m51_147.jm2", jm2);
 }
 
-fn minecart_quest_facts() -> api_read::game_data::QuestIdentityFacts {
+fn minecart_quest_facts() -> api::game_data::QuestIdentityFacts {
     let raw = br#"{
       "schema": 2,
       "facts": {
@@ -429,7 +429,7 @@ fn minecart_dialogue_chance_crossing_bakes_both_ways_with_barrel_exclusion() {
             ..LocType::default()
         });
     }
-    let defs = LocDefs::from_locs(&locs);
+    let defs = client_adapter::loc_defs_from_locs(&locs);
     let collision = bake_from_maps(&dir.0.join("maps"), &defs, &HashSet::new()).expect("collision");
     let facts = minecart_quest_facts();
     let quests = QuestSource { facts: &facts };

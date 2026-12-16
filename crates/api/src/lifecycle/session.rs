@@ -70,30 +70,6 @@ pub enum TransportFailure {
     Closed,
 }
 
-impl TransportFailure {
-    /// Classify the structured error returned by the current client. A
-    /// connect-stage TLS error is Connect: the client stringifies TLS setup before
-    /// producing the error.
-    pub const fn classify(error: &client::client::LoginTransportError) -> Self {
-        use client::client::LoginStage;
-        match error.stage {
-            LoginStage::Connect => Self::Connect,
-            LoginStage::SendHello | LoginStage::SendLogin => Self::Write,
-            LoginStage::ReadHello
-            | LoginStage::ReadSeed
-            | LoginStage::ReadResponse
-            | LoginStage::ReadTransferDelay
-            | LoginStage::ReadAccept => {
-                if matches!(error.kind, std::io::ErrorKind::UnexpectedEof) {
-                    Self::Closed
-                } else {
-                    Self::Read
-                }
-            }
-        }
-    }
-}
-
 /// Why an attempt ended without a server handshake outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AbortedAttempt {
@@ -146,21 +122,6 @@ pub enum SessionEndCause {
 }
 
 impl SessionEndCause {
-    /// Classify the client's exit reason: clean iff `ServerLogout`.
-    pub fn classify(reason: &client::client::client::SessionExitReason) -> Self {
-        use client::client::client::SessionExitReason as Exit;
-        match reason {
-            Exit::ServerLogout { .. } => Self::ServerLogout,
-            Exit::ReadEof => Self::ReadEof,
-            Exit::ReadError { .. } => Self::ReadError,
-            Exit::WriteError { .. } => Self::WriteError,
-            Exit::WebSocketClose { .. } => Self::WebSocketClose,
-            Exit::TlsError { .. } => Self::TlsError,
-            Exit::DeadServerDeadline { .. } => Self::DeadServerDeadline,
-            Exit::ProtocolError { .. } | Exit::ConnectionLost => transport_exit(reason),
-        }
-    }
-
     /// Whether this end is clean: a server logout or the owner's own
     /// removal. Every other end is unexpected.
     pub const fn is_clean(self) -> bool {
@@ -174,15 +135,6 @@ impl SessionEndCause {
             self,
             Self::ServerLogout | Self::Removed | Self::ServiceUnavailable { .. }
         )
-    }
-}
-
-fn transport_exit(reason: &client::client::client::SessionExitReason) -> SessionEndCause {
-    use client::client::client::SessionExitReason as Exit;
-    match reason {
-        Exit::ProtocolError { .. } => SessionEndCause::ProtocolError,
-        Exit::ConnectionLost => SessionEndCause::ConnectionLost,
-        _ => SessionEndCause::ProtocolError,
     }
 }
 

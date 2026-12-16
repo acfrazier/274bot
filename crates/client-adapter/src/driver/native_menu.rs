@@ -1,21 +1,10 @@
-use super::{Driver, SendReason};
-use crate::snapshot::{npc_menu_form, GameSnapshot, NpcView, WidgetRoot, WidgetView};
-use client::client::{Client, ClientNpc, MiniMenuAction};
+use api::interact::{button_opcode, Driver, NativeMenuTarget, SendReason, SCENE_READY};
+use api::snapshot::{GameSnapshot, NpcView, WidgetRoot, WidgetView};
+use client::client::{Client as RawClient, ClientNpc, MiniMenuAction};
 use client::config::if_type::{ComponentType, IfTypeView};
 
-/// A received identity whose operation requires a current client-built row.
-#[derive(Clone, Copy)]
-pub enum NativeMenuTarget<'a> {
-    /// Operation one on an NPC whose current operation is Talk-to.
-    NpcTalk(&'a NpcView),
-    /// One exact visible component and its requested minimenu action.
-    Component {
-        /// The received component identity and open-root path.
-        widget: &'a WidgetView,
-        /// The client's minimenu action, not a network opcode.
-        action: i32,
-    },
-}
+use crate::client_handle::Client;
+use crate::snapshot::npc_menu_form;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Row {
@@ -25,7 +14,7 @@ struct Row {
     c: i32,
 }
 
-fn select_row(client: &Client, wanted: Row) -> Result<i32, SendReason> {
+fn select_row(client: &RawClient, wanted: Row) -> Result<i32, SendReason> {
     let count = usize::try_from(client.menu_num_entries)
         .ok()
         .filter(|&count| {
@@ -69,8 +58,8 @@ fn check_scene(client: &Client, snapshot: &GameSnapshot) -> Result<(), SendReaso
 fn check_scene_ready(client: &Client, snapshot: &GameSnapshot) -> Result<(), SendReason> {
     let gens = snapshot.gens();
     let scene = snapshot.scene();
-    if client.scene_state != super::SCENE_READY
-        || snapshot.scene_state() != super::SCENE_READY
+    if client.scene_state != SCENE_READY
+        || snapshot.scene_state() != SCENE_READY
         || !scene.available
     {
         return Err(SendReason::SceneUnavailable);
@@ -407,7 +396,7 @@ fn component_point(
     if snapshot.gens().iface != client.gens.iface {
         return Err(SendReason::StaleTarget);
     }
-    if super::button_opcode(widget.button_type) != Some(action) {
+    if button_opcode(widget.button_type) != Some(action) {
         return Err(SendReason::MenuIneligible);
     }
     let live = usize::try_from(widget.component_id)

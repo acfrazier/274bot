@@ -109,7 +109,7 @@ impl<'a> Interactions<'a> {
     /// chat-branch body. Refuses while unread ring events make consumption
     /// ambiguous. Does not poll the frame, enqueue, or touch `key_held`.
     pub fn apply_amount_key(&mut self, down: bool, key: &str) -> bool {
-        let Some(kc) = client::client::lookup(key) else {
+        let Some(kc) = crate::domain::lookup_key(key) else {
             return false;
         };
         if !((48..=57).contains(&kc.ch) || kc.ch == 10) || !down {

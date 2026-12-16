@@ -1,7 +1,7 @@
 //! Per-row effects for the legal named outbound packets.
 //!
 //! [`effects`] accepts a validated [`Send`](super::Send), not a selected
-//! [`ClientProt`](client::io::ClientProt). `Send` retains the named packet identity while
+//! [`ClientProt`](super::ClientProt). `Send` retains the named packet identity while
 //! `write_for_revision` maps that identity to the selected wire row. This keeps revision-
 //! specific opcode and length collisions out of the effects lookup.
 //!
@@ -22,8 +22,8 @@
 //! `NetworkPlayer.ts` are in `engine/entity`, `InputTracking.ts` is in
 //! `engine/entity/tracking`, and `World.ts` is in `engine`.
 
+use super::wire::ClientProt;
 use super::Send;
-use client::io::ClientProt;
 
 /// Evidence status for one possible server-side effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,7 +370,8 @@ const KNOWN: [(ClientProt, PacketEffects); 82] = [
 ///
 /// ```compile_fail
 /// use api::prot::effects::effects;
-/// use client::io::{map_client_prot, ClientProt, ClientRevision};
+/// use api::domain::ClientRevision;
+/// use api::prot::{map_client_prot, ClientProt};
 ///
 /// let selected = map_client_prot(ClientRevision::R289, ClientProt::OPPLAYER4);
 /// let _ = effects(selected);

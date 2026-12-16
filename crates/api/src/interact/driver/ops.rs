@@ -2,9 +2,9 @@
 //! sends and login/logout, each routed through the [`Driver`] trait so tests
 //! can record calls. A `true` return means the driver accepted the send.
 
-use super::{Driver, TryMoveRequest, CC_LOGOUT, OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF};
+use super::{Driver, TryMoveRequest, OFF_ISLAND_TELE, RUN_ORB_IFACE, RUN_ORB_OFF};
+use crate::domain::MiniMenuAction;
 use crate::prot::Send;
-use client::client::MiniMenuAction;
 
 fn mark_input_activity<D: Driver + ?Sized>(driver: &mut D, accepted: bool) -> bool {
     if accepted {
@@ -105,14 +105,14 @@ pub fn answer_count<D: Driver + ?Sized>(driver: &mut D, amount: i32) -> bool {
 /// `cmd` is the cheat without the `::` prefix (Java `chatInput.substring(2)`).
 /// `setstat <skill> 99` for the skills `[debugproc,maxme]` advances.
 /// The debug heading and live nav kit share this list — never `~maxme`.
-pub fn cheat<D: Driver + ?Sized>(driver: &mut D, cmd: &str) -> client::CheatSend {
+pub fn cheat<D: Driver + ?Sized>(driver: &mut D, cmd: &str) -> crate::domain::CheatSend {
     driver.send_cheat(cmd)
 }
 
 /// Whether this driver has profile admission. Connection state remains a
 /// separate send-time check in the real client.
-pub fn cheat_allowed(admission: client::CheatAdmission) -> bool {
-    admission == client::CheatAdmission::Granted
+pub fn cheat_allowed(admission: crate::domain::CheatAdmission) -> bool {
+    admission == crate::domain::CheatAdmission::Granted
 }
 
 /// Tutorial-skip hop used by rs2b0t `mainlandAccount`: tele off the island
@@ -156,28 +156,4 @@ pub fn login<D: Driver + ?Sized>(
     reconnect: bool,
 ) -> bool {
     driver.login(username, password, reconnect)
-}
-
-/// The slot index of the first iface whose client code is the logout code.
-pub fn logout_iface_id(ifaces: &[Option<Box<client::config::IfType>>]) -> Option<i32> {
-    for (i, c) in ifaces.iter().enumerate() {
-        if let Some(c) = c.as_ref() {
-            if c.client_code == CC_LOGOUT {
-                return Some(i as i32);
-            }
-        }
-    }
-    None
-}
-
-/// Press the logout button (IF_BUTTON on the CC_LOGOUT iface) via the
-/// doAction path. Missing iface → `false`, no panic.
-pub fn logout<D: Driver + ?Sized>(
-    driver: &mut D,
-    ifaces: &[Option<Box<client::config::IfType>>],
-) -> bool {
-    let Some(id) = logout_iface_id(ifaces) else {
-        return false;
-    };
-    press(driver, id)
 }

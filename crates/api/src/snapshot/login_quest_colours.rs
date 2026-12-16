@@ -4,8 +4,9 @@ const MAX_QUEST_ROWS: usize = 256;
 const WORD_BITS: usize = u64::BITS as usize;
 const BITSET_WORDS: usize = MAX_QUEST_ROWS / WORD_BITS;
 
+#[doc(hidden)]
 #[derive(Debug, Default)]
-pub(super) struct LoginQuestColours {
+pub struct LoginQuestColours {
     eligible: [u64; BITSET_WORDS],
     session: Option<u64>,
     root: i32,
@@ -15,7 +16,8 @@ pub(super) struct LoginQuestColours {
 }
 
 impl LoginQuestColours {
-    pub(super) fn observe_session(
+    #[doc(hidden)]
+    pub fn observe_session(
         &mut self,
         session: u64,
         cold_login: bool,
@@ -33,7 +35,8 @@ impl LoginQuestColours {
         }
     }
 
-    pub(super) fn begin_fresh_login(&mut self) {
+    #[doc(hidden)]
+    pub fn begin_fresh_login(&mut self) {
         self.eligible = [0; BITSET_WORDS];
         self.root = 0;
         self.count = 0;
@@ -41,7 +44,8 @@ impl LoginQuestColours {
         self.initialized = false;
     }
 
-    pub(super) fn invalidate(&mut self) {
+    #[doc(hidden)]
+    pub fn invalidate(&mut self) {
         self.eligible = [0; BITSET_WORDS];
         self.root = 0;
         self.count = 0;
@@ -49,11 +53,13 @@ impl LoginQuestColours {
         self.initialized = false;
     }
 
-    pub(super) const fn needs_initial_observation(&self) -> bool {
+    #[doc(hidden)]
+    pub const fn needs_initial_observation(&self) -> bool {
         self.armed && !self.initialized
     }
 
-    pub(super) fn observe(&mut self, root: i32, rows: &[QuestStatusView], stable: bool) {
+    #[doc(hidden)]
+    pub fn observe(&mut self, root: i32, rows: &[QuestStatusView], stable: bool) {
         if !self.armed {
             return;
         }

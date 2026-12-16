@@ -7,7 +7,7 @@ use std::sync::Arc;
 #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
 use std::sync::OnceLock;
 
-use client::io::ClientRevision;
+use crate::domain::ClientRevision;
 #[cfg(all(feature = "embedded-game-data", not(no_local_game_data)))]
 use flate2::read::GzDecoder;
 use serde::de::IgnoredAny;

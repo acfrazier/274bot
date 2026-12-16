@@ -1,6 +1,6 @@
 //! Closed reachability views. Raw atlas storage does not escape this module.
 
-use api_read::snapshot::WorldTile;
+use api::snapshot::WorldTile;
 use thiserror::Error;
 
 use super::{NavLease, PackId};

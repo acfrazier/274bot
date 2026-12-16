@@ -1,10 +1,9 @@
-#[cfg(not(any(test, feature = "test-support")))]
-use client::io::Packet;
-use client::io::{map_client_prot, ClientProt, ClientRevision};
+use crate::domain::ClientRevision;
 
 use super::errors::{PacketError, PacketLength};
 use super::registry::{packet_metadata, PacketMetadata};
 use super::sink::Out;
+use super::wire::{map_client_prot, ClientProt};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Body {
@@ -15,8 +14,7 @@ pub(super) enum Body {
 /// A complete, validated named packet. Construction grants no emission authority.
 ///
 /// ```compile_fail
-/// use api::prot::Send;
-/// use client::io::ClientProt;
+/// use api::prot::{ClientProt, Send};
 /// let forged = Send { prot: ClientProt::OPNPC1, value: 99 };
 /// ```
 #[derive(Debug, PartialEq, Eq)]
@@ -194,13 +192,10 @@ impl Send {
 
     /// Validate the selected row and append through the normal encrypted sink.
     /// Refusals precede every output write, including opcode encryption.
-    /// Product builds accept only the concrete client `Packet`. The `test-support`
-    /// feature also admits raw recorders for tests.
     pub fn write_for_revision(
         &self,
         revision: ClientRevision,
-        #[cfg(any(test, feature = "test-support"))] out: &mut dyn Out,
-        #[cfg(not(any(test, feature = "test-support")))] out: &mut Packet,
+        out: &mut dyn Out,
     ) -> Result<(), PacketError> {
         self.write_to(revision, out)
     }

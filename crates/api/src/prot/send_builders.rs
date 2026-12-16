@@ -1,4 +1,4 @@
-use client::io::ClientProt;
+use super::wire::ClientProt;
 
 use super::errors::{PacketError, PacketLength};
 use super::records::{mouse_record, CycleLogic1, CycleLogic2, MinimapTrailer, MouseMoveRecord};

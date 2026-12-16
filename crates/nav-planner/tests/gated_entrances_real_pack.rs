@@ -5,15 +5,15 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use api_read::game_data;
-use api_read::identity::Deadline;
-use api_read::prereq_knowledge::Observation;
-use api_read::quest_facts::QuestCatalog;
-use api_read::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
-use api_read::selected::ClientRevision;
-use api_read::selected::{FamilyPreparation, QuestGate, RunKey, StageWindow, Truth};
-use api_read::snapshot::{GameSnapshot, QuestStatusView, SnapshotView, WorldTile};
-use api_read::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
+use api::game_data;
+use api::identity::Deadline;
+use api::prereq_knowledge::Observation;
+use api::quest_facts::QuestCatalog;
+use api::quest_progress::{EvidenceProvider, EvidenceStamp, QuestListEvidenceProvider};
+use api::selected::ClientRevision;
+use api::selected::{FamilyPreparation, QuestGate, RunKey, StageWindow, Truth};
+use api::snapshot::{GameSnapshot, QuestStatusView, SnapshotView, WorldTile};
+use api::work::{PreparationPhase, SharedCancellation, SliceBudget, StepContext, SystemClock};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{
     find_actionable_quest_gates, find_first_with, find_missing_item_reqs,
@@ -356,7 +356,7 @@ impl EvidenceProvider for MorytaniaGateEvidence {
     }
 }
 
-fn prerequisite_catalog() -> Arc<api_read::prereq_steps::PrereqCatalog> {
+fn prerequisite_catalog() -> Arc<api::prereq_steps::PrereqCatalog> {
     let selected = game_data::for_revision(ClientRevision::R289).expect("selected revision");
     let clock = SystemClock;
     let cancel = SharedCancellation::new();
@@ -682,7 +682,7 @@ impl EvidenceProvider for GrandTreeStage {
             return None;
         }
         let truth = self.0.map_or(Truth::Unknown, |(min, max)| {
-            window.values.test(&api_read::selected::InclusiveRange {
+            window.values.test(&api::selected::InclusiveRange {
                 min: Some(min),
                 max: Some(max),
             })
@@ -805,7 +805,7 @@ impl EvidenceProvider for OneQuestStage {
             return None;
         }
         Some(Observation {
-            truth: window.values.test(&api_read::selected::InclusiveRange {
+            truth: window.values.test(&api::selected::InclusiveRange {
                 min: Some(self.stage),
                 max: Some(self.stage),
             }),

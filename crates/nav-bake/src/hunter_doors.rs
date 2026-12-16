@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use api_read::snapshot::WorldTile;
-use client_data::dash3d::LocShape;
+use api::snapshot::WorldTile;
+use client_adapter::dash3d::LocShape;
 use nav_planner::collision::WorldCollision;
 use nav_planner::zones::{ThreatEnvelope, Zone};
 

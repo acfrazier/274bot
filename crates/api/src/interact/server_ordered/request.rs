@@ -11,8 +11,9 @@ use plan::{
 pub use types::*;
 
 use super::ServerOrderedCatalog;
+use crate::domain::ClientRevision;
+use crate::prot::ClientProt;
 use crate::{interact::Driver, prot::Send, snapshot::GameSnapshot};
-use client::io::{ClientProt, ClientRevision};
 
 pub struct ServerOrderedInputs;
 
@@ -208,7 +209,7 @@ fn validate_cheat_packet(
     if debug.revision() != revision {
         return Err(ServerOrderedError::RevisionMismatch);
     }
-    if driver.cheat_admission() != client::CheatAdmission::Granted {
+    if driver.cheat_admission() != crate::domain::CheatAdmission::Granted {
         return Err(ServerOrderedError::PermissionDenied);
     }
     let body = packet

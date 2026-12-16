@@ -14,4 +14,4 @@ pub(super) use api::settle::{arrived, Evidence, Outcome, Settle, SettleOptions};
 pub(super) use api::snapshot::{
     GameSnapshot, LocView, NpcView, ReadContext, WidgetView, WorldTile,
 };
-pub(super) use client::dash3d::CollisionFlag;
+pub(super) use api::CollisionFlag;

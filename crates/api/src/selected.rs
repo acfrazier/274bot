@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
-pub use client::io::ClientRevision;
+pub use crate::domain::ClientRevision;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Case-sensitive content identity, serialized as a string (never a display name).

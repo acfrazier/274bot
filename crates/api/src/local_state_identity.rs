@@ -162,14 +162,14 @@ impl fmt::Display for AccountKey {
 /// identity the observations were made under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentScope {
-    revision: client::io::ClientRevision,
+    revision: crate::domain::ClientRevision,
     content: String,
 }
 
 impl ContentScope {
     /// Scope observations to `revision` and `content`.
     pub fn try_new(
-        revision: client::io::ClientRevision,
+        revision: crate::domain::ClientRevision,
         content: &str,
     ) -> Result<Self, IdentityError> {
         if content.len() > MAX_CONTENT_CHARS || !is_component(content) {
@@ -182,7 +182,7 @@ impl ContentScope {
     }
 
     /// The selected engine revision.
-    pub fn revision(&self) -> client::io::ClientRevision {
+    pub fn revision(&self) -> crate::domain::ClientRevision {
         self.revision
     }
 

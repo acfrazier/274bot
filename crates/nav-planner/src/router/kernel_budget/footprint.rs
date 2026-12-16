@@ -1,6 +1,6 @@
 //! Footprint edge processing: the transport edges indexed at an admissible
 //! stand around the current node, plus the essence-mine portal returns.
-use api_read::snapshot::WorldTile;
+use api::snapshot::WorldTile;
 
 use super::expansion::charge_zone_landing;
 use super::expansion::sequence_landing;
