@@ -185,6 +185,7 @@ impl Session {
                     self.clear_message();
                 }
             }
+            #[cfg(feature = "live-harness")]
             for (name, message) in self.scripts.take_start_failures() {
                 self.core
                     .live_runner()

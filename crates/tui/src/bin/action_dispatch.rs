@@ -39,6 +39,7 @@ pub(super) fn dispatch(session: &mut TuiSession, app: &mut TuiApp, action: AppAc
 
 fn dispatch_quit(session: &mut TuiSession, app: &mut TuiApp, action: &AppAction) {
     match action {
+        #[cfg(feature = "live-harness")]
         AppAction::Quit if session.is_live_mode() => app.quit = true,
         AppAction::Quit => session.quit(app),
         AppAction::Focus(name) => {

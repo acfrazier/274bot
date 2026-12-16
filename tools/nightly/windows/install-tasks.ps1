@@ -34,7 +34,7 @@ $Daily.StartBoundary = (Get-Date $At).ToString('yyyy-MM-ddTHH:mm:ss')
 Register-ScheduledTask -TaskName '274bot-nightly' -Principal $Principal -Settings $Night `
     -Trigger $Daily `
     -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$Launcher`" night" -WorkingDirectory $Root) `
-    -Description '274bot Windows nightly: CI lanes, panel-play and tui-play cells (tools/nightly/README.md)' | Out-Null
+    -Description '274bot Windows nightly: CI lanes, panel-harness and tui-harness cells (tools/nightly/README.md)' | Out-Null
 Register-ScheduledTask -TaskName '274bot-nightly-catchup' -Principal $Principal -Settings $Catch `
     -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $User) `
     -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$Launcher`" catch-up" -WorkingDirectory $Root) `

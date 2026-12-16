@@ -1,6 +1,6 @@
-//! `tui-play` entry point: parse flags and run the interactive headless
-//! panel or a `--live script_<name>` harness (PASS/FAIL from the scenario
-//! runner, not a screenshot).
+//! `tui-play` entry point: parse the operator flags and run the interactive
+//! headless panel, the vector demo or map packaging. The proof runs live in
+//! `tui-harness` (`harness_main.rs`).
 
 #[cfg(feature = "memory-profile")]
 #[global_allocator]
@@ -17,17 +17,5 @@ fn main() -> ExitCode {
     {
         return ExitCode::from(code as u8);
     }
-    if let Err(error) = frontend_core::process::bootstrap() {
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
-        return ExitCode::FAILURE;
-    }
-    frontend_core::process::raise_fd_limit();
-    frontend_core::frame_watch::arm("tui");
-    let result = tui::bin::main();
-    if let Err(error) = frontend_core::process::shutdown_background_work() {
-        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "background work shutdown: {error}");
-        ExitCode::FAILURE
-    } else {
-        result
-    }
+    tui::bin::run_process(tui::bin::main)
 }

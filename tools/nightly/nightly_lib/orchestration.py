@@ -385,11 +385,11 @@ def _run_build(st: dict) -> None:
     except (run_nightly.subprocess.CalledProcessError, OSError, RuntimeError) as error:
         st["build_ok"], st["build_error"] = False, f"{error}"
     if st["build_ok"]:
-        missing = [f"{frontend}-play" for frontend in st["cell_steps"]
-                   if st["binaries"].get(f"{frontend}-play") is None]
+        missing = [frontend for frontend in st["cell_steps"] if st["binaries"].get(frontend) is None]
         if missing:
             st["build_ok"] = False
-            st["build_error"] = "build did not produce required binary: " + ", ".join(missing)
+            st["build_error"] = "build did not produce required binary: " + ", ".join(
+                binary for binary, _features in run_nightly.frontend_builds(st["tree"], missing).values())
     run_nightly.log(f"{st['branch']}: build {'ok' if st['build_ok'] else 'FAILED'}")
 
 
@@ -405,7 +405,7 @@ def _cell_steps(st: dict) -> None:
 def _frontend_reasons(st: dict, frontend: str) -> tuple:
     """The (reason_unavailable, reason_not_run, binary) for one frontend step, after all gates."""
     reason_unavailable, reason_not_run = st["unavailable"], None
-    binary = st["binaries"].get(f"{frontend}-play")
+    binary = st["binaries"].get(frontend)
     if run_nightly.cutoff_reached():
         reason_not_run = "morning cutoff reached before this step"
     if run_nightly.note_quiet_lock():
@@ -481,7 +481,7 @@ def _latency_step(st: dict) -> None:
         step["status"] = "not run: morning cutoff reached before this step"
     else:
         st["latency_rows"], st["latency_meta"] = run_nightly.run_latency_pass(
-            st["branch"], st["binaries"].get("tui-play"), st["latency_names"], st["bands_wanted"],
+            st["branch"], st["binaries"].get("tui"), st["latency_names"], st["bands_wanted"],
             st["run_dir"], st["work"], st["cell_base"], st["skips"], st["parallel"],
             {row.cell: row for row in st["results"]}, st["unavailable"], st["build_ok"])
         step["status"] = "ran: " + run_nightly.latency_counts_text(
@@ -525,8 +525,8 @@ def _build_meta(st: dict) -> dict:
         interrupted=run_nightly._stop.is_set() or run_nightly._quiet_lock_reason is not None, quiet_lock=run_nightly._quiet_lock_reason,
         steps=st["steps"], session=st["session"], unavailable=st["unavailable"],
         build=dict(ok=st["build_ok"], ran=st["build_ran"], wall_s=st["build_wall"], error=st["build_error"],
-                   tui_play_sha256=run_nightly.sha256(st["binaries"]["tui-play"]) if st["binaries"].get("tui-play", run_nightly.Path()).is_file() else None,
-                   panel_play_sha256=run_nightly.sha256(st["binaries"]["panel-play"]) if st["binaries"].get("panel-play", run_nightly.Path()).is_file() else None),
+                   tui_play_sha256=run_nightly.sha256(st["binaries"]["tui"]) if st["binaries"].get("tui", run_nightly.Path()).is_file() else None,
+                   panel_play_sha256=run_nightly.sha256(st["binaries"]["panel"]) if st["binaries"].get("panel", run_nightly.Path()).is_file() else None),
         engine=run_nightly.engine_summary(st["engine_status"], st["local_identity"]),
         catalog_commit=st["catalog_commit"], runner_commit=st["runner_commit"],
         tree=str(st["tree"]) if st["tree"] else None, tree_contract=st["tree_contract"],

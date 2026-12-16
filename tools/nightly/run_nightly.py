@@ -7,7 +7,7 @@ receipts and a source-side `SHA256SUMS`. `DONE` is written last.
 
 Linux (malbec) runs two sequential jobs: the main job runs non-quest cells on
 its private Engine A copy; the quest job runs only `quester_*` cells on its
-separate local Engine Q copy. Both use `tui-play`.
+separate local Engine Q copy. Both use `tui-harness`.
 
 macOS (merlot) runs main cells through `lanes,panel,tui` against already-running
 Engine A, then `quester_*` cells through `panel,tui` against Engine Q. Remote
@@ -15,8 +15,8 @@ engines are checked but never started, stopped, or changed. `MAC-QUIET.lock`
 prevents startup, stops active live cells promptly, and marks those cells
 UNAVAILABLE.
 
-Windows runs the main job's CI lanes and cells through `panel-play` and
-`tui-play` on ConPTY, then a separate quest job on Engine B. Engine B remains
+Windows runs the main job's CI lanes and cells through `panel-harness` and
+`tui-harness` on ConPTY, then a separate quest job on Engine B. Engine B remains
 at its existing tick rate; the quest job does not set `QUESTER_TICK_MS`.
 
 The revision-274 lane uses this same script with `NIGHTLY_REVISION=274`, a

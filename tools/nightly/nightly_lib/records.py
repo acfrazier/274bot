@@ -135,8 +135,8 @@ def apply_cell_outcome(result: CellResult, cell: str, frontend: str, combined: s
         result.result, result.reason = "NOT_RUN", "run interrupted while this cell ran"
     elif frontend == "panel" and run_nightly.PAIR_GATE_REFUSAL in stderr_text:
         result.result = "UNAVAILABLE"
-        result.reason = ("paired proof: panel-play has no --pair-core gate; the tui step runs it under "
-                         "--pair-core")
+        result.reason = ("paired proof: the panel step runs without the --pair-core gate; the tui step "
+                         "runs it under --pair-core")
         result.first_failure = run_nightly.first_failure_line(stderr_text)
     else:
         result.result = "ERROR"

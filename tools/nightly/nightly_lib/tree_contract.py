@@ -141,20 +141,29 @@ def load_tree_contract(st: dict) -> None:
     st["tree_contract"], run_nightly.TREE_CELL_CAPS_S = run_nightly.tree_contract_facts(st["tree"])
 
 
-def frontends_have_luau(tree: Path, pkgs: list[str]) -> bool:
-    """Whether every named frontend package declares the scenario-luau feature.
+def frontend_builds(tree: Path, pkgs: list[str]) -> dict[str, tuple[str, list[str]]]:
+    """Each named frontend package's cell binary and the Cargo features that build it.
 
-    The tree's describe contract answers when it ships one; otherwise each
-    package's Cargo.toml is read directly, as before.
+    The tree's describe contract names both when it ships one. A tree without
+    one runs `<package>-play`, with scenario-luau when its Cargo.toml declares it.
     """
     data = run_nightly.tree_describe(tree)
-    if data is not None and isinstance(data.get("frontends"), dict):
-        frontends = data["frontends"]
-        return all(isinstance(frontends.get(pkg), dict)
-                   and "scenario-luau" in frontends[pkg].get("features", []) for pkg in pkgs)
-    return all((tree / "crates" / pkg / "Cargo.toml").is_file()
-               and "scenario-luau =" in run_nightly.rtext(tree / "crates" / pkg / "Cargo.toml")
-               for pkg in pkgs)
+    builds = {}
+    if data is None or not isinstance(data.get("frontends"), dict):
+        for pkg in pkgs:
+            manifest = tree / "crates" / pkg / "Cargo.toml"
+            luau = manifest.is_file() and "scenario-luau =" in run_nightly.rtext(manifest)
+            builds[pkg] = (f"{pkg}-play", ["scenario-luau"] if luau else [])
+        return builds
+    for pkg in pkgs:
+        entry = data["frontends"].get(pkg)
+        binary = entry.get("bin") if isinstance(entry, dict) else None
+        features = entry.get("features", []) if isinstance(entry, dict) else None
+        if (not isinstance(binary, str) or not binary or not isinstance(features, list)
+                or not all(isinstance(feature, str) for feature in features)):
+            raise RuntimeError(f"broken tree contract: describe names no frontend build for {pkg}")
+        builds[pkg] = (binary, list(features))
+    return builds
 
 
 def tree_required_outputs(tree: Path, revision: str) -> list[str]:

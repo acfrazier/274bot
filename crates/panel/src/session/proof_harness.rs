@@ -25,11 +25,6 @@ impl Session {
         self.core.live_runner().install_pair_watch_for_test(watch);
     }
 
-    /// Apply a session-only memory choice to every slot, including companions.
-    pub fn set_memory_override(&mut self, memory_override: Option<bool>) {
-        self.memory_override = memory_override;
-    }
-
     /// Enable pair proof only for the dedicated pair_watch entry.
     pub fn set_pair_core_enabled(&mut self, enabled: bool) {
         self.pair_core_enabled = enabled;

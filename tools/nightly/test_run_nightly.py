@@ -1733,6 +1733,7 @@ class LocalDataRunnerTests(unittest.TestCase):
 
             def fake_cargo(*_args, **_kwargs):
                 events.append("cargo")
+                return {"tui": "tui-harness"}
 
             build_log = root / "logs/build.log"
             build_log.parent.mkdir()
@@ -1744,7 +1745,7 @@ class LocalDataRunnerTests(unittest.TestCase):
                 mock.patch.object(rn, "LOCAL_DATA_OUTPUTS", (generated,)),
                 mock.patch.object(rn, "LOCAL_DATA_REQUIRED_OUTPUTS", (generated,)),
                 mock.patch.object(rn, "step_deadline", return_value=time.monotonic() + 600),
-                mock.patch.object(rn, "frontend_bins", return_value=["tui"]),
+                mock.patch.object(rn, "frontend_packages", return_value=["tui"]),
                 mock.patch.object(rn, "snapshot_ready", return_value=True),
                 mock.patch.object(rn, "cargo_frontends", side_effect=fake_cargo),
                 mock.patch.object(rn, "run", side_effect=fake_run),
@@ -1790,7 +1791,7 @@ class LocalDataRunnerTests(unittest.TestCase):
                 mock.patch.object(rn, "LOCAL_DATA_OUTPUTS", (generated,)),
                 mock.patch.object(rn, "LOCAL_DATA_REQUIRED_OUTPUTS", (generated,)),
                 mock.patch.object(rn, "step_deadline", return_value=time.monotonic() + 600),
-                mock.patch.object(rn, "frontend_bins", return_value=["tui"]),
+                mock.patch.object(rn, "frontend_packages", return_value=["tui"]),
                 mock.patch.object(rn, "snapshot_ready", return_value=True),
                 mock.patch.object(rn, "cargo_frontends", side_effect=AssertionError("Cargo ran")),
                 mock.patch.object(rn, "run", side_effect=failed_run),
@@ -2940,7 +2941,7 @@ class LatencySettingsTests(unittest.TestCase):
         self.assertEqual(res_fail.result, "FAIL")
         self.assertIn("step 2 timed out", res_fail.first_failure or "")
 
-    def test_cargo_frontends_enables_scenario_luau_when_declared(self):
+    def test_cargo_frontends_builds_a_legacy_tree_play_binary_with_declared_luau(self):
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp)
             (tree / "crates" / "tui").mkdir(parents=True)
@@ -2950,12 +2951,14 @@ class LatencySettingsTests(unittest.TestCase):
             )
             seen = []
             with mock.patch.object(rn, "run", side_effect=lambda cmd, **kw: seen.append(cmd)):
-                rn.cargo_frontends(tree, {}, tree / "build.log", ["tui-play"], 60)
+                bins = rn.cargo_frontends(tree, {}, tree / "build.log", ["tui", "panel"], 60)
+            self.assertEqual(bins, {"tui": "tui-play", "panel": "panel-play"})
             self.assertEqual(
                 seen,
-                [["cargo", "build", "--locked", "--release", "--features", "scenario-luau",
-                  "-p", "tui", "--bin", "tui-play"]],
+                [["cargo", "build", "--locked", "--release", "--features", "tui/scenario-luau",
+                  "-p", "tui", "--bin", "tui-play", "-p", "panel", "--bin", "panel-play"]],
             )
+
     def test_local_mode_without_a_latency_port_writes_no_profile(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

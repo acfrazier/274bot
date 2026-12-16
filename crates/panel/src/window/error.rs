@@ -23,6 +23,7 @@ pub enum PanelError {
     ServerProfile(String),
     #[error("event loop error: {0}")]
     EventLoop(#[from] winit::error::EventLoopError),
+    #[cfg(feature = "live-harness")]
     #[error("live harness failed: {0}")]
     LiveHarnessFailure(String),
     #[error("memory run failed: {0}")]
@@ -61,8 +62,9 @@ pub(super) fn error_kind(error: &PanelError) -> &'static str {
         PanelError::ServerProfile(_)
         | PanelError::StartupFailure(_)
         | PanelError::EventLoop(_)
-        | PanelError::LiveHarnessFailure(_)
         | PanelError::MemoryRunFailure(_) => startup_error_kind(error),
+        #[cfg(feature = "live-harness")]
+        PanelError::LiveHarnessFailure(_) => startup_error_kind(error),
         PanelError::WindowCreation(_)
         | PanelError::SurfaceCreation(_)
         | PanelError::AdapterUnavailable(_)
@@ -79,6 +81,7 @@ fn startup_error_kind(error: &PanelError) -> &'static str {
         PanelError::ServerProfile(_) => "server_profile",
         PanelError::StartupFailure(_) => "startup",
         PanelError::EventLoop(_) => "event_loop",
+        #[cfg(feature = "live-harness")]
         PanelError::LiveHarnessFailure(_) => "live_harness",
         PanelError::MemoryRunFailure(_) => "memory_run",
         _ => "event_loop",

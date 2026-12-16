@@ -53,7 +53,9 @@ pub use nav_planner::transport::TransportKind;
 pub use nav_planner::world::NavWorld;
 
 pub use crate::focus::{draw_for_slot, full_rate_for, render_focused_for, world_wanted_for_slot};
-pub use crate::nav_settings::{from_scenario, parse_html_color, NavSettings};
+#[cfg(feature = "live-harness")]
+pub use crate::nav_settings::from_scenario;
+pub use crate::nav_settings::{parse_html_color, NavSettings};
 pub use crate::wall::Wall;
 pub use frontend_core::{
     GuardianEdit, GuardianPolicy, OperatorCommand, OperatorSession, SlotAttach, SlotSurface,
@@ -198,6 +200,7 @@ mod commands;
 mod debug_cheats;
 mod debug_tools;
 mod frame_hook;
+#[cfg(feature = "live-harness")]
 mod live_prepare;
 mod map_ops;
 mod nav_paint;
@@ -205,6 +208,7 @@ mod preference_adoption;
 mod preference_types;
 mod preferences;
 mod profile;
+#[cfg(feature = "live-harness")]
 mod proof_harness;
 mod render_settings;
 mod scripts;

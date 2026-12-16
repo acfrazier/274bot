@@ -2,13 +2,16 @@
 //! of `host-play` / `panel-play`. The operator lifecycle (vault, play,
 //! fleet, selection, script Start/Stop, status polling) lives in the shared
 //! [`frontend_core::OperatorSession`]; this binary adds mainland seeding
-//! and the `--live` runner through a per-frame hook, and the UI loop polls
-//! the core, refreshes [`TuiApp`], and dispatches its [`AppAction`]s.
+//! through a per-frame hook, and the UI loop polls the core, refreshes
+//! [`TuiApp`], and dispatches its [`AppAction`]s.
 //!
 //! **Raster Off:** every profile spawns with `RasterMode::Off` and the TUI
-//! never attaches a `Renderer`. `--live script_<name>` mints per-run
-//! usernames into an ephemeral vault; PASS/FAIL comes from the scenario
-//! runner, not a screenshot.
+//! never attaches a `Renderer`.
+//!
+//! **Proof harness:** with the `live-harness` feature, `tui-harness` adds
+//! the `--live` / `--live-file` runners. `--live script_<name>` mints
+//! per-run usernames into an ephemeral vault; PASS/FAIL comes from the
+//! scenario runner, not a screenshot. `tui-play` builds none of it.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -70,12 +73,18 @@ pub(crate) enum LookKind {
 
 mod action_dispatch;
 mod args;
+#[cfg(feature = "live-harness")]
 mod duel_arena;
+#[cfg(feature = "live-harness")]
 mod duel_logout;
+#[cfg(feature = "live-harness")]
 mod duel_probe;
+#[cfg(feature = "live-harness")]
 mod duel_teardown;
 mod fleet_ops;
+#[cfg(feature = "live-harness")]
 mod live;
+#[cfg(feature = "live-harness")]
 mod live_proof;
 mod map_catalogue;
 mod operator_actions;
@@ -98,11 +107,17 @@ mod tern_loop;
 mod vector_models;
 use self::action_dispatch::*;
 pub use self::args::*;
+#[cfg(feature = "live-harness")]
 use self::duel_arena::*;
+#[cfg(feature = "live-harness")]
 use self::duel_logout::*;
+#[cfg(feature = "live-harness")]
 use self::duel_probe::*;
+#[cfg(feature = "live-harness")]
 use self::duel_teardown::*;
+#[cfg(feature = "live-harness")]
 use self::live::*;
+#[cfg(feature = "live-harness")]
 use self::live_proof::*;
 use self::runner::*;
 use self::surface::*;
@@ -136,7 +151,7 @@ struct SessionFileShown {
     was_open: bool,
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 struct TuiFileRun {
     name: String,
     run: frontend_core::launch::FileRun,
@@ -181,25 +196,36 @@ pub struct TuiSession {
     walk_reset: bool,
 
     /// The `--live` run's scenario name, for the PASS/FAIL label.
+    #[cfg(feature = "live-harness")]
     live_name: Option<String>,
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     file_run: Option<TuiFileRun>,
+    #[cfg(feature = "live-harness")]
     live_logout: Option<LiveLogoutAccounts>,
     /// Only the resolved `duel_arena` pair-core cell may forfeit during
     /// the TUI-owned clean logout path.
+    #[cfg(feature = "live-harness")]
     live_duel_arena_teardown: bool,
+    #[cfg(feature = "live-harness")]
     live_duel_receipt: Option<DuelTeardownReceipt>,
     /// `--catalog-core` / `--pair-core`: the shared witness the next
     /// `--live` prepare arms.
+    #[cfg(feature = "live-harness")]
     live_catalog_core: bool,
+    #[cfg(feature = "live-harness")]
     live_pair_core: bool,
     /// The armed witness's own ceiling (`None` without a core gate).
+    #[cfg(feature = "live-harness")]
     live_core_deadline: Option<Instant>,
     /// `BUDGET_S` soak: keep pumping after proof PASS until this instant.
+    #[cfg(feature = "live-harness")]
     live_soak_until: Option<Instant>,
+    #[cfg(feature = "live-harness")]
     live_announced_pass: bool,
+    #[cfg(feature = "live-harness")]
     live_stop_wait_started: Option<Instant>,
-    /// The Browse-selected card (catalog Start after seed, or operator Start).
+    /// The card a `--live` run staged its Start with.
+    #[cfg(feature = "live-harness")]
     script_sel: Option<ScriptChoice>,
     /// Shared script coordination (card library and catalog, assignment,
     /// per-profile parameters, Start/Stop fleet, reload, Apply to all): the
@@ -276,71 +302,7 @@ pub struct TuiSession {
     _quester_paths_test_guard: seam::QuesterPathsTestGuard,
 }
 
-#[cfg(test)]
-pub(crate) mod seam {
-    static QUESTER_PATHS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    std::thread_local! {
-        static QUESTER_PATHS_TEST_LOCK_DEPTH: std::cell::Cell<usize> =
-            const { std::cell::Cell::new(0) };
-        static QUESTER_PATHS_TEST_MUTEX_GUARD: std::cell::RefCell<
-            Option<std::sync::MutexGuard<'static, ()>>,
-        > = const { std::cell::RefCell::new(None) };
-    }
-
-    pub(crate) struct QuesterPathsTestGuard {
-        _not_send: std::marker::PhantomData<std::rc::Rc<()>>,
-    }
-
-    impl Drop for QuesterPathsTestGuard {
-        fn drop(&mut self) {
-            let last_guard = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
-                let next = depth
-                    .get()
-                    .checked_sub(1)
-                    .expect("the Quester test lock depth is positive");
-                depth.set(next);
-                next == 0
-            });
-            if last_guard {
-                QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
-                    let guard = slot.borrow_mut().take();
-                    debug_assert!(guard.is_some());
-                    drop(guard);
-                });
-            }
-        }
-    }
-
-    /// Isolated stores do not isolate the process-global Quester registry, so
-    /// test sessions hold this lock for their lifetime. Helpers may acquire it
-    /// while a session owns it, so the per-thread guard is reentrant.
-    pub(crate) fn lock_quester_paths_test_state() -> QuesterPathsTestGuard {
-        let nested = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| depth.get() != 0);
-        if !nested {
-            let guard = QUESTER_PATHS_TEST_LOCK
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
-                assert!(slot.borrow().is_none());
-                *slot.borrow_mut() = Some(guard);
-            });
-        }
-        QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
-            depth.set(
-                depth
-                    .get()
-                    .checked_add(1)
-                    .expect("the Quester test lock depth fits in usize"),
-            );
-        });
-        QuesterPathsTestGuard {
-            _not_send: std::marker::PhantomData,
-        }
-    }
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "live-harness"))]
 impl TuiSession {
     /// A session bound to the prepared host `template`.
     fn new_bound(template: Arc<host_play::SharedClientTemplate>) -> Self {
@@ -391,18 +353,52 @@ fn setup_panic_hook() {
     }));
 }
 
+/// The process bracket both binaries share around `entry`: bootstrap, the
+/// descriptor limit and the frame watch before it, background-work
+/// shutdown after it.
+pub fn run_process(entry: fn() -> ExitCode) -> ExitCode {
+    if let Err(error) = frontend_core::process::bootstrap() {
+        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
+        return ExitCode::FAILURE;
+    }
+    frontend_core::process::raise_fd_limit();
+    frontend_core::frame_watch::arm("tui");
+    let result = entry();
+    if let Err(error) = frontend_core::process::shutdown_background_work() {
+        api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "background work shutdown: {error}");
+        ExitCode::FAILURE
+    } else {
+        result
+    }
+}
+
+/// `tui-play`: the interactive panel, the vector demo or map packaging.
 pub fn main() -> ExitCode {
     let args = parse_args();
+    launch(&args, RunMode::Interactive)
+}
+
+/// `tui-harness`: every `tui-play` mode plus the `--live` / `--live-file`
+/// proof runs.
+#[cfg(feature = "live-harness")]
+pub fn harness_main() -> ExitCode {
+    let args = parse_harness_args();
+    let mode = run_mode(&args);
+    launch(&args, mode)
+}
+
+fn launch(args: &Args, mode: RunMode) -> ExitCode {
     frontend_core::launch::warn_legacy_passphrase_env("tui-play");
     if args.vector_demo {
-        return vector_demo_exit(&args);
+        return vector_demo_exit(args);
     }
     if let Some(out) = &args.map_bundle {
         return map_bundle(&args.profile, out);
     }
-    run_exit(&args, run_mode(&args))
+    run_exit(args, mode)
 }
 
+#[cfg(feature = "live-harness")]
 fn run_mode(args: &Args) -> RunMode {
     #[cfg(feature = "scenario-luau")]
     if args.file.is_some() {
@@ -546,10 +542,74 @@ fn report_bundle_progress(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "live-harness"))]
 #[path = "manual_click_live_tests.rs"]
 mod manual_click_live_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "live-harness"))]
 #[path = "tutorial_skip_live_tests.rs"]
 mod tutorial_skip_live_tests;
+
+#[cfg(test)]
+pub(crate) mod seam {
+    static QUESTER_PATHS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    std::thread_local! {
+        static QUESTER_PATHS_TEST_LOCK_DEPTH: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+        static QUESTER_PATHS_TEST_MUTEX_GUARD: std::cell::RefCell<
+            Option<std::sync::MutexGuard<'static, ()>>,
+        > = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(crate) struct QuesterPathsTestGuard {
+        _not_send: std::marker::PhantomData<std::rc::Rc<()>>,
+    }
+
+    impl Drop for QuesterPathsTestGuard {
+        fn drop(&mut self) {
+            let last_guard = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
+                let next = depth
+                    .get()
+                    .checked_sub(1)
+                    .expect("the Quester test lock depth is positive");
+                depth.set(next);
+                next == 0
+            });
+            if last_guard {
+                QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
+                    let guard = slot.borrow_mut().take();
+                    debug_assert!(guard.is_some());
+                    drop(guard);
+                });
+            }
+        }
+    }
+
+    /// Isolated stores do not isolate the process-global Quester registry, so
+    /// test sessions hold this lock for their lifetime. Helpers may acquire it
+    /// while a session owns it, so the per-thread guard is reentrant.
+    pub(crate) fn lock_quester_paths_test_state() -> QuesterPathsTestGuard {
+        let nested = QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| depth.get() != 0);
+        if !nested {
+            let guard = QUESTER_PATHS_TEST_LOCK
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            QUESTER_PATHS_TEST_MUTEX_GUARD.with(|slot| {
+                assert!(slot.borrow().is_none());
+                *slot.borrow_mut() = Some(guard);
+            });
+        }
+        QUESTER_PATHS_TEST_LOCK_DEPTH.with(|depth| {
+            depth.set(
+                depth
+                    .get()
+                    .checked_add(1)
+                    .expect("the Quester test lock depth fits in usize"),
+            );
+        });
+        QuesterPathsTestGuard {
+            _not_send: std::marker::PhantomData,
+        }
+    }
+}

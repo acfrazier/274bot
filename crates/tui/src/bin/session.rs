@@ -58,18 +58,29 @@ impl TuiSession {
             last_focused: None,
             focus_scratch: String::new(),
             walk_reset: false,
+            #[cfg(feature = "live-harness")]
             live_name: None,
-            #[cfg(feature = "scenario-luau")]
+            #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
             file_run: None,
+            #[cfg(feature = "live-harness")]
             live_logout: None,
+            #[cfg(feature = "live-harness")]
             live_duel_arena_teardown: false,
+            #[cfg(feature = "live-harness")]
             live_duel_receipt: None,
+            #[cfg(feature = "live-harness")]
             live_catalog_core: false,
+            #[cfg(feature = "live-harness")]
             live_pair_core: false,
+            #[cfg(feature = "live-harness")]
             live_core_deadline: None,
+            #[cfg(feature = "live-harness")]
             live_soak_until: None,
+            #[cfg(feature = "live-harness")]
             live_announced_pass: false,
+            #[cfg(feature = "live-harness")]
             live_stop_wait_started: None,
+            #[cfg(feature = "live-harness")]
             script_sel: None,
             scripts,
             #[cfg(feature = "js")]
@@ -168,6 +179,7 @@ impl TuiSession {
         let hook = Arc::new(TuiFrameHook {
             mainland: self.mainland,
             mainland_sent: Mutex::new(HashSet::new()),
+            #[cfg(feature = "live-harness")]
             live_logout: self.live_logout.clone(),
         });
         let mut launch = self.launcher.take_launch();

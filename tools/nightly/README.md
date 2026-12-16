@@ -48,7 +48,11 @@ suffixes; `-r2`, `-r3`, ... still mark a separate run on the same date.
 [`run_nightly.py`](run_nightly.py) uses Python 3 standard library, plus `pywinpty`
 on Windows. It fetches each branch from `NIGHTLY_REPO`, which defaults to the
 public repository. It checks out the branch detached with its submodule. It
-builds the frontends and writes a summary for the selected job.
+builds the frontends and writes a summary for the selected job. The cells run
+the harness binaries `tui-harness` and `panel-harness`, built with
+`--features <pkg>/live-harness` (plus `<pkg>/scenario-luau`); the tree's
+`tools/nightly/tree_entry.py describe` names each binary and its features. A
+tree without `tree_entry.py` builds `tui-play` and `panel-play` instead.
 The catalog comes from `crates/scenario/src/catalog.rs`. The main job runs
 every catalog cell except names beginning `quester_`. The quest job runs only
 those names. `--cells` and `NIGHTLY_CELLS_FILE` intersect with the job's cells.
@@ -253,15 +257,15 @@ README path instead of trying to compile with missing data.
   build.log           git and cargo output
   engine.log          local engine log for this run (remote Engine A/B/Q is not copied)
   engine-control.log  local engine start/stop output
-  cells/<cell>/       one tui-play cell:
+  cells/<cell>/       one tui-harness cell:
     result.json       this cell's summary row
     receipt.json      the scenario's JSON PASS/FAIL record (when it printed one)
-    stderr.log        tui-play stderr (the `FAIL: live <cell> {…}` line and `FAIL: <message>`)
+    stderr.log        tui-harness stderr (the `FAIL: live <cell> {…}` line and `FAIL: <message>`)
     tty.log           terminal transcript without escape codes
     command.txt       the exact command line
-    session-logs/     logs tui-play wrote under its throwaway HOME
+    session-logs/     logs tui-harness wrote under its throwaway HOME
     evidence/         LIVE_EVIDENCE_DIR captures, when the cell writes any
-  panel-cells/<cell>/ one panel-play cell; stdout.log replaces tty.log
+  panel-cells/<cell>/ one panel-harness cell; stdout.log replaces tty.log
   cells-latency/<band>/<cell>/  one latency-lane cell, when the lane is on.
                       The same files as a tui cell, plus latency.json
   latency/<band>/     one band proxy: proxy-stats.jsonl (one record per
@@ -657,7 +661,7 @@ Tart clone from `274bot-mac-base`, runs both Mac jobs, then stops and deletes th
 clone before verifying and publishing completed run archives to `NIGHTLY/`.
 The clone uses 8 vCPU, 16 GiB RAM and a 160 GB disk. The controller protects
 a 120 GiB free-space floor on `NIGHTLY_MAC_DISK_ROOT`.
-`panel-play` runs in the guest's Aqua session. The user must be logged in.
+`panel-harness` runs in the guest's Aqua session. The user must be logged in.
 The controller checks
 `NIGHTLY_MAC_QUIET_LOCK` immediately before guest
 start, during the start wait, before input staging, and immediately before each
@@ -982,7 +986,7 @@ half of the band: 25, 50 and 75 ms. The lane has no jitter band.
 What runs:
 
 - Branch: `NIGHTLY_LATENCY_BRANCH`, default `dev`. Job: main only. Frontend:
-  `tui-play` only. The quest job never runs the lane.
+  `tui-harness` only. The quest job never runs the lane.
 - Cells: [`cells-latency.conf`](cells-latency.conf), or the file in
   `NIGHTLY_LATENCY_CELLS_FILE`. A name outside the catalog fails the run. A
   `quester_*` name fails the run. `--cells` narrows the latency set too, so a
@@ -1125,13 +1129,15 @@ error in it. If the task is stopped during that step, the missed night has no su
    `HOME`/`USERPROFILE`/`APPDATA`/`LOCALAPPDATA`/`TEMP` with a copy of the
    decoded snapshot, and `BOT_NAV_BUILD=skip`, `CARGO_INCREMENTAL=0`,
    `CARGO_PROFILE_DEV_DEBUG=0`; the target directory is `target\<branch>-ci`.
-3. Build (1.5 h): `cargo build --locked --release -p tui --bin tui-play -p panel --bin panel-play`
+3. Build (1.5 h): `cargo build --locked --release --features
+   tui/scenario-luau,tui/live-harness,panel/scenario-luau,panel/live-harness
+   -p tui --bin tui-harness -p panel --bin panel-harness`
    into `target\<branch>`, with the navigation bake as on the Linux VM.
-4. `panel` (3.5 h): every cell as `panel-play --profile local-289 --host 127.0.0.1
+4. `panel` (3.5 h): every cell as `panel-harness --profile local-289 --host 127.0.0.1
    --port 47594 --asset-host 127.0.0.1 --http-port 3080 --engine <engine-run>\engine
    --catalog C:\274bot-nightly\rs2b0t --live script_<cell>`, 3 at a time
    (`NIGHTLY_PANEL_PARALLEL`), windows on the console desktop, prefix `np`. Paired
-   proofs are `UNAVAILABLE` here (panel-play has no `--pair-core`); the `tui` step runs
+   proofs are `UNAVAILABLE` here (the panel step runs without `--pair-core`); the `tui` step runs
    them under the gate.
 5. `tui` (6 h): every cell as on the Linux VM, with the same engine flags, on ConPTY
    (pywinpty; a `cmd /c … 2>stderr.log` shim inside the console keeps stderr apart), 4 at
@@ -1156,7 +1162,7 @@ through the review machine's `274bot-nightly-win-engine` reverse forward on host
 loopback 47594 (game) and 3080 (web). The runner never starts, stops or reconfigures
 it; before each cell step it checks the 40-byte `/crc` identity and the game port, and
 if either fails, that step's cells are `UNAVAILABLE: Engine B not reachable`. Accounts
-are minted fresh under the nightly prefixes (`nw…` for tui-play, `np…` for panel-play),
+are minted fresh under the nightly prefixes (`nw…` for tui-harness, `np…` for panel-harness),
 apart from other agents' accounts; the runner itself sends no cheats or world commands.
 
 **Disk guard.** Before the sources, before the `lanes` step and before the

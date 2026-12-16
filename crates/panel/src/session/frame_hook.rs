@@ -9,6 +9,7 @@ pub(super) struct PanelFrameHook {
     pub(super) mainland: Arc<AtomicBool>,
     pub(super) mainland_sent: Arc<Mutex<HashSet<String>>>,
     pub(super) scatter: Arc<AtomicBool>,
+    #[cfg(feature = "live-harness")]
     pub(super) live_runner: frontend_core::live::RunnerHandle,
     pub(super) audio: Arc<AudioGate<AudioOut>>,
     pub(super) nav_publish: Arc<Mutex<NavPublishCfg>>,
@@ -297,10 +298,14 @@ impl PanelFrameHook {
         paint: &mut SlotNavPaintFrame<'_>,
         prep: NavPaintPrep,
     ) -> NavPaintProjection {
-        self.live_runner
+        #[cfg(feature = "live-harness")]
+        return self
+            .live_runner
             .with_route_for(paint.name, |driven, live_route, live_aim| {
                 self.project_routes(paint, prep, driven, live_route, live_aim)
-            })
+            });
+        #[cfg(not(feature = "live-harness"))]
+        self.project_routes(paint, prep, false, None, None)
     }
 
     /// Read the slot's script route under the live route borrow.

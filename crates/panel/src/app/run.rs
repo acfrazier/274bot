@@ -4,6 +4,7 @@ use super::*;
 
 /// Offline prepare: mint isolated identity, write server-native `.sav` via
 /// `tools/harness`, write durable fixture identity — no live engine/window.
+#[cfg(feature = "live-harness")]
 fn run_offline_prepare_fixture(args: &PanelArgs, scenario: &str) -> Result<(), String> {
     let scenario_value = frontend_core::live::Scenario::get(scenario)
         .ok_or_else(|| format!("unknown scenario {scenario}"))?;
@@ -44,6 +45,7 @@ fn run_offline_prepare_fixture(args: &PanelArgs, scenario: &str) -> Result<(), S
 
 /// The server root for offline fixture preparation: `--server-root`, or
 /// `BOT_SERVER_ROOT`; refused when it carries no pack data.
+#[cfg(feature = "live-harness")]
 fn offline_server_root(args: &PanelArgs) -> Result<PathBuf, String> {
     let server_root = args
         .server_root
@@ -61,6 +63,7 @@ fn offline_server_root(args: &PanelArgs) -> Result<PathBuf, String> {
 
 /// The fixture's identity file and server save directory: the CLI's
 /// `--fixture-path` when given, else the scenario's defaults.
+#[cfg(feature = "live-harness")]
 fn offline_fixture_paths(
     args: &PanelArgs,
     scenario_value: &frontend_core::live::Scenario,
@@ -86,14 +89,17 @@ fn init_panel_running(
     let session = Session::with_local_state(root, service).map_err(panel_startup_failure)?;
     let mut state = PanelState::with_session(session, shot_state);
     apply_session_overrides(&mut state, args);
-    let fixture_mode = if args.run_prepared {
-        frontend_core::live::FixtureMode::RunPrepared
-    } else {
-        frontend_core::live::FixtureMode::Default
-    };
-    state
-        .session
-        .set_fixture_boot(fixture_mode, args.fixture_path.clone());
+    #[cfg(feature = "live-harness")]
+    {
+        let fixture_mode = if args.run_prepared {
+            frontend_core::live::FixtureMode::RunPrepared
+        } else {
+            frontend_core::live::FixtureMode::Default
+        };
+        state
+            .session
+            .set_fixture_boot(fixture_mode, args.fixture_path.clone());
+    }
     state
         .session
         .configure_profile(args.profile.duplicate())
@@ -118,12 +124,15 @@ fn panel_startup_failure(error: crate::session::SessionStartupError) -> window::
 fn apply_session_overrides(state: &mut PanelState, args: &PanelArgs) {
     state.session.set_memory_override(args.memory_override);
     state.session.set_nav_paints_override(args.nav_paints);
-    state.session.set_catalog_core_enabled(args.catalog_core);
-    state.session.set_pair_core_enabled(args.pair_core);
-    #[cfg(feature = "js")]
-    state.session.set_external_core_enabled(args.external_core);
-    #[cfg(feature = "js")]
-    state.session.set_external_ts(args.external_ts.clone());
+    #[cfg(feature = "live-harness")]
+    {
+        state.session.set_catalog_core_enabled(args.catalog_core);
+        state.session.set_pair_core_enabled(args.pair_core);
+        #[cfg(feature = "js")]
+        state.session.set_external_core_enabled(args.external_core);
+        #[cfg(feature = "js")]
+        state.session.set_external_ts(args.external_ts.clone());
+    }
 }
 
 /// The vault passphrase for an interactive `--vault-pass-stdin` run: the
@@ -257,6 +266,7 @@ fn finish_panel_run(
 }
 
 /// Exit status for a live terminal decision; failure takes precedence.
+#[cfg(feature = "live-harness")]
 pub(super) fn live_exit_code(live: &LiveHarness, failure: Option<&str>) -> Option<i32> {
     if failure.is_some() || live.failure().is_some() {
         Some(1)
@@ -291,28 +301,31 @@ fn run_panel_with_refusal(
     args: PanelArgs,
     present_refusal: impl FnOnce(StateRootRefusalPresentation) -> Result<(), window::PanelError>,
 ) -> Result<(), window::PanelError> {
-    let Some(config) = args.mode.qualify_config().cloned() else {
-        return run_panel_inner(args, present_refusal);
-    };
-    crate::qualify::arm(
-        config,
-        crate::qualify::Timing {
-            settle: SMOKE_SETTLE,
-            deadline: QUALIFY_DEADLINE,
-            shot_drain: TERMINAL_SHOT_DRAIN,
-        },
-    );
-    let result = run_panel_inner(args, present_refusal);
-    match &result {
-        Err(error) => crate::qualify::fail(&error.to_string()),
-        Ok(()) if !crate::qualify::has_verdict() => {
-            let reason = "the panel window closed before the qualify run finished";
-            crate::qualify::fail(reason);
-            return Err(window::PanelError::LiveHarnessFailure(reason.to_owned()));
-        }
-        Ok(()) => {}
+    #[cfg(feature = "live-harness")]
+    if let Some(config) = args.mode.qualify_config().cloned() {
+        crate::qualify::arm(
+            config,
+            crate::qualify::Timing {
+                settle: SMOKE_SETTLE,
+                deadline: QUALIFY_DEADLINE,
+                shot_drain: TERMINAL_SHOT_DRAIN,
+            },
+        );
+        let result = run_panel_inner(args, present_refusal);
+        return match &result {
+            Err(error) => {
+                crate::qualify::fail(&error.to_string());
+                result
+            }
+            Ok(()) if !crate::qualify::has_verdict() => {
+                let reason = "the panel window closed before the qualify run finished";
+                crate::qualify::fail(reason);
+                Err(window::PanelError::LiveHarnessFailure(reason.to_owned()))
+            }
+            Ok(()) => result,
+        };
     }
-    result
+    run_panel_inner(args, present_refusal)
 }
 
 fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -325,19 +338,23 @@ fn run_panel_inner(
     mut args: PanelArgs,
     present_refusal: impl FnOnce(StateRootRefusalPresentation) -> Result<(), window::PanelError>,
 ) -> Result<(), window::PanelError> {
+    #[cfg(not(feature = "live-harness"))]
+    let non_interactive = false;
+    #[cfg(feature = "live-harness")]
     let non_interactive = !matches!(args.mode, RunMode::Interactive);
-    #[cfg(feature = "memory-profile")]
-    let non_interactive = non_interactive
-        || frontend_core::bench::BenchConfig::from_env()
-            .ok()
-            .flatten()
-            .is_some();
+    #[cfg(feature = "live-harness")]
     if let Some(scenario) = args.mode.prepare_fixture_name() {
         return run_offline_prepare_fixture(&args, scenario).map_err(|e| {
             eprintln!("FAIL: {e}");
             exit_after_work_shutdown(1);
         });
     }
+    #[cfg(feature = "memory-profile")]
+    let non_interactive = non_interactive
+        || frontend_core::bench::BenchConfig::from_env()
+            .ok()
+            .flatten()
+            .is_some();
     let root = validate_state_root(non_interactive, present_refusal)?;
     let service = frontend_core::launch::LocalStateService::open_process_with(
         root.clone(),
@@ -358,7 +375,7 @@ fn run_window(
     running: Rc<RefCell<(PanelState, StartupPreparation)>>,
     shot_state: Arc<Mutex<crate::window::ShotState>>,
 ) -> Result<(), window::PanelError> {
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     let file_mode = _args.mode.is_file();
     let mut cfg = runner_config();
     let window_title = running.borrow().0.session.app_title();
@@ -386,7 +403,7 @@ fn run_window(
         .lock()
         .expect("terminal_failure lock is never poisoned")
         .take();
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     let failure = file_scenario_failure(failure, file_mode, &running);
     finish_panel_run(result, failure)
 }
@@ -511,7 +528,7 @@ fn request_startup_redraw(state: &PanelState) {
     }
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 /// The failure for a file scenario that closed before it passed, when no
 /// terminal failure was already latched.
 fn file_scenario_failure(

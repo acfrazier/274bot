@@ -62,9 +62,11 @@ class TreeEntryFunctionTests(unittest.TestCase):
     def test_describe_reports_frontends_and_caps(self):
         data = tree_entry.describe(REAL_TREE)
         self.assertEqual(data["frontends"]["tui"],
-                         {"package": "tui", "bin": "tui-play", "features": ["scenario-luau"]})
+                         {"package": "tui", "bin": "tui-harness",
+                          "features": ["scenario-luau", "live-harness"]})
         self.assertEqual(data["frontends"]["panel"],
-                         {"package": "panel", "bin": "panel-play", "features": ["scenario-luau"]})
+                         {"package": "panel", "bin": "panel-harness",
+                          "features": ["scenario-luau", "live-harness"]})
         self.assertEqual(data["cell_caps_s"], {"jive_kbd": 3600, "quester_queue": 7500})
         # This tree's generator reads the exact engine/content roots alone, so
         # the additive contract field frees the runner from staging RS2B0T.
@@ -181,15 +183,40 @@ class TreeContractHelperTests(unittest.TestCase):
                     with self.subTest(reader=reader.__name__), self.assertRaises(RuntimeError):
                         reader(tree)
 
-    def test_frontends_have_luau_reads_contract_then_manifests(self):
+    def test_frontend_builds_read_contract_then_manifests(self):
         with tempfile.TemporaryDirectory() as tmp:
             tree = make_tree(Path(tmp), catalog=False)
             (tree / "crates" / "tui").mkdir(parents=True)
             (tree / "crates" / "tui" / "Cargo.toml").write_text(
                 '[features]\nscenario-luau = ["frontend-core/scenario-luau"]\n', encoding="utf-8")
-            self.assertTrue(rn.frontends_have_luau(tree, ["tui"]))
-            self.assertFalse(rn.frontends_have_luau(tree, ["tui", "panel"]))
-        self.assertTrue(rn.frontends_have_luau(REAL_TREE, ["tui", "panel"]))
+            self.assertEqual(rn.frontend_builds(tree, ["tui", "panel"]),
+                             {"tui": ("tui-play", ["scenario-luau"]), "panel": ("panel-play", [])})
+        self.assertEqual(rn.frontend_builds(REAL_TREE, ["tui", "panel"]),
+                         {"tui": ("tui-harness", ["scenario-luau", "live-harness"]),
+                          "panel": ("panel-harness", ["scenario-luau", "live-harness"])})
+
+    def test_cargo_frontends_builds_the_harness_binaries_this_tree_describes(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(rn, "run", side_effect=lambda cmd, **kw: seen.append(cmd)):
+            bins = rn.cargo_frontends(REAL_TREE, {}, Path(tmp) / "build.log", ["tui", "panel"], 60)
+        self.assertEqual(bins, {"tui": "tui-harness", "panel": "panel-harness"})
+        self.assertEqual(
+            seen,
+            [["cargo", "build", "--locked", "--release", "--features",
+              "tui/scenario-luau,tui/live-harness,panel/scenario-luau,panel/live-harness",
+              "-p", "tui", "--bin", "tui-harness", "-p", "panel", "--bin", "panel-harness"]],
+        )
+
+    def test_frontend_builds_keep_an_older_contract_trees_play_binary(self):
+        entry = ("import json\n"
+                 "print(json.dumps({'contract': 1, 'frontends': {"
+                 "'tui': {'package': 'tui', 'bin': 'tui-play', 'features': ['scenario-luau']}}}))\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = make_tree(Path(tmp), entry_source=entry)
+            self.assertEqual(rn.frontend_builds(tree, ["tui"]), {"tui": ("tui-play", ["scenario-luau"])})
+            with self.assertRaisesRegex(RuntimeError, "broken tree contract"):
+                rn.frontend_builds(tree, ["panel"])
 
     def test_tree_required_outputs_prefer_the_contract(self):
         with tempfile.TemporaryDirectory() as tmp:

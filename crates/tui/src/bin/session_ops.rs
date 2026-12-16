@@ -270,6 +270,7 @@ impl TuiSession {
 
     /// Return a producer-marked terminal asset-init failure for a slot owned
     /// by this scenario. Retryable login errors intentionally remain pending.
+    #[cfg(feature = "live-harness")]
     pub(super) fn terminal_startup_failure(&self) -> Option<String> {
         self.core.live_terminal_startup_failure()
     }
@@ -283,11 +284,11 @@ impl TuiSession {
     /// Whether a File scenario owns the role accounts' game effects: the
     /// core then sends no tutorial probe for them.
     pub(super) fn file_owned(&self) -> bool {
-        #[cfg(feature = "scenario-luau")]
+        #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
         {
             self.file_run.is_some()
         }
-        #[cfg(not(feature = "scenario-luau"))]
+        #[cfg(not(all(feature = "live-harness", feature = "scenario-luau")))]
         {
             false
         }

@@ -322,7 +322,7 @@ impl TuiSession {
 
     /// Set the global pause policy before binding or arming a TUI live run
     /// (`SetNavPreference`).
-    #[cfg(all(test, feature = "js"))]
+    #[cfg(all(test, feature = "js", feature = "live-harness"))]
     pub(super) fn set_pause_script_on_manual_walk_abort(
         &mut self,
         enabled: bool,

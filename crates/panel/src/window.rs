@@ -17,7 +17,7 @@ mod ime;
 mod window_diagnostics;
 
 mod app;
-mod capture;
+pub(crate) mod capture;
 mod clamp;
 mod config;
 mod error;
@@ -36,6 +36,7 @@ mod shot_state_terminal;
 pub mod test_hooks;
 
 pub use app::run;
+#[cfg(feature = "live-harness")]
 pub(crate) use capture::CAPTURE_NAME_BYTES;
 pub use capture::{ActorCaptureFence, CaptureError, ShotCapture, ShotRequest, ShotStatus};
 pub use clamp::{clamp_inner_size, clamp_outer_position};

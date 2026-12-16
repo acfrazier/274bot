@@ -638,8 +638,8 @@ fn cadence_rows(ui: &Ui, session: &mut Session) {
     if ui.checkbox("only render focused", &mut only) {
         only_render_selected_clicked(session, only);
     }
-    let live = session.core.live_runner().status().is_some();
-    if live {
+    #[cfg(feature = "live-harness")]
+    if session.core.live_runner().status().is_some() {
         let mut full = session
             .focus
             .lock()

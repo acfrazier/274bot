@@ -2,7 +2,6 @@
 
 use super::*;
 
-/// Run the interactive (or `--live`) TUI: unlock, load + log in, event loop.
 fn new_app(title: impl Into<String>, preferences: &UiPreferences) -> TuiApp {
     let mut app = TuiApp::new(title);
     app.restore_preferences(preferences.share());
@@ -76,7 +75,7 @@ pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
         .is_some();
     #[cfg(not(feature = "memory-profile"))]
     let memory = false;
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     if memory && matches!(&mode, RunMode::File) {
         return Err("tui-play: --live-file cannot combine with memory-profile mode".into());
     }
@@ -89,8 +88,9 @@ pub(super) fn run(args: &Args, mode: RunMode) -> Result<i32, String> {
         return run_loop(session, app);
     }
     match mode {
+        #[cfg(feature = "live-harness")]
         RunMode::Live(name) => run_live(session, args, &name),
-        #[cfg(feature = "scenario-luau")]
+        #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
         RunMode::File => run_file(session, args),
         RunMode::Interactive => run_interactive(session, args),
     }
@@ -227,6 +227,7 @@ fn memory_bench_app(session: &mut TuiSession) -> Result<Option<TuiApp>, String> 
     Ok(Some(app))
 }
 
+#[cfg(feature = "live-harness")]
 fn run_live(session: TuiSession, args: &Args, name: &str) -> Result<i32, String> {
     let mut session = session;
     let scenario = live_scenario(name)?;
@@ -251,10 +252,10 @@ fn run_live(session: TuiSession, args: &Args, name: &str) -> Result<i32, String>
     );
     app.names.clone_from(&session.names);
     app.focused = Some(0);
-    run_loop(session, app)
+    run_watched_loop(session, app, LiveWatch::default())
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 fn run_file(session: TuiSession, args: &Args) -> Result<i32, String> {
     let mut session = session;
     let options = args
@@ -287,7 +288,7 @@ fn run_file(session: TuiSession, args: &Args) -> Result<i32, String> {
     );
     app.names.clone_from(&session.names);
     app.focused = (!app.names.is_empty()).then_some(0);
-    run_loop(session, app)
+    run_watched_loop(session, app, LiveWatch::default())
 }
 
 fn run_interactive(session: TuiSession, args: &Args) -> Result<i32, String> {

@@ -19,7 +19,7 @@ impl TuiSession {
     /// Live harness bag: schema defaults + legacy overrides + inject.
     /// Empty schema still keeps inject keys (Thiever `target: Guard`).
     /// `None` only when the merged bag is empty.
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "js", feature = "live-harness"))]
     pub(super) fn pending_settings_bag(
         &self,
         source: CardSource,
@@ -44,7 +44,7 @@ impl TuiSession {
         }
     }
 
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "js", feature = "live-harness"))]
     pub(super) fn fill_rs2b0t_cards_for_live_start(&mut self) -> Result<(), String> {
         if self.scripts.catalog_filled() {
             return Ok(());

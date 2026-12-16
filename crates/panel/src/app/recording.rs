@@ -323,14 +323,3 @@ pub(super) fn bounded_pair_actor_sidecar(
         })
         .unwrap_or(Err(crate::window::CaptureError::StaleHead))
 }
-
-pub(super) fn record_presented_upload(
-    last_upload: &mut Option<(String, u64)>,
-    name: String,
-    gen: u64,
-    took_frame: bool,
-) {
-    if took_frame {
-        *last_upload = Some((name, gen));
-    }
-}

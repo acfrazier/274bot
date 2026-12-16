@@ -91,6 +91,7 @@ impl ShotState {
     }
 
     /// Serialize an untagged request only inside its complete byte allowance.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn enqueue_bounded_snapshot(
         &mut self,
         label: &str,
@@ -101,6 +102,7 @@ impl ShotState {
 
     /// Actor snapshots are rebuilt after a real stamped frame is accepted.
     /// Do not allocate a speculative JSON snapshot while waiting for that frame.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn enqueue_bounded_actor_request(
         &mut self,
         label: &str,
@@ -109,6 +111,7 @@ impl ShotState {
         self.enqueue_bounded_request(label, Some(actor), |_| Ok(String::new()))
     }
 
+    #[cfg(feature = "live-harness")]
     fn enqueue_bounded_request(
         &mut self,
         label: &str,
@@ -148,6 +151,7 @@ impl ShotState {
     /// Replace the retained directory under the metadata lock. During the
     /// builder call the old and new paths overlap only within the configured
     /// metadata allowance.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn replace_output_directory(
         &mut self,
         directory: &mut Option<std::path::PathBuf>,
@@ -284,6 +288,7 @@ impl ShotState {
     }
 }
 
+#[cfg(feature = "live-harness")]
 pub(super) fn metadata_room_left(shots: &ShotState) -> Result<usize, CaptureError> {
     shots
         .capture_policy
@@ -293,6 +298,7 @@ pub(super) fn metadata_room_left(shots: &ShotState) -> Result<usize, CaptureErro
         .ok_or(CaptureError::TooLarge)
 }
 
+#[cfg(feature = "live-harness")]
 pub(super) fn bounded_text_copy(
     text: &str,
     remaining: usize,

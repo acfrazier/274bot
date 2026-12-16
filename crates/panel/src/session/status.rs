@@ -161,7 +161,7 @@ impl Session {
         {
             self.error = Some(error);
         }
-        #[cfg(feature = "js")]
+        #[cfg(all(feature = "js", feature = "live-harness"))]
         self.core
             .live_runner()
             .note_external_loader_logs(self.core.script_lines());

@@ -99,6 +99,7 @@ impl Session {
     }
 
     /// Whether the focused script is Idle with the named self-stop reason.
+    #[cfg(feature = "live-harness")]
     pub fn script_self_stop_observed(&self, needle: &str) -> bool {
         let Some(name) = self.focused_name() else {
             return false;
@@ -131,7 +132,7 @@ impl Session {
         self.scripts.set_inject(inject);
     }
 
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "js", feature = "live-harness"))]
     /// Schema defaults, then overrides, then inject; inject keys survive an empty schema.
     /// `None` only when the merged bag is empty.
     fn pending_settings_bag(
@@ -148,7 +149,7 @@ impl Session {
         }
     }
 
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "js", feature = "live-harness"))]
     /// [`Self::pending_settings_bag`] for a loaded card by lookup.
     pub(super) fn pending_card_settings_bag(
         &self,
