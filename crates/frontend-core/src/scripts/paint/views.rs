@@ -107,7 +107,7 @@ impl<'a> PaintView<'a> {
     /// control that does not apply to the run read with the frame.
     pub fn activate(&self, index: usize) -> Option<PaintInput> {
         let button = self.paint.buttons.get(index)?;
-        let Some(role) = ControlRole::of(&button.id) else {
+        let Some(role) = ControlRole::of(button) else {
             return Some(PaintInput::click(button.id.clone(), self.paint.generation));
         };
         let run = self.run?;
@@ -164,7 +164,7 @@ pub struct PaintButtonView<'a> {
 
 impl<'a> PaintButtonView<'a> {
     fn new(button: &'a ScriptPaintButton, state: Option<ScriptRunState>) -> Self {
-        let Some(role) = ControlRole::of(&button.id) else {
+        let Some(role) = ControlRole::of(button) else {
             return Self {
                 button,
                 control: None,

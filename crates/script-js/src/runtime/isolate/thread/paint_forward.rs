@@ -98,14 +98,34 @@ pub(super) fn clear_unconsumed_paint_click(runtime: &mut Runtime) {
     set_host_field(runtime, "paintClick", HostValue::Null);
 }
 
+const COMPAT_PAUSE_CONTROL_ID: &str = "__rs2b0t.pause";
+const COMPAT_STOP_CONTROL_ID: &str = "__rs2b0t.stop";
+
+fn bind_compat_host_controls(frame: &mut script::paint::ScriptPaint) {
+    for button in &mut frame.buttons {
+        match button.id.as_str() {
+            COMPAT_PAUSE_CONTROL_ID => {
+                button.host_control = Some(script::paint::HostControl::PauseResume);
+            }
+            COMPAT_STOP_CONTROL_ID => {
+                button.host_control = Some(script::paint::HostControl::Stop);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The user `Paint.end` record. Read on its own terms: a malformed record
 /// is logged without losing the rest of the after-tick read.
 pub(super) struct PaintRecord(pub(super) Result<Option<script::paint::ScriptPaint>, String>);
 
 impl<'de> serde::Deserialize<'de> for PaintRecord {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(Self(
-            Option::<script::paint::ScriptPaint>::deserialize(d).map_err(|e| e.to_string()),
-        ))
+        let mut parsed =
+            Option::<script::paint::ScriptPaint>::deserialize(d).map_err(|e| e.to_string());
+        if let Ok(Some(frame)) = &mut parsed {
+            bind_compat_host_controls(frame);
+        }
+        Ok(Self(parsed))
     }
 }

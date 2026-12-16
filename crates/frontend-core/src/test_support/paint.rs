@@ -43,18 +43,18 @@ impl TestPaint {
 
     /// Advertise one paint button (tests).
     pub fn with_button(mut self, id: &str, label: &str) -> Self {
-        self.paint.buttons.push(script::paint::ScriptPaintButton {
-            id: id.to_string(),
-            label: label.to_string(),
-        });
+        self.paint
+            .buttons
+            .push(script::paint::ScriptPaintButton::script(id, label));
         self
     }
 
-    /// Advertise the host's Pause/Resume and Stop controls under the fixed
-    /// ids the standard paint-controls helper writes (tests).
-    pub fn with_host_controls(self) -> Self {
-        self.with_button(script::paint::HOST_PAUSE_CONTROL_ID, "Pause")
-            .with_button(script::paint::HOST_STOP_CONTROL_ID, "Stop")
+    /// Advertise the host's typed Pause/Resume and Stop controls (tests).
+    pub fn with_host_controls(mut self) -> Self {
+        self.paint
+            .buttons
+            .extend(script::paint::host_control_buttons());
+        self
     }
 
     /// Stamp the host-owned frame generation (tests).

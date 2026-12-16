@@ -1,38 +1,75 @@
-/// Paint button id of the host's Pause/Resume control. The standard
-/// paint-controls helper (`ScriptRunner.paintControls`) advertises it; the
-/// operator front ends own its label and command, and it never reaches the
-/// script's click mailbox. `HOST_CONTROLS` in `_kernel.js` writes the same
-/// literal.
-pub const HOST_PAUSE_CONTROL_ID: &str = "__rs2b0t.pause";
+//! Script-advertised paint frames and typed host lifecycle controls.
 
-/// Paint button id of the host's Stop control (see
-/// [`HOST_PAUSE_CONTROL_ID`]).
-pub const HOST_STOP_CONTROL_ID: &str = "__rs2b0t.stop";
+/// Host-owned lifecycle control advertised on a paint button.
+///
+/// Front ends own the displayed label and dispatched command; clicking a host
+/// control never enters the script's click mailbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostControl {
+    PauseResume,
+    Stop,
+}
 
-/// The two host controls as advertised paint buttons, Pause then Stop,
-/// with the labels `HOST_CONTROLS` in `_kernel.js` writes. A native
-/// script's paint advertises these so its paint shows the same Pause
-/// and Stop as a compat helper paint. The front ends own the labels
-/// they draw and the commands the controls issue.
+impl HostControl {
+    /// Canonical native widget key for this host control.
+    pub const fn widget_id(self) -> &'static str {
+        match self {
+            Self::PauseResume => "host.pause",
+            Self::Stop => "host.stop",
+        }
+    }
+
+    /// Default label advertised before the front end binds run state.
+    pub const fn default_label(self) -> &'static str {
+        match self {
+            Self::PauseResume => "Pause",
+            Self::Stop => "Stop",
+        }
+    }
+}
+
+/// Whether `id` names one of the reserved native host-control widget keys.
+pub fn is_reserved_host_control_id(id: &str) -> bool {
+    matches!(id, "host.pause" | "host.stop")
+}
+
+/// The two standard host controls (Pause/Resume then Stop) as typed paint
+/// buttons for native cards.
 pub fn host_control_buttons() -> Vec<ScriptPaintButton> {
     vec![
-        ScriptPaintButton {
-            id: HOST_PAUSE_CONTROL_ID.to_string(),
-            label: "Pause".to_string(),
-        },
-        ScriptPaintButton {
-            id: HOST_STOP_CONTROL_ID.to_string(),
-            label: "Stop".to_string(),
-        },
+        ScriptPaintButton::host_control(HostControl::PauseResume),
+        ScriptPaintButton::host_control(HostControl::Stop),
     ]
 }
 
-/// One advertised script-local paint control. `id` is the one-shot click
-/// token; `label` is display-only and never implies a walk, pause, or packet.
+/// One advertised paint button: either a script-local one-shot click token or
+/// a typed [`HostControl`] intercepted by the front end.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct ScriptPaintButton {
     pub id: String,
     pub label: String,
+    #[serde(skip)]
+    pub host_control: Option<HostControl>,
+}
+
+impl ScriptPaintButton {
+    /// Construct a script-local clickable paint button.
+    pub fn script(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            host_control: None,
+        }
+    }
+
+    /// Construct a typed host-owned lifecycle control button.
+    pub fn host_control(control: HostControl) -> Self {
+        Self {
+            id: control.widget_id().to_string(),
+            label: control.default_label().to_string(),
+            host_control: Some(control),
+        }
+    }
 }
 
 /// Advertised strip, rail, or tabs band on a recorded paint frame.
@@ -51,38 +88,32 @@ pub struct PaintChromeBand {
     pub brand: Option<String>,
 }
 
-/// One recorded paint frame (`Paint.begin(...)` ... `end()`): the title,
-/// the accent colour, the rows (gap rows are empty lines), optional
-/// one-shot buttons, optional canvas ops, and optional advertised chrome.
-/// The host reads it off `__rs2b0t_host.paint` for the script paint views.
-/// Older objects omit chrome fields; they deserialize empty.
+/// One recorded paint frame: the title, accent colour, rows (gap rows are
+/// empty lines), optional buttons (script-local or typed host controls),
+/// optional canvas ops, and optional advertised chrome.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Deserialize)]
 pub struct ScriptPaint {
     pub title: Option<String>,
     pub accent: Option<String>,
     pub lines: Vec<String>,
-    /// Absent on older `host.paint` objects; empty means no controls.
     #[serde(default)]
     pub buttons: Vec<ScriptPaintButton>,
-    /// Recorded Canvas ops for this onPaint call. Absent on older
-    /// `host.paint` objects; empty means no applet-space canvas.
     #[serde(default)]
     pub canvas: Vec<crate::canvas::CanvasOp>,
-    /// Host-owned rendered-frame generation. Not a JS field; stamped when
-    /// the isolate forwards the frame so a stale overlay cannot target a
-    /// later script that advertises the same id.
+    /// Host-owned rendered-frame generation; stamped when forwarded so a stale
+    /// overlay cannot target a later script that advertises the same id.
     #[serde(default)]
     pub generation: u64,
-    /// Brand strip advertised this frame. Absent on older `host.paint`.
     #[serde(default)]
     pub strip: Option<PaintChromeBand>,
-    /// Vertical rail advertised this frame. Absent / None when skipped.
     #[serde(default)]
     pub rail: Option<PaintChromeBand>,
-    /// Right-aligned byline. Not a `lines` entry.
     #[serde(default)]
     pub footer: Option<String>,
-    /// Enabled-script `tabs()` bands in call order.
     #[serde(default)]
     pub tabs: Vec<PaintChromeBand>,
 }
+
+#[cfg(test)]
+#[path = "paint_tests.rs"]
+mod tests;

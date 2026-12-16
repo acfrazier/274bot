@@ -2,7 +2,7 @@
 //! their meaning, the fixed button ids, and the run/activation tokens the
 //! command seam checks a click against.
 
-use script::paint::{ScriptPaint, ScriptPaintButton, HOST_PAUSE_CONTROL_ID, HOST_STOP_CONTROL_ID};
+use script::paint::{is_reserved_host_control_id, HostControl, ScriptPaint, ScriptPaintButton};
 
 use super::super::ScriptRunState;
 use crate::command::OperatorCommand;
@@ -55,7 +55,7 @@ impl PaintControl {
     }
 }
 
-/// The fixed role a host-control button id names.
+/// The fixed role a host-control button names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlRole {
     PauseResume,
@@ -63,11 +63,10 @@ pub(crate) enum ControlRole {
 }
 
 impl ControlRole {
-    pub(crate) fn of(id: &str) -> Option<Self> {
-        match id {
-            HOST_PAUSE_CONTROL_ID => Some(Self::PauseResume),
-            HOST_STOP_CONTROL_ID => Some(Self::Stop),
-            _ => None,
+    pub(crate) fn of(button: &ScriptPaintButton) -> Option<Self> {
+        match button.host_control? {
+            HostControl::PauseResume => Some(Self::PauseResume),
+            HostControl::Stop => Some(Self::Stop),
         }
     }
 
@@ -91,10 +90,9 @@ impl ControlRole {
     }
 }
 
-/// Whether `id` is one of the host's own control ids (never a script
-/// click).
+/// Whether `id` is a reserved host-control widget key (never a script click).
 pub(crate) fn is_host_control(id: &str) -> bool {
-    ControlRole::of(id).is_some()
+    is_reserved_host_control_id(id)
 }
 
 /// Whether `paint` advertises `control`'s role.
@@ -107,7 +105,7 @@ pub(crate) fn advertises_control(paint: &ScriptPaint, control: PaintControl) -> 
 
 /// Whether one button advertises `control`'s role.
 fn button_advertises(button: &ScriptPaintButton, control: PaintControl) -> bool {
-    ControlRole::of(&button.id).is_some_and(|role| role.shows(control))
+    ControlRole::of(button).is_some_and(|role| role.shows(control))
 }
 
 /// Whether `paint` advertises any host control (only then does a read
@@ -116,5 +114,5 @@ pub(crate) fn advertises_any_control(paint: &ScriptPaint) -> bool {
     paint
         .buttons
         .iter()
-        .any(|button| is_host_control(&button.id))
+        .any(|button| ControlRole::of(button).is_some())
 }
