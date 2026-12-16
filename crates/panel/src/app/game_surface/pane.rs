@@ -220,7 +220,9 @@ fn confirm_actor_capture(
 #[cfg(feature = "render-diagnostics")]
 fn note_game_image_diag(ui: &Ui, state: &PanelState, name: &str, min: [f32; 2], size: [f32; 2]) {
     let fb = ui.io().display_framebuffer_scale();
-    client_adapter::render::diagnostics::note_game_image_fb(min[0], min[1], size[0], size[1], fb[0], fb[1]);
+    client_adapter::render::diagnostics::note_game_image_fb(
+        min[0], min[1], size[0], size[1], fb[0], fb[1],
+    );
     let ctx = state
         .last_upload
         .as_ref()

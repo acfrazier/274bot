@@ -1,6 +1,6 @@
 //! Cache-defined varbits with independently observed, post-action base values.
 use super::*;
-use api::snapshot::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
+use client_adapter::snapshot::{varbit_value, VarbitObservation, VarbitUnavailable, VarbitValue};
 use scenario::proof::{ObservedVarpWitness, Proof};
 use scenario::{
     RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
@@ -266,7 +266,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
             },
         )?;
         let ifaces = Arc::clone(&client.ifaces);
-        if !interact::logout(&mut client, ifaces.as_slice()) {
+        if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("mainland fixture logout unavailable".into());
         }
         wait_for(
@@ -424,7 +424,7 @@ fn varbit_377_known_and_missing_are_read_only() -> Result<(), String> {
             }),
         )?;
         let ifaces = Arc::clone(&client.ifaces);
-        if !interact::logout(&mut client, ifaces.as_slice()) {
+        if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("terminal clean logout unavailable".into());
         }
         wait_for(

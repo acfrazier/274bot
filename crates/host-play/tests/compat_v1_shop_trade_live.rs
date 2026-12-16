@@ -156,7 +156,7 @@ impl Fixture {
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = Prep::WaitLogout;

@@ -24,7 +24,7 @@ use api::selected::{ClientRevision, RunKey};
 use api::service_pick::ShopKeeperFacts;
 use api::snapshot::{GameSnapshot, WorldTile};
 use api::tick_health::TickHealthReceipt;
-use client_adapter::Client;
+use client_adapter::{Client, SnapshotExt};
 use host::{FrameBuf, Pump};
 use parking_lot::Mutex;
 use scenario::{self, Proof, RunnerStatus, Scenario, ScenarioRunner, Step, StepKind, Wait};

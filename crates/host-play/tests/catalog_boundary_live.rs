@@ -9533,7 +9533,7 @@ export default class NativeStop extends LoopingBot {{
                 7,
                 NPC_ROCK_CRAB,
                 (2713, 3707, 0),
-                api::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
+                client_adapter::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
             )]),
             &names,
         );
@@ -9557,7 +9557,7 @@ export default class NativeStop extends LoopingBot {{
                     9,
                     NPC_ROCK_CRAB,
                     (2713, 3708, 0),
-                    api::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
+                    client_adapter::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
                 ),
             ]),
             &names,

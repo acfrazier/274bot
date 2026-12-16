@@ -4,9 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use api::interact::{
-    self, ActionSpec, Driver, Interactions, OpTarget, PacketCheckpoint, SendResult, WireCommand,
-};
+use api::interact::{self, ActionSpec, Driver, Interactions, OpTarget, SendResult, WireCommand};
 use api::prot::{map_client_prot, ClientProt};
 use api::query::SceneQuery;
 use api::snapshot::{GameSnapshot, WorldTile};

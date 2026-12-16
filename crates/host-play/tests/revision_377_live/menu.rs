@@ -331,12 +331,12 @@ fn observe(
     checks: &mut Vec<Value>,
 ) -> Result<(), String> {
     let peer = &peers[0];
-    let decoded = api::snapshot::menu_entries(&peer.client)
+    let decoded = client_adapter::snapshot::menu_entries(&peer.client)
         .nth(index)
         .ok_or("observed row is outside decoder prefix")?;
-    let query_matches = api::query::menu_has_entry(&peer.client, Some(query));
+    let query_matches = client_adapter::query::menu_has_entry(&peer.client, Some(query));
     let wrong_player_query = matches!(query.target, MenuTargetSelector::Raw(_)).then(|| {
-        api::query::menu_has_entry(
+        client_adapter::query::menu_has_entry(
             &peer.client,
             Some(MenuEntryQuery {
                 operation: query.operation,
@@ -466,7 +466,7 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
         })?;
         for peer in &mut peers {
             let ifaces = Arc::clone(&peer.client.ifaces);
-            if !interact::logout(&mut peer.client, ifaces.as_slice()) {
+            if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) {
                 return Err("mainland clean logout unavailable".into());
             }
         }
@@ -520,7 +520,7 @@ fn trade_duel_loc_menu_377() -> Result<(), String> {
             );
         }
         let (_, _, index) = peers[0].player_row(&names[1], "Trade with")?;
-        let decoded = api::snapshot::menu_entries(&peers[0].client)
+        let decoded = client_adapter::snapshot::menu_entries(&peers[0].client)
             .nth(index)
             .ok_or("world row absent")?;
         let MenuOperation::PlayerOption(option) = decoded.operation else {

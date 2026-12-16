@@ -4302,7 +4302,7 @@ impl GatherSlot {
             }
             Prep::Relog => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable during fixture preparation".into());
                 }
                 if let Some(arm) = &self.login_arm {

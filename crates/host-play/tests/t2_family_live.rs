@@ -126,7 +126,7 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
                     if scenario::tutorial::tutorial_confirmed(&snapshot, 0) =>
                 {
                     let ifaces = Arc::clone(&client.ifaces);
-                    if !interact::logout(client, &ifaces) {
+                    if !client_adapter::logout(client, &ifaces) {
                         return Err("logout interface unavailable during seed preparation".into());
                     }
                     prep.phase = Some(PrepPhase::WaitLogout);

@@ -159,7 +159,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
                 .any(|line| line.text.contains("get tutorial: 1000"))
         });
         let ifaces = Arc::clone(&client.ifaces);
-        assert!(interact::logout(&mut client, &ifaces));
+        assert!(client_adapter::logout(&mut client, &ifaces));
         wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
         assert!(interact::login(&mut client, account, account, false));
         wait_for(&mut client, &mut snapshot, &mut pump, |s| {
@@ -441,7 +441,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
             .any(|line| line.text.contains("get tutorial: 1000"))
     });
     let ifaces = Arc::clone(&client.ifaces);
-    assert!(interact::logout(&mut client, &ifaces));
+    assert!(client_adapter::logout(&mut client, &ifaces));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
     assert!(interact::login(&mut client, &account, &account, false));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {

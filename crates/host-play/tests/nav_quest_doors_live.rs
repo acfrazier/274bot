@@ -278,7 +278,7 @@ fn logout_and_wait(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut 
         return true;
     }
     let ifaces = Arc::clone(&client.ifaces);
-    interact::logout(client, &ifaces)
+    client_adapter::logout(client, &ifaces)
         && wait_for(client, snapshot, pump, Duration::from_secs(30), |s| {
             !s.ingame()
         })
@@ -1556,7 +1556,7 @@ fn observe_kitchen_frame(
         KitchenFrameCommand::Logout => {
             if snapshot.ingame() && !control.logout_sent {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     client.logout();
                 }
                 control.logout_sent = true;

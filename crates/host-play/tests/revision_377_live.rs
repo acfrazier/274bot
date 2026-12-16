@@ -67,8 +67,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::interact::{self, ActionSpec, Interactions, OpTarget, SendResult};
 use api::query::SceneQuery;
 use api::snapshot::{GameSnapshot, SceneView, WorldTile};
+use api::ClientRevision;
 use client_adapter::Client;
-use client_adapter::ClientRevision;
 use host::Pump;
 use host_play::profile::{NavAvailability, ProfileEnvironment};
 use host_play::{ProfileClass, ProfileOptions, ServerProfile, SharedClientTemplate};
@@ -246,7 +246,7 @@ fn load_bound_377() -> Result<Bound377, String> {
         .ok_or("bound 377 profile has no loaded navigation world")?;
     if profile.revision() != ClientRevision::R377
         || profile.profile_class() != ProfileClass::Local
-        || profile.client().revision() != ClientRevision::R377
+        || profile.client().revision() != client_adapter::io::RawClientRevision::R377
         || profile.client().game_host() != GAME_HOST
         || profile.client().game_port() != game_port
         || profile.client().asset_host() != GAME_HOST

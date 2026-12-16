@@ -1,8 +1,9 @@
 //! Two native clients: normal public-chat keys and a remote actor lifetime receipt.
 use super::menu::{wait_pair, Peer};
 use super::*;
-use api::snapshot::{actor_observation, ActorSelector};
+use api::snapshot::ActorSelector;
 use client_adapter::render::backend::FrameOutput;
+use client_adapter::snapshot::actor_observation;
 use scenario::{
     Proof, RunnerStatus, Scenario, ScenarioRunner, ScenarioSettings, Seed, Step, StepKind, Wait,
 };
@@ -103,7 +104,7 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
         })?;
         for peer in &mut peers {
             let ifaces = Arc::clone(&peer.client.ifaces);
-            if !interact::logout(&mut peer.client, ifaces.as_slice()) {
+            if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) {
                 return Err("fixture logout unavailable".into());
             }
         }
@@ -266,7 +267,7 @@ fn public_chat_style_and_lifetime_377() -> Result<(), String> {
     for peer in &mut peers {
         if peer.client.ingame {
             let ifaces = Arc::clone(&peer.client.ifaces);
-            if !interact::logout(&mut peer.client, ifaces.as_slice()) && result.is_ok() {
+            if !client_adapter::logout(&mut peer.client, ifaces.as_slice()) && result.is_ok() {
                 result = Err("clean logout unavailable".into());
             }
         }

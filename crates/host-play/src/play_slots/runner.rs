@@ -395,7 +395,7 @@ impl<'a> SlotFrameRunner<'a> {
             let latest_sequence = drain
                 .gens
                 .player_info
-                .wrapping_sub(c.session_start_gens().player_info);
+                .wrapping_sub(c.api_session_start_gens().player_info);
             crate::work_oracle_profile::receive_range(
                 self.ctx.username,
                 latest_sequence,

@@ -180,7 +180,7 @@ fn login_fresh(
     );
     let ifaces = Arc::clone(&client.ifaces);
     assert!(
-        interact::logout(&mut client, &ifaces),
+        client_adapter::logout(&mut client, &ifaces),
         "logout after tutorial skip"
     );
     wait_for(
@@ -735,7 +735,7 @@ fn save_capture(
 fn logout(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     let ifaces = Arc::clone(&client.ifaces);
     assert!(
-        interact::logout(client, &ifaces),
+        client_adapter::logout(client, &ifaces),
         "logout disposable account"
     );
     wait_for(

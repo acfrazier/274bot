@@ -9,7 +9,6 @@ mod grinch_driver;
 #[path = "support/grinch_oracle.rs"]
 mod grinch_oracle;
 
-use client_adapter::SnapshotExt;
 use grinch_driver::Case;
 
 fn capture(case: Case) {
@@ -124,6 +123,7 @@ fn grinch_three_bank_returns_cross_region_live() {
 }
 
 mod return_boundary {
+    use client_adapter::SnapshotExt;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};

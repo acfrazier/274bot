@@ -194,7 +194,7 @@ pub(super) fn login_with_retry(
 ) -> Result<(), String> {
     let deadline = Instant::now() + LOGIN_RETRY_TIMEOUT;
     loop {
-        match client.login(username, password, false) {
+        match client.as_raw_mut().login(username, password, false) {
             Ok(()) => return Ok(()),
             Err(err) if err.code == 5 && Instant::now() < deadline => {
                 thread::sleep(Duration::from_millis(25));

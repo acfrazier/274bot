@@ -162,7 +162,7 @@ fn native_key_duration_377() -> Result<(), String> {
     let logout = (|| {
         if client.ingame {
             let interfaces = Arc::clone(&client.ifaces);
-            if !interact::logout(&mut client, interfaces.as_slice()) {
+            if !client_adapter::logout(&mut client, interfaces.as_slice()) {
                 return Err("key clean logout unavailable".to_string());
             }
             wait_for(

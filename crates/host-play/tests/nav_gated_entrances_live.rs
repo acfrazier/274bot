@@ -432,7 +432,7 @@ fn logout_and_wait(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut 
         return true;
     }
     let ifaces = Arc::clone(&client.ifaces);
-    interact::logout(client, &ifaces)
+    client_adapter::logout(client, &ifaces)
         && wait_for(client, snapshot, pump, LOGOUT_TIMEOUT, |s| !s.ingame())
 }
 

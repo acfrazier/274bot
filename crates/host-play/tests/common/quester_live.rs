@@ -1739,7 +1739,7 @@ fn run_cells(
                 actor.observed_tick_rate.observe(
                     client.gens.session,
                     client.gens.player_info,
-                    client.session_start_gens().player_info,
+                    client.api_session_start_gens().player_info,
                     Instant::now(),
                     None,
                 );

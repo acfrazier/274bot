@@ -313,7 +313,7 @@ impl LiveState {
                         .is_some_and(|(x, z, level)| lumbridge(WorldTile { x, z, level }))
                 {
                     let ifaces = Arc::clone(&client.ifaces);
-                    if !interact::logout(client, &ifaces) {
+                    if !client_adapter::logout(client, &ifaces) {
                         return Err("377 fixture logout interface unavailable".into());
                     }
                     self.relog_requested = true;

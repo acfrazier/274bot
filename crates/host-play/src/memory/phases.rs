@@ -232,7 +232,7 @@ fn inventory_food_count(
     food_item_id: i32,
 ) -> Option<i32> {
     let component = slot.inventory_component.or_else(|| {
-        let id = api::snapshot::tab_inv_component(c, 3)?;
+        let id = client_adapter::snapshot::tab_inv_component(c, 3)?;
         slot.inventory_component = Some(id);
         Some(id)
     });

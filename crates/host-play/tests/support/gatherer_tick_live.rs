@@ -370,7 +370,7 @@ impl SetupState {
             }
             SetupPhase::LogoutTutorial => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if interact::logout(client, &ifaces) {
+                if client_adapter::logout(client, &ifaces) {
                     self.logout_session = Some(client.gens.session);
                     self.phase = SetupPhase::WaitRelogin;
                 } else {

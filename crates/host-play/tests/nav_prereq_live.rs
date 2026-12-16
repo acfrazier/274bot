@@ -478,7 +478,7 @@ fn make_fixture_with_seed_commands(
                         if scenario::tutorial::tutorial_confirmed(&snapshot, *baseline) =>
                     {
                         let ifaces = Arc::clone(&client.ifaces);
-                        if !interact::logout(client, &ifaces) {
+                        if !client_adapter::logout(client, &ifaces) {
                             return Err(
                                 "logout interface unavailable during seed preparation".into()
                             );

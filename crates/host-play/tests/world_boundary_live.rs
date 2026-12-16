@@ -245,7 +245,7 @@ fn logout_and_relogin(
 ) {
     let ifaces = Arc::clone(&client.ifaces);
     assert!(
-        interact::logout(client, &ifaces),
+        client_adapter::logout(client, &ifaces),
         "selected cache has no logout control"
     );
     wait_for(

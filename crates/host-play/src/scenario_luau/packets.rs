@@ -42,7 +42,7 @@ impl PacketProvider {
                 selection = selection.stat_skill(skill as i32);
             }
         }
-        if let Some(worn) = api::snapshot::tab_inv_component(client, 4) {
+        if let Some(worn) = client_adapter::snapshot::tab_inv_component(client, 4) {
             selection = selection.inventory_component(worn);
         }
         for varp in varps {

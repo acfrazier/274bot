@@ -109,7 +109,7 @@ impl FrameState {
         if self.next_logout {
             self.next_logout = false;
             let ifaces = Arc::clone(&client.ifaces);
-            if !interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("Engine L refused the generated account logout".into());
             }
             return;

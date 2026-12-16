@@ -230,8 +230,9 @@ impl Wireframe {
 pub fn boot_local_snapshot(cache_dir: &Path, unpack_dir: &Path) -> Result<usize, String> {
     let cache = path_utf8(cache_dir)?;
     let unpack = path_utf8(unpack_dir)?;
-    let boot = catch_cache_panic(|| client_adapter::unpack::boot_snapshot(cache, unpack, None, None))
-        .map_err(|()| "cache snapshot decoder failed on malformed input".to_string())?;
+    let boot =
+        catch_cache_panic(|| client_adapter::unpack::boot_snapshot(cache, unpack, None, None))
+            .map_err(|()| "cache snapshot decoder failed on malformed input".to_string())?;
     match boot {
         SnapshotBoot::Ready {
             loaded,

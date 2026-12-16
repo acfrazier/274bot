@@ -422,7 +422,7 @@ impl FrameState {
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable during seed preparation".into());
                 }
                 self.phase = PrepPhase::WaitLogout;

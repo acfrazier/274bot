@@ -56,7 +56,7 @@ fn cheat(client: &mut Client, command: &str) -> Result<(), String> {
 
 fn logout(client: &mut Client) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if interact::logout(client, &ifaces) {
+    if client_adapter::logout(client, &ifaces) {
         Ok(())
     } else {
         Err("fixture logout unavailable".into())

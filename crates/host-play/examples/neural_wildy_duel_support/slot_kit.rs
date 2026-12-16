@@ -89,7 +89,7 @@ impl LiveDuelSlot {
         login_with_retry(&mut client, username, password)?;
         let slot_input = SlotInput::new();
         let wire_observer = bind_lockstep_observer(&mut client, &slot_input);
-        let gens = client.session_start_gens();
+        let gens = client.api_session_start_gens();
         let mut slot = Self {
             username: username.to_owned(),
             password: password.to_owned(),
@@ -118,7 +118,7 @@ impl LiveDuelSlot {
         }
         login_with_retry(&mut self.client, &self.username, &self.password)?;
         self.wire_observer = bind_lockstep_observer(&mut self.client, &self.slot_input);
-        let gens = self.client.session_start_gens();
+        let gens = self.client.api_session_start_gens();
         self.pump = Pump::from_gens(gens);
         self.snapshot = GameSnapshot::new();
         self.last_pi = gens.player_info;
@@ -231,7 +231,7 @@ impl LiveDuelSlot {
 
     fn relog_for_mainland_tabs(&mut self) -> Result<(), String> {
         let ifaces = Arc::clone(&self.client.ifaces);
-        if !interact::logout(&mut self.client, &ifaces) {
+        if !client_adapter::logout(&mut self.client, &ifaces) {
             let _ = ProtSend::if_button(2458)
                 .and_then(|pkt| Driver::send_packet(&mut self.client, &pkt));
         }

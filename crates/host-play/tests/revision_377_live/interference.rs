@@ -249,7 +249,7 @@ fn clean_logout(
             && last_attempt.is_none_or(|tick| snapshot.tick().wrapping_sub(tick) >= 16)
         {
             let interfaces = std::sync::Arc::clone(&client.ifaces);
-            if !interact::logout(client, interfaces.as_slice()) {
+            if !client_adapter::logout(client, interfaces.as_slice()) {
                 return Err("clean logout interface unavailable".into());
             }
             last_attempt = Some(snapshot.tick());
@@ -324,7 +324,7 @@ fn run_case(inside: bool, directory: &Path, mode: &str) -> Result<(), String> {
             },
         )?;
         let interfaces = std::sync::Arc::clone(&client.ifaces);
-        if !interact::logout(&mut client, interfaces.as_slice()) {
+        if !client_adapter::logout(&mut client, interfaces.as_slice()) {
             return Err("fixture clean logout refused".into());
         }
         wait_for(

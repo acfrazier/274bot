@@ -78,7 +78,7 @@ fn cook_377_route_a() -> Result<(), String> {
             |s| s.ingame() && s.scene_state() == 2 && s.tile() == Some((3220, 3220, 0)),
         )?;
         let ifaces = std::sync::Arc::clone(&client.ifaces);
-        if !interact::logout(&mut client, ifaces.as_slice()) {
+        if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("Cook mainland fixture: clean logout interface unavailable".into());
         }
         wait_for(

@@ -327,7 +327,7 @@ impl Fixture {
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = PrepPhase::WaitLogout;
@@ -476,7 +476,7 @@ impl Fixture {
         }
         if self.controls.logout && !self.logout_sent {
             let ifaces = Arc::clone(&client.ifaces);
-            if !interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("live stop/relog logout was refused".into());
                 return;
             }
@@ -1621,11 +1621,7 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
 
     let revision = client_adapter::io::ClientRevision::R289;
     if cell == Cell::CastNpc {
-        let opcode = client_adapter::io::map_client_prot(
-            revision,
-            client_adapter::io::ClientProt::OPNPCT,
-        )
-        .id as u8;
+        let opcode = api::prot::map_client_prot(revision, api::prot::ClientProt::OPNPCT).id as u8;
         let casts = opcodes
             .iter()
             .filter(|entry| entry["opcode"].as_u64() == Some(u64::from(opcode)))
@@ -1694,16 +1690,10 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
         receipt["driver"]["cancel_dispatches_after_stop"] = json!(cancel_dispatches);
     }
     if cell == Cell::QuestJournal {
-        let button = client_adapter::io::map_client_prot(
-            revision,
-            client_adapter::io::ClientProt::IF_BUTTON,
-        )
-        .id as u8;
-        let close = client_adapter::io::map_client_prot(
-            revision,
-            client_adapter::io::ClientProt::CLOSE_MODAL,
-        )
-        .id as u8;
+        let button =
+            api::prot::map_client_prot(revision, api::prot::ClientProt::IF_BUTTON).id as u8;
+        let close =
+            api::prot::map_client_prot(revision, api::prot::ClientProt::CLOSE_MODAL).id as u8;
         let counts = json!({
             "wrong_title": {
                 "open": packet_count(

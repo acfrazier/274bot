@@ -136,7 +136,7 @@ fn pre_relog_step(
 
 fn logout_then_login(client: &mut Client, arm: &SlotArm) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if !interact::logout(client, &ifaces) {
+    if !client_adapter::logout(client, &ifaces) {
         return Err("logout interface unavailable".into());
     }
     arm.arm_explicit_login();

@@ -124,7 +124,7 @@ fn fletching_make_x_377() -> Result<(), String> {
             },
         )?;
         let ifaces = std::sync::Arc::clone(&client.ifaces);
-        if !interact::logout(&mut client, ifaces.as_slice()) {
+        if !client_adapter::logout(&mut client, ifaces.as_slice()) {
             return Err("Fletching mainland fixture: clean logout interface unavailable".into());
         }
         wait_for(
