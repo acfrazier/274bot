@@ -52,7 +52,7 @@ impl WorldPicker {
         let rows: Vec<Row> = worlds
             .iter()
             .map(|&world| {
-                Row::stop(world_row_label(world)).picked(!is_current_world(current, world))
+                Row::stop(world_row_label(world)).picked(is_current_world(current, world))
             })
             .collect();
         let list = ListCursor::on_pick(&rows);
