@@ -310,7 +310,7 @@
           "kind": "walk",
           "tile": [
             2888,
-            983,
+            9830,
             0
           ],
           "radius": 1,
@@ -322,17 +322,17 @@
           "name": "Prison door",
           "action": "Open",
           "tile": [
-            2888,
-            983,
+            2889,
+            9830,
             0
           ],
           "radius": 5,
           "skip_if": {
             "in_area": [
               2890,
-              982,
+              9828,
               2896,
-              983,
+              9835,
               0
             ]
           },
@@ -343,7 +343,7 @@
           "npc": "Suit of armour",
           "tile": [
             2888,
-            983,
+            9830,
             0
           ],
           "radius": 6,
@@ -353,9 +353,9 @@
           "skip_if": {
             "in_area": [
               2890,
-              982,
+              9828,
               2896,
-              983,
+              9835,
               0
             ]
           },
@@ -367,8 +367,8 @@
           "target_kind": "loc",
           "target": "Cauldron of Thunder",
           "tile": [
-            2892,
-            983,
+            2893,
+            9831,
             0
           ],
           "radius": 4,
@@ -390,8 +390,8 @@
           "target_kind": "loc",
           "target": "Cauldron of Thunder",
           "tile": [
-            2892,
-            983,
+            2893,
+            9831,
             0
           ],
           "radius": 4,
@@ -413,8 +413,8 @@
           "target_kind": "loc",
           "target": "Cauldron of Thunder",
           "tile": [
-            2892,
-            983,
+            2893,
+            9831,
             0
           ],
           "radius": 4,
@@ -436,8 +436,8 @@
           "target_kind": "loc",
           "target": "Cauldron of Thunder",
           "tile": [
-            2892,
-            983,
+            2893,
+            9831,
             0
           ],
           "radius": 4,
@@ -457,16 +457,16 @@
           "kind": "walk",
           "tile": [
             2884,
-            979,
+            9797,
             0
           ],
           "radius": 1,
           "skip_if": {
             "not_in_area": [
-              2875,
-              978,
-              2950,
-              986,
+              2870,
+              9750,
+              2960,
+              9880,
               0
             ]
           },
@@ -479,16 +479,16 @@
           "action": "Climb-up",
           "tile": [
             2884,
-            979,
+            9797,
             0
           ],
           "radius": 2,
           "skip_if": {
             "not_in_area": [
-              2875,
-              978,
-              2950,
-              986,
+              2870,
+              9750,
+              2960,
+              9880,
               0
             ]
           },

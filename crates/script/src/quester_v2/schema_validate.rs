@@ -203,9 +203,10 @@ fn check_acquire_step(
 
 fn check_opt_tile(tile: Option<[i32; 3]>, ctx: &str, errs: &mut Vec<String>) {
     if let Some([x, z, level]) = tile {
-        if !(0..=3).contains(&level) {
+        if !(1800..=4000).contains(&x) || !(2500..=12_000).contains(&z) || !(0..=3).contains(&level)
+        {
             errs.push(format!(
-                "{ctx}: tile [{x}, {z}, {level}] has invalid plane level {level}"
+                "{ctx}: tile [{x}, {z}, {level}] has invalid world coord or plane"
             ));
         }
     }
