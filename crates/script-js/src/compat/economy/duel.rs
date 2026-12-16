@@ -3,6 +3,7 @@
 
 use crate::compat::economy_host::{scene_lens, settle};
 use crate::compat::task_host::begin;
+use crate::economy::duel::travel::TravelStep;
 use crate::economy::duel::{self, close, handshake, travel};
 use crate::machine::{Begin, Cx, Family, Step};
 use script::interact::InteractReq;

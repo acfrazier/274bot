@@ -357,6 +357,13 @@ fn setup_panic_hook() {
 /// descriptor limit and the frame watch before it, background-work
 /// shutdown after it.
 pub fn run_process(entry: fn() -> ExitCode) -> ExitCode {
+    let _drain = api::hostlog::stderr_drain();
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) =
+        frontend_core::prefs::maintenance_command(frontend_core::prefs::StateFrontend::Tui, &argv)
+    {
+        return ExitCode::from(code as u8);
+    }
     if let Err(error) = frontend_core::process::bootstrap() {
         api::host_log!(stderr; api::hostlog::Category::Lifecycle, api::hostlog::Level::Error, "{error}");
         return ExitCode::FAILURE;
