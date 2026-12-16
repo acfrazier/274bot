@@ -1,3 +1,5 @@
+#[path = "test_support/counting_alloc.rs"]
+mod counting_alloc;
 #[path = "test_support/local_asset_path.rs"]
 mod local_asset_path;
 #[path = "test_support/local_asset_path_377.rs"]
@@ -6,6 +8,7 @@ mod local_asset_path_377;
 #[path = "test_support/local_asset_path_tests.rs"]
 mod local_asset_path_tests;
 
+pub use counting_alloc::{Allocs, CountingAllocator};
 pub use local_asset_path::{local_asset_path, no_local_game_data};
 pub use local_asset_path_377::local_asset_path_377;
 

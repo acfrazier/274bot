@@ -2,12 +2,11 @@
 //! [`CommandBook`] allocates nothing once the settled history is full (the
 //! evicted reports' member lists are reused), so input-rate rows such as
 //! `GameInput` can go through the book every frame.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::num::NonZeroU64;
 
 use api::identity::{ProcessIncarnation, RequestIdMinter, Scope, Settlement};
 use api::process_condition::ProcessConditions;
+use api::test_support::CountingAllocator;
 use frontend_core::command::{
     CommandBook, Completion, DrawSwitch, OperatorCommand, RasterMode, Subject,
 };
@@ -16,59 +15,11 @@ use frontend_core::{GameInputEvent, MapDesk, Models, OperatorSession, Targets};
 use host_play::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
-struct Counting;
-
-thread_local! {
-    static EVENTS: Cell<usize> = const { Cell::new(0) };
-    /// Size of the allocations counted separately as input-transport blocks
-    /// (0: nothing is exempt).
-    static TRANSPORT_SIZE: Cell<usize> = const { Cell::new(0) };
-    static TRANSPORT_EVENTS: Cell<usize> = const { Cell::new(0) };
-    static LAST_SIZE: Cell<usize> = const { Cell::new(0) };
-}
-
-fn bump(size: usize) {
-    let _ = LAST_SIZE.try_with(|last| last.set(size));
-    let transport = TRANSPORT_SIZE.try_with(Cell::get).unwrap_or(0);
-    if size == transport {
-        let _ = TRANSPORT_EVENTS.try_with(|events| events.set(events.get() + 1));
-    } else {
-        let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
-    }
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which
-// upholds the `GlobalAlloc` contract; the counter uses a non-allocating TLS cell.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        bump(layout.size());
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        bump(layout.size());
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        bump(new_size);
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn events() -> usize {
-    EVENTS.with(Cell::get)
+    CountingAllocator::events()
 }
 #[test]
 fn single_member_commands_allocate_nothing_after_warm_up() {
@@ -153,24 +104,24 @@ impl Transport {
     /// Calibrate on fresh channels with `sends` sends, draining after each as
     /// the session test does.
     fn calibrate(sends: usize) -> Self {
-        TRANSPORT_SIZE.with(|size| size.set(0));
+        CountingAllocator::set_exempt_size(0);
         let (first, probe) = InputSender::probe();
         assert!(first.send(InputEv::Up));
-        let block_size = LAST_SIZE.with(Cell::get);
+        let block_size = CountingAllocator::last_size();
         assert!(
             block_size >= 31,
             "the first send allocates the channel block"
         );
         while probe.try_recv().is_ok() {}
-        TRANSPORT_SIZE.with(|size| size.set(block_size));
+        CountingAllocator::set_exempt_size(block_size);
         let (sender, probe) = InputSender::probe();
         let mut allocates = Vec::with_capacity(sends);
         for _ in 0..sends {
-            let blocks = TRANSPORT_EVENTS.with(Cell::get);
+            let blocks = CountingAllocator::exempt_events();
             let others = events();
             assert!(sender.send(InputEv::Up));
             assert_eq!(events(), others, "a send allocated more than a block");
-            allocates.push(TRANSPORT_EVENTS.with(Cell::get) > blocks);
+            allocates.push(CountingAllocator::exempt_events() > blocks);
             while probe.try_recv().is_ok() {}
         }
         Self {
@@ -277,7 +228,7 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
         frame(&mut session, &mut surface);
     }
     let others = events();
-    let blocks = TRANSPORT_EVENTS.with(Cell::get);
+    let blocks = CountingAllocator::exempt_events();
     for _ in 0..MEASURED {
         frame(&mut session, &mut surface);
     }
@@ -288,7 +239,7 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
         transport.block_size
     );
     assert_eq!(
-        TRANSPORT_EVENTS.with(Cell::get) - blocks,
+        CountingAllocator::exempt_events() - blocks,
         transport.blocks_between(WARM_UP, WARM_UP + MEASURED),
         "the transport blocks allocated are exactly the block boundaries the sends crossed"
     );

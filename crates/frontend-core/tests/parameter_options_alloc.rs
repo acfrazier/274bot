@@ -1,7 +1,6 @@
 //! Own test binary: shared preserved-label lookup and warm Quester zone text must not allocate.
 //! Renderers use cached values when they show unavailable-quest labels or Quester scope.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use api::test_support::CountingAllocator;
 
 use frontend_core::scripts::{resolve_parameter_options, Loadouts, Scripts, SettingView};
 use frontend_core::test_support::{
@@ -11,48 +10,11 @@ use frontend_core::OperatorSession;
 use host_play::{PlayOptions, Transport};
 use vault::CompiledSettingsRecord;
 
-struct Counting;
-
-thread_local! {
-    static EVENTS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn bump() {
-    let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which
-// upholds the `GlobalAlloc` contract; the counter uses a non-allocating TLS cell.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        bump();
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        bump();
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        bump();
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn events() -> usize {
-    EVENTS.with(Cell::get)
+    CountingAllocator::events()
 }
 fn quest_options_for(stored: serde_json::Value) -> frontend_core::scripts::ParameterOptions {
     let schema = (script::quester_v2::CARD.schema)();

@@ -2,68 +2,24 @@
 //! moved) allocates nothing, a rebuild of an unchanged universe reuses its
 //! buffers, and the model's live heap grows with the profile count only
 //! (a few hundred bytes per profile row), never per frame.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::path::PathBuf;
 
+use api::test_support::CountingAllocator;
 use frontend_core::command::{DrawSwitch, OperatorCommand, RasterMode};
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{FleetModel, Models, OperatorSession, Targets};
 use host_play::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
-struct Counting;
-
-thread_local! {
-    static EVENTS: Cell<usize> = const { Cell::new(0) };
-    static LIVE: Cell<isize> = const { Cell::new(0) };
-}
-
-fn note(delta: isize, event: bool) {
-    let _ = LIVE.try_with(|live| live.set(live.get() + delta));
-    if event {
-        let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
-    }
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which
-// upholds the `GlobalAlloc` contract; the counters use non-allocating TLS
-// cells.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        note(layout.size() as isize, true);
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        note(layout.size() as isize, true);
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        note(new_size as isize - layout.size() as isize, true);
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        note(-(layout.size() as isize), false);
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn events() -> usize {
-    EVENTS.with(Cell::get)
+    CountingAllocator::events()
 }
 
 fn live() -> isize {
-    LIVE.with(Cell::get)
+    CountingAllocator::live_thread()
 }
 
 /// A surface with no devices and no models (Load needs neither).

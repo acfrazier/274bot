@@ -90,6 +90,7 @@ test-support = ["frontend-core/test-support"]
 lock-order = ["frontend-core/lock-order"]
 
 [dev-dependencies]
+api = { path = "../api", features = ["test-support"] }
 frontend-core = { path = "../frontend-core", default-features = false, features = ["test-support"] }
 # Render fixtures import host hooks directly; production panel stays host-free.
 host = { path = "../host", features = ["render-test-hooks"] }

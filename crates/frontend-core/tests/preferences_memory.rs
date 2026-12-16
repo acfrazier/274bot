@@ -21,59 +21,20 @@
 //! Tripwires are the measured value plus 12.5 % headroom (`T = M + ceil(M /
 //! 8)`, plan-r3.md:334), committed per target with their measurement; the
 //! test never remeasures its own limit.
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use api::local_state::{ErrorCode, ValidationReason};
+use api::test_support::CountingAllocator;
 use frontend_core::command::DrawSwitch;
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{Models, OperatorSession};
 use host_play::local_state::{LocalStateService, PreferencePatch, StateRoot, Update};
 
-struct Counting;
-
-/// Live bytes over every thread, and their high-water mark.
-static LIVE: AtomicIsize = AtomicIsize::new(0);
-static PEAK: AtomicIsize = AtomicIsize::new(0);
-
-fn note(delta: isize) {
-    let now = LIVE.fetch_add(delta, Ordering::Relaxed) + delta;
-    PEAK.fetch_max(now, Ordering::Relaxed);
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which
-// upholds the `GlobalAlloc` contract; the counters are plain atomics.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        note(layout.size() as isize);
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        note(layout.size() as isize);
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        note(new_size as isize - layout.size() as isize);
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        note(-(layout.size() as isize));
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// The measured tripwires of this target (bytes over the baseline):
 /// `(M_peak, T_peak, M_retained, T_retained)`, with `T = M + H` and
@@ -257,8 +218,8 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
     .expect("seed preferences before the measurement");
     counter_counts_growth_and_release();
     counter_counts_realloc();
-    let baseline = LIVE.load(Ordering::SeqCst);
-    PEAK.store(baseline, Ordering::SeqCst);
+    let baseline = CountingAllocator::live();
+    CountingAllocator::reset_peak();
 
     let service = LocalStateService::open_process(root);
     let mut session: OperatorSession<()> = OperatorSession::new();
@@ -385,9 +346,9 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
         }
     }
     drop(old_versions);
-    let peak = PEAK.load(Ordering::SeqCst) - baseline;
+    let peak = CountingAllocator::peak() - baseline;
     drop(preferences);
-    let retained = LIVE.load(Ordering::SeqCst) - baseline;
+    let retained = CountingAllocator::live() - baseline;
     println!("T53_RUST_MEMORY peak={peak} retained={retained}");
     assert!(
         retained >= document_bytes,
@@ -432,20 +393,20 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
 /// This target runs one test, so no other thread allocates meanwhile.
 fn counter_counts_growth_and_release() {
     const SIZE: usize = 1 << 20;
-    let before = LIVE.load(Ordering::SeqCst);
-    PEAK.store(before, Ordering::SeqCst);
+    let before = CountingAllocator::live();
+    CountingAllocator::reset_peak();
     let block = std::hint::black_box(vec![1_u8; SIZE]);
-    let grown = LIVE.load(Ordering::SeqCst) - before;
+    let grown = CountingAllocator::live() - before;
     assert!(
         grown >= SIZE as isize,
         "the counter grew {grown} bytes for a {SIZE}-byte allocation"
     );
     assert!(
-        PEAK.load(Ordering::SeqCst) - before >= SIZE as isize,
+        CountingAllocator::peak() - before >= SIZE as isize,
         "the peak did not cover a live {SIZE}-byte allocation"
     );
     drop(block);
-    let after = LIVE.load(Ordering::SeqCst) - before;
+    let after = CountingAllocator::live() - before;
     assert!(
         after < SIZE as isize,
         "the counter kept {after} bytes after the {SIZE}-byte block was released"
@@ -461,34 +422,34 @@ fn counter_counts_realloc() {
     const SMALL: usize = 1 << 20;
     const LARGE: usize = 3 << 20;
     const SLACK: isize = 64 << 10;
-    let before = LIVE.load(Ordering::SeqCst);
-    PEAK.store(before, Ordering::SeqCst);
+    let before = CountingAllocator::live();
+    CountingAllocator::reset_peak();
     let mut block = std::hint::black_box(Vec::<u8>::with_capacity(SMALL));
     block.resize(SMALL, 1);
     block.reserve_exact(LARGE - SMALL);
     std::hint::black_box(&mut block);
     let grown_to = block.capacity() as isize;
     assert!(grown_to > SMALL as isize, "the vector grew its block");
-    let grown = LIVE.load(Ordering::SeqCst) - before;
+    let grown = CountingAllocator::live() - before;
     assert!(
         (grown_to - SLACK..grown_to + SLACK).contains(&grown),
         "the counter holds {grown} bytes for one block grown by realloc to {grown_to} bytes"
     );
     assert!(
-        PEAK.load(Ordering::SeqCst) - before >= grown_to - SLACK,
+        CountingAllocator::peak() - before >= grown_to - SLACK,
         "the peak did not cover a block grown by realloc to {grown_to} bytes"
     );
     block.shrink_to(SMALL);
     std::hint::black_box(&mut block);
     let shrunk_to = block.capacity() as isize;
     assert!(shrunk_to < grown_to, "the vector shrank its block");
-    let shrunk = LIVE.load(Ordering::SeqCst) - before;
+    let shrunk = CountingAllocator::live() - before;
     assert!(
         (shrunk_to - SLACK..shrunk_to + SLACK).contains(&shrunk),
         "the counter holds {shrunk} bytes for one block shrunk by realloc to {shrunk_to} bytes"
     );
     drop(block);
-    let after = LIVE.load(Ordering::SeqCst) - before;
+    let after = CountingAllocator::live() - before;
     assert!(
         (-SLACK..SLACK).contains(&after),
         "the counter holds {after} bytes after the grown and shrunk block was released"
