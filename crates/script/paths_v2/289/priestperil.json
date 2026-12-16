@@ -133,7 +133,7 @@
           ],
           "radius": 2,
           "skip_if": {
-            "on_level": -1
+            "on_level": 0
           },
           "comment": "Open the mausoleum trapdoor"
         },
@@ -440,8 +440,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3428,
+          "target": "priestperil_grave_base3",
+          "target_id": 3495,
           "tile": [
             3428,
             9890,
@@ -457,8 +457,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3416,
+          "target": "priestperil_grave_base1",
+          "target_id": 3493,
           "tile": [
             3416,
             9890,
@@ -474,8 +474,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3423,
+          "target": "priestperil_grave_base2",
+          "target_id": 3494,
           "tile": [
             3423,
             9895,
@@ -491,8 +491,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3423,
+          "target": "priestperil_grave_base4",
+          "target_id": 3496,
           "tile": [
             3423,
             9884,
@@ -508,8 +508,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3427,
+          "target": "priestperil_grave_base5",
+          "target_id": 3497,
           "tile": [
             3427,
             9894,
@@ -525,8 +525,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3427,
+          "target": "priestperil_grave_base6",
+          "target_id": 3498,
           "tile": [
             3427,
             9885,
@@ -542,8 +542,8 @@
           "kind": "use",
           "item": "pipkey_gold",
           "target_kind": "loc",
-          "target": "Monument",
-          "target_id": 3418,
+          "target": "priestperil_grave_base7",
+          "target_id": 3499,
           "tile": [
             3418,
             9894,

@@ -1114,10 +1114,10 @@
       ],
       "steps": [
         {
-          "kind": "interact",
+          "kind": "use",
+          "item": "rune_axe",
           "target_kind": "loc",
-          "name": "Adult Yommi tree",
-          "action": "Chop-down",
+          "target": "Adult Yommi tree",
           "tile": [
             2762,
             2920,
@@ -1127,10 +1127,10 @@
           "comment": "Chop down the adult Yommi tree with a rune axe"
         },
         {
-          "kind": "interact",
+          "kind": "use",
+          "item": "rune_axe",
           "target_kind": "loc",
-          "name": "Felled Yommi tree",
-          "action": "Chop-down",
+          "target": "Felled Yommi tree",
           "tile": [
             2762,
             2920,

@@ -108,8 +108,8 @@
           "kind": "interact",
           "target_kind": "loc",
           "id": 2299,
-          "name": "Window",
-          "action": "Climb",
+          "name": "Climbing rocks",
+          "action": "Climb-up",
           "tile": [
             2548,
             3119,
