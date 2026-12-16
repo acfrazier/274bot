@@ -54,7 +54,7 @@ fn serve(replies: Vec<Reply>) -> (u16, JoinHandle<Vec<String>>) {
 
 fn origin(port: u16) -> Origin {
     Origin {
-        transport: client::Transport::Tcp,
+        transport: api::Transport::Tcp,
         host: "127.0.0.1".into(),
         port,
     }

@@ -6,7 +6,7 @@ use super::*;
 use api::condition::PoisonState;
 use api::selected::ClientRevision;
 use api::snapshot::WorldTile;
-use client::dash3d::CollisionFlag;
+use api::CollisionFlag;
 use nav_planner::collision::{pack_walk, WorldCollision};
 use nav_planner::transport::TransportGraph;
 use nav_planner::world_state::WorldState;

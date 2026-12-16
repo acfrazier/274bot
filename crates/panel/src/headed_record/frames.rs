@@ -2,7 +2,7 @@
 //! allocations, the bounded text envelope, and the frame geometry checks
 //! shared by the pump and the writer.
 
-use client::render::backend::ReadbackPermit;
+use client_adapter::render::backend::ReadbackPermit;
 
 /// Scenario position for one recorded frame (owned so the sidecar line
 /// outlives the runner lock).
@@ -179,16 +179,16 @@ pub(super) fn checked_raw_frame_bytes(width: u32, height: u32) -> Option<usize> 
     let width = usize::try_from(width).ok()?;
     let height = usize::try_from(height).ok()?;
     let pixels = width.checked_mul(height)?;
-    if pixels == 0 || pixels > client::render::backend::RECORD_MAX_RAW_PIXELS {
+    if pixels == 0 || pixels > client_adapter::render::backend::RECORD_MAX_RAW_PIXELS {
         return None;
     }
     let raw_bytes = pixels.checked_mul(4)?;
-    if raw_bytes > client::render::backend::READBACK_MAX_STAGE_BYTES {
+    if raw_bytes > client_adapter::render::backend::READBACK_MAX_STAGE_BYTES {
         return None;
     }
     let raw_row = width.checked_mul(4)?;
     let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
     let padded_row = raw_row.checked_add(alignment - 1)?.checked_div(alignment)? * alignment;
     let stage_bytes = padded_row.checked_mul(height)?;
-    (stage_bytes <= client::render::backend::READBACK_MAX_STAGE_BYTES).then_some(raw_bytes)
+    (stage_bytes <= client_adapter::render::backend::READBACK_MAX_STAGE_BYTES).then_some(raw_bytes)
 }

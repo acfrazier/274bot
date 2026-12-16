@@ -41,7 +41,7 @@ fn accept_consumer(
     stamp: frontend_core::surface::FrameStamp,
     mailbox: &Arc<frontend_core::surface::FrameBuf>,
     actor: &str,
-    consumer: Option<client::render::backend::ConsumerFrame>,
+    consumer: Option<client_adapter::render::backend::ConsumerFrame>,
     sidecar: impl FnOnce(usize) -> Result<String, crate::window::CaptureError>,
 ) {
     let accepted = crate::window::ActorCaptureFence::new(stamp, Arc::downgrade(mailbox), consumer)
@@ -105,7 +105,7 @@ pub(crate) fn present_actor_frame(
     match retained {
         Some(Ok(consumer)) => accept_consumer(shots, stamp, mailbox, actor, consumer, sidecar),
         Some(Err(error)) => {
-            use client::render::backend::ReadbackError;
+            use client_adapter::render::backend::ReadbackError;
             if !matches!(
                 error,
                 ReadbackError::Busy
@@ -131,19 +131,19 @@ fn present_diagnostics(
     actor: &str,
     stamp: frontend_core::surface::FrameStamp,
 ) {
-    client::render::diagnostics::prepare_present_roi(
+    client_adapter::render::diagnostics::prepare_present_roi(
         frame
             .take_roi()
             .map(|roi| (roi, actor, stamp.mailbox_sequence())),
     );
     match frame.output() {
-        client::render::backend::FrameOutput::PixMap(_) => {
-            client::render::diagnostics::arm_game_image_cpu_upload();
+        client_adapter::render::backend::FrameOutput::PixMap(_) => {
+            client_adapter::render::diagnostics::arm_game_image_cpu_upload();
         }
-        client::render::backend::FrameOutput::Texture(_) => {
-            client::render::diagnostics::arm_game_image_gpu_present();
+        client_adapter::render::backend::FrameOutput::Texture(_) => {
+            client_adapter::render::diagnostics::arm_game_image_gpu_present();
         }
-        client::render::backend::FrameOutput::Refused(_) => {}
+        client_adapter::render::backend::FrameOutput::Refused(_) => {}
     }
 }
 

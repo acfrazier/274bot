@@ -92,7 +92,7 @@ pub(super) fn dispatch_duel_forfeit<'a>(
 pub(super) struct FrameTrace<'a> {
     pub(super) frame: &'a str,
     pub(super) snapshot: &'a api::snapshot::GameSnapshot,
-    pub(super) client: &'a client::client::Client,
+    pub(super) client: &'a client_adapter::Client,
     pub(super) pen: DuelArea,
     pub(super) actor_tile: api::snapshot::WorldTile,
     pub(super) target: Option<DuelLoc>,
@@ -198,7 +198,7 @@ fn duel_trace_loc_row(
 }
 
 fn duel_trace_client_layers(
-    client: &client::client::Client,
+    client: &client_adapter::Client,
     west_tile: api::snapshot::WorldTile,
     local_x: i32,
     local_z: i32,

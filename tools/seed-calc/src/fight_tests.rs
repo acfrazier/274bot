@@ -83,7 +83,7 @@ fn monte_carlo(model: Model) -> Outcome {
     }
 }
 fn product_food_rule(hp_max: u8) -> food::FoodRule {
-    let selected = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let selected = api::game_data::for_revision(api::ClientRevision::R289).unwrap();
     let tables = CombatTables::build(selected).unwrap();
     let npc = tables.npc(95).unwrap().clone();
     let lobster = tables
@@ -454,7 +454,7 @@ fn selected_facts_and_unsupported_classes_stay_explicit() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let selected = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let selected = api::game_data::for_revision(api::ClientRevision::R289).unwrap();
     let tables = CombatTables::build(selected).unwrap();
     let weapon = Weapon {
         id: Some(1321),
@@ -509,7 +509,7 @@ fn unarmed_weapon_uses_the_content_crush_table_and_four_tick_interval() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let selected = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let selected = api::game_data::for_revision(api::ClientRevision::R289).unwrap();
     let tables = CombatTables::build(selected).unwrap();
     let weapon = unarmed_weapon();
     assert_eq!(weapon.id, None);
@@ -528,7 +528,7 @@ fn npc_names_do_not_select_an_arbitrary_variant() {
     if !api::test_support::game_data_available() {
         return;
     }
-    let selected = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let selected = api::game_data::for_revision(api::ClientRevision::R289).unwrap();
     let tables = CombatTables::build(selected).unwrap();
     let query = FightQuery {
         label: None,

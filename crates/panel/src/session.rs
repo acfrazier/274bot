@@ -16,13 +16,13 @@ pub use std::time::{Duration, Instant};
 
 pub use api::hostlog::{Level, Source};
 pub use api::snapshot::WorldTile;
-pub use client::client::Client;
-pub use client::render::budget::{BudgetCharge, RenderLimit};
-pub use client::render::nav_debug::{
+pub use client_adapter::Client;
+pub use client_adapter::render::budget::{BudgetCharge, RenderLimit};
+pub use client_adapter::render::nav_debug::{
     NavDebugCell, NavDebugColors, NavDebugHull, NavDebugPaint, NavDebugPaintBuilder, CORNER_NE,
     CORNER_NW, CORNER_SE, CORNER_SW, FACE_E, FACE_N, FACE_S, FACE_W,
 };
-pub use client::sound::output::AudioOut;
+pub use client_adapter::sound::output::AudioOut;
 pub use frontend_core::command::{DrawSwitch, RasterMode};
 pub use frontend_core::frames::{AudioChange, AudioGate};
 pub use frontend_core::launch::{

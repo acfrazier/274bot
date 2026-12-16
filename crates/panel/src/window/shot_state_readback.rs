@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use client::render::backend::{CaptureGeometry, ReadbackBudget, ReadbackPermit};
+use client_adapter::render::backend::{CaptureGeometry, ReadbackBudget, ReadbackPermit};
 
 use super::capture::{
     map_readback_error, ActiveCapture, CaptureError, ShotCapture, CAPTURE_QUEUE, RECORD_LABEL,

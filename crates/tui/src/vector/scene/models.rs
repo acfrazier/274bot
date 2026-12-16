@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use api::snapshot::ConfigModels;
+use client_adapter::snapshot::ConfigModels;
 
 use crate::vector::model::{wireframe_of_models, Wireframe};
 use crate::vector::phosphor::{Beam, Hidden};
@@ -57,7 +57,7 @@ pub struct ConfigSource(ConfigModels);
 impl ConfigSource {
     /// The published cache, `None` until a client has loaded one.
     pub fn current() -> Option<Self> {
-        api::snapshot::config_models().map(Self)
+        client_adapter::snapshot::config_models().map(Self)
     }
 }
 

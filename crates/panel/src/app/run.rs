@@ -170,7 +170,7 @@ fn vault_passphrase(
 fn memory_boot(state: &PanelState, boot: Option<Boot>) -> Option<Boot> {
     match frontend_core::bench::BenchConfig::from_env() {
         Ok(Some(config)) => {
-            client::profiling::enable();
+            client_adapter::profiling::enable();
             let class = state
                 .session
                 .launcher
@@ -330,7 +330,7 @@ fn run_panel_with_refusal(
 
 fn inject_client_gpu(device: &wgpu::Device, queue: &wgpu::Queue) {
     frontend_core::surface::with_process_render_budget(|| {
-        client::render::backend::inject_device(device.clone(), queue.clone());
+        client_adapter::render::backend::inject_device(device.clone(), queue.clone());
     });
 }
 
@@ -432,7 +432,7 @@ fn frame_pump(
     terminal_failure_frame: Arc<Mutex<Option<window::PanelError>>>,
 ) -> impl FnMut(&Ui, &mut Gpu) -> bool + 'static {
     move |ui, gpu| {
-        let _profile_draw = client::profiling::UI_DRAW.start();
+        let _profile_draw = client_adapter::profiling::UI_DRAW.start();
         let (state, startup) = &mut *frame_running.borrow_mut();
         let first_frame = !presented;
         if !first_frame && drive_startup_fails(state, startup, &terminal_failure_frame) {

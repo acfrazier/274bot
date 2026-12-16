@@ -82,9 +82,9 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
             if client.ingame {
                 client.scene_state = 2;
                 if requested_logout.swap(false, Ordering::AcqRel) {
-                    let mut packet = client::io::Packet::new(vec![]);
+                    let mut packet = client_adapter::io::Packet::new(vec![]);
                     client.psize = 0;
-                    client.handle_packet(client::io::ServerProt::LOGOUT, &mut packet);
+                    client.handle_packet(client_adapter::io::ServerProt::LOGOUT, &mut packet);
                 }
             }
         },

@@ -26,7 +26,7 @@ pub use std::sync::atomic::{AtomicBool, Ordering};
 pub use std::sync::{Arc, Mutex};
 pub use std::time::{Duration, Instant};
 
-pub use client::client::Client;
+pub use client_adapter::Client;
 pub use crossterm::event;
 pub use crossterm::event::{Event, KeyEventKind};
 pub use crossterm::terminal::{

@@ -7,7 +7,7 @@ use dear_imgui_rs::render::PendingFrame;
 use dear_imgui_wgpu as imgui_wgpu;
 use frontend_core::lock_order::Mutex;
 
-use client::render::backend::{
+use client_adapter::render::backend::{
     begin_window_readback, CaptureGeometry, PendingWindowReadback, ReadbackPermit,
 };
 
@@ -247,7 +247,7 @@ fn stage_admitted_readback(s: PromotedStaging<'_>, paint_sequence: u64, permit: 
     let stamp = CaptureStamp {
         paint_sequence,
         #[cfg(feature = "render-diagnostics")]
-        pixel_roi: client::render::diagnostics::snapshot_shot_bind(),
+        pixel_roi: client_adapter::render::diagnostics::snapshot_shot_bind(),
     };
     let attach_result = shots_lock(shots).attach_capture_stamp(stamp);
     if let Err(error) = attach_result {

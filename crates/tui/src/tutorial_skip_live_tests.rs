@@ -112,8 +112,8 @@ fn inputs() -> Result<Inputs, String> {
 /// Fetch the R289 cache archives from the engine's asset server.
 fn prime_cache(inputs: &Inputs) -> Result<(), String> {
     fs::create_dir_all(&inputs.cache).map_err(|error| error.to_string())?;
-    let checksums = client::client::Client::get_jag_checksums_for(
-        client::Transport::Tcp,
+    let checksums = client_adapter::Client::get_jag_checksums_for(
+        api::Transport::Tcp,
         "127.0.0.1",
         inputs.http_port,
     )
@@ -131,8 +131,8 @@ fn prime_cache(inputs: &Inputs) -> Result<(), String> {
     .iter()
     .enumerate()
     {
-        client::client::Client::get_jag_file_for(
-            client::Transport::Tcp,
+        client_adapter::Client::get_jag_file_for(
+            api::Transport::Tcp,
             inputs.cache.to_str().ok_or("cache path is not UTF-8")?,
             "127.0.0.1",
             inputs.http_port,

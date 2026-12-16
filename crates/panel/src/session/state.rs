@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::nav_settings::NavSettings;
 use crate::wall::Wall;
-use client::sound::output::AudioOut;
+use client_adapter::sound::output::AudioOut;
 use frontend_core::frames::AudioGate;
 use frontend_core::launch::{Passphrase, ProfileLauncher};
 use frontend_core::prefs::UiPreferences;

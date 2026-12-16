@@ -220,13 +220,13 @@ fn confirm_actor_capture(
 #[cfg(feature = "render-diagnostics")]
 fn note_game_image_diag(ui: &Ui, state: &PanelState, name: &str, min: [f32; 2], size: [f32; 2]) {
     let fb = ui.io().display_framebuffer_scale();
-    client::render::diagnostics::note_game_image_fb(min[0], min[1], size[0], size[1], fb[0], fb[1]);
+    client_adapter::render::diagnostics::note_game_image_fb(min[0], min[1], size[0], size[1], fb[0], fb[1]);
     let ctx = state
         .last_upload
         .as_ref()
         .map(|(n, _)| n.as_str())
         .unwrap_or(name);
-    client::render::diagnostics::note_readback_context(ctx);
+    client_adapter::render::diagnostics::note_readback_context(ctx);
 }
 
 /// The Game Image's captured geometry plus the frame buffer and capture state

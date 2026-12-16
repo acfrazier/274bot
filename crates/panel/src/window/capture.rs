@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use frontend_core::surface::{FrameBuf, FrameStamp};
 
-use client::render::backend::{ConsumerFrame, ReadbackError, ReadbackPermit};
+use client_adapter::render::backend::{ConsumerFrame, ReadbackError, ReadbackPermit};
 
 /// A completed whole-window capture: RGBA8 pixels plus the scenario's sidecar JSON. `window.rs`
 /// never touches the filesystem; the panel frame writes it.
@@ -25,7 +25,7 @@ pub struct ShotCapture {
     pub actor_stamp: Option<FrameStamp>,
     /// Copied from the readback job; never the current LIVE camera.
     #[cfg(feature = "render-diagnostics")]
-    pub pixel_roi: Option<client::render::diagnostics::PixelRoiShotBind>,
+    pub pixel_roi: Option<client_adapter::render::diagnostics::PixelRoiShotBind>,
     /// Keeps the process readback slot charged through output handoff.
     pub(crate) readback_permit: Option<ReadbackPermit>,
 }
@@ -176,7 +176,7 @@ pub(super) struct AcceptedActorCapture {
 pub(super) struct CaptureStamp {
     pub(super) paint_sequence: u64,
     #[cfg(feature = "render-diagnostics")]
-    pub(super) pixel_roi: Option<client::render::diagnostics::PixelRoiShotBind>,
+    pub(super) pixel_roi: Option<client_adapter::render::diagnostics::PixelRoiShotBind>,
 }
 
 impl CaptureStamp {
@@ -195,7 +195,7 @@ impl CaptureStamp {
 }
 
 #[cfg(feature = "render-diagnostics")]
-fn pixel_roi_metadata_bytes(bind: &client::render::diagnostics::PixelRoiShotBind) -> usize {
+fn pixel_roi_metadata_bytes(bind: &client_adapter::render::diagnostics::PixelRoiShotBind) -> usize {
     bind.meta
         .upload
         .as_ref()

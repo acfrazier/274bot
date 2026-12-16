@@ -909,7 +909,7 @@ fn run_guard_cure_live(
             if let Some(action) = state.action.take() {
                 match action {
                     FixtureAction::SeedPoison => {
-                        let sent = cheat(client, "~poison 27") == client::CheatSend::Sent;
+                        let sent = cheat(client, "~poison 27") == api::CheatSend::Sent;
                         let mut trace = frame_trace.lock();
                         trace.seed_tick = sent.then_some(tick);
                         trace.seed_frame = sent.then_some(frame_number);
