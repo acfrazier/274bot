@@ -14,12 +14,12 @@
 
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, SceneRow};
+use crate::travel::walk::{Resilient, BAKED_TIMEOUT_MS, HOP_ATTEMPTS};
 use script::interact::InteractReq;
-use script::travel::walk::{Resilient, BAKED_TIMEOUT_MS, HOP_ATTEMPTS};
 
+use crate::task::ladder::CLIMB_MS;
 use api::snapshot::WorldTile;
 use script::reach_rules::{self, Target};
-use script::task::ladder::CLIMB_MS;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::VecDeque;

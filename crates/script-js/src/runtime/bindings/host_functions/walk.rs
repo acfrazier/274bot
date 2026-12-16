@@ -28,7 +28,7 @@ pub(super) fn walk_api<'s>(
             crate::scene::walk_wait::request_repath();
             rv.set_null();
         }
-        "last-outcome" => reply(scope, rv, &script::travel::walk::last_outcome()),
+        "last-outcome" => reply(scope, rv, &crate::travel::walk::last_outcome()),
         _ => throw_error(scope, &format!("unsupported walking API operation: {op}")),
     }
 }

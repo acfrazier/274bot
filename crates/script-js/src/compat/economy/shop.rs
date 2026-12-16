@@ -1,9 +1,9 @@
-//! The `shop` row over [`script::economy::shop`].
+//! The `shop` row over [`crate::economy::shop`].
 
 use crate::compat::economy_host::replied;
 use crate::compat::task_host::begin;
+use crate::economy::shop;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::economy::shop;
 use script::interact::InteractReq;
 use serde_json::Value;
 

@@ -1,9 +1,9 @@
-//! The `chat-dialog` row over [`script::economy::production`].
+//! The `chat-dialog` row over [`crate::economy::production`].
 
 use crate::compat::economy_host::settle;
 use crate::compat::task_host::begin;
+use crate::economy::production;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::economy::production;
 
 /// One `ChatDialog` make or option call ([`production::ChatDialog`]).
 pub(crate) struct ChatDialog(production::ChatDialog);

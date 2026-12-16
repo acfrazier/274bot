@@ -7,7 +7,7 @@ pub(super) fn observed_trade_screen_and_tick() -> (ScreenKind, u64) {
     crate::scene::observed::with(|scene| {
         let session = scene.since_login();
         (
-            ScreenKind::observed(script::trade_screen::ScreenSignals {
+            ScreenKind::observed(crate::trade_screen::ScreenSignals {
                 offer: session.trade_offer_open().unwrap_or(false),
                 confirm: session.trade_confirm_open().unwrap_or(false),
             }),

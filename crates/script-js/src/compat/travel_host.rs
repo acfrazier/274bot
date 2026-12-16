@@ -1,8 +1,8 @@
-//! The isolate side of [`script::travel`]: a stepping row's [`Cx`] as the
+//! The isolate side of [`crate::travel`]: a stepping row's [`Cx`] as the
 //! travel cores' [`Host`] — its op batch, deadline clock and hooks — and
 //! the isolate's walk-wait, inspect-wait, reach, event-signal and selected
 //! content stores. The cores read the posted scene through
-//! [`script::hunt::scene`]'s zero-copy lens ([`crate::compat::hunt_host`]);
+//! [`crate::hunt::scene`]'s zero-copy lens ([`crate::compat::hunt_host`]);
 //! nothing here knows a travel policy.
 //!
 //! Frozen `openDialogue`'s `Reach.entityOp` stays the isolate's
@@ -10,17 +10,17 @@
 //! through the row that holds the core.
 
 use crate::compat::reach_entity::{talk_row, NpcReach, NpcReachOpts, TalkExpect};
+use crate::economy::dialog::DIALOGUE_OPEN_MS;
+use crate::hunt::InstantTaskClock;
 use crate::machine::Cx;
 use crate::materialize::reach_query;
 use crate::scene::{event_signal, inspect_wait, selected_data, walk_wait};
+use crate::travel::{Host, NpcLeg};
 use api::game_data::SelectedGameData;
 use api::query::ReachQueryView;
 use api::snapshot::WorldTile;
-use script::economy::dialog::DIALOGUE_OPEN_MS;
-use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use script::reach_rules::Target;
-use script::travel::{Host, NpcLeg};
 use serde_json::Value;
 use std::any::Any;
 use std::sync::Arc;

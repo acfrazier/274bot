@@ -1,6 +1,6 @@
 //! Host walking publication and clock freezing.
 
-use script::hunt::InstantTaskClock;
+use crate::hunt::InstantTaskClock;
 use std::cell::Cell;
 
 use super::host::{Host, SESSION_HELD};
@@ -35,7 +35,7 @@ impl Host {
 
     pub(super) fn fresh_clock(&self) -> InstantTaskClock {
         let mut clock = InstantTaskClock::new();
-        clock.set_freeze(script::hunt::Freeze {
+        clock.set_freeze(crate::hunt::Freeze {
             paused: self.paused,
             held: self.held,
         });
@@ -46,7 +46,7 @@ impl Host {
         self.paused = freeze.paused;
         self.held = freeze.held;
         for row in &mut self.rows {
-            row.clock.set_freeze(script::hunt::Freeze {
+            row.clock.set_freeze(crate::hunt::Freeze {
                 paused: freeze.paused,
                 held: freeze.held,
             });

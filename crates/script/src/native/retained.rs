@@ -5,7 +5,7 @@ use super::*;
 /// Slot-owned lazy recovery cells; clue retention lives outside action/card drops.
 #[derive(Default)]
 pub struct RetainedMemory {
-    pub(super) clue: crate::clue::ClueRecovery,
+    pub(super) clue: ClueRecovery,
     pub(super) gather: crate::gatherer::GatherRetained,
     pub(super) npc_pin: crate::npc_pin::NpcPin,
     pub(super) sherlock: SherlockRetained,
@@ -15,6 +15,15 @@ pub struct RetainedMemory {
 pub(super) struct RetainedWalkHandover {
     pub(super) run: RunKey,
     pub(super) handover: WalkHandover,
+}
+
+/// Native clue recovery identity, available without an isolate.
+///
+/// Slot-retained clue debt. M-297 installs stripped gear and the abandon latch
+/// during the atomic host/Load clue cutover; this has no action tokens.
+#[derive(Default)]
+pub struct ClueRecovery {
+    _private: (),
 }
 
 /// Watchdog-retained death state; active clue tokens and action ownership stay card-local.
@@ -43,7 +52,7 @@ impl SherlockRetained {
 }
 
 impl RetainedMemory {
-    pub fn clue(&mut self) -> &mut crate::clue::ClueRecovery {
+    pub fn clue(&mut self) -> &mut ClueRecovery {
         &mut self.clue
     }
 

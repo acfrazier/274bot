@@ -1,7 +1,7 @@
 //! Begin a family row, native seat identities and row capture.
 
+use crate::hunt::InstantTaskClock;
 use api::identity::RequestId;
-use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use script::native;
 use serde_json::Value;

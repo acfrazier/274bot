@@ -82,7 +82,7 @@ pub(super) fn has_entrana_restricted_gear<'s>(
         for (items, pack) in [(obs.inv(), true), (obs.equipment(), false)] {
             for item in items.into_iter().flatten() {
                 if item.count > 0
-                    && script::clue::entrana::restricted_item(Some(&data), item.id, pack)
+                    && crate::clue::entrana::restricted_item(Some(&data), item.id, pack)
                 {
                     return true;
                 }

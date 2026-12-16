@@ -1,6 +1,6 @@
-//! The isolate side of [`script::clue`]: one call's echo payload over the
+//! The isolate side of [`crate::clue`]: one call's echo payload over the
 //! isolate's posted scene, lent to the clue machine as its
-//! [`script::clue::scene::Pages`] lens.
+//! [`crate::clue::scene::Pages`] lens.
 //!
 //! A page the caller echoed itself is read from the echo; every page the echo
 //! omits is read from the isolate scene's latest post, exactly the merge the
@@ -14,12 +14,12 @@
 //! scene reader in a call (`duel`'s steppers, the walk tables) borrows the same
 //! thread-local immutably, so the merged lens never meets a writer.
 
-use crate::scene::observed::{self, EntityRow, ItemRow, Lens, SceneRow};
-use api::game_data::SelectedGameData;
-use script::clue::scene::{
+use crate::clue::scene::{
     network_tile, Actions, BoardPage, BoothApproach, BoothRef, GroundRef, ItemRef, LocRef, NpcRef,
     Pages, StockRef, Tile,
 };
+use crate::scene::observed::{self, EntityRow, ItemRow, Lens, SceneRow};
+use api::game_data::SelectedGameData;
 use script::native::death::DeathLatch;
 use serde_json::Value;
 use std::ops::ControlFlow;
@@ -586,6 +586,6 @@ pub(crate) fn dispatch(selected: Option<&SelectedGameData>, input: &Value) -> Va
             latest: scene.latest(),
             login: scene.since_login(),
         };
-        script::clue::dispatch(selected, input, &pages)
+        crate::clue::dispatch(selected, input, &pages)
     })
 }

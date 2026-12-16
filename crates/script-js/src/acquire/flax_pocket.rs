@@ -6,10 +6,11 @@
 //! picker can wall itself into a pocket; the carve picks the walls nearest
 //! the gate.
 
+use crate::task::{Host, SceneView, Start, Tick, Ticked};
 use api::snapshot::WorldTile;
+use script::bank::ops::item_offers;
 use script::bank::ops::{side_observation, BankRow, LocRow};
 use script::interact::InteractReq;
-use script::task::{item_offers, Host, SceneView, Start, Tick, Ticked};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -48,7 +49,7 @@ pub fn flax_row<S: SceneView>(scene: &S, name: &str, op: &str, tile: WorldTile) 
         .iter()
         .filter(|loc| loc.tile() == tile)
         .filter(|loc| matches!(loc.name(), Some(have) if have.trim().to_lowercase() == want_name))
-        .filter(|loc| script::task::loc_offers(*loc, &want_op))
+        .filter(|loc| crate::task::loc_offers(*loc, &want_op))
         .min_by_key(|loc| loc.distance())
         .cloned()
 }

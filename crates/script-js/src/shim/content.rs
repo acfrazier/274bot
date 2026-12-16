@@ -4,7 +4,7 @@ pub fn content_json(
     game_data: Option<&api::game_data::SelectedGameData>,
 ) -> Result<String, api::selected::FactError> {
     use crate::cake_stall::{BAKER_STALL, CAKE_ITEM_NAMES};
-    use script::content::{FIRE_PLOTS, LOG_LEVELS};
+    use crate::content::{FIRE_PLOTS, LOG_LEVELS};
     let food_heals = game_data.map(food_heal_rows).unwrap_or_default();
     let rock_type_names = game_data
         .map(api::gather_methods::rock_type_names)

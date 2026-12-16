@@ -1,13 +1,13 @@
-//! The isolate side of [`script::task`]: the posted scene as a
+//! The isolate side of [`crate::task`]: the posted scene as a
 //! [`SceneView`], a stepping row's [`Cx`] as a task [`Host`], and the map from
 //! a core's [`Tick`] onto a row's [`Step`].
 
 use crate::compat::modals::Close;
 use crate::machine::{Begin, Call, Cx, Ended, Family, Reply, Step, Thrown};
 use crate::scene::observed::{self, Scene};
+use crate::task::{Children, Failure, Host, ResilientWalk, Start, Tick};
+use crate::travel::walk::Resilient;
 use script::interact::InteractReq;
-use script::task::{Children, Failure, Host, ResilientWalk, Start, Tick};
-use script::travel::walk::Resilient;
 use serde_json::Value;
 use std::time::Instant;
 mod scene_view;

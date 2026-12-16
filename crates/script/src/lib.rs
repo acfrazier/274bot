@@ -22,17 +22,13 @@ pub mod cast;
 pub mod channel;
 pub mod combat;
 mod combat_session;
-/// Curated script site configuration and the hostile-attacker predicate.
-pub mod content;
 pub mod ctx;
 /// Shared native dialogue continuation driver.
 pub mod dialogue;
 
 pub mod duel_arena;
-pub mod economy;
 pub mod escape_runes;
 
-pub mod food_policy;
 /// Route-measured poison-clock ticks for food sizing.
 pub mod food_route;
 /// Shield of Arrav gang evidence resolution.
@@ -44,16 +40,11 @@ pub mod gatherer;
 /// Native anchored holiday-item collector.
 pub mod grinch;
 pub mod ground_take;
-/// Surface-neutral hunting gameplay: the fight, lair, leave, key, cell and
-/// bank steppers (fence F09) and the scene lens they read.
-pub mod hunt;
 
 pub mod identity;
 pub mod interact;
 
 pub mod isolated_env;
-
-pub mod keep_list;
 
 pub mod loadouts_store;
 pub mod local_state;
@@ -93,14 +84,7 @@ pub mod slot;
 pub mod surface;
 /// Pure condition derivation and survival arithmetic.
 pub mod survival;
-/// Surface-neutral task cores that surface step-machine hosts drive.
-pub mod task;
 pub mod team;
-pub mod trade_screen;
-/// Surface-neutral walk and travel gameplay: the `walkResilient` ladder,
-/// `walkOpening`, `DirectNavigator`, `Traversal.walkTo` with the boat-fare
-/// recovery, the tool-vendor walk and return-to-anchor (fence F09).
-pub mod travel;
 pub mod watchdog;
 pub mod work_admission;
 
@@ -140,8 +124,6 @@ pub use watchdog::{
     ProgressWatchdog, RestartReason, ScriptProgress, Tile as WatchdogTile, WatchdogAction,
     WatchdogState, SKILL_SLOTS,
 };
-
-pub mod clue;
 
 pub mod dialogue_outcome;
 

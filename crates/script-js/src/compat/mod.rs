@@ -13,17 +13,17 @@ pub(crate) mod cross_teleport_door;
 pub(crate) mod death_recovery;
 pub(crate) mod eating;
 /// The economy and skilling step-machine rows; the policy lives in
-/// `script::economy`.
+/// `crate::economy`.
 pub(crate) mod economy;
-/// The isolate side of `script::economy`: the scene lens and services the
+/// The isolate side of `crate::economy`: the scene lens and services the
 /// rows read.
 pub(crate) mod economy_host;
 pub(crate) mod fight_upkeep;
 pub(crate) mod flax_pocket;
 /// The hunt step-machine rows (fence F09); the policy lives in
-/// `script::hunt`.
+/// `crate::hunt`.
 pub(crate) mod hunt;
-/// The isolate side of `script::hunt`: the scene lens and services the
+/// The isolate side of `crate::hunt`: the scene lens and services the
 /// steppers read.
 pub(crate) mod hunt_host;
 pub mod keep_list;
@@ -43,7 +43,7 @@ pub(crate) mod special;
 pub(crate) mod spell_check;
 pub(crate) mod task_host;
 pub(crate) mod teleport;
-/// The isolate's shop and trade screens as the `script::economy` lens.
+/// The isolate's shop and trade screens as the `crate::economy` lens.
 pub(crate) mod trade_host;
 pub(crate) mod travel;
 pub(crate) mod travel_host;

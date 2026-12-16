@@ -9,14 +9,14 @@ pub mod request;
 /// Pure bank-sort categories, ranks, and bounded planning.
 pub mod sort;
 
-pub mod compat;
-/// The `BankMagicBot` base class tasks (`api/magic/BankMagicBot.ts`).
-pub mod magic;
 pub(crate) mod seat_open;
 pub(crate) mod seat_sort;
 pub(crate) mod seat_transfer;
-/// The spellbook bank teleport (`api/bank/BankTeleport.ts`).
-pub mod teleport;
+
+/// Existing compatibility approach bound, retained during seat activation.
+pub const WALK_BOUND_MS: u64 = 60_000;
+/// Existing compatibility item-snapshot bound, retained during seat activation.
+pub const BANK_READY_MS: u64 = 5_000;
 
 pub use crate::native_bank::{
     AccessKind, BankPickOutcome, BankPickReceipt, BankPickRequest, BankStandAccess, Close, Deposit,

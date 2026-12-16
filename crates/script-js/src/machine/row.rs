@@ -1,7 +1,7 @@
 //! Live rows, stepping records and settled outcomes.
 
+use crate::hunt::InstantTaskClock;
 use api::identity::RequestId;
-use script::hunt::InstantTaskClock;
 use script::native;
 use std::rc::Rc;
 

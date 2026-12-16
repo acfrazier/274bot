@@ -4,9 +4,9 @@
 //! The gameplay policy — the `walkResilient` ladder, `walkOpening`,
 //! `DirectNavigator`, `WalkExecutor.probeDest`, `Traversal.walkTo` with the
 //! boat-fare recovery, `walkToToolVendor` and return-to-anchor — lives in
-//! [`script::travel`], surface-neutral. This module runs each core as a
+//! [`crate::travel`], surface-neutral. This module runs each core as a
 //! [`crate::machine`] family: it decodes the start arguments, lends the
-//! row's [`Cx`] to the core as its [`script::travel::Host`]
+//! row's [`Cx`] to the core as its [`crate::travel::Host`]
 //! ([`crate::compat::travel_host`]), and maps each [`Poll`] onto the row's
 //! [`Step`]: a `log` or `sustain` hook call, a wait, the result, or the
 //! hook's own rejection. JavaScript starts a family and awaits one
@@ -14,9 +14,9 @@
 
 use crate::compat::task_host::begin;
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
+use crate::travel::hook::{LOG, SUSTAIN};
+use crate::travel::{anchor_return, boat_fare, tool_vendor, walk, Poll};
 use script::interact::InteractReq;
-use script::travel::hook::{LOG, SUSTAIN};
-use script::travel::{anchor_return, boat_fare, tool_vendor, walk, Poll};
 use serde_json::{json, Value};
 
 /// The hooks of a family that logs and pumps `sustain`.

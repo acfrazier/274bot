@@ -1,9 +1,9 @@
-//! The `dialog` row over [`script::economy::dialog`].
+//! The `dialog` row over [`crate::economy::dialog`].
 
 use crate::compat::economy_host::replied;
 use crate::compat::task_host::begin;
+use crate::economy::dialog;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::economy::dialog;
 
 /// One frozen `openDialogue` / `driveDialog` / `talkThrough`
 /// ([`dialog::Dialog`]).

@@ -105,21 +105,21 @@ fn withdraw_op<'s>(
 fn withdraw_amount(
     scope: &mut v8::PinScope,
     amount: v8::Local<v8::Value>,
-) -> Option<script::bank::compat::WithdrawAmount> {
+) -> Option<crate::bank::compat::WithdrawAmount> {
     amount
         .is_string()
         .then(|| amount.to_rust_string_lossy(scope))
-        .and_then(|amount| script::bank::compat::WithdrawAmount::parse(&amount))
+        .and_then(|amount| crate::bank::compat::WithdrawAmount::parse(&amount))
 }
 
 fn withdraw_flow<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     op: v8::Local<'s, v8::Value>,
-    amount: script::bank::compat::WithdrawAmount,
+    amount: crate::bank::compat::WithdrawAmount,
     index: u32,
     index_result: bool,
 ) -> cb::Flow<'s> {
-    use script::bank::compat::withdraw_op;
+    use crate::bank::compat::withdraw_op;
     if op.is_string() {
         let label = op.to_rust_string_lossy(scope);
         if withdraw_op([label.as_str()], amount).is_some() {

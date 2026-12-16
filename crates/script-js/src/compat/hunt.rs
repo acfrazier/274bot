@@ -2,7 +2,7 @@
 //!
 //! The gameplay policy — the fight, hold, retreat, walk-spot, lair, leave,
 //! key, cell and bank steppers, the catalog helpers and the hook table —
-//! lives in [`script::hunt`], surface-neutral. This module runs those
+//! lives in [`crate::hunt`], surface-neutral. This module runs those
 //! steppers as [`crate::machine`] families: it decodes the start arguments,
 //! reads the script's getters and the site's own `inArea` predicate through
 //! [`Cx::ask`], maps each stepper effect onto the row's own step (emitting
@@ -11,12 +11,12 @@
 //! [`Step::Call`], waiting out delays in ticks), and runs a nested hunt
 //! (leave, key), teleport or bank open as a child in the same row.
 //! [`hunt_host`] lends the isolate scene, the selected content and the
-//! walk-wait table to the steppers through [`script::hunt`]'s lens.
+//! walk-wait table to the steppers through [`crate::hunt`]'s lens.
 //! JavaScript starts a family and awaits one completion.
 //!
 //! - **Sessions** (`hunt-fight`, `hunt-hold`, `hunt-retreat`,
 //!   `hunt-walkspot`, `hunt-enter`): the Task classes. The site crosses
-//!   once, at [`script::hunt::begin_session`], and the class keeps the
+//!   once, at [`crate::hunt::begin_session`], and the class keeps the
 //!   token; `validate` is a synchronous helper and each `execute` is one
 //!   machine run on the token. After ResetSession the token's policy state
 //!   starts fresh on its next use (no JS re-bind); a run the stepper
@@ -38,9 +38,9 @@ pub(crate) use acquire::Acquire;
 pub(crate) use teleport_out::TeleportOut;
 pub(crate) use wait::WaitFed;
 
+use crate::hunt::{self as hunt_core, Ended as HuntEnded, Host, Kind, Tile, HOOKS};
 use crate::machine::{AbortReason, Begin, Call, Cx, Ended, Family, Reply, Step, Thrown};
 use crate::scene::observed;
-use script::hunt::{self as hunt_core, Ended as HuntEnded, Host, Kind, Tile, HOOKS};
 use script::interact::InteractReq;
 use serde::Deserialize;
 use serde_json::{json, Value};

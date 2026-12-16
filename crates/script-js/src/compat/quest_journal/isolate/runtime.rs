@@ -1,9 +1,9 @@
 use super::lease::CompatJournalLease;
 use super::ACQUIRE_TIMEOUT_MS;
+use crate::hunt::InstantTaskClock;
 use crate::scene::observed;
 use crate::scene::scene_query;
 use api::identity::RequestId;
-use script::hunt::InstantTaskClock;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 
@@ -422,14 +422,14 @@ pub fn on_pause() {
         let held = rt.borrow().clock.held;
         rt.borrow_mut()
             .clock
-            .set_freeze(script::hunt::Freeze { paused: true, held });
+            .set_freeze(crate::hunt::Freeze { paused: true, held });
     });
 }
 
 pub fn on_resume() {
     RUNTIME.with(|rt| {
         let held = rt.borrow().clock.held;
-        rt.borrow_mut().clock.set_freeze(script::hunt::Freeze {
+        rt.borrow_mut().clock.set_freeze(crate::hunt::Freeze {
             paused: false,
             held,
         });
@@ -441,7 +441,7 @@ pub fn on_hold(held: bool) {
         let paused = rt.borrow().clock.paused;
         rt.borrow_mut()
             .clock
-            .set_freeze(script::hunt::Freeze { paused, held });
+            .set_freeze(crate::hunt::Freeze { paused, held });
     });
 }
 

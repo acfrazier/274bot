@@ -1,7 +1,7 @@
 //! Materialize the runecrafting compatibility catalog from the Rust route roster.
 use super::callback_v8;
+use crate::content::{RuneRoute, RUNE_ROUTES};
 use crate::runtime::v8_runtime::Runtime;
-use script::content::{RuneRoute, RUNE_ROUTES};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     callback_v8::install(runtime, "__rs2b0t_rune_craft_locations", catalog)

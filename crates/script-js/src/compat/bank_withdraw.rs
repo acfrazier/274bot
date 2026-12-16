@@ -8,10 +8,10 @@
 //! frozen order; without one the count is `Inventory.count(name)` read from
 //! the posted backpack. Pack-full is read from the scene.
 
+use crate::bank::compat::js_number;
 use crate::compat::phases::run_phases;
 use crate::machine::{Begin, Call, Cx, Family, NativeBankChild, Reply, Step, Thrown};
 use crate::scene::observed::{self, ItemRow, Scene};
-use script::bank::compat::js_number;
 use script::bank::ops::{next_chunk, same_name, Chunk};
 use script::bank::request::{BankSeatArgs, BankSeatOperation};
 use serde::Deserialize;

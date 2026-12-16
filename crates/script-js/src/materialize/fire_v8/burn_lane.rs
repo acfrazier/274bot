@@ -3,10 +3,10 @@
 //! `NoLightTiles`-free tile keys they report.
 
 use crate::compat::economy_host::scene_lens;
+use crate::economy::fire::lanes::{self, LaneQuery};
 use crate::materialize::callback_v8::{
     self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult, Poll,
 };
-use script::economy::fire::lanes::{self, LaneQuery};
 use std::collections::HashSet;
 
 pub(super) struct RunArgs<'s> {

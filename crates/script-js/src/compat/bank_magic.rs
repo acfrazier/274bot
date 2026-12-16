@@ -1,16 +1,16 @@
-//! The `bank_magic` row over [`script::bank::magic::BankMagic`]: one row runs
+//! The `bank_magic` row over [`crate::bank::magic::BankMagic`]: one row runs
 //! each async `BankMagicBot` method; the hooks the shim passes
 //! (`shim/bank_magic_bot.js`) only forward to the existing bank, walking,
 //! equipment and execution operations. The synchronous parts live in
 //! `materialize/bank_magic_v8.rs`.
 
+use crate::bank::magic::{self, Args};
 use crate::compat::task_host;
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::scene::selected_data::selected_data;
-use script::bank::magic::{self, Args};
 use serde_json::Value;
 
-pub(crate) use script::bank::magic::{FIRE_STAFF, NATURE_RUNE};
+pub(crate) use crate::bank::magic::{FIRE_STAFF, NATURE_RUNE};
 
 /// `FIRE_STAVES` on this isolate's selected content.
 pub(crate) fn fire_staves() -> Vec<String> {

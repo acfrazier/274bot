@@ -26,9 +26,9 @@ pub(super) fn is_hostile_attacker<'s>(
         .map(|rows| rows.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     let flag = |key: &str| attacker.get(key).and_then(Value::as_bool).unwrap_or(false);
-    rv.set_bool(script::content::is_hostile_attacker(
+    rv.set_bool(crate::content::is_hostile_attacker(
         attacker.get("name").and_then(Value::as_str),
-        script::content::AttackerState {
+        crate::content::AttackerState {
             in_combat: flag("inCombat"),
             targets_another_player: flag("targetsAnotherPlayer"),
         },

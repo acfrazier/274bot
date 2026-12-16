@@ -6,7 +6,20 @@
 //! operator's rs2b0t checkout.
 #![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
+pub mod bank;
+pub mod clue;
+pub mod clue_facts;
+pub mod clue_logic;
+pub mod clue_pack;
 pub mod compat;
+pub mod content;
+pub mod economy;
+pub mod food_policy;
+pub mod hunt;
+pub mod keep_list;
+pub mod task;
+pub mod trade_screen;
+pub mod travel;
 
 pub mod acquire;
 pub mod boost_potions;
@@ -85,5 +98,5 @@ pub use library::rs2b0t_registry::{
 
 /// Install the canonical clue card into the native registry.
 pub fn install_cards() -> Result<(), script::registry::CardInstallError> {
-    script::registry::install_cards(&script::clue::sherlock::CARDS)
+    script::registry::install_cards(&crate::clue::sherlock::CARDS)
 }

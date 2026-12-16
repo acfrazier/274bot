@@ -114,7 +114,7 @@ impl Drop for MachinesStop {
     fn drop(&mut self) {
         crate::compat::quest_journal::on_stop();
         crate::machine::on_stop();
-        script::hunt::on_stop();
+        crate::hunt::on_stop();
     }
 }
 

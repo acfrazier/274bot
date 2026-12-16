@@ -46,14 +46,14 @@ fn freeze_domains() {
     crate::scene::walk_wait::on_pause();
     crate::scene::inspect_wait::on_pause();
     crate::machine::on_pause();
-    script::hunt::fight::on_pause();
-    script::hunt::lair::on_pause();
-    script::hunt::leave::on_pause();
-    script::hunt::key::on_pause();
-    script::hunt::cell::on_pause();
-    script::hunt::bank::on_pause();
+    crate::hunt::fight::on_pause();
+    crate::hunt::lair::on_pause();
+    crate::hunt::leave::on_pause();
+    crate::hunt::key::on_pause();
+    crate::hunt::cell::on_pause();
+    crate::hunt::bank::on_pause();
     crate::compat::quest_journal::on_pause();
-    script::clue::on_pause();
+    crate::clue::on_pause();
 }
 
 /// Resumes the domains a freeze held back.
@@ -63,14 +63,14 @@ fn thaw_domains() {
     crate::scene::walk_wait::on_resume();
     crate::scene::inspect_wait::on_resume();
     crate::machine::on_resume();
-    script::hunt::fight::on_resume();
-    script::hunt::lair::on_resume();
-    script::hunt::leave::on_resume();
-    script::hunt::key::on_resume();
-    script::hunt::cell::on_resume();
-    script::hunt::bank::on_resume();
+    crate::hunt::fight::on_resume();
+    crate::hunt::lair::on_resume();
+    crate::hunt::leave::on_resume();
+    crate::hunt::key::on_resume();
+    crate::hunt::cell::on_resume();
+    crate::hunt::bank::on_resume();
     crate::compat::quest_journal::on_resume();
-    script::clue::on_resume();
+    crate::clue::on_resume();
 }
 
 /// One broker delivery held for the script's next tick.

@@ -16,12 +16,12 @@ use crate::compat::reach_entity::{world_tile, NpcReach, NpcReachOpts, TalkExpect
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step};
 use crate::scene::observed::{self, EntityRow, Ops, Scene, Text};
 use crate::scene::walk_wait;
+use crate::task::dialog::talk_op;
+use crate::travel::walk::Resilient;
 use crate::wire::Snapshot;
 use api::snapshot::WorldTile;
 use script::interact::InteractReq;
 use script::reach_rules::Target;
-use script::task::dialog::talk_op;
-use script::travel::walk::Resilient;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cell::Cell;

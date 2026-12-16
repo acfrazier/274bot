@@ -4,9 +4,9 @@
 //! the rest of the lens).
 
 use crate::compat::hunt_host::{item_ref, ObservedPages};
+use crate::economy::scene::TradePages;
+use crate::hunt::scene::ItemRef;
 use crate::scene::observed::ItemRow;
-use script::economy::scene::TradePages;
-use script::hunt::scene::ItemRef;
 use std::ops::ControlFlow;
 
 /// Scan `rows` as borrowed item views.

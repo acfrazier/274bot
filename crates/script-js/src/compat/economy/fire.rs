@@ -1,10 +1,10 @@
-//! The fire rows over [`script::economy::fire`], and its row-less service
+//! The fire rows over [`crate::economy::fire`], and its row-less service
 //! ops.
 
 use crate::compat::economy_host::{scene_lens, settle};
 use crate::compat::task_host::begin;
+use crate::economy::fire;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::economy::fire;
 use serde_json::Value;
 
 /// Frozen `lightFire` ([`fire::LightFire`]).

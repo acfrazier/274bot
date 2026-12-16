@@ -1,8 +1,8 @@
-//! The `climb-ladder` row over [`script::task::ladder::ClimbLadder`].
+//! The `climb-ladder` row over [`crate::task::ladder::ClimbLadder`].
 
 use crate::compat::task_host;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::task::ladder::{self, ClimbLadderArgs};
+use crate::task::ladder::{self, ClimbLadderArgs};
 
 pub(crate) struct ClimbLadder(ladder::ClimbLadder);
 

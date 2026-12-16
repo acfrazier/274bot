@@ -398,6 +398,19 @@ pub fn note_req(want: NoteIntent) -> InteractReq {
     }
 }
 
+/// Whether an item row lists `op`, case-insensitively.
+pub fn item_offers<R: BankRow>(row: &R, op: &str) -> bool {
+    for slot in 1..=row.op_len() {
+        if row
+            .op_label(slot)
+            .is_some_and(|have| have.eq_ignore_ascii_case(op))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 mod booth;
 mod close;
 mod deposit;

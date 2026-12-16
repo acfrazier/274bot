@@ -1,5 +1,5 @@
 //! `__rs2b0t_hunt(op, family, ...)`: the synchronous half of the hunt
-//! Task classes (`crate::compat::hunt` rows over `script::hunt`). One
+//! Task classes (`crate::compat::hunt` rows over `crate::hunt`). One
 //! native call per class method:
 //!
 //! - `('begin', family, site)` mints a session token and keeps its site;
@@ -12,12 +12,12 @@
 //! host: the asynchronous half (`execute`) is one machine run.
 
 use super::callback_v8::{self, Throw};
+use crate::hunt::fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
+use crate::hunt::lair::Enter;
+use crate::hunt::{self, Ended as HuntEnded, Host, Kind, HOOKS};
 use crate::machine::Ended;
 use crate::materialize::value_v8;
 use crate::runtime::v8_runtime::Runtime;
-use script::hunt::fight::{FightKind, HoldKind, RetreatKind, WalkSpotKind};
-use script::hunt::lair::Enter;
-use script::hunt::{self, Ended as HuntEnded, Host, Kind, HOOKS};
 use serde_json::Value;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
@@ -28,7 +28,7 @@ pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
 }
 
 /// `__rs2b0t_hunt_logic(name, ...args)`: one frozen hunting function
-/// (`script::hunt::catalog::call`) over the caller's plain arguments.
+/// (`crate::hunt::catalog::call`) over the caller's plain arguments.
 fn logic_callback<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     args: v8::FunctionCallbackArguments<'s>,
@@ -44,7 +44,7 @@ fn logic_callback<'s>(
             value_v8::from_v8(scope, arg).unwrap_or(Value::Null)
         });
     }
-    let result = match script::hunt::catalog::call(&name, &values) {
+    let result = match crate::hunt::catalog::call(&name, &values) {
         Ok(value) => match value_v8::to_v8(scope, &value) {
             Ok(value) => Ok(value),
             Err(e) => Err(callback_v8::type_error(scope, &e.to_string())),
@@ -159,14 +159,14 @@ fn hunt_callback<'s>(
         "validate" | "blocksLoot" => read(scope, &op, &family, args.get(2), args.get(3)),
         "feePrepaid" => {
             let key = args.get(2).to_rust_string_lossy(scope);
-            Ok(v8::Boolean::new(scope, script::hunt::lair::fee_paid_for(&key)).into())
+            Ok(v8::Boolean::new(scope, crate::hunt::lair::fee_paid_for(&key)).into())
         }
         "reset" | "interruptWatch" if family == FightKind::NAME => {
             let token = token(scope, args.get(2));
             if op == "reset" {
-                script::hunt::fight::reset(token);
+                crate::hunt::fight::reset(token);
             } else {
-                script::hunt::fight::interrupt_watch(token);
+                crate::hunt::fight::interrupt_watch(token);
             }
             Ok(v8::undefined(scope).into())
         }
@@ -228,7 +228,7 @@ fn read<'s>(
     };
     let answer = match (op, family) {
         ("blocksLoot", FightKind::NAME) => {
-            hunt::with_session::<FightKind, _>(token, &mut host, script::hunt::fight::blocks_loot)
+            hunt::with_session::<FightKind, _>(token, &mut host, crate::hunt::fight::blocks_loot)
                 .map(ended)
         }
         ("validate", FightKind::NAME) => validate::<FightKind>(token, &mut host),

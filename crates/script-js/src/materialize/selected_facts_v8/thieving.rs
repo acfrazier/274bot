@@ -26,7 +26,7 @@ pub(super) fn pickpocket_spot<'s>(
     target: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let target = js_to_string(scope, target)?;
-    let Some(spot) = script::content::pickpocket_spot(&target) else {
+    let Some(spot) = crate::content::pickpocket_spot(&target) else {
         return Ok(v8::null(scope).into());
     };
     let row = v8::Object::new(scope);
@@ -181,7 +181,7 @@ pub(super) fn selected_resolve_rock_ids<'s>(
 pub(super) fn hostile_attacker_names<'s>(
     scope: &mut v8::PinScope<'s, '_>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
-    let names = script::content::HOSTILE_ATTACKER_NAMES;
+    let names = crate::content::HOSTILE_ATTACKER_NAMES;
     let array = v8::Array::new(scope, i32::try_from(names.len()).unwrap_or(i32::MAX));
     for (index, name) in names.iter().enumerate() {
         let name = v8_str(scope, name)?;

@@ -25,10 +25,10 @@ use self::log::LogCall;
 use self::npc_open::NpcOpen;
 use self::object::ObjectOpen;
 use self::selector::SelectorCore;
-use crate::bank::compat::WALK_BOUND_MS;
 use crate::bank::ops;
 use crate::bank::request::{BankSeatArgs, BankSeatNpcAccess, BankSeatObjectAccess};
 use crate::bank::seat_transfer::TransferHooks;
+use crate::bank::WALK_BOUND_MS;
 use crate::native::{
     ActionContext, ActionError, PrereqAllow, WalkAllow, WalkAttempt, WalkBit, WalkEnd, WalkOptions,
     WalkReceipt, WalkRecovery, WalkRequest,

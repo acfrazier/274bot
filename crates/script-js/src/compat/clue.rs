@@ -2,15 +2,15 @@
 //!
 //! The gameplay policy — the token, the phases, the clock, the identify, the
 //! search, dig, guarded, trio, talk, key, puzzle, shop and Entrana arms, the
-//! verbs and the whole Sherlock card — lives in [`script::clue`],
+//! verbs and the whole Sherlock card — lives in [`crate::clue`],
 //! surface-neutral. This module runs that machine as the [`crate::machine`]
 //! `clue` family: it decodes the start arguments, drives the 3554 duel
 //! crossing as its own nested family, maps the machine's callback kinds onto
 //! the script's `enabled` / `log` / `setStatus` hooks through [`Cx::ask`],
-//! maps each verb onto the row's own step through [`script::clue::verb_req`],
+//! maps each verb onto the row's own step through [`crate::clue::verb_req`],
 //! and waits out delays in ticks. [`clue_host`] lends this call's echo
 //! payload over the isolate's posted scene to the machine as its
-//! [`script::clue::scene::Pages`] lens. JavaScript starts the family and
+//! [`crate::clue::scene::Pages`] lens. JavaScript starts the family and
 //! awaits one completion.
 
 use crate::compat::clue_host;
@@ -21,9 +21,9 @@ fn i32_field(step: &Value, key: &str) -> Option<i32> {
     i32::try_from(step.get(key)?.as_i64()?).ok()
 }
 
+use crate::clue::verb_req;
 use crate::machine::{Begin, Call, Cx, Family, Reply, Step, Thrown};
 use crate::scene::selected_data::selected_data;
-use script::clue::verb_req;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -42,7 +42,7 @@ pub struct Clue {
     last_hook: Option<usize>,
     resume: Option<bool>,
     /// The 3554 Duel Arena crossing, while it runs.
-    duel_travel: Option<script::economy::duel::travel::Travel>,
+    duel_travel: Option<crate::economy::duel::travel::Travel>,
     duel_crossed: bool,
 }
 
@@ -155,7 +155,7 @@ impl Clue {
                 json!({ "kind": "aborted", "reason": "clue-duel" }),
             ));
         };
-        self.duel_travel = Some(script::economy::duel::travel::Travel::clue(
+        self.duel_travel = Some(crate::economy::duel::travel::Travel::clue(
             x, z, level, radius,
         ));
         self.drive_travel(cx)
@@ -171,7 +171,7 @@ impl Family for Clue {
     type Output = Value;
 
     fn begin(args: ClueArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
-        match script::clue::session_live(args.token).then_some(args.token) {
+        match crate::clue::session_live(args.token).then_some(args.token) {
             Some(token) => Begin::Run(Self {
                 token,
                 last_hook: None,
@@ -187,7 +187,7 @@ impl Family for Clue {
     fn release(&self) -> Option<script::interact::InteractReq> {
         self.duel_travel
             .as_ref()
-            .and_then(script::economy::duel::travel::Travel::release)
+            .and_then(crate::economy::duel::travel::Travel::release)
     }
 
     fn step(&mut self, cx: &mut Cx<'_>) -> Step<Value> {

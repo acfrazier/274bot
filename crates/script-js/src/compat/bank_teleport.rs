@@ -1,22 +1,22 @@
-//! The `bank-teleport-*` rows over [`script::bank::teleport`]: the isolate's
+//! The `bank-teleport-*` rows over [`crate::bank::teleport`]: the isolate's
 //! selected content and wilderness rules, the native bank child and the
 //! `Game.teleport` row the tasks compose.
 
+use crate::bank::teleport::{self as core, CastArgs, DepartArgs, HopArgs, NoContent, StockArgs};
 use crate::compat::task_host::{self, Kids};
 use crate::compat::teleport::Teleport;
 use crate::machine::{Begin, Cx, Family, NativeBankChild, Step};
 use crate::scene::selected_data::{selected_data, GAME_DATA_UNAVAILABLE};
+use crate::task::{BankChild, Start, Tick};
 use api::snapshot::WorldTile;
 use script::bank::request::BankSeatArgs;
-use script::bank::teleport::{self as core, CastArgs, DepartArgs, HopArgs, NoContent, StockArgs};
 use script::interact::InteractReq;
 use script::surface::WildernessLevels;
-use script::task::{BankChild, Start, Tick};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::sync::Arc;
 
-pub(crate) use script::bank::teleport::{unlocked, MagicUnposted, Spell, MAX_WILDERNESS, OPTIONS};
+pub(crate) use crate::bank::teleport::{unlocked, MagicUnposted, Spell, MAX_WILDERNESS, OPTIONS};
 
 /// `bankTeleportSpec(name)` on this isolate's selected content.
 pub(crate) fn with_spell<R>(

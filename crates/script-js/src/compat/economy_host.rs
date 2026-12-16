@@ -1,4 +1,4 @@
-//! The isolate side of [`script::economy`]: a stepping row's [`Cx`] as the
+//! The isolate side of [`crate::economy`]: a stepping row's [`Cx`] as the
 //! economy cores' [`Host`] (the travel host plus the posted scene, the
 //! synchronous callback and the interrupt counter), and the posted scene
 //! as their [`Scene`] lens. The shop and trade screens of the lens are
@@ -11,12 +11,12 @@
 
 use crate::compat::hunt_host::{HuntSceneLens, ObservedPages};
 use crate::compat::trade_host::each_item;
+use crate::economy::scene::{MakeProductRef, Pages, PlayerRef, ReachRef, Scene, WidgetRef};
+use crate::economy::{Ended, Host, Poll};
+use crate::hunt::scene::ItemRef;
 use crate::machine::{Call, Cx, Reply, Step, Thrown};
 use crate::scene::observed::{self, PlayerRow};
-use script::economy::scene::{MakeProductRef, Pages, PlayerRef, ReachRef, Scene, WidgetRef};
-use script::economy::{Ended, Host, Poll};
-use script::hunt::scene::ItemRef;
-use script::task::{Failure, Tick};
+use crate::task::{Failure, Tick};
 use serde_json::Value;
 use std::ops::ControlFlow;
 

@@ -107,14 +107,14 @@ impl LoopState {
         crate::scene::inspect_wait::on_reset();
         crate::compat::death_recovery::on_reset();
         crate::machine::on_reset();
-        script::hunt::fight::on_reset();
-        script::hunt::lair::on_reset();
-        script::hunt::leave::on_reset();
-        script::hunt::key::on_reset();
-        script::hunt::cell::on_reset();
-        script::hunt::bank::on_reset();
-        script::clue::on_reset();
-        script::economy::duel::on_reset();
+        crate::hunt::fight::on_reset();
+        crate::hunt::lair::on_reset();
+        crate::hunt::leave::on_reset();
+        crate::hunt::key::on_reset();
+        crate::hunt::cell::on_reset();
+        crate::hunt::bank::on_reset();
+        crate::clue::on_reset();
+        crate::economy::duel::on_reset();
     }
 
     /// Clears the event signal and the staged native events. Held channel deliveries stay: the

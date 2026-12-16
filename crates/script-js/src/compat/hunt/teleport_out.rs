@@ -39,7 +39,7 @@ impl Family for TeleportOut {
 
     fn begin(args: TeleportOutArgs, _cx: &mut Cx<'_>) -> Begin<Self> {
         let esc =
-            script::hunt::catalog::call("escapeRunesFor", &[json!(args.id)]).unwrap_or(Value::Null);
+            crate::hunt::catalog::call("escapeRunesFor", &[json!(args.id)]).unwrap_or(Value::Null);
         let runes = rune_costs(&esc);
         Begin::Run(Self {
             label: esc["label"].as_str().unwrap_or(&args.id).to_string(),
@@ -149,7 +149,7 @@ impl TeleportOut {
     }
 
     fn shortfall(&self) -> Option<String> {
-        script::hunt::teleport_out::escape_shortfall(self.level, &self.runes)
+        crate::hunt::teleport_out::escape_shortfall(self.level, &self.runes)
     }
 
     fn decide(&mut self, cx: &mut Cx<'_>) -> Step<Value> {

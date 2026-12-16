@@ -1,5 +1,5 @@
-//! The isolate side of [`script::hunt`]: the posted scene as the
-//! [`script::hunt::scene::Scene`] lens, and the isolate's selected content
+//! The isolate side of [`crate::hunt`]: the posted scene as the
+//! [`crate::hunt::scene::Scene`] lens, and the isolate's selected content
 //! and walk-wait table as its [`Surface`] (installed once per isolate
 //! thread). The steppers read the scene through this lens and decide in
 //! the core; nothing here knows a hunt policy.
@@ -8,14 +8,14 @@
 //! interned pages and hand the core borrowed row views, so a scan
 //! allocates nothing and each observation's own copy is its only one.
 
+use crate::hunt::scene::{
+    CarryRef, ChatLineRef, DoorCrossingRef, ItemRef, LocRef, NpcRef, Pages, PagesRows, PagesState,
+    Projectile, Scene as HuntScene, Skill, Skills, Surface, Tile, Varp,
+};
 use crate::scene::observed::{self, EntityRow, ItemRow, Lens, Scene, SceneRow};
 use api::game_data::SelectedGameData;
 use api::line_of_sight::CollisionQuery;
 use script::combat::tables::CombatTables;
-use script::hunt::scene::{
-    CarryRef, ChatLineRef, DoorCrossingRef, ItemRef, LocRef, NpcRef, Pages, PagesRows, PagesState,
-    Projectile, Scene as HuntScene, Skill, Skills, Surface, Tile, Varp,
-};
 use script::native::ActionError;
 use serde_json::Value;
 use std::ops::ControlFlow;
@@ -179,5 +179,5 @@ static HUNT_SURFACE: HuntSurface = HuntSurface;
 /// Install this isolate thread's hunt [`Surface`]; called once, before any
 /// script hook can run.
 pub(crate) fn install() {
-    script::hunt::install_surface(&HUNT_SURFACE);
+    crate::hunt::install_surface(&HUNT_SURFACE);
 }

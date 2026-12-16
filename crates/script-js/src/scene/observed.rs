@@ -26,6 +26,7 @@
 //! combat facts. Stats keep only the skill values machines read ([`Skills`]).
 //! The side-tab and bank-stand tables keep the one fact read from each.
 
+use crate::economy::scene::MakeButton;
 use crate::wire::{
     ApiProgress, CombatStyle, DoorCrossing, JournalEvidence as JournalEvidenceWire,
     QuestProgressRow, QuestStatus, Row, SceneEntity, Snapshot, Stat,
@@ -38,7 +39,6 @@ use flatbuffers::{ForwardsUOffset, Vector};
 use script::api_progress::{
     JournalEvidence as ApiJournalEvidence, ProgressPage, QuestProgressRow as ApiQuestProgressRow,
 };
-use script::economy::scene::MakeButton;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};

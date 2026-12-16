@@ -97,7 +97,7 @@ pub(super) fn food_forms<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let food_name = js_to_string(scope, food_name)?;
     let data = selected_data::selected_data();
-    let forms = script::food_policy::food_forms_for(data.as_deref(), &food_name);
+    let forms = crate::food_policy::food_forms_for(data.as_deref(), &food_name);
     string_array(scope, &forms)
 }
 

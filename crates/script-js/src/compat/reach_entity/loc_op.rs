@@ -101,7 +101,7 @@ pub(crate) struct LocOp {
 pub(crate) fn find_loc(name: &str, op: &str, within: f64, id: Option<i32>) -> Option<SceneRow> {
     observed::with(|scene| {
         let locs = scene.since_login().locs().map(Vec::as_slice);
-        script::task::find_loc(locs.unwrap_or_default(), name, op, within, id)
+        crate::task::find_loc(locs.unwrap_or_default(), name, op, within, id)
     })
 }
 

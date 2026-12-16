@@ -439,7 +439,7 @@ pub(crate) struct NotificationOrder {
 
 impl Family for NotificationOrder {
     const NAME: &'static str = "notification-order";
-    const CALLBACKS: &'static [&'static str] = script::hunt::HOOKS;
+    const CALLBACKS: &'static [&'static str] = crate::hunt::HOOKS;
     const KICK_ON_START: bool = true;
     type Args = Value;
     type Output = Value;

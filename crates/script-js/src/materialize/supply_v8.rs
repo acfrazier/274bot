@@ -1,9 +1,9 @@
 //! Typed local V8 marshalling for v1 food supply helpers.
 
 use super::callback_v8;
+use crate::food_policy::{self, InvItemName};
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use script::food_policy::{self, InvItemName};
 const PENDING: &str = "__pending__";
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {

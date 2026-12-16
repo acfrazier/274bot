@@ -17,7 +17,7 @@ pub(super) fn cow_locations<'s>(
     set_key(scope, facts, "draynorBank", banks.draynor);
     set_key(scope, facts, "faladorEastBank", banks.falador_east);
     set_key(scope, facts, "ardougneWestBank", banks.ardougne_west);
-    let target = v8::Integer::new(scope, script::content::COW_TOLL_COIN_TARGET);
+    let target = v8::Integer::new(scope, crate::content::COW_TOLL_COIN_TARGET);
     set_key(scope, facts, "tollCoinTarget", target.into());
     Ok(facts.into())
 }
@@ -28,24 +28,24 @@ fn cow_banks<'s>(
     tile_constructor: v8::Local<'s, v8::Value>,
 ) -> Result<CowBankTiles<'s>, String> {
     Ok(CowBankTiles {
-        al_kharid: tile_instance(scope, tile_constructor, script::content::AL_KHARID_BANK)?,
+        al_kharid: tile_instance(scope, tile_constructor, crate::content::AL_KHARID_BANK)?,
         draynor: cow_bank_tile_value(
             scope,
             tile_constructor,
             "Draynor",
-            script::content::DRAYNOR_BANK,
+            crate::content::DRAYNOR_BANK,
         )?,
         falador_east: cow_bank_tile_value(
             scope,
             tile_constructor,
             "Falador East",
-            script::content::FALADOR_EAST_BANK,
+            crate::content::FALADOR_EAST_BANK,
         )?,
         ardougne_west: cow_bank_tile_value(
             scope,
             tile_constructor,
             "Ardougne West",
-            script::content::ARDOUGNE_WEST_BANK,
+            crate::content::ARDOUGNE_WEST_BANK,
         )?,
     })
 }
@@ -57,9 +57,9 @@ fn cow_location_array<'s>(
 ) -> Result<v8::Local<'s, v8::Array>, String> {
     let array = v8::Array::new(
         scope,
-        i32::try_from(script::content::COW_FIELDS.len()).unwrap_or(i32::MAX),
+        i32::try_from(crate::content::COW_FIELDS.len()).unwrap_or(i32::MAX),
     );
-    for (index, field) in script::content::COW_FIELDS.iter().enumerate() {
+    for (index, field) in crate::content::COW_FIELDS.iter().enumerate() {
         let row = cow_field(scope, field, tile_constructor, banks)?;
         array
             .set_index(scope, index as u32, row)
@@ -71,10 +71,10 @@ fn cow_location_array<'s>(
 fn cow_options<'s>(scope: &mut v8::PinScope<'s, '_>) -> Result<v8::Local<'s, v8::Array>, String> {
     let options = v8::Array::new(
         scope,
-        i32::try_from(script::content::COW_FIELDS.len() + 2).unwrap_or(i32::MAX),
+        i32::try_from(crate::content::COW_FIELDS.len() + 2).unwrap_or(i32::MAX),
     );
     for (index, option) in std::iter::once("Auto")
-        .chain(script::content::COW_FIELDS.iter().map(|field| field.name))
+        .chain(crate::content::COW_FIELDS.iter().map(|field| field.name))
         .chain(std::iter::once("Start tile"))
         .enumerate()
     {
@@ -98,7 +98,7 @@ pub(super) fn cow_resolve<'s>(
     } else {
         None
     };
-    match script::content::resolve_cow_field(&setting, start) {
+    match crate::content::resolve_cow_field(&setting, start) {
         Some(field) => cow_location_value(scope, locations, field),
         None => Ok(v8::null(scope).into()),
     }
@@ -112,7 +112,7 @@ pub(super) fn cow_nearest<'s>(
     let Some(from) = js_tile(scope, tile)? else {
         return Ok(v8::null(scope).into());
     };
-    match script::content::nearest_cow_field(from) {
+    match crate::content::nearest_cow_field(from) {
         Some(field) => cow_location_value(scope, locations, field),
         None => Ok(v8::null(scope).into()),
     }
@@ -133,12 +133,12 @@ pub(super) fn cow_loot_tile<'s>(
     let Some(tile) = js_tile(scope, tile)? else {
         return Ok(v8::Boolean::new(scope, false).into());
     };
-    let allowed = script::content::is_cow_field_loot_tile(anchor, leash_radius, tile);
+    let allowed = crate::content::is_cow_field_loot_tile(anchor, leash_radius, tile);
     Ok(v8::Boolean::new(scope, allowed).into())
 }
 
-fn cow_toll(uses_al_kharid_toll: bool) -> script::content::CowToll {
-    script::content::CowToll {
+fn cow_toll(uses_al_kharid_toll: bool) -> crate::content::CowToll {
+    crate::content::CowToll {
         uses_al_kharid_toll,
         toll_enabled: true,
     }
@@ -153,7 +153,7 @@ pub(super) fn cow_needs_toll<'s>(
         return Ok(enabled);
     }
     let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-    let needs = script::content::needs_cow_toll_coins(cow_toll(uses_toll));
+    let needs = crate::content::needs_cow_toll_coins(cow_toll(uses_toll));
     Ok(v8::Boolean::new(scope, needs).into())
 }
 
@@ -165,8 +165,7 @@ pub(super) fn cow_bank_destination<'s>(
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     if crate::materialize::callback_v8::truthy(scope, toll_enabled) {
         let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-        if let Some(destination) = script::content::cow_bank_destination(cow_toll(uses_toll), None)
-        {
+        if let Some(destination) = crate::content::cow_bank_destination(cow_toll(uses_toll), None) {
             let row = v8::Object::new(scope);
             let name = v8_str(scope, destination.name)?;
             set_key(scope, row, "name", name);
@@ -196,13 +195,13 @@ pub(super) fn cow_bootstrap_toll<'s>(
         return Ok(enabled);
     }
     let uses_toll = cow_location_uses_al_kharid_toll(scope, location)?;
-    if !script::content::needs_cow_toll_coins(cow_toll(uses_toll)) {
+    if !crate::content::needs_cow_toll_coins(cow_toll(uses_toll)) {
         return Ok(v8::Boolean::new(scope, false).into());
     }
     let coins = coins
         .number_value(scope)
         .ok_or_else(|| PENDING.to_string())?;
-    if coins.partial_cmp(&f64::from(script::content::COW_TOLL_COIN_TARGET))
+    if coins.partial_cmp(&f64::from(crate::content::COW_TOLL_COIN_TARGET))
         != Some(std::cmp::Ordering::Less)
     {
         return Ok(v8::Boolean::new(scope, false).into());
@@ -211,7 +210,7 @@ pub(super) fn cow_bootstrap_toll<'s>(
         return Ok(v8::Boolean::new(scope, false).into());
     };
     let bootstrap =
-        script::content::should_bootstrap_cow_toll_coins(cow_toll(uses_toll), start, coins);
+        crate::content::should_bootstrap_cow_toll_coins(cow_toll(uses_toll), start, coins);
     Ok(v8::Boolean::new(scope, bootstrap).into())
 }
 
@@ -240,11 +239,11 @@ pub(super) fn cow_object_property<'s>(
 pub(super) fn cow_location_value<'s>(
     scope: &mut v8::PinScope<'s, '_>,
     locations: v8::Local<'s, v8::Value>,
-    field: &script::content::CowField,
+    field: &crate::content::CowField,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let locations = v8::Local::<v8::Array>::try_from(locations)
         .map_err(|_| "selected facts cow locations".to_string())?;
-    let index = script::content::COW_FIELDS
+    let index = crate::content::COW_FIELDS
         .iter()
         .position(|candidate| candidate.name == field.name)
         .ok_or_else(|| "selected facts cow location index".to_string())?;
@@ -284,7 +283,7 @@ pub(super) fn cow_bank_tile_value<'s>(
 
 pub(super) fn cow_bank_destination_value<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    destination: script::content::CowBankDestination,
+    destination: crate::content::CowBankDestination,
     banks: &CowBankTiles<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let row = v8::Object::new(scope);
@@ -299,7 +298,7 @@ pub(super) fn cow_bank_destination_value<'s>(
 
 pub(super) fn cow_field<'s>(
     scope: &mut v8::PinScope<'s, '_>,
-    field: &script::content::CowField,
+    field: &crate::content::CowField,
     tile_constructor: v8::Local<'s, v8::Value>,
     banks: &CowBankTiles<'s>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
@@ -320,7 +319,7 @@ pub(super) fn cow_field<'s>(
         scope,
         row,
         "usesAlKharidToll",
-        script::content::cow_uses_al_kharid_toll(field),
+        crate::content::cow_uses_al_kharid_toll(field),
     );
     if let Some(destination) = field.bank_destination {
         let destination = cow_bank_destination_value(scope, destination, banks)?;

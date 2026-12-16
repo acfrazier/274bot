@@ -1,10 +1,11 @@
 //! The `eating` row: `eatSelectedFood` over [`script::survival::eat`]'s wait bound.
 
+use crate::task::{Host, SceneView, Start, Tick, Ticked};
 use api::game_data::SelectedGameData;
+use script::bank::ops::item_offers;
 use script::bank::ops::BankRow;
 use script::interact::InteractReq;
 use script::survival::eat::consume_wait_ticks;
-use script::task::{item_offers, Host, SceneView, Start, Tick, Ticked};
 use serde::Deserialize;
 use serde_json::json;
 

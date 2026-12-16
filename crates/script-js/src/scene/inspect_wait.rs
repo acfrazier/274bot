@@ -18,12 +18,12 @@
 
 mod route;
 
+use crate::hunt::InstantTaskClock;
 use crate::scene::freeze::Freeze;
 use crate::scene::json_args::json_u64;
 use crate::scene::walk_wait;
 use crate::wire::{InspectHop as InspectHopTable, Snapshot};
 use route::{begin_invalid, route_args_invalid, RouteSpec};
-use script::hunt::InstantTaskClock;
 use script::interact::InteractReq;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -202,7 +202,7 @@ impl InspectSlot {
         self.paused = freeze.paused;
         self.held = freeze.held;
         for waiter in &mut self.unsettled {
-            waiter.clock.set_freeze(script::hunt::Freeze {
+            waiter.clock.set_freeze(crate::hunt::Freeze {
                 paused: freeze.paused,
                 held: freeze.held,
             });
@@ -353,7 +353,7 @@ impl InspectSlot {
         }
         let token = self.alloc();
         let mut clock = InstantTaskClock::new();
-        clock.set_freeze(script::hunt::Freeze {
+        clock.set_freeze(crate::hunt::Freeze {
             paused: self.paused,
             held: self.held,
         });

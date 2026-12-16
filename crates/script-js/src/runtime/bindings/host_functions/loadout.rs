@@ -83,7 +83,7 @@ pub(super) fn combat_keep_names<'s>(
         return;
     };
     let options = crate::compat::keep_list::from_args(&args);
-    let names = selected(scope).map(|data| script::keep_list::combat_keep_names(&data, &options));
+    let names = selected(scope).map(|data| crate::keep_list::combat_keep_names(&data, &options));
     match names {
         Some(names) => reply(scope, rv, &names),
         None => throw_error(scope, "combatKeepNames requires selected game data"),

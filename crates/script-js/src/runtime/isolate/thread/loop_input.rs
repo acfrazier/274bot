@@ -110,14 +110,14 @@ impl LoopState {
         crate::scene::walk_wait::on_hold(hold);
         crate::scene::inspect_wait::on_hold(hold);
         crate::machine::on_hold(hold);
-        script::hunt::fight::on_hold(hold);
-        script::hunt::lair::on_hold(hold);
-        script::hunt::leave::on_hold(hold);
-        script::hunt::key::on_hold(hold);
-        script::hunt::cell::on_hold(hold);
-        script::hunt::bank::on_hold(hold);
+        crate::hunt::fight::on_hold(hold);
+        crate::hunt::lair::on_hold(hold);
+        crate::hunt::leave::on_hold(hold);
+        crate::hunt::key::on_hold(hold);
+        crate::hunt::cell::on_hold(hold);
+        crate::hunt::bank::on_hold(hold);
         crate::compat::quest_journal::on_hold(hold);
-        script::clue::on_hold(hold);
+        crate::clue::on_hold(hold);
     }
 
     /// Queues the broker deliveries of one batch, in order, up to the queue's bound.

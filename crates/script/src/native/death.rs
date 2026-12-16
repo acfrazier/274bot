@@ -1,11 +1,5 @@
-//! Shared death-message latch, the content-derived normal respawn square, and
-//! the compatibility `DeathRecovery` task: its per-task recovery latch
-//! ([`RecoveryLatch`]) and frozen `execute` ([`DeathRecovery`]).
-use crate::interact::InteractReq;
-use crate::task::{posted_tick, Host, SceneView, Start, Tick, Ticked};
+//! Shared death-message latch and the content-derived normal respawn square.
 use api::snapshot::{SnapshotView, WorldTile};
-use serde::Deserialize;
-use serde_json::Value;
 
 pub const DEFAULT_MAX_DEATHS: u8 = 2;
 
@@ -131,48 +125,9 @@ pub fn hitpoints_zero(stats: Option<&[api::snapshot::StatView]>) -> bool {
     stats.is_some_and(has_zero_hitpoints)
 }
 
-/// `DeathRecovery`'s walk-back bound.
-pub const WALK_BOUND_MS: u64 = 60_000;
-/// `DeathRecovery`'s respawn wait.
-pub const RESPAWN_WAIT_MS: u64 = 20_000;
-/// Ticks `DeathRecovery` waits after the respawn.
-pub const RESPAWN_TICKS: u64 = 3;
 /// `DeathRecovery`'s anchor radius when the caller gives none.
 pub const DEFAULT_RADIUS: i32 = 6;
 
-/// One `DeathRecovery` instance's death cursor and recovery flag: only a new
-/// death line (a seq past the first observation) latches; seeded, old and
-/// duplicate chat does not.
-#[derive(Default)]
-pub struct RecoveryLatch {
-    cursor: DeathLatch,
-    latched: bool,
-}
-
-impl RecoveryLatch {
-    /// Observe a new death line, including while recovery is already latched.
-    pub fn observe<'a, I, F>(&mut self, lines: F) -> bool
-    where
-        F: FnMut() -> I,
-        I: Iterator<Item = (i32, &'a str)>,
-    {
-        let died = self.cursor.observe_lines(lines);
-        self.latched |= died;
-        died
-    }
-
-    /// Whether a death is latched and not yet recovered.
-    pub fn latched(&self) -> bool {
-        self.latched
-    }
-
-    /// Frozen `this.died = false`.
-    pub fn recover(&mut self) {
-        self.latched = false;
-    }
-}
-
-/// Frozen `near(home, anchor, radius)`: the anchor's level strictly equal,
 /// then `Math.abs(home.x - anchor.x) <= r` and the same for `z`, over the
 /// caller's numbers (`None` level: not a number, never equal).
 pub fn near(home: WorldTile, level: Option<f64>, x: f64, z: f64, radius: f64) -> bool {
@@ -192,157 +147,6 @@ pub fn normalized_radius(radius: Option<f64>) -> i32 {
         })
         .map(|radius| radius as i32)
         .unwrap_or(DEFAULT_RADIUS)
-}
-
-/// `DeathRecovery.execute`'s callbacks: `walkBack`, awaited. `onRecovered`
-/// belongs to `validate`.
-pub const RECOVERY_CALLBACKS: &[&str] = &["walkBack"];
-const WALK_BACK: usize = 0;
-
-#[derive(Deserialize)]
-pub struct RecoveryArgs {
-    #[serde(default)]
-    anchor: Value,
-    #[serde(default)]
-    radius: Value,
-}
-
-enum RecoveryPhase {
-    Respawn,
-    Ticks(u64),
-    WalkBack { asked: bool },
-    Walk,
-    Walking,
-}
-
-/// Frozen `DeathRecovery.execute`: wait for the respawn (bounded 20 s), three
-/// ticks, then the caller's `walkBack` or a walk to the anchor. Neither result
-/// is read: `validate` decides.
-pub struct DeathRecovery {
-    anchor: Option<WorldTile>,
-    radius: i32,
-    phase: RecoveryPhase,
-}
-
-fn read_anchor(value: &Value) -> Option<WorldTile> {
-    let tile = value.get("tile").unwrap_or(value);
-    Some(WorldTile {
-        x: i32::try_from(tile.get("x")?.as_i64()?).ok()?,
-        z: i32::try_from(tile.get("z")?.as_i64()?).ok()?,
-        level: i32::try_from(tile.get("level")?.as_i64()?).ok()?,
-    })
-}
-
-impl DeathRecovery {
-    pub fn begin<H: Host>(args: RecoveryArgs, host: &mut H) -> Start<Self, Value> {
-        let anchor = read_anchor(&args.anchor);
-        if anchor.is_none() && !host.has(WALK_BACK) {
-            return Start::Done(Value::Null);
-        }
-        host.arm(RESPAWN_WAIT_MS);
-        Start::Run(Self {
-            anchor,
-            radius: normalized_radius(args.radius.as_f64()),
-            phase: RecoveryPhase::Respawn,
-        })
-    }
-
-    /// One step; `arrived(anchor, radius)` is the frozen `isArrived`.
-    pub fn step<H: Host>(
-        &mut self,
-        host: &mut H,
-        arrived: impl Fn(WorldTile, i32) -> bool,
-    ) -> Ticked<Value, H> {
-        loop {
-            let settled = match self.phase {
-                RecoveryPhase::Respawn => self.respawn(host),
-                RecoveryPhase::Ticks(due) => self.wait_ticks(host, due),
-                RecoveryPhase::WalkBack { asked: false } => self.ask_walk_back::<H>(),
-                RecoveryPhase::WalkBack { asked: true } => self.validate_walk_back(host),
-                RecoveryPhase::Walk => self.start_walk(host, &arrived),
-                RecoveryPhase::Walking => self.settle_walk(host, &arrived),
-            };
-            if let Some(ticked) = settled {
-                return ticked;
-            }
-        }
-    }
-    /// The respawn wait's result is frozen and not read; the tick wait starts after it.
-    fn respawn<H: Host>(&mut self, host: &mut H) -> Option<Ticked<Value, H>> {
-        let respawned =
-            host.observe(|scene| scene.ingame().unwrap_or(false) && scene.here().is_some());
-        if !respawned && !host.bound_reached() {
-            return Some(Ok(Tick::Wait));
-        }
-        self.phase = RecoveryPhase::Ticks(posted_tick(host).saturating_add(RESPAWN_TICKS));
-        None
-    }
-    fn wait_ticks<H: Host>(&mut self, host: &mut H, due: u64) -> Option<Ticked<Value, H>> {
-        if posted_tick(host) < due {
-            return Some(Ok(Tick::Wait));
-        }
-        self.phase = if host.has(WALK_BACK) {
-            RecoveryPhase::WalkBack { asked: false }
-        } else {
-            RecoveryPhase::Walk
-        };
-        None
-    }
-    fn ask_walk_back<H: Host>(&mut self) -> Option<Ticked<Value, H>> {
-        self.phase = RecoveryPhase::WalkBack { asked: true };
-        Some(Ok(Tick::call(WALK_BACK, Vec::new())))
-    }
-    fn validate_walk_back<H: Host>(&mut self, host: &mut H) -> Option<Ticked<Value, H>> {
-        if let Some(Err(thrown)) = host.reply() {
-            return Some(Ok(Tick::thrown(thrown)));
-        }
-        Some(Ok(Tick::Done(Value::Null)))
-    }
-    fn start_walk<H: Host>(
-        &mut self,
-        host: &mut H,
-        arrived: &impl Fn(WorldTile, i32) -> bool,
-    ) -> Option<Ticked<Value, H>> {
-        let Some(anchor) = self.anchor else {
-            return Some(Ok(Tick::Done(Value::Null)));
-        };
-        if arrived(anchor, self.radius) {
-            return Some(Ok(Tick::Done(Value::Null)));
-        }
-        host.arm(WALK_BOUND_MS);
-        host.emit(InteractReq::WalkNear {
-            x: anchor.x,
-            z: anchor.z,
-            level: anchor.level,
-            radius: self.radius,
-            compat_tile_intent: true,
-            allow_teleports: false,
-            allow_wilderness: true,
-            allow_bank_fetch: true,
-            request_id: 0,
-            track_door_crossing: false,
-            avoid: Vec::new(),
-            cross: Vec::new(),
-            allow_prereq_dialogue: None,
-            allow_quest_start: None,
-            allow_danger_zones: false,
-        });
-        self.phase = RecoveryPhase::Walking;
-        Some(Ok(Tick::Wait))
-    }
-    fn settle_walk<H: Host>(
-        &mut self,
-        host: &mut H,
-        arrived: &impl Fn(WorldTile, i32) -> bool,
-    ) -> Option<Ticked<Value, H>> {
-        let Some(anchor) = self.anchor else {
-            return Some(Ok(Tick::Done(Value::Null)));
-        };
-        if arrived(anchor, self.radius) || host.bound_reached() {
-            return Some(Ok(Tick::Done(Value::Null)));
-        }
-        Some(Ok(Tick::Wait))
-    }
 }
 
 fn chat_pair(line: &api::snapshot::ChatLineView) -> (i32, &str) {

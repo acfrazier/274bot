@@ -9,7 +9,7 @@ use super::timing::{
     OpeningWalk, TimeBound,
 };
 use super::*;
-use crate::bank::compat::BANK_READY_MS;
+use crate::bank::BANK_READY_MS;
 use crate::interact::InteractReq;
 use crate::reach_rules::Target;
 

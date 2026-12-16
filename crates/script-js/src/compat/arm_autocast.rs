@@ -1,8 +1,8 @@
-//! The `arm_autocast_task` row over [`script::task::autocast::ArmAutocastTask`].
+//! The `arm_autocast_task` row over [`crate::task::autocast::ArmAutocastTask`].
 
 use crate::compat::task_host;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::task::autocast::{self, Args};
+use crate::task::autocast::{self, Args};
 use serde_json::Value;
 
 pub(crate) struct ArmAutocastTask(autocast::ArmAutocastTask);

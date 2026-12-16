@@ -2,7 +2,7 @@
 
 use api::snapshot::{ItemView, SnapshotView, StatView};
 
-use crate::task::item_offers;
+use crate::bank::ops::item_offers;
 
 /// Effective Hitpoints from the stat table, or `None` when the row is absent.
 /// Callers map the unknown case to their own policy.

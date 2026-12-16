@@ -5,9 +5,9 @@
 //! the typed result into a V8 object. Not a FlatBuffer RPC: no isolate/host
 //! buffer, no extra JSON op, no `__rs2b0t_shop` planner payload.
 
+use crate::economy::shop::buyout::{run_buyout_plan, BuyoutPlanRequest, BuyoutPlanResult};
 use crate::materialize::js_values::{js_string, js_string_arg, js_string_array};
 use crate::runtime::v8_runtime::Runtime;
-use script::economy::shop::buyout::{run_buyout_plan, BuyoutPlanRequest, BuyoutPlanResult};
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     crate::runtime::v8_runtime::scope!(scope, runtime);

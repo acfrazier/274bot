@@ -1,6 +1,6 @@
 //! JavaScript argument coercion for the native combat keep-list options.
 
-use script::keep_list::CombatKeepOptions;
+use crate::keep_list::CombatKeepOptions;
 use serde_json::Value;
 
 pub fn from_args(args: &[Value]) -> CombatKeepOptions {

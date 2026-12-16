@@ -1,6 +1,6 @@
 use crate::scene::json_args::{json_bool, json_i32};
+use crate::travel::walk::avoid_refusal;
 use script::interact::{InspectAvoidWire, InteractReq};
-use script::travel::walk::avoid_refusal;
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

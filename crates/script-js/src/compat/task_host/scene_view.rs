@@ -1,7 +1,7 @@
 use crate::scene::observed::{self, ItemRow, QuestTab, Scene, SceneRow};
+use crate::task::SceneView;
 use api::snapshot::WorldTile;
 use script::bank::ops::same_name;
-use script::task::SceneView;
 
 fn world(tile: observed::Tile) -> WorldTile {
     WorldTile {

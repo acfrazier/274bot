@@ -1,9 +1,9 @@
-//! The `trade` and `partner-trade` rows over [`script::economy::trade`].
+//! The `trade` and `partner-trade` rows over [`crate::economy::trade`].
 
 use crate::compat::economy_host::replied;
 use crate::compat::task_host::begin;
+use crate::economy::trade::{self, drive};
 use crate::machine::{Begin, Cx, Family, Step};
-use script::economy::trade::{self, drive};
 use serde_json::Value;
 
 /// One frozen `Trade` call ([`trade::Trade`]).

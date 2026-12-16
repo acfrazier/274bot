@@ -2,11 +2,11 @@
 //! native call each: `__rs2b0t_firemaking(op, ...args)`.
 //!
 //! - `localFirePlot(Tile, origin, half)`: the frozen `±half` box around the
-//!   origin (half-width policy in [`script::economy::fire::plots::local_fire_half`]).
+//!   origin (half-width policy in [`crate::economy::fire::plots::local_fire_half`]).
 //! - `runInDir(from, plot, dir, occupied, walkable, canStep, cap)`: the frozen
 //!   lane walk, calling the caller's `occupied.has`, `walkable(cur)` and
 //!   `canStep(cur, next)` once per visited tile in the frozen order.
-//! - `noLight*`: the `NoLightTiles` set held in Rust ([`script::economy::fire::plots`]); the JS
+//! - `noLight*`: the `NoLightTiles` set held in Rust ([`crate::economy::fire::plots`]); the JS
 //!   instance passes only its slot.
 //! - The pure parsing, log-level, spot-selection and local-plot helpers are
 //!   native operations over the existing Firemaking/content facts.
@@ -14,9 +14,9 @@
 mod burn_lane;
 
 use super::callback_v8::{self as cb, get, not_impl, number, Callback, Flow, ForOf, JsResult};
+use crate::economy::fire::plots;
 use crate::runtime::v8_runtime::Runtime;
 use burn_lane::{find_burn_lane, run_in_dir, tile_key, FindBurnLaneArgs, RunArgs};
-use script::economy::fire::plots;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_firemaking", firemaking)

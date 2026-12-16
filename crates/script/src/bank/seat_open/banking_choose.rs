@@ -9,8 +9,8 @@ use super::scene::{nearest_scene_booth_distance, SceneBooth};
 use super::selector::SelectorCore;
 use super::timing::{bank_state, current_tile, TimeBound};
 use super::*;
-use crate::bank::compat::BANK_READY_MS;
 use crate::bank::request::BankSeatDestination;
+use crate::bank::BANK_READY_MS;
 use api::snapshot::{QuestStatusView, StatView};
 
 impl BankingOpen {

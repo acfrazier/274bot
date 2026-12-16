@@ -1,8 +1,8 @@
-//! The `ride-spinning-wheel` row over [`script::task::spinning::RideSpinningWheel`].
+//! The `ride-spinning-wheel` row over [`crate::task::spinning::RideSpinningWheel`].
 
 use crate::compat::task_host;
 use crate::machine::{Begin, Cx, Family, Step};
-use script::task::spinning::{self, RideSpinningWheelArgs};
+use crate::task::spinning::{self, RideSpinningWheelArgs};
 
 pub(crate) struct RideSpinningWheel(spinning::RideSpinningWheel);
 

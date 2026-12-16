@@ -1,10 +1,10 @@
 //! The `cross-teleport-door` row over
-//! [`script::task::teleport_door::CrossTeleportDoor`].
+//! [`crate::task::teleport_door::CrossTeleportDoor`].
 
 use crate::compat::task_host::{self, Kids};
 use crate::machine::{Begin, Cx, Family, Step};
+use crate::task::teleport_door::{self as door, CrossArgs};
 use script::interact::InteractReq;
-use script::task::teleport_door::{self as door, CrossArgs};
 
 pub(crate) struct CrossTeleportDoor {
     core: door::CrossTeleportDoor,
