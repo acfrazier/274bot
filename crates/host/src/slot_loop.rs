@@ -5,7 +5,7 @@ use api::host_log;
 use api::hostlog::{Category, Level};
 use api::interact::set_run;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;

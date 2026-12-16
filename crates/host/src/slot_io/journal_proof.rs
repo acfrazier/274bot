@@ -24,12 +24,12 @@ fn reserve_gpu_slot(
         .saturating_add(if queue.pending.is_some() { 1 } else { 0 })
         .saturating_add(if queue.resolving_head.is_some() { 1 } else { 0 });
     if occupied >= policy.record_ceiling.get() {
-        queue.last_error = Some(client::render::backend::ReadbackError::Limit);
+        queue.last_error = Some(client_adapter::render::backend::ReadbackError::Limit);
         return None;
     }
     let timeout = policy.readback_timeout;
     if queue.pending.is_some() || queue.resolving_head.is_some() {
-        queue.last_error = Some(client::render::backend::ReadbackError::Busy);
+        queue.last_error = Some(client_adapter::render::backend::ReadbackError::Busy);
         return None;
     }
     let stale_registration = if queue
@@ -49,33 +49,37 @@ fn reserve_gpu_slot(
 }
 
 fn begin_gpu_readback(
-    handle: &client::render::backend::TextureHandle,
-    consumer: client::render::backend::ConsumerFrame,
+    handle: &client_adapter::render::backend::TextureHandle,
+    consumer: client_adapter::render::backend::ConsumerFrame,
     timeout: std::time::Duration,
 ) -> Result<
     (
-        client::render::backend::PendingReadback,
-        client::render::backend::PresentToken,
-        client::render::backend::CaptureGeometry,
+        client_adapter::render::backend::PendingReadback,
+        client_adapter::render::backend::PresentToken,
+        client_adapter::render::backend::CaptureGeometry,
     ),
-    client::render::backend::ReadbackError,
+    client_adapter::render::backend::ReadbackError,
 > {
     let Some(token) = handle.present_token() else {
-        return Err(client::render::backend::ReadbackError::Ungated);
+        return Err(client_adapter::render::backend::ReadbackError::Ungated);
     };
     if consumer.present_token() != token {
-        return Err(client::render::backend::ReadbackError::StalePresent);
+        return Err(client_adapter::render::backend::ReadbackError::StalePresent);
     }
     if !consumer.has_valid_scene() {
-        return Err(client::render::backend::ReadbackError::InvalidScene);
+        return Err(client_adapter::render::backend::ReadbackError::InvalidScene);
     }
-    let geometry = client::render::backend::CaptureGeometry::new(handle.width(), handle.height());
+    let geometry =
+        client_adapter::render::backend::CaptureGeometry::new(handle.width(), handle.height());
     let Some(deadline) = std::time::Instant::now().checked_add(timeout) else {
-        return Err(client::render::backend::ReadbackError::Timeout);
+        return Err(client_adapter::render::backend::ReadbackError::Timeout);
     };
-    let permit =
-        client::render::backend::ReadbackBudget::process().try_acquire(geometry, deadline)?;
-    match consumer.try_begin_readback(client::render::backend::ReadbackKind::ValidScene, permit) {
+    let permit = client_adapter::render::backend::ReadbackBudget::process()
+        .try_acquire(geometry, deadline)?;
+    match consumer.try_begin_readback(
+        client_adapter::render::backend::ReadbackKind::ValidScene,
+        permit,
+    ) {
         Ok(pending) => Ok((pending, token, geometry)),
         Err((error, consumer, permit)) => {
             drop(consumer);
@@ -90,7 +94,7 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-        handle: client::render::backend::TextureHandle,
+        handle: client_adapter::render::backend::TextureHandle,
         stamp: Option<JournalPaintStamp>,
     ) -> bool {
         let Some(plan) = reserve_gpu_slot(queue, head) else {
@@ -127,7 +131,7 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-        handle: &client::render::backend::TextureHandle,
+        handle: &client_adapter::render::backend::TextureHandle,
         needs_registration: bool,
     ) -> bool {
         if self
@@ -137,7 +141,10 @@ impl super::frame::FrameBuf {
             .head
             != Some(head)
         {
-            Self::refuse_journal_proof(queue, client::render::backend::ReadbackError::Retired);
+            Self::refuse_journal_proof(
+                queue,
+                client_adapter::render::backend::ReadbackError::Retired,
+            );
             return false;
         }
         if needs_registration && !self.register_gpu_consumer(queue, head, handle) {
@@ -150,7 +157,7 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-        handle: &client::render::backend::TextureHandle,
+        handle: &client_adapter::render::backend::TextureHandle,
     ) -> bool {
         let registration = match handle.try_register_consumer() {
             Ok(registration) => registration,
@@ -165,12 +172,12 @@ impl super::frame::FrameBuf {
             drop(registration);
             return Self::refuse_journal_proof(
                 queue,
-                client::render::backend::ReadbackError::Retired,
+                client_adapter::render::backend::ReadbackError::Retired,
             );
         }
         let mut queue_state = queue.lock();
         if queue_state.registration.is_some() {
-            queue_state.last_error = Some(client::render::backend::ReadbackError::Busy);
+            queue_state.last_error = Some(client_adapter::render::backend::ReadbackError::Busy);
             drop(queue_state);
             drop(inner);
             drop(registration);
@@ -185,14 +192,17 @@ impl super::frame::FrameBuf {
     fn take_gpu_consumer(
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-    ) -> Option<client::render::backend::ConsumerFrame> {
+    ) -> Option<client_adapter::render::backend::ConsumerFrame> {
         let queue_state = queue.lock();
         let Some(registration) = queue_state
             .registration
             .as_ref()
             .filter(|registration| registration.head == head)
         else {
-            Self::refuse_journal_proof(queue, client::render::backend::ReadbackError::Retired);
+            Self::refuse_journal_proof(
+                queue,
+                client_adapter::render::backend::ReadbackError::Retired,
+            );
             return None;
         };
         match registration.registration.try_take_frame() {
@@ -219,7 +229,7 @@ impl super::frame::FrameBuf {
             drop(pending);
             return Self::refuse_journal_proof(
                 queue,
-                client::render::backend::ReadbackError::Retired,
+                client_adapter::render::backend::ReadbackError::Retired,
             );
         }
         let mut queue_state = queue.lock();
@@ -237,7 +247,7 @@ impl super::frame::FrameBuf {
             || queue_state.pending.is_some()
             || queue_state.resolving_head.is_some()
         {
-            queue_state.last_error = Some(client::render::backend::ReadbackError::Busy);
+            queue_state.last_error = Some(client_adapter::render::backend::ReadbackError::Busy);
             drop(queue_state);
             drop(inner);
             drop(pending);
@@ -252,8 +262,8 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         pending: PendingJournalProof,
-        completed: client::render::backend::CompletedReadback,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+        completed: client_adapter::render::backend::CompletedReadback,
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         let (rgba, token, has_valid_scene, geometry, permit) = completed.into_parts();
         if let Err(error) = self.check_readback_parts(&pending, token, has_valid_scene, geometry) {
             drop(rgba);
@@ -285,18 +295,18 @@ impl super::frame::FrameBuf {
     fn check_readback_parts(
         &self,
         pending: &PendingJournalProof,
-        token: client::render::backend::PresentToken,
+        token: client_adapter::render::backend::PresentToken,
         has_valid_scene: bool,
-        geometry: client::render::backend::CaptureGeometry,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+        geometry: client_adapter::render::backend::CaptureGeometry,
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         if token != pending.token {
-            return Err(client::render::backend::ReadbackError::StalePresent);
+            return Err(client_adapter::render::backend::ReadbackError::StalePresent);
         }
         if !has_valid_scene {
-            return Err(client::render::backend::ReadbackError::InvalidScene);
+            return Err(client_adapter::render::backend::ReadbackError::InvalidScene);
         }
         if geometry != pending.geometry {
-            return Err(client::render::backend::ReadbackError::Limit);
+            return Err(client_adapter::render::backend::ReadbackError::Limit);
         }
         if self
             .inner
@@ -305,7 +315,7 @@ impl super::frame::FrameBuf {
             .head
             != Some(pending.head)
         {
-            return Err(client::render::backend::ReadbackError::Retired);
+            return Err(client_adapter::render::backend::ReadbackError::Retired);
         }
         Ok(())
     }
@@ -315,7 +325,7 @@ impl super::frame::FrameBuf {
         queue: &parking_lot::Mutex<JournalProofQueue>,
         pending_head: HeadIdentity,
         proof: JournalProofFrame,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         let mut inner = self
             .inner
             .lock()
@@ -332,12 +342,12 @@ impl super::frame::FrameBuf {
         let Some(generation) = self.frame_generation.load(Ordering::Relaxed).checked_add(1) else {
             Self::reset_readback_queue(
                 &mut queue_state,
-                client::render::backend::ReadbackError::IdentityExhausted,
+                client_adapter::render::backend::ReadbackError::IdentityExhausted,
             );
             drop(queue_state);
             drop(inner);
             drop(proof);
-            return Err(client::render::backend::ReadbackError::IdentityExhausted);
+            return Err(client_adapter::render::backend::ReadbackError::IdentityExhausted);
         };
         Self::store_readback_proof(&mut inner, &mut queue_state, generation, proof);
         self.frame_generation.store(generation, Ordering::Relaxed);
@@ -348,21 +358,21 @@ impl super::frame::FrameBuf {
         inner: &super::frame::Mailbox,
         queue_state: &JournalProofQueue,
         pending_head: HeadIdentity,
-    ) -> Option<client::render::backend::ReadbackError> {
+    ) -> Option<client_adapter::render::backend::ReadbackError> {
         if inner.head != Some(pending_head) || queue_state.resolving_head != Some(pending_head) {
-            return Some(client::render::backend::ReadbackError::Retired);
+            return Some(client_adapter::render::backend::ReadbackError::Retired);
         }
         if queue_state.frames.len() >= queue_state.policy.record_ceiling.get()
             || queue_state.frames.capacity() < queue_state.policy.record_ceiling.get()
         {
-            return Some(client::render::backend::ReadbackError::Limit);
+            return Some(client_adapter::render::backend::ReadbackError::Limit);
         }
         None
     }
 
     fn reset_readback_queue(
         queue_state: &mut parking_lot::MutexGuard<'_, JournalProofQueue>,
-        error: client::render::backend::ReadbackError,
+        error: client_adapter::render::backend::ReadbackError,
     ) {
         queue_state.resolving_head = None;
         queue_state.last_error = Some(error);
@@ -384,35 +394,35 @@ impl super::frame::FrameBuf {
 
     fn journal_pixmap_from_rgba(
         rgba: Vec<u8>,
-        geometry: client::render::backend::CaptureGeometry,
-        permit: client::render::backend::ReadbackPermit,
+        geometry: client_adapter::render::backend::CaptureGeometry,
+        permit: client_adapter::render::backend::ReadbackPermit,
     ) -> Result<
         (
-            client::graphics::PixMap,
-            client::render::backend::ReadbackPermit,
+            client_adapter::graphics::PixMap,
+            client_adapter::render::backend::ReadbackPermit,
         ),
-        client::render::backend::ReadbackError,
+        client_adapter::render::backend::ReadbackError,
     > {
         let pixels_len = Self::rgba_pixel_len(geometry)?;
         let raw_len = pixels_len
             .checked_mul(4)
-            .ok_or(client::render::backend::ReadbackError::Limit)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?;
         if rgba.len() != raw_len || permit.raw_bytes() != raw_len {
-            return Err(client::render::backend::ReadbackError::Device);
+            return Err(client_adapter::render::backend::ReadbackError::Device);
         }
         let envelope = permit
             .stage_bytes()
             .checked_add(permit.raw_bytes())
-            .ok_or(client::render::backend::ReadbackError::Limit)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?;
         Self::check_rgba_budget(&rgba, pixels_len, envelope)?;
         let pixels = Self::convert_rgba_pixels(&rgba, pixels_len, envelope)?;
         drop(rgba);
         let width = i32::try_from(geometry.width())
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         let height = i32::try_from(geometry.height())
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         Ok((
-            client::graphics::PixMap {
+            client_adapter::graphics::PixMap {
                 width,
                 height,
                 pixels,
@@ -422,15 +432,15 @@ impl super::frame::FrameBuf {
     }
 
     fn rgba_pixel_len(
-        geometry: client::render::backend::CaptureGeometry,
-    ) -> Result<usize, client::render::backend::ReadbackError> {
+        geometry: client_adapter::render::backend::CaptureGeometry,
+    ) -> Result<usize, client_adapter::render::backend::ReadbackError> {
         let width = usize::try_from(geometry.width())
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         let height = usize::try_from(geometry.height())
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         let pixels_len = width
             .checked_mul(height)
-            .ok_or(client::render::backend::ReadbackError::Limit)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?;
         Ok(pixels_len)
     }
 
@@ -438,17 +448,17 @@ impl super::frame::FrameBuf {
         rgba: &Vec<u8>,
         pixels_len: usize,
         envelope: usize,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         let raw_and_pixels = rgba
             .capacity()
             .checked_add(
                 pixels_len
                     .checked_mul(std::mem::size_of::<i32>())
-                    .ok_or(client::render::backend::ReadbackError::Limit)?,
+                    .ok_or(client_adapter::render::backend::ReadbackError::Limit)?,
             )
-            .ok_or(client::render::backend::ReadbackError::Limit)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?;
         if raw_and_pixels > envelope {
-            return Err(client::render::backend::ReadbackError::Limit);
+            return Err(client_adapter::render::backend::ReadbackError::Limit);
         }
         Ok(())
     }
@@ -457,22 +467,22 @@ impl super::frame::FrameBuf {
         rgba: &Vec<u8>,
         pixels_len: usize,
         envelope: usize,
-    ) -> Result<Vec<i32>, client::render::backend::ReadbackError> {
+    ) -> Result<Vec<i32>, client_adapter::render::backend::ReadbackError> {
         let mut pixels = Vec::new();
         pixels
             .try_reserve_exact(pixels_len)
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         let converted_capacity = pixels
             .capacity()
             .checked_mul(std::mem::size_of::<i32>())
-            .ok_or(client::render::backend::ReadbackError::Limit)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?;
         if rgba
             .capacity()
             .checked_add(converted_capacity)
-            .ok_or(client::render::backend::ReadbackError::Limit)?
+            .ok_or(client_adapter::render::backend::ReadbackError::Limit)?
             > envelope
         {
-            return Err(client::render::backend::ReadbackError::Limit);
+            return Err(client_adapter::render::backend::ReadbackError::Limit);
         }
         for rgba_pixel in rgba.as_chunks::<4>().0 {
             pixels.push(
@@ -482,7 +492,7 @@ impl super::frame::FrameBuf {
             );
         }
         if pixels.len() != pixels_len {
-            return Err(client::render::backend::ReadbackError::Device);
+            return Err(client_adapter::render::backend::ReadbackError::Device);
         }
         Ok(pixels)
     }

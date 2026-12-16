@@ -2,7 +2,7 @@
 
 use std::os::unix::net::UnixStream;
 
-use client::client::ClientConfig;
+use client_adapter::client_types::ClientConfig;
 
 use super::*;
 

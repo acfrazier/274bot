@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::Client;
+use client_adapter::Client;
 
 const SOCK_ENV: &str = "BOT_LOCKSTEP_SOCK";
 const FRAMES_ENV: &str = "BOT_LOCKSTEP_FRAMES";
@@ -306,6 +306,7 @@ fn bytes_out(client: &Client) -> u64 {
 /// Write the pending packets now, as `game_loop` would on its next pass, so the next step's
 /// `expectedBytes` covers every action already issued. `false` when the write failed.
 fn flush_out(client: &mut Client) -> bool {
+    let client = client.as_raw_mut();
     if client.out.pos == 0 {
         return true;
     }

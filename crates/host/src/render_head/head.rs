@@ -9,12 +9,12 @@ use std::time::Instant;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::identity::SlotKey;
-use client::client::Client;
 #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
-use client::render::backend::SceneProgress;
-use client::render::backend::{BackendKind, FrameOutput};
-use client::render::budget::{RenderBudget, RenderBudgetScope};
-use client::render::Renderer;
+use client_adapter::render::backend::SceneProgress;
+use client_adapter::render::backend::{BackendKind, FrameOutput};
+use client_adapter::render::budget::{RenderBudget, RenderBudgetScope};
+use client_adapter::render::Renderer;
+use client_adapter::Client;
 
 use crate::render::{HeadIdentity, HeadLease, RenderError};
 use crate::slot_io::FramePaintStatus;
@@ -328,7 +328,7 @@ impl Head {
                     .map_or(0, |paint| paint.retained_bytes()),
                 client
                     .world()
-                    .map_or(0, client::core::World::render_storage_bytes),
+                    .map_or(0, |world| world.render_storage_bytes()),
             ),
         );
     }

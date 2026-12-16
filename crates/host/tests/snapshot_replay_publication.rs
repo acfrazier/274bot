@@ -1,10 +1,12 @@
 use std::sync::Arc;
 
 use api::snapshot::{GameSnapshot, LocLayer, SceneView, WorldTile};
-use client::client::{Client, ClientConfig, ClientPlayer, ClientRevision};
-use client::config::{Cache, IfType, IfTypeMut, LocType};
-use client::dash3d::Model;
-use client::io::{Packet, ServerProt289};
+use api::ClientRevision;
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::{Cache, IfType, IfTypeMut, LocType};
+use client_adapter::dash3d::{ClientPlayer, Model};
+use client_adapter::io::{Packet, ServerProt289};
+use client_adapter::Client;
 use host::{publish_snapshot, Pump};
 
 const PROBE: WorldTile = WorldTile {
@@ -127,7 +129,7 @@ fn publication_waits_for_a_queued_change_and_then_for_a_queued_restore() {
     let mut client = client();
     plant_closed_gate(&mut client);
     client.scene_state = 1;
-    let mut pump = Pump::from_gens(client.gens);
+    let mut pump = Pump::from_gens(client.api_gens());
     let mut snapshot = GameSnapshot::new();
 
     reset(&mut client);
@@ -169,7 +171,7 @@ fn split_replay_publication_does_not_trust_the_map_gate_before_player_info() {
     for server_open in [true, false] {
         let mut client = client();
         plant_closed_gate(&mut client);
-        let mut pump = Pump::from_gens(client.gens);
+        let mut pump = Pump::from_gens(client.api_gens());
         let mut snapshot = GameSnapshot::new();
 
         reset(&mut client);
@@ -199,7 +201,7 @@ fn split_replay_publication_does_not_trust_the_map_gate_before_player_info() {
 fn returning_to_the_open_gate_drops_its_mark_without_rebuilding_the_world() {
     let mut client = client();
     plant_closed_gate(&mut client);
-    let mut pump = Pump::from_gens(client.gens);
+    let mut pump = Pump::from_gens(client.api_gens());
     let mut snapshot = GameSnapshot::new();
     reset(&mut client);
     remove_gate(&mut client);
@@ -266,7 +268,7 @@ fn unchanged_publication_loop_allocates_nothing_after_warmup() {
     std::thread::spawn(|| {
         let mut client = client();
         let mut snapshot = GameSnapshot::new();
-        let mut pump = Pump::from_gens(client.gens);
+        let mut pump = Pump::from_gens(client.api_gens());
         reset(&mut client);
         remove_gate(&mut client);
         end_replay(&mut client);
@@ -315,7 +317,7 @@ fn logout_session_publication_clears_loc_observation_state() {
     assert!(snapshot.zone_replay_complete(probe));
     assert!(!snapshot.loc_slot_settled(probe, LocLayer::Wall));
 
-    let mut pump = Pump::from_gens(client.gens);
+    let mut pump = Pump::from_gens(client.api_gens());
     client.logout();
     publish(&mut snapshot, &client, &mut pump);
     assert!(!snapshot.zone_replay_complete(probe));

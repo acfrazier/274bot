@@ -28,9 +28,9 @@ mod slot_phases;
 use std::sync::Arc;
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
-use client::client::ClientConfig;
-use client::config::{Cache, IfType, IfTypeMut};
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::{Cache, IfType, IfTypeMut};
+use client_adapter::{Client, SnapshotExt};
 
 pub use capacity::{
     bind_capacity, set_service_class, unbind_capacity, CapacityEval, CapacityMonitor,
@@ -95,7 +95,7 @@ pub struct ClientFlags {
 /// Construct a slot with all connection/resource inputs bound before the
 /// client's OnDemand setup. The caller shares one profile across its slots.
 pub fn prepare_client_with_profile(
-    profile: Arc<client::session::ClientSessionProfile>,
+    profile: Arc<client_adapter::ClientSessionProfile>,
     uid: i32,
     flags: ClientFlags,
     cache: Arc<Cache>,
@@ -122,7 +122,7 @@ pub fn publish_snapshot(snapshot: &mut GameSnapshot, client: &Client, result: Dr
         return;
     }
     if result.session_changed {
-        snapshot.reset_session(client.session_start_gens());
+        snapshot.reset_session(client.api_session_start_gens());
     }
     snapshot.rebuild_from_drain_at(
         client,
@@ -153,7 +153,7 @@ impl Host {
     /// cursor (separate from snapshot gens because PLAYER_INFO is a tick edge),
     /// so no second world copy or pointer/socket identity heuristic is needed.
     pub fn publish_frontend_snapshot(
-        last: &mut client::client::ClientGens,
+        last: &mut api::ClientGens,
         snapshot: &mut GameSnapshot,
         client: &Client,
     ) -> FrontendPublication {

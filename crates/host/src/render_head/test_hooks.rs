@@ -3,8 +3,8 @@
 use std::cell::Cell;
 use std::sync::LazyLock;
 
-use client::render::budget::{RenderBudget, RenderBudgetLimits};
-use client::render::Renderer;
+use client_adapter::render::budget::{RenderBudget, RenderBudgetLimits};
+use client_adapter::render::Renderer;
 
 use crate::render::RenderError;
 use crate::FrameBuf;
@@ -145,7 +145,7 @@ fn head_budget_metrics(budgets_enabled: bool) -> (usize, usize, usize) {
 /// Return release `size_of` receipts for one head, one GPU gate, one
 /// registered/draining consumer, and the process-wide render owners.
 pub fn scalar_receipt() -> ScalarReceipt {
-    let present = client::render::backend::present::test_hooks::scalar_receipt();
+    let present = client_adapter::render::backend::present::test_hooks::scalar_receipt();
     let process_budget = process_budget_receipt();
     let budgets_enabled = process_budget.state_allocation_count != 0;
     let head_inline_bytes = std::mem::size_of::<Head>() - std::mem::size_of::<Renderer>();

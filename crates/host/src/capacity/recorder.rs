@@ -210,7 +210,7 @@ fn transport_wait(wait: &mut dyn FnMut()) {
 /// Bind this thread's recorder; the client's blocking socket calls are
 /// bracketed from now on (the hook is process-wide and set once).
 fn bind(recorder: SlotRecorder) {
-    client::io::client_stream::set_transport_wait_hook(transport_wait);
+    client_adapter::io::client_stream::set_transport_wait_hook(transport_wait);
     RECORDER.with(|cell| *cell.borrow_mut() = Some(recorder));
 }
 

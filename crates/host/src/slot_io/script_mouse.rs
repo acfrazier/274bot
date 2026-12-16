@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use super::input::{KeyOwner, ManualMoveIntent, MouseOwner, SlotInput};
 use api::native_input::NativeInputPermit;
-use client::client::{GameShell, APPLET_H, APPLET_W};
+use client_adapter::client_types::{GameShell, APPLET_H, APPLET_W};
 
 pub(super) struct ScriptMouseEv {
     pub(super) generation: u64,
@@ -180,7 +180,7 @@ impl SlotInput {
 
     pub(crate) fn classify_manual_move_intent(
         &self,
-        client: &client::client::Client,
+        client: &client_adapter::Client,
         owner: MouseOwner,
     ) {
         if let Some(intent) = ManualMoveIntent::classify(client, owner) {

@@ -12,10 +12,10 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use client::client::Client;
-use client::render::backend::FrameOutput;
-use client::render::budget::{RenderBudget, RenderResource};
-use client::render::memory_case::Census;
+use client_adapter::render::backend::FrameOutput;
+use client_adapter::render::budget::{RenderBudget, RenderResource};
+use client_adapter::render::memory_case::Census;
+use client_adapter::Client;
 
 use crate::render::HeadIdentity;
 

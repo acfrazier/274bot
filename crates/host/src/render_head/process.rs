@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 #[cfg(feature = "render-test-hooks")]
 use std::sync::Mutex;
 
-use client::render::budget::{RenderBudget, RenderBudgetLimits, RenderBudgetScope};
+use client_adapter::render::budget::{RenderBudget, RenderBudgetLimits, RenderBudgetScope};
 
 use crate::render::RenderService;
 
@@ -67,7 +67,7 @@ pub(in crate::render_head) struct ProcessRender {
 }
 
 fn build_process_render() -> ProcessRender {
-    client::render::backend::cpu::set_cpu_host_overlay_hook(host_active);
+    client_adapter::render::backend::cpu::set_cpu_host_overlay_hook(host_active);
     #[cfg(feature = "render-test-hooks")]
     let budget = {
         let mut cfg = CUSTOM_BUDGET
@@ -110,7 +110,7 @@ pub(crate) fn slot_budget_scope(head: Option<&super::head::Head>) -> Option<Rend
 
 #[cfg(feature = "render-test-hooks")]
 pub(in crate::render_head) fn process_budget_receipt(
-) -> client::render::budget::RenderBudgetScalarReceipt {
+) -> client_adapter::render::budget::RenderBudgetScalarReceipt {
     let cfg = CUSTOM_BUDGET
         .lock()
         .expect("custom render budget lock is never poisoned");

@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::journal::JournalProofQueue;
 use crate::lock_order::Mutex as FrameMutex;
 use crate::render::{HeadIdentity, RenderRefusal};
-use client::client::{present::pack_rgb, APPLET_H, APPLET_W};
-use client::render::backend::FrameOutput;
+use client_adapter::client_types::{pack_rgb, APPLET_H, APPLET_W};
+use client_adapter::render::backend::FrameOutput;
 
 /// Per-slot frame mailbox: the slot's attached render head publishes each
 /// rendered [`FrameOutput`] here; the panel hands it to the frame consumer
@@ -29,7 +29,7 @@ pub struct FrameBuf {
 pub struct FrameStamp {
     pub(super) head: HeadIdentity,
     pub(super) mailbox_sequence: u64,
-    pub(super) present_token: Option<client::render::backend::PresentToken>,
+    pub(super) present_token: Option<client_adapter::render::backend::PresentToken>,
     pub(super) has_valid_scene: bool,
 }
 
@@ -42,7 +42,7 @@ impl FrameStamp {
         self.mailbox_sequence
     }
 
-    pub const fn present_token(&self) -> Option<client::render::backend::PresentToken> {
+    pub const fn present_token(&self) -> Option<client_adapter::render::backend::PresentToken> {
         self.present_token
     }
 
@@ -56,7 +56,7 @@ pub struct PresentedFrame {
     pub(super) output: FrameOutput,
     stamp: FrameStamp,
     #[cfg(feature = "render-diagnostics")]
-    roi: Option<client::render::diagnostics::PixelRoiMeta>,
+    roi: Option<client_adapter::render::diagnostics::PixelRoiMeta>,
 }
 
 impl PresentedFrame {
@@ -73,12 +73,12 @@ impl PresentedFrame {
     }
 
     #[cfg(feature = "render-diagnostics")]
-    pub fn roi(&self) -> Option<&client::render::diagnostics::PixelRoiMeta> {
+    pub fn roi(&self) -> Option<&client_adapter::render::diagnostics::PixelRoiMeta> {
         self.roi.as_ref()
     }
 
     #[cfg(feature = "render-diagnostics")]
-    pub fn take_roi(&mut self) -> Option<client::render::diagnostics::PixelRoiMeta> {
+    pub fn take_roi(&mut self) -> Option<client_adapter::render::diagnostics::PixelRoiMeta> {
         self.roi.take()
     }
 }
@@ -94,13 +94,13 @@ pub(super) struct Mailbox {
     pub(super) head: Option<HeadIdentity>,
     /// Why the slot's draw request has no head, while its attach is refused.
     refused: Option<RenderRefusal>,
-    pub(super) render_fault: Option<client::render::backend::RenderFault>,
+    pub(super) render_fault: Option<client_adapter::render::backend::RenderFault>,
     #[cfg(feature = "draw-memory-profile")]
     pub(super) next_render_bytes_request: Option<u64>,
     #[cfg(feature = "draw-memory-profile")]
     pub(super) render_bytes_request: Option<u64>,
     #[cfg(feature = "draw-memory-profile")]
-    pub(super) render_bytes_sample: Option<client::render::budget::RenderBytes>,
+    pub(super) render_bytes_sample: Option<client_adapter::render::budget::RenderBytes>,
     #[cfg(any(feature = "render-diagnostics", feature = "render-test-hooks"))]
     pub(super) draw_stats: Option<crate::render_head::HeadDrawStats>,
 }
@@ -123,13 +123,13 @@ fn arc_fixed_storage_bytes<T>() -> usize {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FramePaintStatus {
     pub(crate) cpu_has_valid_scene: bool,
-    pub(crate) recovered_fault: Option<client::render::backend::RenderFault>,
+    pub(crate) recovered_fault: Option<client_adapter::render::backend::RenderFault>,
 }
 
 impl FramePaintStatus {
     pub(crate) const fn new(
         cpu_has_valid_scene: bool,
-        recovered_fault: Option<client::render::backend::RenderFault>,
+        recovered_fault: Option<client_adapter::render::backend::RenderFault>,
     ) -> Self {
         Self {
             cpu_has_valid_scene,
@@ -202,7 +202,7 @@ impl FrameBuf {
         }
         let Some(generation) = self.frame_generation.load(Ordering::Relaxed).checked_add(1) else {
             inner.render_fault =
-                Some(client::render::backend::RenderFault::MailboxSequenceExhausted);
+                Some(client_adapter::render::backend::RenderFault::MailboxSequenceExhausted);
             return false;
         };
         let (present_token, has_valid_scene) = match &frame {
@@ -219,7 +219,7 @@ impl FrameBuf {
                 has_valid_scene,
             },
             #[cfg(feature = "render-diagnostics")]
-            roi: client::render::diagnostics::take_thread_pixel_roi(),
+            roi: client_adapter::render::diagnostics::take_thread_pixel_roi(),
         };
         inner.render_fault = status.recovered_fault;
         inner.frame = Some(presented);
@@ -326,7 +326,7 @@ impl FrameBuf {
     }
 
     /// A failed paint leaves the previous picture and its generation intact.
-    pub fn render_fault(&self) -> Option<client::render::backend::RenderFault> {
+    pub fn render_fault(&self) -> Option<client_adapter::render::backend::RenderFault> {
         self.inner
             .lock()
             .expect("frame mailbox lock is never poisoned")

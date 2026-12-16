@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::frame::{FrameBuf, FramePaintStatus, FrameStamp};
 use crate::render::HeadIdentity;
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
 
 /// Policy state attached by the producer to the actual journal-fixture paint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,11 +18,11 @@ pub struct JournalPaintStamp {
 /// until the consumer drops these pixels.
 pub struct JournalProofFrame {
     pub generation: u64,
-    pub pixmap: client::graphics::PixMap,
+    pub pixmap: client_adapter::graphics::PixMap,
     pub stamp: Option<JournalPaintStamp>,
     pub gpu: bool,
     pub(super) frame_stamp: FrameStamp,
-    pub(super) _readback_permit: Option<client::render::backend::ReadbackPermit>,
+    pub(super) _readback_permit: Option<client_adapter::render::backend::ReadbackPermit>,
 }
 
 impl JournalProofFrame {
@@ -47,15 +47,15 @@ impl Default for JournalProofPolicy {
 
 pub(super) struct JournalConsumerRegistration {
     pub(super) head: HeadIdentity,
-    pub(super) registration: client::render::backend::ConsumerRegistration,
+    pub(super) registration: client_adapter::render::backend::ConsumerRegistration,
 }
 
 pub(super) struct PendingJournalProof {
-    pub(super) readback: client::render::backend::PendingReadback,
+    pub(super) readback: client_adapter::render::backend::PendingReadback,
     pub(super) head: HeadIdentity,
     pub(super) stamp: Option<JournalPaintStamp>,
-    pub(super) token: client::render::backend::PresentToken,
-    pub(super) geometry: client::render::backend::CaptureGeometry,
+    pub(super) token: client_adapter::render::backend::PresentToken,
+    pub(super) geometry: client_adapter::render::backend::CaptureGeometry,
 }
 
 pub(super) struct JournalProofQueue {
@@ -64,7 +64,7 @@ pub(super) struct JournalProofQueue {
     pub(super) registration: Option<JournalConsumerRegistration>,
     pub(super) pending: Option<PendingJournalProof>,
     pub(super) resolving_head: Option<HeadIdentity>,
-    pub(super) last_error: Option<client::render::backend::ReadbackError>,
+    pub(super) last_error: Option<client_adapter::render::backend::ReadbackError>,
 }
 
 impl JournalProofQueue {
@@ -109,23 +109,23 @@ impl super::frame::FrameBuf {
         &self,
         record_ceiling: NonZeroUsize,
         readback_timeout: Duration,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         let queue = self
             .proof_frames
             .as_ref()
-            .ok_or(client::render::backend::ReadbackError::Ungated)?;
+            .ok_or(client_adapter::render::backend::ReadbackError::Ungated)?;
         let mut queue = queue.lock();
         if !queue.frames.is_empty()
             || queue.registration.is_some()
             || queue.pending.is_some()
             || queue.resolving_head.is_some()
         {
-            return Err(client::render::backend::ReadbackError::Limit);
+            return Err(client_adapter::render::backend::ReadbackError::Limit);
         }
         queue
             .frames
             .try_reserve_exact(record_ceiling.get())
-            .map_err(|_| client::render::backend::ReadbackError::Limit)?;
+            .map_err(|_| client_adapter::render::backend::ReadbackError::Limit)?;
         queue.policy = JournalProofPolicy {
             record_ceiling,
             readback_timeout,
@@ -135,13 +135,13 @@ impl super::frame::FrameBuf {
     }
 
     /// Return the last typed bounded-capture refusal, if any.
-    pub fn journal_proof_error(&self) -> Option<client::render::backend::ReadbackError> {
+    pub fn journal_proof_error(&self) -> Option<client_adapter::render::backend::ReadbackError> {
         self.proof_frames.as_ref()?.lock().last_error
     }
 
     pub fn take_journal_proof_result(
         &self,
-    ) -> Result<Option<JournalProofFrame>, client::render::backend::ReadbackError> {
+    ) -> Result<Option<JournalProofFrame>, client_adapter::render::backend::ReadbackError> {
         let Some(queue) = &self.proof_frames else {
             return Ok(None);
         };
@@ -194,7 +194,7 @@ impl super::frame::FrameBuf {
     fn update_render_fault(
         &self,
         head: HeadIdentity,
-        fault: Option<client::render::backend::RenderFault>,
+        fault: Option<client_adapter::render::backend::RenderFault>,
     ) {
         let mut inner = self
             .inner
@@ -225,7 +225,7 @@ impl super::frame::FrameBuf {
                 drop(inner);
                 return Self::refuse_journal_proof(
                     queue,
-                    client::render::backend::ReadbackError::Retired,
+                    client_adapter::render::backend::ReadbackError::Retired,
                 );
             }
             if matches!(&frame, FrameOutput::Texture(_)) {
@@ -250,7 +250,7 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-        pixmap: client::graphics::PixMap,
+        pixmap: client_adapter::graphics::PixMap,
         stamp: Option<JournalPaintStamp>,
         status: FramePaintStatus,
     ) -> bool {
@@ -262,7 +262,7 @@ impl super::frame::FrameBuf {
             drop(inner);
             return Self::refuse_journal_proof(
                 queue,
-                client::render::backend::ReadbackError::Retired,
+                client_adapter::render::backend::ReadbackError::Retired,
             );
         }
         let mut queue = queue.lock();
@@ -273,15 +273,16 @@ impl super::frame::FrameBuf {
             .saturating_add(if queue.pending.is_some() { 1 } else { 0 })
             .saturating_add(if queue.resolving_head.is_some() { 1 } else { 0 });
         if occupied >= policy.record_ceiling.get() {
-            queue.last_error = Some(client::render::backend::ReadbackError::Limit);
+            queue.last_error = Some(client_adapter::render::backend::ReadbackError::Limit);
             return false;
         }
         if queue.frames.capacity() < policy.record_ceiling.get() {
-            queue.last_error = Some(client::render::backend::ReadbackError::Limit);
+            queue.last_error = Some(client_adapter::render::backend::ReadbackError::Limit);
             return false;
         }
         let Some(generation) = self.frame_generation.load(Ordering::Relaxed).checked_add(1) else {
-            queue.last_error = Some(client::render::backend::ReadbackError::IdentityExhausted);
+            queue.last_error =
+                Some(client_adapter::render::backend::ReadbackError::IdentityExhausted);
             return false;
         };
         inner.render_fault = status.recovered_fault;
@@ -306,10 +307,10 @@ impl super::frame::FrameBuf {
     fn poll_journal_readback(
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
-    ) -> Result<(), client::render::backend::ReadbackError> {
+    ) -> Result<(), client_adapter::render::backend::ReadbackError> {
         let mut pending = {
             let Some(mut queue) = queue.try_lock() else {
-                return Err(client::render::backend::ReadbackError::Busy);
+                return Err(client_adapter::render::backend::ReadbackError::Busy);
             };
             let Some(pending) = queue.pending.take() else {
                 return Ok(());
@@ -333,11 +334,12 @@ impl super::frame::FrameBuf {
                     Ok(())
                 } else {
                     queue_state.resolving_head = None;
-                    queue_state.last_error = Some(client::render::backend::ReadbackError::Retired);
+                    queue_state.last_error =
+                        Some(client_adapter::render::backend::ReadbackError::Retired);
                     drop(queue_state);
                     drop(inner);
                     drop(pending);
-                    Err(client::render::backend::ReadbackError::Retired)
+                    Err(client_adapter::render::backend::ReadbackError::Retired)
                 }
             }
             Ok(Some(completed)) => self.complete_journal_readback(queue, pending, completed),
@@ -349,8 +351,8 @@ impl super::frame::FrameBuf {
         &self,
         queue: &parking_lot::Mutex<JournalProofQueue>,
         head: HeadIdentity,
-        error: client::render::backend::ReadbackError,
-    ) -> client::render::backend::ReadbackError {
+        error: client_adapter::render::backend::ReadbackError,
+    ) -> client_adapter::render::backend::ReadbackError {
         let inner = self
             .inner
             .lock()
@@ -359,7 +361,7 @@ impl super::frame::FrameBuf {
         let error = if inner.head == Some(head) {
             error
         } else {
-            client::render::backend::ReadbackError::Retired
+            client_adapter::render::backend::ReadbackError::Retired
         };
         if queue_state.resolving_head == Some(head) {
             queue_state.resolving_head = None;
@@ -370,14 +372,14 @@ impl super::frame::FrameBuf {
 
     fn record_journal_error(
         queue: &parking_lot::Mutex<JournalProofQueue>,
-        error: client::render::backend::ReadbackError,
+        error: client_adapter::render::backend::ReadbackError,
     ) {
         queue.lock().last_error = Some(error);
     }
 
     pub(super) fn refuse_journal_proof(
         queue: &parking_lot::Mutex<JournalProofQueue>,
-        error: client::render::backend::ReadbackError,
+        error: client_adapter::render::backend::ReadbackError,
     ) -> bool {
         Self::record_journal_error(queue, error);
         false

@@ -4,7 +4,8 @@
 //! Pure counter tests cover the diff; host integration tests feed real
 //! decoded packets and successful mock handshakes through `drain_client`.
 
-use client::client::{Client, ClientGens};
+use api::ClientGens;
+use client_adapter::Client;
 
 /// Outcome of one drain. Packet count is independent of dirty families.
 /// Intermediate states in a multi-packet drain are not separately observed.
@@ -97,7 +98,7 @@ impl Pump {
     /// Observe a real client, excluding packets from before a successful
     /// reconnect even when the same frame also decoded newer packets.
     pub fn drain_client(&mut self, client: &Client) -> DrainResult {
-        self.drain(client.gens, client.session_start_gens())
+        self.drain(client.api_gens(), client.api_session_start_gens())
     }
 
     /// Diff `gens` against this slot's previous snapshot, rebasing to the

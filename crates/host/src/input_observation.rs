@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use api::interact::server_ordered::{InputLineage, ServerOrderedInputState};
 use api::selected::ClientRevision;
-use client::io::PacketObserver;
+use client_adapter::io::PacketObserver;
 
 use crate::SlotInput;
 
@@ -66,7 +66,7 @@ impl Drop for InputLineageGuard<'_> {
 
 impl SlotInput {
     /// Bind the one callback used by native, compat and manual client input.
-    pub fn bind_outbound_observer(self: &Arc<Self>, client: &mut client::client::Client) {
+    pub fn bind_outbound_observer(self: &Arc<Self>, client: &mut client_adapter::Client) {
         self.observe_input_session(client.revision(), client.gens.session);
         let observer: Arc<dyn PacketObserver> = self.clone();
         client.out.set_observer(Some(observer));

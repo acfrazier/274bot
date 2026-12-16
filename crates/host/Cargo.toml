@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 api = { path = "../api" }
-client = { workspace = true }
+client-adapter = { workspace = true }
 num-bigint = "0.4"
 thiserror = "2.0.20"
 vault = { path = "../vault" }
@@ -18,11 +18,11 @@ allocation-counter = { version = "=0.8.1", optional = true }
 serde_json = { version = "1.0.140", optional = true }
 
 [features]
-render-diagnostics = ["client/render-diagnostics"]
-render-test-hooks = ["client/render-test-hooks"]
-draw-memory-profile = ["render-test-hooks", "client/draw-memory-profile"]
+render-diagnostics = ["client-adapter/render-diagnostics"]
+render-test-hooks = ["client-adapter/render-test-hooks"]
+draw-memory-profile = ["render-test-hooks", "client-adapter/draw-memory-profile"]
 # Memory-only comparator selection and common owner census; never timing.
-draw-memory-case = ["client/draw-memory-case"]
+draw-memory-case = ["client-adapter/draw-memory-case"]
 performance-profile = []
 # Opt-in per-observe CPU/allocation diagnostics, enabled only with a fresh
 # BOT_OBSERVE_COST_OUT TSV destination.
@@ -55,5 +55,5 @@ windows-sys = { version = "0.59", features = [
 [dev-dependencies]
 allocation-counter = "0.8.1"
 api = { path = "../api", features = ["test-support"] }
-client = { workspace = true, features = ["test-support"] }
+client-adapter = { workspace = true, features = ["test-support"] }
 tungstenite = "0.24"

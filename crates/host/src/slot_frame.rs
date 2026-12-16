@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use api::game_data::SelectedGameData;
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::{Client, ClientConfig};
-use client::config::{Cache, IfType, IfTypeMut};
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::{Cache, IfType, IfTypeMut};
+use client_adapter::Client;
 use vault::{Profile, ProfileSettings, RandomEventPolicy};
 
 use crate::capacity;
@@ -467,7 +468,7 @@ impl Host {
     where
         F: FnMut(&mut Client, &str, u32, &RandomStatus, &mut ScriptRunPolicy) -> bool,
     {
-        let _profile_tick = client::profiling::CLIENT_TICK.start();
+        let _profile_tick = client_adapter::profiling::CLIENT_TICK.start();
         Self::client_frame_observed(client, slot, username, io, ctl, observe)
     }
 
@@ -564,7 +565,7 @@ fn reset_title_raster(slot: &mut SlotLoop, title_dirty: bool) {
 fn slot_budget_scope_for(
     client: &Client,
     slot: &SlotLoop,
-) -> Option<client::render::budget::RenderBudgetScope> {
+) -> Option<client_adapter::render::budget::RenderBudgetScope> {
     if client.draw || slot.head.is_some() {
         render_head::slot_budget_scope(slot.head.as_ref())
     } else {
@@ -617,7 +618,7 @@ struct PaintDecision<'a> {
 
 /// Retire a stale head, decide the cadence gate, and paint the frame directly
 /// when due. Returns the frame output (or `None`).
-fn run_paint(mut dec: PaintDecision<'_>) -> Option<client::render::backend::FrameOutput> {
+fn run_paint(mut dec: PaintDecision<'_>) -> Option<client_adapter::render::backend::FrameOutput> {
     let zap = dec.client.ingame && dec.client.scene_state != 2;
     let full_rate = dec.input.map(|i| i.full_rate()).unwrap_or(false);
     let title_fast = dec.input.map(|i| i.enabled()).unwrap_or(false) || full_rate;
@@ -678,7 +679,7 @@ fn retire_head(dec: &mut PaintDecision<'_>) -> bool {
 fn publish_frame(
     slot: &SlotLoop,
     _client: &Client,
-    frame: Option<client::render::backend::FrameOutput>,
+    frame: Option<client_adapter::render::backend::FrameOutput>,
 ) {
     if let (Some(frame), Some(head)) = (frame, slot.head.as_ref()) {
         #[cfg(feature = "journal-paint-proof")]

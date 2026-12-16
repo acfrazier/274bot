@@ -4,7 +4,7 @@ use super::frame::PresentedFrame;
 #[cfg(feature = "draw-memory-profile")]
 use crate::render::HeadIdentity;
 #[cfg(feature = "draw-memory-profile")]
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
 
 impl FrameBuf {
     /// Request an allocation-free owner census on the slot thread. A request
@@ -29,7 +29,7 @@ impl FrameBuf {
     }
 
     #[cfg(feature = "draw-memory-profile")]
-    pub fn render_bytes_sample(&self) -> Option<client::render::budget::RenderBytes> {
+    pub fn render_bytes_sample(&self) -> Option<client_adapter::render::budget::RenderBytes> {
         self.inner
             .lock()
             .expect("frame mailbox lock is never poisoned")
@@ -69,7 +69,7 @@ impl FrameBuf {
         &self,
         head: HeadIdentity,
         request: u64,
-        sample: client::render::budget::RenderBytes,
+        sample: client_adapter::render::budget::RenderBytes,
     ) {
         let mut inner = self
             .inner

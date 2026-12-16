@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use client::io::client_stream::LoginCancel;
+use client_adapter::io::client_stream::LoginCancel;
 
 use super::queue::{AdmitBlocker, Flight, LoginQueue, UidState, UID_COOLDOWN, UID_GRANT_CAP};
 /// The constraint that releases `uid` last, or `None` when it may start

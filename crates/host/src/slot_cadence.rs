@@ -4,8 +4,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use client::client::Client;
-use client::render::backend::BackendKind;
+use client_adapter::render::backend::BackendKind;
+use client_adapter::Client;
 
 use crate::slot_io::{SlotInput, SlotPark};
 

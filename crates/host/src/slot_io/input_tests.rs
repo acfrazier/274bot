@@ -2,7 +2,7 @@
 
 use std::sync::mpsc;
 
-use client::client::GameShell;
+use client_adapter::client_types::GameShell;
 
 use super::{InputEv, MouseOwner, SlotInput};
 

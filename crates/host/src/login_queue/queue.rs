@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use client::io::client_stream::{LoginCancel, READ_TIMEOUT};
+use client_adapter::io::client_stream::{LoginCancel, READ_TIMEOUT};
 
 use super::rate;
 

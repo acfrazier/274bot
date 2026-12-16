@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use super::script_mouse::MouseState;
 use api::native_input::NativeInputAuthority;
-use client::client::{GameShell, APPLET_H, APPLET_W};
+use client_adapter::client_types::{GameShell, APPLET_H, APPLET_W};
 
 pub enum InputEv {
     Move { x: i32, y: i32 },
@@ -60,12 +60,12 @@ pub enum ManualMoveIntent {
 }
 
 impl ManualMoveIntent {
-    pub(super) fn classify(client: &client::client::Client, owner: MouseOwner) -> Option<Self> {
+    pub(super) fn classify(client: &client_adapter::Client, owner: MouseOwner) -> Option<Self> {
         if owner != MouseOwner::User || !client.ingame || client.shell.mouse_click_button != 1 {
             return None;
         }
         let (x, y) = (client.shell.mouse_click_x, client.shell.mouse_click_y);
-        if client.minimap_state == 0 && client::client::Client::minimap_hit(x, y).is_some() {
+        if client.minimap_state == 0 && client_adapter::Client::minimap_hit(x, y).is_some() {
             return Some(Self::Minimap);
         }
         if client.main_modal_id != -1 {
@@ -74,11 +74,11 @@ impl ManualMoveIntent {
         if client.is_menu_open {
             return Self::classify_menu(client, x, y);
         }
-        client::client::Client::world_viewport_hit(x, y).then_some(Self::Viewport)
+        client_adapter::Client::world_viewport_hit(x, y).then_some(Self::Viewport)
     }
 
-    fn classify_menu(client: &client::client::Client, x: i32, y: i32) -> Option<Self> {
-        use client::client::MiniMenuAction;
+    fn classify_menu(client: &client_adapter::Client, x: i32, y: i32) -> Option<Self> {
+        use client_adapter::client_types::MiniMenuAction;
         if client.menu_area != 0 {
             return None;
         }

@@ -9,8 +9,8 @@ use std::time::Instant;
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::Client;
-use client::render::backend::{BackendKind, FrameOutput};
+use client_adapter::render::backend::{BackendKind, FrameOutput};
+use client_adapter::Client;
 
 #[cfg(feature = "observe-cost-profile")]
 use crate::capacity;
