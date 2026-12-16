@@ -13,8 +13,8 @@ from comment_policy import (
 )
 
 
-def violation_lines(source: str) -> list[int]:
-    return [group.line for group in find_violations(source)]
+def violation_lines(source: str, relpath: str = "") -> list[int]:
+    return [group.line for group in find_violations(source, relpath)]
 
 
 class LexerTests(unittest.TestCase):
@@ -61,25 +61,6 @@ class LexerTests(unittest.TestCase):
         self.assertEqual(comments[0].text, "// x")
 
 
-class DocTests(unittest.TestCase):
-    def test_doc_comments_are_allowed(self) -> None:
-        source = (
-            "/// doc\n//! inner\n/** block doc */\n/*! inner block */\n"
-            "/**\n * multi\n */\nfn f() {}\n"
-        )
-        self.assertEqual(violation_lines(source), [])
-
-    def test_four_slashes_is_not_doc(self) -> None:
-        self.assertEqual(violation_lines("//// banner\n"), [1])
-
-    def test_empty_and_triple_star_block_are_not_doc(self) -> None:
-        self.assertEqual(violation_lines("/**/\n"), [1])
-        self.assertEqual(violation_lines("/*** banner ***/\n"), [1])
-
-    def test_doc_marker_in_string_is_not_a_comment(self) -> None:
-        self.assertEqual(violation_lines('let s = "/// x";\n'), [])
-
-
 class MandatoryTests(unittest.TestCase):
     def test_safety_block_with_continuations(self) -> None:
         source = (
@@ -121,8 +102,17 @@ class MandatoryTests(unittest.TestCase):
         source = "// the delay follows the script\n// Player.ts:10 resets it\nfn f() {}\n"
         self.assertEqual(violation_lines(source), [])
 
+    def test_rs2b0t_provenance_is_scoped_to_script_js(self) -> None:
+        self.assertEqual(violation_lines("// see rs2b0t tests\n"), [1])
+        self.assertEqual(violation_lines("// see rs2b0t tests\n", "crates/script-js/src/x.rs"), [])
+        self.assertEqual(violation_lines("/// see rs2b0t tests\nfn f() {}\n"), [1])
+        self.assertEqual(violation_lines("/// see rs2b0t tests\nfn f() {}\n", "crates/script-js/src/x.rs"), [])
+        # Word boundaries: identifiers such as `__rs2b0t_host` are not provenance.
+        self.assertEqual(violation_lines("// __rs2b0t_host.hold\n", "crates/script-js/src/x.rs"), [1])
+        self.assertEqual(violation_lines("// rs2b0t_host.hold\n"), [1])
+
     def test_path_references(self) -> None:
-        for reference in ("engine/src/x", "content/scripts", "src/lostcity/x", "rs2b0t tests"):
+        for reference in ("engine/src/x", "content/scripts", "src/lostcity/x"):
             with self.subTest(reference=reference):
                 self.assertEqual(violation_lines(f"// see {reference}\n"), [])
         self.assertEqual(violation_lines("// see vendor/fr-client-rust/src\n"), [])
@@ -188,7 +178,7 @@ class StripTests(unittest.TestCase):
             "//! crate doc\n"
             "// narrate\n"
             "/// doc\n"
-            "fn a() {\n"
+            "pub fn a() {\n"
             "    // SAFETY: valid\n"
             "    // for the call\n"
             "    unsafe { f() } // trailing\n"
@@ -198,7 +188,7 @@ class StripTests(unittest.TestCase):
         expected = (
             "//! crate doc\n"
             "/// doc\n"
-            "fn a() {\n"
+            "pub fn a() {\n"
             "    // SAFETY: valid\n"
             "    // for the call\n"
             "    unsafe { f() }\n"

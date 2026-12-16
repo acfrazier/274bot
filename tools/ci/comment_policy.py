@@ -6,20 +6,33 @@ comment rule also bans `// SAFETY:` blocks and engine/content provenance
 citations. This guard replaces it with the exact 274bot rule for `*.rs`:
 
 Allowed:
-  * Rust doc comments: `///`, `//!`, `/** */`, `/*! */`.
+  * `//!` and `/*! */` module/crate docs.
+  * Outer doc comments (`///`, `/** */`) on `pub`, `pub(crate)`, `pub(super)`,
+    or `pub(in ...)` items (any `#[...]` attributes before the item are
+    skipped), or when the doc itself carries a mandatory tag or provenance
+    citation.
   * A contiguous `//` block or a non-doc `/* */` block that starts with a
     mandatory tag (SAFETY:, ENGINE:, CONTENT:, CLIENT:, ORACLE:, MEASURED:,
-    INVARIANT:, FIXTURE:), or that cites a source line (`PlayerOps.ts:448-452`)
-    or names `engine/`, `content/`, `src/lostcity`, `vendor/fr-client-rust` or
-    `rs2b0t`.
-Everything else is flagged as `relpath:line: non-mandatory comment`.
+    INVARIANT:, FIXTURE:), or cites a source line (`PlayerOps.ts:448-452`)
+    or names `engine/`, `content/`, `src/lostcity` or `vendor/fr-client-rust`.
+  * `rs2b0t` provenance is only recognised inside `crates/script-js/`; it does
+    not exempt a comment elsewhere.
 
-The scanner follows Rust's lexical grammar, so `//` or `/*` inside strings,
-byte/c strings, raw strings, char literals and lifetimes are never comments,
-and block comments nest. `////` and `/**/` are ordinary comments, not docs.
+Everything else is flagged:
+  * `relpath:line: non-mandatory comment` for `//`/`/* */` prose.
+  * `relpath:line: private-doc-comment` for untagged outer doc comments on
+    private items, `#[test]` functions, struct fields or enum variants without
+    a `pub` prefix, or in files under `tests/`.
+
+Untagged private doc comments are ratcheted by
+`tools/ci/comment_policy_private_docs_baseline.json` (a flat map of
+`relpath -> max allowed blocks`). Files missing from the baseline allow zero,
+so new code cannot introduce masquerading private `///`. Lower the baseline
+after cleanup with `--update-baseline`; growth is refused.
 
     python3 -B tools/ci/comment_policy.py [--root DIR] [PATH...]
     python3 -B tools/ci/comment_policy.py --strip [--root DIR] [PATH...]
+    python3 -B tools/ci/comment_policy.py --update-baseline
 
 Uses only Python 3.11+ stdlib. Exits 0 when clean, 1 on violations, 2 on a
 setup error.
@@ -29,11 +42,9 @@ from __future__ import annotations
 
 import argparse
 import bisect
-import contextlib
-import io
+import json
 import re
 import sys
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,6 +61,8 @@ SKIPPED_PREFIXES = (
     "crates/script-js/schema/generated/",
     "crates/script-js/tests/upstream/",
 )
+BASELINE_REL = "tools/ci/comment_policy_private_docs_baseline.json"
+SCRIPT_JS_PREFIX = "crates/script-js/"
 
 TAGS = ("SAFETY", "ENGINE", "CONTENT", "CLIENT", "ORACLE", "MEASURED", "INVARIANT", "FIXTURE", "probe")
 TAG_RE = re.compile(r"^(?:" + "|".join(TAGS) + r"):")
@@ -59,8 +72,8 @@ PROVENANCE_RE = re.compile(
     r"|(?<![A-Za-z0-9_])content/"
     r"|src/lostcity"
     r"|vendor/fr-client-rust"
-    r"|rs2b0t"
 )
+RS2B0T_RE = re.compile(r"\brs2b0t\b")
 
 # Starts of everything the scanner must react to: comments, quotes, and the
 # raw-string prefixes (`r`, `br`, `cr` followed by `#*"`).
@@ -68,6 +81,10 @@ TOKEN_RE = re.compile(r"//|/\*|\"|'|(?<![A-Za-z0-9_])(?:br|cr|r)(?=#*\")")
 STRING_SPECIAL_RE = re.compile(r"[\\\"]")
 BLOCK_EDGE_RE = re.compile(r"/\*|\*/")
 IDENT_CHAR_RE = re.compile(r"[A-Za-z0-9_]")
+
+# Outer-doc run scanning: a run is consecutive `///` lines or one `/** */`.
+ATTR_LINE_RE = re.compile(r"^[\t ]*#\[")
+PUBLIC_FOLLOW_RE = re.compile(r"^(?:pub\b|macro_rules!|impl\b)")
 
 
 class LexError(Exception):
@@ -96,9 +113,17 @@ class Comment:
         return text.startswith("///") and not text.startswith("////")
 
     @property
+    def is_outer_doc(self) -> bool:
+        """`///` or `/** */`; `//!`/`/*!` inner docs are exempt."""
+        if self.block:
+            return self.text.startswith("/**") and not self.text.startswith("/***") and self.text != "/**/"
+        return self.text.startswith("///") and not self.text.startswith("////")
+
+    @property
     def body_lines(self) -> list[str]:
         if not self.block:
-            return [self.text[2:].strip()]
+            body = self.text[3:] if self.text.startswith(("///", "//!")) else self.text[2:]
+            return [body.strip()]
         inner = self.text[2:-2]
         return [line.strip().lstrip("*").strip() for line in inner.split("\n")]
 
@@ -128,12 +153,18 @@ class Group:
     def line(self) -> int:
         return self.comments[0].line
 
-    @property
-    def mandatory(self) -> bool:
+    def text(self) -> str:
+        return "\n".join(line for comment in self.comments for line in comment.body_lines)
+
+    def mandatory_in(self, relpath: str) -> bool:
+        """True when the group carries a tag, a citation, or (inside
+        `crates/script-js/`) an `rs2b0t` provenance mention."""
         if self.comments[0].starts_with_tag:
             return True
-        text = "\n".join(line for comment in self.comments for line in comment.body_lines)
-        return PROVENANCE_RE.search(text) is not None
+        text = self.text()
+        if PROVENANCE_RE.search(text):
+            return True
+        return relpath.startswith(SCRIPT_JS_PREFIX) and RS2B0T_RE.search(text) is not None
 
 
 def skip_string(text: str, index: int) -> int:
@@ -259,8 +290,71 @@ def group_comments(comments: list[Comment]) -> list[Group]:
     return [Group(tuple(group)) for group in groups]
 
 
-def find_violations(text: str) -> list[Group]:
-    return [group for group in group_comments(scan_comments(text)) if not group.mandatory]
+def outer_doc_runs(comments: list[Comment]) -> list[list[Comment]]:
+    """Consecutive `///` line comments form one run; each `/** */` is its own."""
+    runs: list[list[Comment]] = []
+    run: list[Comment] | None = None
+    for comment in comments:
+        if not comment.is_outer_doc:
+            run = None
+            continue
+        if comment.block:
+            run = [comment]
+            runs.append(run)
+            continue
+        if run is not None and run[-1].end_line == comment.line - 1:
+            run.append(comment)
+        else:
+            run = [comment]
+            runs.append(run)
+    return runs
+
+
+def public_follows(text: str, line: int, occupied: set[int]) -> bool:
+    """True when the first code line after doc line `line` opens a public item.
+
+    Attribute lines, comments and blank lines between the doc and the item are
+    skipped; `macro_rules!` and `impl` blocks have no visibility of their own
+    and count as public.
+    """
+    lines = text.split("\n")
+    index = line
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        if stripped == "" or (index + 1) in occupied or ATTR_LINE_RE.match(raw):
+            index += 1
+            continue
+        return PUBLIC_FOLLOW_RE.match(stripped) is not None
+    return False
+
+
+def scan_private_docs(text: str, relpath: str = "") -> list[Group]:
+    """Untagged outer doc comments on private items, `#[test]` functions, or in
+    files under `tests/` (where every untagged outer doc is private)."""
+    comments = scan_comments(text)
+    under_tests = "/tests/" in f"/{relpath}"
+    occupied: set[int] = set()
+    for comment in comments:
+        occupied.update(range(comment.line, comment.end_line + 1))
+    runs = outer_doc_runs(comments)
+    flagged: list[Group] = []
+    for run in runs:
+        group = Group(tuple(run))
+        if group.mandatory_in(relpath):
+            continue
+        if under_tests or not public_follows(text, run[-1].end_line, occupied):
+            flagged.append(group)
+    return flagged
+
+
+def find_violations(text: str, relpath: str = "") -> list[Group]:
+    """Every flagged comment in `text`, ordered by source position."""
+    comments = scan_comments(text)
+    groups = [group for group in group_comments(comments) if not group.mandatory_in(relpath)]
+    groups.extend(scan_private_docs(text, relpath))
+    groups.sort(key=lambda group: (group.line, group.start))
+    return groups
 
 
 @dataclass
@@ -337,9 +431,9 @@ def absorb_blank_line(text: str, cut: Cut) -> None:
         cut.end = blank_end
 
 
-def strip_text(text: str) -> tuple[str, int]:
-    """Remove every non-mandatory comment; returns the new text and the count."""
-    groups = find_violations(text)
+def strip_text(text: str, relpath: str = "") -> tuple[str, int]:
+    """Remove every flagged comment; returns the new text and the count."""
+    groups = find_violations(text, relpath)
     cuts = merge_whole_line_cuts([plan_cut(text, group) for group in groups])
     pieces: list[str] = []
     cursor = 0
@@ -402,24 +496,75 @@ def read_source(path: Path, name: str) -> str:
 def analyze(path: Path, name: str) -> tuple[str, list[Group]]:
     text = read_source(path, name)
     try:
-        return text, find_violations(text)
+        return text, find_violations(text, name)
     except LexError as error:
         raise ValueError(f"{name}: {error}") from error
 
 
-def run_check(root: Path, paths: list[str]) -> int:
+def load_baseline(root: Path) -> dict[str, int]:
+    """Read the private-doc ratchet baseline; missing file means zero everywhere."""
+    path = root / BASELINE_REL
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read {BASELINE_REL}: {error}") from error
+    if not isinstance(data, dict):
+        raise ValueError(f"{BASELINE_REL} must be a JSON object mapping relpath -> count")
+    baseline: dict[str, int] = {}
+    for key, value in data.items():
+        if not isinstance(key, str) or not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError(f"{BASELINE_REL}: every entry must map relpath -> non-negative integer")
+        baseline[key] = value
+    return baseline
+
+
+def private_doc_counts(root: Path) -> dict[str, int]:
+    """Per-file untagged private-doc block counts for the ratchet baseline."""
+    counts: dict[str, int] = {}
+    for path, name in collect_rust_files(root, []):
+        text, violations = analyze(path, name)
+        private = [group for group in violations if group.comments[0].is_outer_doc]
+        if private:
+            counts[name] = len(private)
+    return counts
+
+
+def run_check(root: Path, paths: list[str], baseline: dict[str, int] | None = None) -> int:
+    if baseline is None:
+        baseline = load_baseline(root)
     files = collect_rust_files(root, paths)
     lines: list[str] = []
+    non_mandatory = 0
+    private_docs = 0
     flagged_files = 0
     for path, name in files:
         _text, violations = analyze(path, name)
-        flagged_files += 1 if violations else 0
-        lines.extend(f"{name}:{group.line}: non-mandatory comment" for group in violations)
+        if not violations:
+            continue
+        non_doc = [group for group in violations if not group.comments[0].is_outer_doc]
+        private = [group for group in violations if group.comments[0].is_outer_doc]
+        allowed = baseline.get(name, 0)
+        if non_doc or len(private) > allowed:
+            flagged_files += 1
+        for group in non_doc:
+            non_mandatory += 1
+            lines.append(f"{name}:{group.line}: non-mandatory comment")
+        if len(private) > allowed:
+            for group in private:
+                private_docs += 1
+                lines.append(f"{name}:{group.line}: private-doc-comment")
+            lines.append(
+                f"{name}: {len(private)} private-doc-comment block(s) exceed the "
+                f"baseline allowance of {allowed} (ratchet down with --update-baseline)"
+            )
     if not lines:
         print(f"comment policy: {len(files)} Rust file(s) clean")
         return 0
     print(
-        f"comment policy: {len(lines)} non-mandatory comment(s) in {flagged_files} file(s); "
+        f"comment policy: {non_mandatory} non-mandatory comment(s) and "
+        f"{private_docs} private-doc-comment block(s) in {flagged_files} file(s); "
         "keep only doc comments, `// SAFETY:` blocks and engine/content provenance "
         "(tag or file:line citation), or run with --strip"
     )
@@ -432,7 +577,7 @@ def run_strip(root: Path, paths: list[str]) -> int:
     comments_removed = 0
     for path, name in collect_rust_files(root, paths):
         text, _violations = analyze(path, name)
-        stripped, count = strip_text(text)
+        stripped, count = strip_text(text, name)
         if count:
             path.write_bytes(stripped.encode("utf-8"))
             files_changed += 1
@@ -441,15 +586,46 @@ def run_strip(root: Path, paths: list[str]) -> int:
     return 0
 
 
+def run_update_baseline(root: Path) -> int:
+    path = root / BASELINE_REL
+    previous = load_baseline(root)
+    counts = private_doc_counts(root)
+    growth = [] if not path.exists() else [
+        f"{name}: {count} exceeds the current baseline of {previous.get(name, 0)}"
+        for name, count in sorted(counts.items())
+        if count > previous.get(name, 0)
+    ]
+    if growth:
+        print(f"comment policy: refusing to raise the baseline; {len(growth)} file(s) grew:")
+        print("\n".join(growth))
+        return 1
+    payload = {name: count for name, count in sorted(counts.items()) if count}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"comment policy: wrote {len(payload)} file(s) to {BASELINE_REL} "
+        f"({sum(payload.values())} block(s))"
+    )
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
-    parser.add_argument("--strip", action="store_true", help="remove non-mandatory comments")
+    parser.add_argument("--strip", action="store_true", help="remove flagged comments")
+    parser.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="rewrite the private-doc ratchet baseline to the current counts",
+    )
     parser.add_argument("paths", nargs="*", metavar="PATH")
     args = parser.parse_args(argv)
     try:
-        runner = run_strip if args.strip else run_check
-        return runner(args.root, args.paths)
+        if args.update_baseline:
+            return run_update_baseline(args.root)
+        if args.strip:
+            return run_strip(args.root, args.paths)
+        return run_check(args.root, args.paths)
     except (OSError, ValueError) as error:
         sys.stderr.write(f"comment_policy: {error}\n")
         return 2

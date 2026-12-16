@@ -12,12 +12,13 @@ import unittest
 
 import test_comment_policy
 import test_comment_policy_cli
+import test_comment_policy_docs
 
 
 def main() -> int:
     suite = unittest.TestSuite(
         unittest.defaultTestLoader.loadTestsFromModule(module)
-        for module in (test_comment_policy, test_comment_policy_cli)
+        for module in (test_comment_policy, test_comment_policy_cli, test_comment_policy_docs)
     )
     result = unittest.TextTestRunner(verbosity=1).run(suite)
     return 0 if result.wasSuccessful() else 1

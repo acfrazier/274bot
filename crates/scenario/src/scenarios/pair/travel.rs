@@ -59,7 +59,6 @@ pub(crate) fn nav_kit_steps() -> Vec<Step> {
             name: "relog so journal, side icons, and tutorial lock refresh",
             kind: StepKind::Relog,
             wait: Wait {
-                // rs2b0t mainlandAccount: sideIcon[3] bound after relog.
                 arm: Proof::SideTabAvailable { index: 3 },
                 budget_ticks: 600,
             },

@@ -54,8 +54,6 @@ fn nav_door() {
 
     wait_ingame(&play, 2, Duration::from_secs(150), "nav_door");
 
-    // Poll the shared runner for a terminal status; a FAIL or a timeout
-    // both exit 1 (rs2b0t harness style).
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         let (status, evidence) = {

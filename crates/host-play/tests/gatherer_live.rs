@@ -856,9 +856,6 @@ enum LiveCase {
     FishBait,
     FishHarpoonBank,
     FishHarpoonBankAuto,
-    /// Back-to-back Catherby bank trips at the user's rate: the pack is
-    /// refilled with raw shrimp after every return so each trip banks
-    /// immediately; a blocked run is recorded and restarted.
     FishBankSoak,
     FishGuildApproach,
     CoinRunes,
@@ -866,9 +863,6 @@ enum LiveCase {
     PowerToBank,
     PauseResumeOtherPlane,
     ReconnectReturn,
-    /// A bank trip whose connection is cut at an exact trip step
-    /// (`GATHERER_RELOG_STEP`, `GATHERER_RELOG_FAULT`): the trip must restart
-    /// in the new session and finish without a new Start.
     BankTripRelog,
     MazeRandom,
 }
@@ -925,10 +919,6 @@ impl LiveCase {
         matches!(self, Self::FishHarpoonBank | Self::FishHarpoonBankAuto)
     }
 
-    /// Cells whose banked items go through the per-trip conservation
-    /// receipt (`BankTripReceipt`): every deposit candidate that leaves the
-    /// pack must reappear as a bank increase, the Gatherer's deposited tally
-    /// must equal the candidates it held, and protected rows must stay.
     const fn is_bank_mode(self) -> bool {
         matches!(
             self,
@@ -1036,19 +1026,11 @@ struct InvRow {
 #[derive(Debug, Clone)]
 struct UnsettledItem {
     since: Instant,
-    /// `Observation::captured_at` of the observation the item left the pack
-    /// in: the cohort a genie-lamp wish confirmation must match.
     left_in: Instant,
-    /// Loaded-bank counts from the last observation before the item left the
-    /// pack. A later increase conserves it when a non-bank cell's supply trip
-    /// deposits it.
     bank_before: Option<BTreeMap<i32, i32>>,
-    /// A consumed pickaxe part must produce a fresh restored tool, not vanish.
     pickaxe_replacement: Option<(i32, i32)>,
 }
 
-/// How long an item that left the pack may stay unaccounted (not back in
-/// the pack or equipment, not credited in the bank) before the cell fails.
 const UNSETTLED_WINDOW: Duration = Duration::from_secs(2);
 /// `macro_genilamp` (`content/pack/obj.pack:2529`), the genie lamp the
 /// host's random-event handler rubs (`host/src/random.rs` `LAMP_OBJ`).
@@ -1249,8 +1231,6 @@ struct Observation {
     normal_stumps: BTreeSet<(i32, i32, i32)>,
     live_iron_tiles: BTreeSet<(i32, i32, i32)>,
     loc_ids: BTreeSet<(i32, i32, i32, i32)>,
-    /// When this observation was captured; observations are captured in
-    /// order, once per client drain in `frame`.
     captured_at: Instant,
 }
 
@@ -1344,11 +1324,6 @@ fn bank_conservation_satisfied(
         && unneeded_after.is_empty()
 }
 
-/// The Gatherer's deposited counter must equal the items the receipt expected.
-/// A relog cut taken at the Deposit step can land after the server processed
-/// the deposit, so the restarted trip finds the pack already empty and counts
-/// fewer items; the bank contents prove those items, so a trailing count is
-/// accepted for that one trip.
 fn deposit_count_acceptable(deposited: i64, expected: i64, confirmation_lost: bool) -> bool {
     deposited == expected || (confirmation_lost && deposited < expected)
 }
@@ -1672,9 +1647,6 @@ impl BankTripReceipt {
     }
 }
 
-/// The recorder path that made a sighting of the selected tool. The first
-/// sighting of each kind keeps its source, so a receipt names the durable
-/// path that supplied the wield proof.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ToolSightingSource {
     Start,
@@ -1693,11 +1665,6 @@ impl ToolSightingSource {
 }
 
 impl Witness {
-    /// Stamps one durable sighting of the selected tool. All three recorder
-    /// paths (Start, frame snapshots, status rows) share this counter, so
-    /// the first pack-unworn sighting and the first worn sighting compare in
-    /// observation order. Only the first sighting of each kind keeps its
-    /// index: a later frame or row cannot reorder the proof.
     fn record_tool_sighting(&mut self, source: ToolSightingSource, worn: bool) {
         self.tool_sighting_count = self.tool_sighting_count.saturating_add(1);
         let at = self.tool_sighting_count;
@@ -1712,9 +1679,6 @@ impl Witness {
         }
     }
 
-    /// The wield proof: the first pack-unworn sighting was recorded before
-    /// the first worn one. A worn-first shape is rejected even if a bare
-    /// row or frame follows it.
     fn tool_wield_proved(&self) -> bool {
         self.tool_held_not_worn_first
             .zip(self.tool_worn_first)
@@ -1992,24 +1956,11 @@ struct Witness {
     post_bank_yields: u32,
     waiting_for_bank_yield: bool,
     waiting_for_return_yield: bool,
-    /// First sighting of the selected tool worn, in the monotonic order of
-    /// [`Witness::record_tool_sighting`].
     tool_worn_first: Option<u64>,
-    /// Which recorder path made the first worn sighting.
     tool_worn_source: Option<ToolSightingSource>,
-    /// First sighting of the selected tool in the pack and not worn. The
-    /// bank-close status row, a frame between the withdrawal and the wear
-    /// action, or the seeded Start pack. The bank fixture banks the axe, so
-    /// a correct run records this after the withdrawal; the oracle requires
-    /// it before the first worn sighting.
     tool_held_not_worn_first: Option<u64>,
-    /// Which recorder path made the first held-not-worn sighting.
     tool_held_not_worn_source: Option<ToolSightingSource>,
-    /// Monotonic counter shared by every recorder path, so the two first
-    /// sightings above compare across status rows, frames and Start.
     tool_sighting_count: u64,
-    /// The selected tool was already worn at Start (after seeding). A run
-    /// must fetch and wield it, so the oracle rejects this.
     tool_worn_at_start: bool,
     coin_seed_count: i32,
     coin_balance_exact: bool,
@@ -2065,21 +2016,13 @@ struct Witness {
     random_foreign_not_held: bool,
     random_foreign_yield_baseline: i64,
     random_foreign_xp_baseline: i32,
-    /// `~maze` (the content's `[debugproc,maze]`) went out after the
-    /// first gathered yield.
     maze_command_sent: bool,
-    /// The subject stood on the Maze square after the command.
     maze_entered: bool,
-    /// The subject left the Maze square again; yield/xp at that edge.
     maze_exited: bool,
     maze_exit_yielded: i64,
     maze_exit_xp: i32,
-    /// Fresh Gatherer yield and xp after leaving the Maze.
     maze_resumed: bool,
-    /// The Gatherer blocked while still on the Maze square.
     maze_blocked_inside: bool,
-    /// After that block, the slot took the terminal Stop: Idle, no
-    /// native run, and a `Failed` lifecycle receipt.
     maze_stopped: bool,
     random_foreign_fresh_yield: bool,
     death_recovery_command_sent: u32,
@@ -2112,69 +2055,41 @@ struct Witness {
     /// Stamped by `frame` after its client drain's observation was
     /// captured, so it belongs to that observation; one lamp consumes it.
     last_wish_granted: Option<Instant>,
-    /// `BankTripRelog`: the cut was made, at this published trip step.
     relog_fired: bool,
     relog_step: Option<String>,
-    /// The client's session counter when the cut was made, and whether a
-    /// later session reached the world again.
     relog_session_before: Option<u64>,
     relog_session_advanced: bool,
     relog_offline_observed: bool,
-    /// Published trip steps after the new session, without repeats.
     relog_steps_after: Vec<String>,
-    /// `BankTripRelog` at Access: the character's tile on the first frame of
-    /// the walk to the bank.
     relog_access_origin: Option<(i32, i32, i32)>,
-    /// `BankTripRelog` cut at Deposit: the interrupted trip's receipt was
-    /// marked as possibly missing its deposit confirmation.
     relog_deposit_flagged: bool,
 }
 
-/// Bank-trip soak counters (`LiveCase::FishBankSoak`). Trips are summed
-/// across restarted runs; every block carries the Gatherer status and the
-/// recent client-side bank facts (modal ids, inventory packet generations)
-/// so the server event order around the failure is part of the receipt.
 #[derive(Debug, Default, Clone)]
 struct SoakWitness {
-    /// Completed bank trips (the Gatherer's `trips` counter, summed over runs).
     trips: u32,
-    /// Trips reported by the current run so far.
     run_trips: u32,
-    /// Runs started by the cell (the first Start plus every restart).
     runs: u32,
-    /// Blocked runs whose failure code was `bank-deposit-failed`.
     deposit_blocks: u32,
-    /// Blocked runs with any other failure code.
     other_blocks: u32,
-    /// One row per block: tick, code, message, status and the facts ring.
     blocks: Vec<Value>,
-    /// A block was observed on the current run and its restart is pending.
     block_pending: bool,
-    /// Run key of the last recorded block, so a repeated status is not a new block.
     blocked_run: Option<String>,
-    /// Run key currently publishing status.
     current_run: Option<String>,
-    /// Rolling window of the last client-side bank facts rows.
     facts: std::collections::VecDeque<Value>,
-    /// Last facts row, for change detection.
     last_facts: Option<Value>,
-    /// Shrimp top-ups sent after a return.
     refills: u32,
     /// Accepted host auto-run `set_run(true)` sends (`SlotStatus::run_sends`),
     /// mirrored by the main loop. The run-on orb's server script runs
     /// `if_close` (`player_controls.rs2:34-35`).
     run_sends: u32,
-    /// Last status phase, event and bank label as published.
     last_phase: Option<String>,
     last_bank: Option<String>,
     last_event: Option<String>,
-    /// Last status tick seen, for the facts rows.
     last_status_tick: Option<u64>,
 }
 
 const SOAK_FACTS_WINDOW: usize = 80;
-/// Raw shrimp seeded before Start and after each return: the net takes the
-/// 28th slot, so the pack is full and the next bank trip is due at once.
 const SOAK_SEED_FISH: usize = 27;
 const SOAK_REFILL_GAP: Duration = Duration::from_secs(4);
 
@@ -2199,9 +2114,6 @@ struct GatherSlot {
     baseline: Option<Observation>,
     latest: Option<Observation>,
     unsettled_items: BTreeMap<(i32, i32), UnsettledItem>,
-    /// The loaded bank counts from the previous observation. A non-bank cell
-    /// (a death recovery's supply trip) can deposit a non-product item, and
-    /// that deposit must conserve it.
     bank_counts_before: Option<BTreeMap<i32, i32>>,
     bank_config: Option<Arc<script::native::PreparedConfig>>,
     last_observed_dropped: i64,
@@ -2212,30 +2124,15 @@ struct GatherSlot {
     tutorial_reseed: Option<scenario::tutorial::PostRelogTutorial>,
     soak_last_refill: Instant,
     relog: RelogPlan,
-    /// The cut is a silent server (`RelogPlan::dead_server`): the main loop
-    /// owns the relay and stops forwarding when this is set.
     relog_pause_requested: bool,
-    /// `BankTripRelog`: the preparation sent the mainland hop itself.
     relog_prep_hop_sent: bool,
-    /// The slot's arm. The preparation relogs the bot; the fixture posts a
-    /// real one-shot Login, as a user would, where its own relog consumed the
-    /// login.
     login_arm: Option<Arc<SlotArm>>,
 }
-/// How far the character walks toward the bank before an `Access` cut. The
-/// oak fixture (3017,3170) is 75 tiles from the Draynor bank (3092,3243), so
-/// 20 tiles leaves the walk well under way and the bank well ahead.
 const RELOG_ACCESS_CUT_TILES: i32 = 20;
 
-/// Where a `BankTripRelog` cell cuts the connection, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct RelogPlan {
-    /// The Gatherer's published trip step at the cut: `Access`, `Open` or `Deposit`.
     step: &'static str,
-    /// `false`: an unknown opcode fails the client's own dispatch (the T1
-    /// path of `relog_live_tests.rs`) and a fresh login follows. `true`: a
-    /// relay stops forwarding the server's bytes, so the client's dead-server
-    /// deadline fires and a soft reconnect follows.
     dead_server: bool,
 }
 
@@ -2269,18 +2166,10 @@ fn relog_plan() -> Result<RelogPlan, String> {
     Ok(RelogPlan { step, dead_server })
 }
 
-/// The published trip steps after the new session include `step`. The status
-/// labels "withdrawal confirmed" and "bank closed; validating equipment" last
-/// one tick. In one run of twelve the Gatherer's own log shows the close label
-/// and the witness did not record it. The Close and Validate steps follow those
-/// labels and the Gatherer reaches them only when the withdrawal and the close
-/// completed, so the step trail states the same facts.
 fn relog_step_seen(steps: &[String], step: &str) -> bool {
     steps.iter().any(|seen| seen == step)
 }
 
-/// The trip steps a restarted bank trip must publish, in this order, after
-/// the new session (other steps may lie between).
 fn relog_steps_in_order(steps: &[String], fired_step: &str) -> bool {
     let order: &[&str] = if fired_step == "Deposit" {
         &["Open"]
@@ -2354,7 +2243,6 @@ fn parse_gas_hazard_escape(message: &str) -> Option<(WorldTile, WorldTile)> {
     Some((hazard, stand))
 }
 
-/// Keep the real native hazard target and the relog cell's recovery trail.
 struct LiveCapture {
     relog: Mutex<Vec<String>>,
     gas: Mutex<BTreeMap<String, GasHazardTrace>>,
@@ -2452,13 +2340,6 @@ fn relog_log() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The Gatherer logged the restart of its bank trip after a cut at `fired_step`.
-///
-/// The acquisition core owns Access and Open: a session change there restarts
-/// the whole trip request, so the restart line names the trip's own step
-/// (`Supply { .. }` for the supply request, `Deposit` for a deposit-only trip)
-/// and never the acquisition sub-step the cut landed in
-/// (`crates/script/src/gatherer/runner.rs` `restart_trip_after_session`).
 fn relog_restart_logged(fired_step: &str) -> bool {
     let restart_step = if fired_step == "Deposit" {
         "Deposit"
@@ -2557,15 +2438,10 @@ mod relog_relay {
     }
 
     enum Direction {
-        /// Client to server: the first byte of a connection names its service.
         ToServer { id: usize, game: Arc<AtomicUsize> },
-        /// Server to client: bytes are dropped while this connection is paused.
         ToClient { id: usize, paused: Arc<AtomicUsize> },
     }
 
-    /// Copy `from` to `to`. While the paused id is this connection's, the
-    /// client hears nothing until it gives up, and its close ends the other
-    /// direction.
     fn pump(mut from: TcpStream, mut to: TcpStream, direction: Direction) {
         thread::spawn(move || {
             let mut buf = [0u8; 16 * 1024];
@@ -2648,11 +2524,6 @@ impl GatherSlot {
         }
     }
 
-    /// `BankTripRelog`: cut the connection the first frame the published trip
-    /// step is the planned one (`Access`: the walk to the bank is
-    /// `RELOG_ACCESS_CUT_TILES` under way; `Open`: before the table loads;
-    /// `Deposit`: with the table loaded), then follow the steps the new
-    /// session publishes.
     fn relog_frame(&mut self, client: &mut client::client::Client) {
         let step = self
             .witness
@@ -3162,11 +3033,6 @@ impl GatherSlot {
         }
     }
 
-    /// One row of client-side bank facts per change: the modal ids, the bank
-    /// withdraw component's inventory packet generations and transmit flag,
-    /// the main-modal open/close packet observations, the host's loaded /
-    /// session facts and the pack. Printed as `gatherer-bank-facts` lines and
-    /// kept in a rolling window attached to every recorded block.
     fn record_soak_facts(&mut self, client: &client::client::Client, observation: &Observation) {
         let bank_com = self.snapshot.bank_component_id();
         let inv_state = (bank_com >= 0)
@@ -3216,9 +3082,6 @@ impl GatherSlot {
         facts.push_back(stamped);
     }
 
-    /// Refill the pack with raw shrimp once the Gatherer is back from a trip
-    /// (its bank label is `Idle` and no bank is open) so the next trip is due
-    /// immediately. Only the account's own inventory is seeded.
     fn soak_refill(&mut self, client: &mut client::client::Client) -> Result<(), String> {
         let soak = &self.witness.soak;
         if soak.block_pending
@@ -3273,8 +3136,6 @@ impl GatherSlot {
         Ok(())
     }
 
-    /// Sum the Gatherer's per-run `trips` counter across restarted runs and
-    /// keep the latest phase / bank label / event for the facts rows.
     fn apply_soak_status(&mut self, status: &script::native::ScriptStatus) {
         let run = format!("{:?}", status.run);
         let trips = integer_field(status, "trips")
@@ -3308,11 +3169,6 @@ impl GatherSlot {
         soak.last_status_tick = tick.map(u64::from);
     }
 
-    /// Record one block per run with the status and the facts window; the
-    /// main loop restarts the run once `block_pending` is set. The block is
-    /// the recorded failure of its trip: the trip's conservation receipt
-    /// and the items it left unsettled are dropped, so the soak keeps
-    /// counting blocks instead of failing on the aborted trip's accounting.
     fn record_soak_block(
         &mut self,
         status: &script::native::ScriptStatus,
@@ -5459,16 +5315,6 @@ impl GatherSlot {
         Ok(())
     }
 
-    /// The Woodcutting bank cells' tool fact: the selected axe was first
-    /// observed in the pack while not worn, then observed worn, in that
-    /// order. The old gate sampled the transient
-    /// `last_event = "wielding tool"`, which the product may set and replace
-    /// within one game tick; these facts are durable because the bank-close
-    /// row and the worn equipment persist. The order comes from one
-    /// monotonic sighting index shared by the Start, frame and status
-    /// recorders, so the reviewer's worn-row-then-bare-row shape fails as it
-    /// did under the old gate. A run that started with the axe already
-    /// worn, or never wore it, still fails.
     fn qualifies_wield(&self) -> Result<(), String> {
         if self.case == LiveCase::WoodcuttingBank
             && (self.witness.tool_worn_at_start || !self.witness.tool_wield_proved())
@@ -6341,8 +6187,6 @@ fn auto_next_group(start: WorldTile, normal_trees: &BTreeSet<(i32, i32, i32)>) -
         .collect()
 }
 
-/// Run on/off from the client's orb pair (the host's own auto-run echo,
-/// `host::run_echo`): the off orb visible and the on orb hidden is running.
 fn run_orb_echo(client: &client::client::Client) -> Option<bool> {
     let off = client.if_(152)?;
     let on = client.if_(153)?;
@@ -6386,8 +6230,6 @@ fn required(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is required for Gatherer live qualification"))
 }
 
-/// Fixed soak deadline (`GATHERER_SOAK_SECS`, default 1800 s), measured from
-/// the first Start.
 fn soak_duration() -> Duration {
     Duration::from_secs(
         std::env::var("GATHERER_SOAK_SECS")
@@ -6397,8 +6239,6 @@ fn soak_duration() -> Duration {
     )
 }
 
-/// Bank trips the soak must complete to qualify (`GATHERER_SOAK_MIN_TRIPS`,
-/// default 10).
 fn soak_min_trips() -> u32 {
     std::env::var("GATHERER_SOAK_MIN_TRIPS")
         .ok()
@@ -6406,18 +6246,10 @@ fn soak_min_trips() -> u32 {
         .unwrap_or(10)
 }
 
-/// `GATHERER_SOAK_TWO_PRODUCTS=1`: a measurement mode, not the
-/// qualification soak. The pack is seeded with raw shrimp and raw anchovies
-/// so every trip deposits in two clicks: the transfer window a run-threshold
-/// crossing can land in is about twice as long, which raises the rate at
-/// which an unguarded host's press (`controls:com_5`, `if_close` first) is
-/// recorded inside a transfer.
 fn soak_two_products() -> bool {
     std::env::var("GATHERER_SOAK_TWO_PRODUCTS").is_ok_and(|value| value == "1")
 }
 
-/// Raw shrimp and raw anchovies seeded per fill: all shrimp normally, a
-/// two-product split under `GATHERER_SOAK_TWO_PRODUCTS`.
 fn soak_seed_split() -> (i32, i32) {
     let total = SOAK_SEED_FISH as i32;
     if soak_two_products() {
@@ -6427,15 +6259,10 @@ fn soak_seed_split() -> (i32, i32) {
     }
 }
 
-/// A capture handed to the background writer, awaiting its outcome.
 struct PendingGathererCapture {
     job: EvidenceJob,
 }
 
-/// The slot-thread half of the terminal gatherer capture: render (needs the
-/// client) into native pixmap words and hand them plus the JSON receipt to
-/// the shared background evidence writer for encode and write. The hook
-/// polls the job and reports completion only once the files are durable.
 fn submit_live_capture(
     client: &mut client::client::Client,
     writer: &EvidenceWriter,
@@ -6522,8 +6349,6 @@ fn world_tile(x: i32, z: i32) -> WorldTile {
     WorldTile { x, z, level: 0 }
 }
 
-/// Fishing Guild NPC envelope [2599,3410]–[2612,3426] plus a 2-tile stand pad.
-/// The south guild door is outside this box, so a door/nav stall is a failure.
 fn fishing_guild_area_reached(tile: Option<(i32, i32, i32)>) -> bool {
     tile.is_some_and(|(x, z, level)| {
         level == 0 && (2597..=2614).contains(&x) && (3408..=3428).contains(&z)
@@ -9330,10 +9155,6 @@ fn gatherer_maze_random() {
     run_cell(Cell::Woodcutting, LiveCase::MazeRandom).unwrap();
 }
 
-/// The Maze teleport was observed, and the Gatherer either resumed
-/// gathering after the host's solver walked it out, or blocked while
-/// still trapped inside and took the terminal Stop — never a held
-/// `Working` run inside the Maze.
 fn maze_random_complete(witness: &Witness) -> bool {
     witness.maze_command_sent
         && witness.maze_entered
@@ -10160,9 +9981,6 @@ mod bank_conservation_tests {
     const STRANGE_FRUIT_ID: i32 = 464;
     const NET_ID: i32 = 303;
 
-    /// A fish-bank-soak slot at the Deposit step of a trip with the user's
-    /// configuration: the net, 26 raw shrimp and one incidental fruit in the
-    /// pack, an empty bank open and loaded.
     fn soak_slot_at_deposit() -> GatherSlot {
         use script::native::{NativePhase, ScriptStatus, StatusField, StatusValue};
         let settings = Cell::Fishing.settings(LiveCase::FishBankSoak);
@@ -10330,8 +10148,6 @@ mod bank_conservation_tests {
         }
     }
 
-    /// Two frames: the rows leave the pack (the first frame records them
-    /// as unsettled), then the next frame settles them against the bank.
     fn observe_pack_change(
         slot: &mut GatherSlot,
         pack_after: &[(i32, i32)],
@@ -10623,9 +10439,6 @@ mod bank_conservation_tests {
         }
     }
 
-    /// HOTFIX-0.2.1 review F2: the soak's banked items go through the
-    /// per-trip receipt. A correct trip (catch and incidental fruit both
-    /// credited in the bank, tally 27, net kept) passes every gate.
     #[test]
     fn fish_bank_soak_oracle_accepts_a_banked_incidental_item() {
         if !api::test_support::game_data_available() {
@@ -10666,9 +10479,6 @@ mod bank_conservation_tests {
         assert_eq!(slot.witness.bank_trips[0].deposited_count, 27);
     }
 
-    /// A death recovery's supply trip opens the bank even though the cell is
-    /// Power, not bank mode. Depositing a seeded non-product item there is
-    /// conservation, not a loss: the item's bank increase settles it.
     #[test]
     fn death_recovery_bank_deposit_conserves_a_seeded_filler() {
         let filler = DEATH_FILLERS[1].0;
@@ -10700,8 +10510,6 @@ mod bank_conservation_tests {
         );
     }
 
-    /// The incidental fruit left the pack but never reached the bank: the
-    /// frame oracle keeps it unsettled and the trip is not verified.
     #[test]
     fn fish_bank_soak_oracle_rejects_a_missing_bank_credit() {
         if !api::test_support::game_data_available() {
@@ -10747,8 +10555,6 @@ mod bank_conservation_tests {
         );
     }
 
-    /// The protected net left the pack with the catch: it is not a deposit
-    /// candidate, so no bank increase settles it.
     #[test]
     fn fish_bank_soak_oracle_rejects_a_lost_protected_net() {
         if !api::test_support::game_data_available() {
@@ -10771,9 +10577,6 @@ mod bank_conservation_tests {
         );
     }
 
-    /// The Deposit output under-counted the catch (the F1 symptom): the
-    /// bank holds everything, but the Gatherer's tally is not the 27 it
-    /// held, so the trip is not verified.
     #[test]
     fn fish_bank_soak_oracle_rejects_a_wrong_deposit_tally() {
         if !api::test_support::game_data_available() {
@@ -10805,8 +10608,6 @@ mod bank_conservation_tests {
         );
     }
 
-    /// A recorded block abandons its trip's receipt: the soak keeps counting
-    /// blocks instead of failing on the aborted trip's accounting.
     #[test]
     fn fish_bank_soak_block_abandons_the_pending_trip_receipt() {
         if !api::test_support::game_data_available() {
@@ -10843,8 +10644,6 @@ mod bank_conservation_tests {
         slot
     }
 
-    /// The only lamp leaves the pack: the observation before it and the
-    /// observation it left in, not yet run through the oracle.
     fn lamp_leaves(slot: &mut GatherSlot) -> (Observation, Observation) {
         let before = slot.capture();
         slot.snapshot
@@ -10852,8 +10651,6 @@ mod bank_conservation_tests {
         (before, slot.capture())
     }
 
-    /// The lamp stays unaccounted on further observations and fails the
-    /// cell at the conservation bound.
     fn assert_lamp_fails_at_the_bound(slot: &mut GatherSlot, observation: &Observation) {
         slot.observe_running(Some(observation.clone()), observation.clone())
             .unwrap();
@@ -10882,9 +10679,6 @@ mod bank_conservation_tests {
         assert_lamp_fails_at_the_bound(&mut slot, &left);
     }
 
-    /// `frame` stamps the confirmation after it captured the observation of
-    /// the same client drain, before the oracle records the lamp as gone:
-    /// the earliest such stamp is the observation's own capture instant.
     #[test]
     fn lamp_settles_on_a_wish_in_the_observation_it_left_in() {
         if !api::test_support::game_data_available() {
@@ -10924,9 +10718,6 @@ mod bank_conservation_tests {
         assert_eq!(slot.witness.last_wish_granted, None, "the wish is consumed");
     }
 
-    /// A wish from any earlier observation, however recent, belongs to
-    /// another lamp (HOTFIX-0.2.1 review r2 N1: one second earlier was
-    /// accepted by the old two-second window).
     #[test]
     fn lamp_is_not_settled_by_a_recent_earlier_wish() {
         if !api::test_support::game_data_available() {
@@ -10957,9 +10748,6 @@ mod bank_conservation_tests {
         assert_lamp_fails_at_the_bound(&mut slot, &left);
     }
 
-    /// Two lamps leave one observation apart and one wish arrives with the
-    /// second: it settles the first lamp and is consumed, so it cannot also
-    /// settle the second, although it belongs to the second's observation.
     #[test]
     fn lamp_is_not_settled_by_a_wish_another_lamp_consumed() {
         if !api::test_support::game_data_available() {
@@ -11675,8 +11463,6 @@ mod woodcutting_wield_oracle_tests {
         }
     }
 
-    /// A constructed passing witness: the first pack-unworn sighting was
-    /// stamped before the first worn one, as a status row pair would.
     fn wielded_witness() -> Witness {
         Witness {
             tool_selected_observed: true,
@@ -11689,9 +11475,6 @@ mod woodcutting_wield_oracle_tests {
         }
     }
 
-    /// The failed WORLD-STATE-COST run in witness form: the axe was seen in
-    /// the pack and not worn (the bank-close row), then seen worn. No
-    /// `last_event = "wielding tool"` sample exists, and none is required.
     #[test]
     fn wield_oracle_accepts_a_fetched_axe_worn_without_an_event_sample() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11704,7 +11487,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(slot.qualifies_wield().is_ok());
     }
 
-    /// An axe that never leaves the pack is a correct refusal.
     #[test]
     fn wield_oracle_rejects_an_axe_never_worn() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11716,8 +11498,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(error.contains("did not fetch"), "{error}");
     }
 
-    /// A run seeded with the axe already worn did not wield it, even though
-    /// the worn state is observed for the whole run.
     #[test]
     fn wield_oracle_rejects_an_axe_already_worn_at_start() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11728,8 +11508,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(error.contains("did not fetch"), "{error}");
     }
 
-    /// A worn sighting with no pack-unworn sighting at all is a refusal:
-    /// the durable facts must show the fetch, not only the wear.
     #[test]
     fn wield_oracle_rejects_a_worn_axe_with_no_unworn_sighting() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11744,10 +11522,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(error.contains("did not fetch"), "{error}");
     }
 
-    /// The reviewer's constructed probe: a worn sighting is stamped first and
-    /// a bare pack sighting later. The old oracle refused this run because it
-    /// never sampled a `wielding tool` event; the ordered witness refuses it
-    /// because the first wear was not preceded by a pack sighting.
     #[test]
     fn wield_oracle_rejects_a_worn_sighting_before_the_unworn_one() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11764,9 +11538,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(error.contains("did not fetch"), "{error}");
     }
 
-    /// The unwieldable sibling keeps its old rejection unchanged: the rune
-    /// axe observed worn always fails, and the same witness without the wear
-    /// passes.
     #[test]
     fn wield_oracle_keeps_the_unwieldable_gate() {
         let mut slot = slot_for(LiveCase::WoodcuttingBankUnwieldable);
@@ -11778,9 +11549,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(slot.qualifies_wield().is_ok());
     }
 
-    /// The durable rows the real run delivered: bank close with the bare tool
-    /// id, then the worn id. Applying them in order satisfies the oracle
-    /// without any transient event sample.
     #[test]
     fn wield_witness_records_the_bank_close_row_then_the_worn_row() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11804,9 +11572,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(slot.qualifies_wield().is_ok());
     }
 
-    /// The frame recorder, not the status path, supplies both sightings: the
-    /// axe in the pack unworn, then the same axe in the equipment. A frame
-    /// after the wear cannot reorder the proof, and the oracle accepts.
     #[test]
     fn wield_witness_orders_the_frame_pack_then_equipment() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);
@@ -11833,8 +11598,6 @@ mod woodcutting_wield_oracle_tests {
         assert!(slot.qualifies_wield().is_ok());
     }
 
-    /// Start records the seeded state before the script runs: a worn axe sets
-    /// the start fact and the existing Start baseline check refuses the run.
     #[test]
     fn wield_witness_records_a_seeded_worn_axe_at_start() {
         let mut slot = slot_for(LiveCase::WoodcuttingBank);

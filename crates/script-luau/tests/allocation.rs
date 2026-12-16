@@ -23,7 +23,6 @@ fn used_bytes(run: &dyn SurfaceRun) -> u64 {
         .expect("used bytes")
 }
 
-/// One measured game tick, then the slot's own drains.
 fn measured_tick(
     run: &mut dyn SurfaceRun,
     tick_number: u64,
@@ -80,11 +79,8 @@ fn g2_suspended_tick_without_completion_allocates_nothing_and_stays_out_of_the_v
     assert!(run.drain_logs().is_empty());
 }
 
-/// The VM-entering ticks of one workload after its warm-up.
 struct Profile {
     counts: Vec<u64>,
-    /// The used-bytes change of each tick: a rise is the tick's new VM
-    /// objects, a fall is a collection step of the VM.
     changes: Vec<i64>,
     used_after_warm_up: u64,
     used_after: u64,

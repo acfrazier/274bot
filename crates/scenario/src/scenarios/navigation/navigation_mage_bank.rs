@@ -63,7 +63,7 @@ fn wear_given_item_step(name: &'static str, id: i32) -> Step {
 /// `nav_mage_arena_bank`: from outside Ardougne, walk to Gundai's cellar
 /// through the Ardougne lever, the Wilderness lever, the slashable webs and
 /// the cellar ladder, then open the bank through Gundai's Talk-to.
-// ported from rs2b0t e2e/mage-bank-live.ts @2de6bb23:
+// ported from rs2b0t e2e/mage-bank-live.ts:41-45 @2de6bb23:
 // - upstream's walkResilient policy (useTeleports, lever edges are teleport
 //   kind) becomes the router's allow_teleports, so the lever is a route edge.
 // - upstream's fail gates are `banked` and the Wilderness-lever sighting;

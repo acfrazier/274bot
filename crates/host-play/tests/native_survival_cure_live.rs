@@ -131,17 +131,10 @@ enum PoisonSource {
     AccountStateDebugProc,
 }
 
-/// Observed game ticks of the current session, in the harness snapshot's own
-/// base. That snapshot restarts its tick at every logout and login
-/// (`host::publish_snapshot`, `GameSnapshot::reset_session`), so every tick the
-/// witness keeps is read from it, never from the scenario runner's snapshot,
-/// whose tick runs on across relogs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct SessionTicks {
     was_ingame: bool,
-    /// The latest in-game tick; `None` while logged out.
     now: Option<u32>,
-    /// The first in-game tick of the latest session.
     login: Option<u32>,
     logins: u32,
 }
@@ -161,15 +154,11 @@ impl SessionTicks {
         self.now = Some(tick);
     }
 
-    /// True once the latest login's poison timer has fired and cleared.
     fn login_timer_cleared(&self) -> bool {
         matches!((self.now, self.login), (Some(now), Some(login)) if now.saturating_sub(login) >= TIMER_CLEAR_TICKS)
     }
 }
 
-/// One poison hitmark event. The client keeps a mark in its slot until the
-/// slot's cycle passes, so one event spans several frames; a new hit writes a
-/// new cycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PoisonMark {
     tick: u32,
@@ -229,9 +218,6 @@ fn check_poison_marks(marks: &[PoisonMark], cure_tick: Option<u32>) -> Result<()
     Ok(())
 }
 
-/// The whole cure outcome once the first scheduled fire is covered: the
-/// drink line came inside the runner bound, and the damage obeyed the
-/// content's rule through the first scheduled fire after the line.
 fn check_cure_outcome(
     poison_tick: Option<u32>,
     cure_tick: Option<u32>,
@@ -304,7 +290,6 @@ struct Witness {
     bank_trip_xp_at_deposit: Option<i32>,
     bank_trip_work_animation_tick: Option<u32>,
     bank_trip_work_animation: Option<AnimationUpdateView>,
-    /// The bank interface state observed on the frame of the resumed work.
     bank_trip_bank_closed_at_work: Option<bool>,
     bank_trip_antipoison_frames: Vec<BankTripAntipoisonFrame>,
     bank_trip_strange_fruit_count_at_work: Option<i32>,
@@ -352,16 +337,11 @@ struct Witness {
     dialogue_reopened_tick: Option<u32>,
     dialogue_reopened_options: Vec<String>,
     dialogue_reopened_step: Option<String>,
-    /// The seeded Hitpoints level the start proof expects (`setstat`).
     expected_hp: i32,
-    /// Antipoison doses the start proof expects in the pack.
     expected_antipoison: i32,
-    /// The seeded food item and its count at Start.
     food_id: Option<i32>,
     expected_food_at_start: i32,
-    /// The Engine L debug procedures the poison step sends, in order.
     poison_commands: Vec<&'static str>,
-    /// The first lifecycle receipt the harness reported, if any.
     lifecycle_seen: Option<String>,
     track: SurvivalTrack,
 }
@@ -636,7 +616,6 @@ fn fixture(
     cell
 }
 
-/// The fixture's Hitpoints level before a cell seeds its own.
 const FIXTURE_HITPOINTS: i32 = 30;
 
 /// A pre-Start step that sets the cell's own Hitpoints level after the
@@ -1062,10 +1041,6 @@ fn capture_gatherer_bank_trip(snapshot: &GameSnapshot, witness: &mut Witness) {
     }
 }
 
-/// The step owner's report of a typed lethal cure need, in either state that
-/// holds it. `Needed` is the report while the onset latch is open; `Drinking`
-/// is the report when the latch closed at the line's own edge and the bot
-/// goes straight to the drink (design A6.5 item 3, A1.4 item 6).
 fn lethal_cure_report(report: &SurvivalReport) -> bool {
     matches!(report.decision, Decision::Needed | Decision::Drinking)
         && report.why == Some(CureWhy::Lethal)
@@ -1083,10 +1058,6 @@ fn typed_lethal_need(report: &SurvivalReport) -> bool {
     lethal_cure_report(report)
 }
 
-/// The need, read from the runner's published status (the typed report and
-/// its text come from one `ScriptStatus`; the slot row's copy can lag one
-/// client-loop frame, `host-play/src/script_paint.rs` `script_survival_of`),
-/// with the slot's condition of this frame.
 fn capture_need(
     snapshot: &GameSnapshot,
     status: Option<&ScriptStatus>,
@@ -1316,17 +1287,6 @@ fn check_deadline(witness: &Witness, tick: u32, deadline: u32) -> Result<u32, St
     Ok(elapsed)
 }
 
-/// The condition at the first lethal-need report. `Needed` is the open-latch
-/// edge: the outlook is pending and the line is unlatched. `Drinking` is the
-/// straight-to-drink report the design allows when the latch closed at the
-/// line's own edge (A6.5 item 3, A1.4 item 6): the poison is still the onset
-/// of this line, latched or not, and the outlook is already the widened
-/// lethal one. Both need the same HP, food, dose and no hit at the edge.
-/// The dialogue cell seeds its poison before Start (design-final.md:946), so
-/// its runner never sees the open latch: its first `Needed` report is the
-/// latched onset of that line. The provisioning cell seeds it during a bank
-/// transfer, which the runner lets settle first and reports as `Needed`
-/// (design A6.6, `SurvivalStep::defer`), also with a latched onset.
 fn check_need(witness: &Witness) -> Result<(), String> {
     let onset = witness
         .need_condition_poison
@@ -1381,9 +1341,6 @@ fn check_need(witness: &Witness) -> Result<(), String> {
     Ok(())
 }
 
-/// The ticks of one cure, each seen: the poison line, the first lethal need
-/// report (`Needed` or `Drinking`), the drink request, the drink line, the
-/// dose drop and the settle. The need must match the controlled edge.
 struct CureTicks {
     poison: u32,
     need: u32,
@@ -2410,16 +2367,11 @@ fn live_l_cure_gatherer_keeps_dose_through_bank_trip_and_resumes() {
     assert_common_cure(proof, u64::from(GATHERER_CURE_BUDGET_TICKS));
 }
 
-/// Lobster reference heal of the park's food alternative (design A7,
-/// `survival/math.rs` `survival_need` with no food held).
 const PARK_REF_HEAL: i32 = 12;
-/// The worst-case poison total after a mark of 6 (design-final.md:948:
-/// `ceil((99 - 54 + 1) / 12) = 4`).
 const OUTLOOK_AFTER_MARK_6: i32 = 99;
 /// Marks of `~poison 27`: the timer queues `(%poison + 4) / 5` and then
 /// lowers `%poison` by one (`poison.rs2:20-30`): 27, 26, 25 give 6, 6, 5.
 const POISON_27_MARKS: [i32; 3] = [6, 6, 5];
-/// Marks of `~poison 22`: 22 down to 15 give 5, 5, 4, 4, 4, 4, 4, 3.
 const POISON_22_MARKS: [i32; 8] = [5, 5, 4, 4, 4, 4, 4, 3];
 const PARK_FOOD_RELEASE_STARTING_LOBSTERS: i32 = 9;
 const PARK_FOOD_RELEASE_EAT_FLOOR: i32 = 1;
@@ -2442,13 +2394,8 @@ const BITE_AFTER_DRINK_MIN_TICKS: u32 = 3;
 /// while `%eat_delay >= map_clock`, so the next bite runs 3 ticks later at
 /// the earliest.
 const NEXT_BITE_MIN_TICKS: u32 = 3;
-/// Two observed ticks of slack above each minimum. A click the engine drops
-/// costs the runner its food op's eight-tick bound (`gatherer/oneop.rs`
-/// `OneOpArgs::eat`) or the drink's three-tick bound before the resend, so a
-/// dropped click cannot fit inside it.
 const CLICK_SLACK_TICKS: u32 = 2;
 
-/// One frame of a never, park or food cell, kept when a tracked field changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TrackFrame {
     tick: u32,
@@ -2500,8 +2447,6 @@ impl TrackFrame {
     }
 }
 
-/// One food count drop: the bite's content signal (`consume.rs2` deletes the
-/// item and heals in the tick that runs it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FoodDrop {
     tick: u32,
@@ -2511,7 +2456,6 @@ struct FoodDrop {
     hp_after: i32,
 }
 
-/// The survival row, HP and counts observed on the frame of each poison mark.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct MarkRow {
     tick: u32,
@@ -2541,25 +2485,13 @@ struct SurvivalTrack {
     hit_tick: Option<u32>,
     food_drops: Vec<FoodDrop>,
     mark_rows: Vec<MarkRow>,
-    /// The food count of the latest frame.
     last_food: Option<i32>,
-    /// The game tick of the latest frame and the HP at the end of the tick
-    /// before it. A tick's inventory and stat updates can reach the client
-    /// in different client-loop frames, in either order.
     tick_hp: Option<(u32, i32, i32)>,
-    /// Animation sequences the account played while the Gatherer published
-    /// `gathering` before the poison: its work animation.
     work_sequences: Vec<i32>,
-    /// Ticks after the poison at which the account received a new work
-    /// animation instruction (a new reception serial, so a kept old swing
-    /// does not count).
     work_animation_ticks: Vec<u32>,
     last_animation_serial: Option<u32>,
 }
 
-/// Work resumes after `after` when the skill XP rose past `xp_at`, or when the
-/// account played its pre-poison work animation after that tick (the willow
-/// chop's success is a roll, so XP alone can take longer than the cell).
 fn resumed_work(track: &SurvivalTrack, after: u32, xp_at: i32, xp_now: i32) -> Option<Value> {
     let animation = track
         .work_animation_ticks
@@ -2585,10 +2517,6 @@ fn stat_effective(snapshot: &GameSnapshot, id: i32) -> i32 {
         .map_or(0, |stat| stat.effective)
 }
 
-/// Track the runner's published status. The typed report comes from the same
-/// `ScriptStatus` as its text and phase label; the slot row's copy
-/// (`host-play/src/script_paint.rs` `script_survival_of`) is read before this
-/// frame's runner tick and can lag it by one client-loop frame.
 fn capture_track(
     snapshot: &GameSnapshot,
     status: Option<&ScriptStatus>,
@@ -2729,8 +2657,6 @@ fn capture_track(
     }
 }
 
-/// Hostlog lines the park oracles read: the park transitions and any Script
-/// line that names a block or an operator stop. The sink keeps only those.
 static SURVIVAL_LOG: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 static SURVIVAL_LOG_SINK: SurvivalLogSink = SurvivalLogSink;
 struct SurvivalLogSink;
@@ -2770,7 +2696,6 @@ fn survival_log() -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// Counts of the park and unpark lines, and every block or stop line.
 fn check_survival_log(lines: &[Value], parks: usize, unparks: usize) -> Result<(), String> {
     let count = |prefix: &str| {
         lines
@@ -2798,15 +2723,10 @@ fn check_survival_log(lines: &[Value], parks: usize, unparks: usize) -> Result<(
     Ok(())
 }
 
-/// The park's food alternative at the design's reference heal:
-/// `ceil((R - hp + 1) / 12)` (design A7, design-final.md:948). Valid while
-/// the Gatherer's eating line leaves at least 12 HP of room below the base.
 fn park_food_alternative(total: i32, hp: i32) -> i32 {
     (total - hp + 1 + PARK_REF_HEAL - 1).div_euclid(PARK_REF_HEAL)
 }
 
-/// The park report at the line: `Parked` with a lethal cure need whose food
-/// alternative matches the HP of that frame, shown as the status text.
 fn check_park_frame(frame: &TrackFrame, total: i32) -> Result<i32, String> {
     let or_food = park_food_alternative(total, frame.hp);
     let text = format!("Parked: poisoned: would die; needs antipoison or {or_food} food");
@@ -2830,7 +2750,6 @@ fn check_park_frame(frame: &TrackFrame, total: i32) -> Result<i32, String> {
     Ok(or_food)
 }
 
-/// The hold ends inside `[mark, mark + bound]`, never before that mark.
 fn check_unpark_window(
     unpark: Option<u32>,
     mark: u32,
@@ -2852,9 +2771,6 @@ fn check_unpark_window(
     }
 }
 
-/// Bites after a drink line at `drink`: the first in
-/// `[drink + 3, drink + 3 + slack]`, each next one in `[+3, +3 + slack]`.
-/// A bite's heal is judged once `now` is past the tick after its count drop.
 fn check_bite_spacing(drink: u32, drops: &[FoodDrop], now: u32) -> Result<(), String> {
     let mut previous = drink;
     for (index, drop) in drops.iter().enumerate() {
@@ -2888,9 +2804,6 @@ fn mark_values(marks: &[PoisonMark]) -> Vec<i32> {
     marks.iter().map(|mark| mark.value).collect()
 }
 
-/// The facts every never, park and food cell checks on every frame: no
-/// `Blocked` phase, no failure, one run key, no lifecycle receipt, no
-/// death, inside the cell's deadline from the poison line.
 fn check_track_common(
     snapshot: &GameSnapshot,
     witness: &Witness,
@@ -2962,9 +2875,6 @@ fn track_json(witness: &Witness) -> Value {
     })
 }
 
-/// L-CURE-NEVER (design-final.md:947): no drink; the row reports a lethal
-/// cure need from the line; the Gatherer keeps gathering; the cell ends after
-/// the third mark, before the fourth.
 fn never_receipt(
     snapshot: &GameSnapshot,
     _status: Option<&ScriptStatus>,
@@ -3050,7 +2960,6 @@ fn never_receipt(
     })))
 }
 
-/// L-PARK-NO-DOSE (design-final.md:948).
 fn park_no_dose_receipt(
     snapshot: &GameSnapshot,
     _status: Option<&ScriptStatus>,
@@ -3059,7 +2968,6 @@ fn park_no_dose_receipt(
     park_no_dose_oracle(snapshot, witness, &survival_log())
 }
 
-/// The oracle over an explicit hostlog, so unit tests can feed its lines.
 fn park_no_dose_oracle(
     snapshot: &GameSnapshot,
     witness: &Witness,
@@ -3189,8 +3097,6 @@ fn park_no_dose_oracle(
     })))
 }
 
-/// L-PARK-FALSE-RELEASE (design-final.md:949): held through two marks of 6,
-/// released within 3 ticks of the mark of 5 with no rescue item.
 fn park_false_release_receipt(
     snapshot: &GameSnapshot,
     _status: Option<&ScriptStatus>,
@@ -3199,7 +3105,6 @@ fn park_false_release_receipt(
     park_false_release_oracle(snapshot, witness, &survival_log())
 }
 
-/// The oracle over an explicit hostlog, so unit tests can feed its lines.
 fn park_false_release_oracle(
     snapshot: &GameSnapshot,
     witness: &Witness,
@@ -3284,9 +3189,6 @@ fn park_false_release_oracle(
     })))
 }
 
-/// L-PARK-FOOD-RELEASE (design-final.md:950): held through fires 1 to 7 while
-/// it eats when the product's rule allows, then releases within 6 ticks of
-/// the eighth mark without prescribing the food count.
 fn park_food_release_receipt(
     snapshot: &GameSnapshot,
     _status: Option<&ScriptStatus>,
@@ -3425,7 +3327,6 @@ fn check_park_food_release_eating(
     Ok(true)
 }
 
-/// The oracle over an explicit hostlog, so unit tests can feed its lines.
 fn park_food_release_oracle(
     snapshot: &GameSnapshot,
     witness: &Witness,
@@ -3540,13 +3441,6 @@ fn park_food_release_oracle(
     })))
 }
 
-/// L-CURE-BITE-AFTER-DRINK: a cure and a bite due together. The drink goes
-/// first; the first bite waits for the drink's delay counted from the dose
-/// drop (the server tick that ran the drink; its chat line can reach the
-/// client one frame earlier, before that tick's player update); each next
-/// bite waits for the next-food clock counted from the previous bite's count
-/// drop. Each gap stays inside the content minimum plus two ticks, so no
-/// click was dropped and resent. Gathering resumes after.
 fn bite_after_drink_receipt(
     snapshot: &GameSnapshot,
     _status: Option<&ScriptStatus>,
@@ -3646,8 +3540,6 @@ fn bite_after_drink_receipt(
 type TrackReceipt =
     fn(&GameSnapshot, Option<&ScriptStatus>, &Witness) -> Result<Option<Value>, String>;
 
-/// A failed never, park or food oracle carries its tracked timeline in the
-/// receipt's error, so the failure can be classified from the receipt.
 fn with_track(
     receipt: TrackReceipt,
 ) -> impl FnMut(&GameSnapshot, Option<&ScriptStatus>, &Witness) -> Result<Option<Value>, String>
@@ -3668,8 +3560,6 @@ fn insert_after_poison_seed(scenario: &mut scenario::Scenario, steps: Vec<scenar
     scenario.steps.splice(seed + 1..seed + 1, steps);
 }
 
-/// L-PARK-NO-DOSE's rescue: once the park text has changed after the first
-/// mark, give the account one antipoison dose (`give`, its own inventory).
 fn give_dose_steps(witness: Arc<Mutex<Witness>>) -> Vec<scenario::Step> {
     let ready_witness = Arc::clone(&witness);
     let give_witness = Arc::clone(&witness);
@@ -4200,11 +4090,6 @@ mod oracle_tests {
         }
     }
 
-    /// A Gatherer-shaped witness after one cure, filled the way `capture_need`
-    /// and `observe_frame` fill it from `report`. The condition is the onset of
-    /// the poison line at tick 33: unlatched for a `Needed` edge, latched at
-    /// the edge for a straight `Drinking` report. Ticks are harness ticks of
-    /// the final session.
     fn cured_witness(report: &SurvivalReport, latched: bool) -> Witness {
         let witness = new_witness(
             Activity::Woodcutting,
@@ -4252,8 +4137,6 @@ mod oracle_tests {
         witness
     }
 
-    /// The whole cure oracle on one witness: the sequence, then the damage
-    /// rule and the first scheduled fire at the observed tick.
     fn cure_verdict(witness: &Witness, observed_tick: u32) -> Result<(), String> {
         cure_ticks(witness)?;
         check_cure_outcome(
@@ -4376,8 +4259,6 @@ mod oracle_tests {
         assert!(check_need(&hit).is_err());
     }
 
-    /// The fields `assert_common_cure` reads, with the values of the passing
-    /// Gatherer receipt of `cells/round-1` (`Drinking`, latched onset).
     fn cure_receipt(decision: &str, pending: bool, unlatched: bool, poison: &str) -> Value {
         json!({
             "condition_at_need": {
@@ -4577,9 +4458,7 @@ mod oracle_tests {
     }
 
     type Oracle = fn(&Case) -> Result<Option<Value>, String>;
-    /// A name, the error text it must produce, and the one change it makes.
     type Mutation = (&'static str, &'static str, fn(&mut Case));
-    /// A name and a change that leaves the cell unfinished.
     type Unfinished = (&'static str, fn(&mut Case));
 
     fn gatherer_witness() -> Witness {
@@ -4674,7 +4553,6 @@ mod oracle_tests {
         )
     }
 
-    /// The park report at `hp` for the outlook `total`, as the oracles want it.
     fn parked_at(tick: u32, hp: i32, total: i32) -> TrackFrame {
         let or_food = u8::try_from(park_food_alternative(total, hp)).expect("try_from failed");
         let mut frame = parked_frame(or_food, &park_text(total, hp));
@@ -4698,8 +4576,6 @@ mod oracle_tests {
         case.snapshot.seed_stats(skill_stats(xp));
     }
 
-    /// The facts every never, park and food cell checks on every frame
-    /// (`check_track_common`), applied through each complete oracle.
     const COMMON: [Mutation; 6] = [
         ("a Blocked phase", "Blocked phase", |case| {
             case.witness.track.blocked_tick = Some(50);
@@ -4721,8 +4597,6 @@ mod oracle_tests {
         }),
     ];
 
-    /// The valid fixture passes with a receipt; each mutation fails with its
-    /// error text; each unfinished fixture gives no verdict.
     fn run_cell(
         valid: fn() -> Case,
         oracle: Oracle,
