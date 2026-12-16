@@ -143,7 +143,7 @@ pub(crate) fn shop_buyout_open_npc_bank(
 /// recorded identity keeps a repeated or refused continue from re-sending.
 fn shop_buyout_npc_continue_chat(
     state: &mut ShopBuyoutNpcOpenState,
-    c: &mut client::client::Client,
+    c: &mut client_adapter::Client,
     snapshot: &api::snapshot::GameSnapshot,
 ) -> bool {
     let identity = (
@@ -168,7 +168,7 @@ fn shop_buyout_npc_continue_chat(
 /// recorded option identity keeps a repeated answer from re-sending.
 fn shop_buyout_npc_answer_option(
     state: &mut ShopBuyoutNpcOpenState,
-    c: &mut client::client::Client,
+    c: &mut client_adapter::Client,
     snapshot: &api::snapshot::GameSnapshot,
     choose: &str,
 ) -> bool {
@@ -205,7 +205,7 @@ fn shop_buyout_npc_answer_option(
 /// state resets first so the next attempt starts from a clean slate.
 fn shop_buyout_npc_talk_to_banker(
     state: &mut ShopBuyoutNpcOpenState,
-    c: &mut client::client::Client,
+    c: &mut client_adapter::Client,
     snapshot: &api::snapshot::GameSnapshot,
     banker: &str,
     approach: WorldTile,

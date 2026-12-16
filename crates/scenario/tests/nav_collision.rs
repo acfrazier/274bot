@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use client::dash3d::CollisionFlag;
+use client_adapter::dash3d::CollisionFlag;
 use common::{fail, live, options, profiles, wait_ingame};
 use host_play::run_with_io;
 use nav_planner::world::NavWorld;
@@ -73,7 +73,8 @@ fn pack_path() -> PathBuf {
     match std::env::var("NAV_PACK") {
         Ok(p) => PathBuf::from(p),
         Err(_) => {
-            let home = client::operator_home().expect("operator home (HOME or USERPROFILE) set");
+            let home = client_adapter::transport::operator_home()
+                .expect("operator home (HOME or USERPROFILE) set");
             PathBuf::from(format!("{home}/.274bot/274bot.navpack"))
         }
     }

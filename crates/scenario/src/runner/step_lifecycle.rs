@@ -113,7 +113,7 @@ impl ScenarioRunner {
             ..CombatBankReturnObservation::default()
         });
         if let StepKind::ObserveRandomEvent { cell } = self.current_step().kind {
-            let data = api::game_data::for_revision(client::io::ClientRevision::R289).ok();
+            let data = api::game_data::for_revision(api::ClientRevision::R289).ok();
             self.random_event = Some(RandomEventEpisode::new(cell).with_game_data(data));
         }
     }

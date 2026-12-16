@@ -1,7 +1,7 @@
 //! Proof evaluation: snapshot predicates against the runner's baselines and host-fed latches, plus the client-backed Varbit/menu path.
 
-use api::snapshot::{varbit_value, VarbitObservation, VarbitUnavailable};
-use client::client::Client;
+use client_adapter::snapshot::{varbit_value, VarbitObservation, VarbitUnavailable};
+use client_adapter::Client;
 
 use super::types::Phase;
 use super::ScenarioRunner;
@@ -157,7 +157,7 @@ impl ScenarioRunner {
             }
             _ => None,
         };
-        let menu_holds = api::query::menu_has_entry(client, query);
+        let menu_holds = client_adapter::menu_has_entry(client, query);
         if matches!(proof, Proof::MenuHasEntry { .. }) {
             return Ok(menu_holds);
         }

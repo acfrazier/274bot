@@ -93,7 +93,7 @@ pub fn options() -> PlayOptions {
         .expect("set ENGINE_DIR to the local engine root for live tests");
     PlayOptions {
         host: "127.0.0.1".into(),
-        transport: client::Transport::Tcp,
+        transport: host_play::Transport::Tcp,
         port: 43594,
         cache_dir: engine_dir
             .join("data/pack/client")

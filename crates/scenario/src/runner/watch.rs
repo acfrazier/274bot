@@ -2,7 +2,7 @@
 
 use api::interact::cheat;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 
 use crate::evidence::GroundGuardItem;
 use crate::random_episode::{Frame, Verdict};

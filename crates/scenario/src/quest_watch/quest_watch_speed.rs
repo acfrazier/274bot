@@ -4,6 +4,7 @@
 //! harness CLI refuses to select this scenario anywhere but Engine Q.
 
 use crate::{Proof, Scenario, ScenarioSettings, Seed, Step, StepKind, Wait};
+use client_adapter::logout;
 use std::time::Duration;
 
 /// Runtime-selected `quest_watch_speed` scenario (`QUEST_WATCH_SPEED_MS`).
@@ -69,7 +70,7 @@ pub(crate) fn build_speed_scenario(ms: u32) -> Result<Scenario, String> {
         kind: StepKind::Repeat {
             send: Box::new(|client, _| {
                 let ifaces = std::sync::Arc::clone(&client.ifaces);
-                api::interact::logout(client, ifaces.as_slice())
+                logout(client, ifaces.as_slice())
             }),
         },
         wait: Wait {
