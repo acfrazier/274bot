@@ -140,6 +140,7 @@ impl ComboLockExec {
             let snapshot = tick.cx.snapshot();
             let Some(loc) = find_nearest_loc(
                 &snapshot,
+                None,
                 Some(self.door_id),
                 None,
                 Some("Open"),

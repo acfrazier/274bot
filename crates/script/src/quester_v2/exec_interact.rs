@@ -4,7 +4,8 @@ use super::dialogue::{DialogueDrive, DialoguePoll};
 use super::emit::PendingEmit;
 use super::exec::{idle, walk_near, StepPoll};
 use super::exec_lookup::{
-    build_interact_req, build_talk_req, build_use_on_req, chat_is_open, find_npc, has_source_item,
+    build_closed_container_open_req, build_interact_req, build_talk_req, build_use_on_req,
+    chat_is_open, find_npc, has_source_item,
 };
 use super::schema::{resolve_item_id, TargetKind};
 use crate::interact::InteractReq;
@@ -52,6 +53,7 @@ pub struct InteractExec {
     pub last_tile: Option<WorldTile>,
     pub arrived_tick: Option<u64>,
     pub retries: u8,
+    pub opening_container: bool,
     pub(super) emit: PendingEmit,
 }
 
@@ -79,13 +81,14 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
         walk_opts: WalkOptions,
     ) -> Result<StepPoll, ActionError> {
-        if self.poll_busy_emit(actions, cx)? {
+        if self.poll_busy_emit(actions, cx, selected)? {
             return Ok(idle_working());
         }
         if self.dialogue.is_some() {
-            return self.poll_dialogue(actions, cx);
+            return self.poll_dialogue(actions, cx, selected);
         }
         if !poll_approach(
             &mut self.walk,
@@ -101,7 +104,7 @@ impl TalkExec {
             self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
             return Ok(idle_working());
         }
-        self.try_talk_npc(actions, cx)?;
+        self.try_talk_npc(actions, cx, selected)?;
         Ok(idle_working())
     }
 
@@ -109,6 +112,7 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<bool, ActionError> {
         if !self.emit.busy() {
             return Ok(false);
@@ -122,7 +126,7 @@ impl TalkExec {
             Some(false) => {
                 self.clicked_tick = None;
                 self.dialogue = None;
-                self.record_retry_and_tighten(&cx.snapshot(), "talk action rejected")?;
+                self.record_retry_and_tighten(&cx.snapshot(), selected, "talk action rejected")?;
                 Ok(true)
             }
         }
@@ -132,6 +136,7 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<StepPoll, ActionError> {
         let Some(drive) = self.dialogue.as_mut() else {
             return Ok(idle_working());
@@ -142,7 +147,7 @@ impl TalkExec {
             DialoguePoll::TimedOut => {
                 self.dialogue = None;
                 self.clicked_tick = None;
-                self.record_retry_and_tighten(&cx.snapshot(), "talk dialogue timed out")?;
+                self.record_retry_and_tighten(&cx.snapshot(), selected, "talk dialogue timed out")?;
                 Ok(idle_working())
             }
         }
@@ -151,6 +156,7 @@ impl TalkExec {
     fn record_retry_and_tighten(
         &mut self,
         snapshot: &SnapshotView<'_>,
+        selected: &SelectedGameData,
         reason: &str,
     ) -> Result<(), ActionError> {
         self.retries = self.retries.saturating_add(1);
@@ -161,7 +167,12 @@ impl TalkExec {
             ))));
         }
         if self.authored_tile.is_none() {
-            if let Some(npc) = find_npc(snapshot, self.npc.as_deref().unwrap_or(""), self.npc_id) {
+            if let Some(npc) = find_npc(
+                snapshot,
+                Some(selected),
+                self.npc.as_deref().unwrap_or(""),
+                self.npc_id,
+            ) {
                 self.tile = Some(npc.tile);
             }
         }
@@ -173,6 +184,7 @@ impl TalkExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<(), ActionError> {
         if close_open_modal(&mut self.emit, actions, cx) {
             return Ok(());
@@ -183,7 +195,13 @@ impl TalkExec {
             return Ok(());
         }
         let npc_name = self.npc.as_deref().unwrap_or_default();
-        let Some(req) = build_talk_req(&cx.snapshot(), npc_name, self.npc_id, &self.action) else {
+        let Some(req) = build_talk_req(
+            &cx.snapshot(),
+            selected,
+            npc_name,
+            self.npc_id,
+            &self.action,
+        ) else {
             if tick.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
                 return Err(ActionError::Blocked(Arc::from(format!(
                     "NPC `{npc_name}` not found for talk step"
@@ -222,7 +240,7 @@ impl InteractExec {
         )? {
             return Ok(idle_working());
         }
-        self.dispatch_interact(actions, cx)?;
+        self.dispatch_interact(actions, cx, selected)?;
         Ok(idle_working())
     }
 
@@ -246,6 +264,7 @@ impl InteractExec {
             }
             Some(false) => {
                 self.accepted_tick = None;
+                self.opening_container = false;
                 self.dialogue = None;
                 self.radius = self.radius.min(1);
                 self.bump_retry("interact action rejected")?;
@@ -278,11 +297,21 @@ impl InteractExec {
             self.accepted_tick = Some(now);
             return Ok(Some(idle_working()));
         }
-        let settle = match self.kind {
-            TargetKind::Loc => 5,
-            TargetKind::Npc | TargetKind::Ground | TargetKind::Item => 3,
+        let settle = if self.opening_container {
+            2
+        } else {
+            match self.kind {
+                TargetKind::Loc => 5,
+                TargetKind::Npc | TargetKind::Ground | TargetKind::Item => 3,
+            }
         };
         if now.saturating_sub(accepted) >= settle {
+            if self.opening_container {
+                self.opening_container = false;
+                self.accepted_tick = None;
+                self.arrived_tick = None;
+                return Ok(Some(idle_working()));
+            }
             return Ok(Some(self.after_interact_cycle(selected, &snapshot)));
         }
         Ok(Some(idle_working()))
@@ -329,22 +358,31 @@ impl InteractExec {
         &mut self,
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
+        selected: &SelectedGameData,
     ) -> Result<(), ActionError> {
         if close_open_modal(&mut self.emit, actions, cx) {
             return Ok(());
         }
         let now = cx.evidence().tick;
         let arrived = *self.arrived_tick.get_or_insert(now);
-        let Some(req) = build_interact_req(self, &cx.snapshot()) else {
-            if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
-                let label = self.name.as_deref().unwrap_or("target");
-                return Err(ActionError::Blocked(Arc::from(format!(
-                    "interact target `{label}` ({}) not found",
-                    self.action
-                ))));
-            }
-            return Ok(());
+        let snapshot = cx.snapshot();
+        let (req, opening) = match build_interact_req(self, selected, &snapshot) {
+            Some(req) => (req, false),
+            None => match build_closed_container_open_req(self, selected, &snapshot) {
+                Some(open_req) => (open_req, true),
+                None => {
+                    if now.saturating_sub(arrived) >= MISSING_TARGET_TICKS {
+                        let label = self.name.as_deref().unwrap_or("target");
+                        return Err(ActionError::Blocked(Arc::from(format!(
+                            "interact target `{label}` ({}) not found",
+                            self.action
+                        ))));
+                    }
+                    return Ok(());
+                }
+            },
         };
+        self.opening_container = opening;
         self.emit.send(actions, cx, req);
         Ok(())
     }

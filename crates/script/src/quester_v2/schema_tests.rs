@@ -8,16 +8,38 @@ use client::io::ClientRevision;
 #[test]
 fn bundled_pilot_quests_parse_and_compile_preflight_cleanly() {
     let list = bundled_quest_list();
+    let filter: Option<Vec<String>> = std::env::var("QUESTER_VALIDATE_FILTER")
+        .ok()
+        .map(|s| {
+            s.split(',')
+                .map(|part| part.trim().to_owned())
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
     let data = api::game_data::for_revision(ClientRevision::R289).ok();
+    let mut all_errs = Vec::new();
     for (id, _) in &list {
+        if let Some(ref only) = filter {
+            if !only.iter().any(|want| want == id) {
+                continue;
+            }
+        }
         let doc = bundled_quest(id).expect("bundled quest");
         assert!(!doc.sequences.is_empty(), "{id} has sequences");
         if let Some(ref gd) = data {
             if let Err(errs) = doc.validate(gd) {
-                panic!("quest `{id}` failed strict schema validation: {errs:?}");
+                all_errs.extend(errs);
             }
             let _spec = doc.to_preflight_spec(gd);
         }
+    }
+    if !all_errs.is_empty() {
+        panic!(
+            "{} strict schema validation errors across bundled quests:\n{}",
+            all_errs.len(),
+            all_errs.join("\n")
+        );
     }
     for id in ["cook", "hunt", "elemental_workshop", "dragon", "upass"] {
         assert!(list.iter().any(|(q, _)| q == id), "missing pilot {id}");

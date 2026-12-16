@@ -499,7 +499,7 @@ fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
 }
 
 fn find_ground_take_req(snapshot: &SnapshotView<'_>, item_id: i32) -> Option<InteractReq> {
-    let ground = find_nearest_ground(snapshot, Some(item_id), None, None)?;
+    let ground = find_nearest_ground(snapshot, None, Some(item_id), None, None)?;
     Some(InteractReq::Obj {
         x: ground.tile.x,
         z: ground.tile.z,

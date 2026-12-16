@@ -345,6 +345,7 @@ fn start_interact(step: &QuestStep) -> StepExec {
         last_tile: None,
         arrived_tick: None,
         retries: 0,
+        opening_container: false,
         emit: PendingEmit::new(),
     })
 }
@@ -536,7 +537,7 @@ impl StepExec {
                 handle,
             } => poll_walk(*target, *radius, handle, tick, ctx.walk_opts),
             Self::Acquire(run) => poll_acquire(run, tick),
-            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.walk_opts),
+            Self::Talk(exec) => exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts),
             Self::Interact(exec) => {
                 exec.poll(tick.actions, &mut tick.cx, ctx.selected, ctx.walk_opts)
             }

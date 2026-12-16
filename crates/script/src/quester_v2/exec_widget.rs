@@ -243,16 +243,21 @@ fn build_widget_req(
         });
     };
     match kind {
-        TargetKind::Loc => build_widget_loc(exec, snapshot),
-        TargetKind::Npc => build_widget_npc(exec, snapshot),
-        TargetKind::Ground => build_widget_ground(exec, snapshot),
+        TargetKind::Loc => build_widget_loc(exec, selected, snapshot),
+        TargetKind::Npc => build_widget_npc(exec, selected, snapshot),
+        TargetKind::Ground => build_widget_ground(exec, selected, snapshot),
         TargetKind::Item => build_widget_item(exec, selected, snapshot),
     }
 }
 
-fn build_widget_loc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_widget_loc(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let loc = find_nearest_loc(
         snapshot,
+        Some(selected),
         exec.target_id,
         exec.target.as_deref(),
         None,
@@ -272,9 +277,14 @@ fn build_widget_loc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<In
     })
 }
 
-fn build_widget_npc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_widget_npc(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let npc = find_npc(
         snapshot,
+        Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
     )?;
@@ -292,8 +302,18 @@ fn build_widget_npc(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<In
     })
 }
 
-fn build_widget_ground(exec: &WidgetExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
-    let obj = find_nearest_ground(snapshot, exec.target_id, exec.target.as_deref(), exec.tile)?;
+fn build_widget_ground(
+    exec: &WidgetExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let obj = find_nearest_ground(
+        snapshot,
+        Some(selected),
+        exec.target_id,
+        exec.target.as_deref(),
+        exec.tile,
+    )?;
     Some(InteractReq::UseWidgetOn {
         component_id: exec.component_id,
         kind: "obj".to_owned(),

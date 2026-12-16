@@ -7,16 +7,44 @@ use api::game_data::SelectedGameData;
 use api::snapshot::{GroundItemView, ItemView, LocView, NpcView, SnapshotView};
 use api::WorldTile;
 
+fn resolve_loc_config_id(selected: Option<&SelectedGameData>, name: Option<&str>) -> Option<i32> {
+    let want = name?.trim();
+    if want.is_empty() {
+        return None;
+    }
+    let facts = selected?.loc_names()?;
+    facts
+        .rows
+        .iter()
+        .find(|row| row.config.eq_ignore_ascii_case(want))
+        .map(|row| row.id)
+}
+
+fn resolve_npc_config_id(selected: Option<&SelectedGameData>, name: &str) -> Option<i32> {
+    let want = name.trim();
+    if want.is_empty() {
+        return None;
+    }
+    let facts = selected?.npc_names()?;
+    facts
+        .rows
+        .iter()
+        .find(|row| row.config.eq_ignore_ascii_case(want))
+        .map(|row| row.id)
+}
+
 pub(super) fn find_npc<'a>(
     snapshot: &'a SnapshotView<'_>,
+    selected: Option<&SelectedGameData>,
     name: &str,
     id: Option<i32>,
 ) -> Option<&'a NpcView> {
     let npcs = snapshot.npcs()?.value;
     let here = snapshot.here().map(|h| h.value);
+    let alias_id = id.or_else(|| resolve_npc_config_id(selected, name));
     let mut best: Option<(&NpcView, i32)> = None;
     for npc in npcs {
-        if !npc_matches(npc, name, id) {
+        if !npc_matches(npc, name, id, alias_id) {
             continue;
         }
         let dist = here.map_or(0, |h| loc_dist(npc.tile, h));
@@ -27,54 +55,123 @@ pub(super) fn find_npc<'a>(
     best.map(|(n, _)| n)
 }
 
-fn npc_matches(npc: &NpcView, name: &str, id: Option<i32>) -> bool {
-    if let Some(want) = id {
-        return npc.r#type.and_then(|t| i32::try_from(t).ok()) == Some(want);
+fn npc_matches(npc: &NpcView, name: &str, explicit_id: Option<i32>, alias_id: Option<i32>) -> bool {
+    let npc_type = npc.r#type.and_then(|t| i32::try_from(t).ok());
+    if let Some(want) = explicit_id {
+        return npc_type == Some(want);
+    }
+    if alias_id.is_some() && npc_type == alias_id {
+        return true;
     }
     npc.name
         .as_deref()
         .is_some_and(|n| n.eq_ignore_ascii_case(name))
 }
 
+fn resolve_npc_action(selected: &SelectedGameData, npc: &NpcView, action: &str) -> String {
+    if !action.eq_ignore_ascii_case("Talk-to") {
+        return action.to_owned();
+    }
+    let Some(npc_type) = npc.r#type.and_then(|t| i32::try_from(t).ok()) else {
+        return action.to_owned();
+    };
+    let Some(facts) = selected.npc_names() else {
+        return action.to_owned();
+    };
+    let Some(row) = facts.rows.iter().find(|r| r.id == npc_type) else {
+        return action.to_owned();
+    };
+    if row.ops.iter().any(|o| o.eq_ignore_ascii_case(action)) {
+        return action.to_owned();
+    }
+    for alt in ["Talk", "Talk to"] {
+        if let Some(found) = row.ops.iter().find(|o| o.eq_ignore_ascii_case(alt)) {
+            return found.clone();
+        }
+    }
+    action.to_owned()
+}
+
 pub(super) fn build_talk_req(
     snapshot: &SnapshotView<'_>,
+    selected: &SelectedGameData,
     npc_name: &str,
     npc_id: Option<i32>,
     action: &str,
 ) -> Option<InteractReq> {
-    let npc = find_npc(snapshot, npc_name, npc_id)?;
+    let npc = find_npc(snapshot, Some(selected), npc_name, npc_id)?;
+    let resolved_action = resolve_npc_action(selected, npc, action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| npc_name.to_owned()),
-        action: action.to_owned(),
+        action: resolved_action,
         index: Some(npc.index as i32),
     })
 }
 
 pub(super) fn build_interact_req(
     exec: &InteractExec,
+    selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     match exec.kind {
-        TargetKind::Npc => build_interact_npc(exec, snapshot),
-        TargetKind::Loc => build_interact_loc(exec, snapshot),
-        TargetKind::Ground => build_interact_ground(exec, snapshot),
-        TargetKind::Item => build_interact_item(exec, snapshot),
+        TargetKind::Npc => build_interact_npc(exec, selected, snapshot),
+        TargetKind::Loc => build_interact_loc(exec, selected, snapshot),
+        TargetKind::Ground => build_interact_ground(exec, selected, snapshot),
+        TargetKind::Item => build_interact_item(exec, selected, snapshot),
     }
 }
 
-fn build_interact_npc(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+/// When an interact step asks to `Search` a loc (cupboard, chest, drawer, etc.)
+/// and no open variant offering `Search` is visible yet, look for a closed
+/// variant offering `Open` so the executor can open it first.
+pub(super) fn build_closed_container_open_req(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    if exec.kind != TargetKind::Loc || !exec.action.eq_ignore_ascii_case("Search") {
+        return None;
+    }
+    let loc = find_nearest_loc(
+        snapshot,
+        Some(selected),
+        exec.id,
+        exec.name.as_deref(),
+        Some("Open"),
+        exec.tile,
+    )?;
+    Some(InteractReq::Loc {
+        x: loc.tile.x,
+        z: loc.tile.z,
+        level: loc.tile.level,
+        action: "Open".to_owned(),
+        id: Some(loc.id),
+    })
+}
+
+fn build_interact_npc(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let fallback = exec.name.as_deref().unwrap_or_default();
-    let npc = find_npc(snapshot, fallback, exec.id)?;
+    let npc = find_npc(snapshot, Some(selected), fallback, exec.id)?;
+    let resolved_action = resolve_npc_action(selected, npc, &exec.action);
     Some(InteractReq::Npc {
         name: npc.name.clone().unwrap_or_else(|| fallback.to_owned()),
-        action: exec.action.clone(),
+        action: resolved_action,
         index: Some(npc.index as i32),
     })
 }
 
-fn build_interact_loc(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_interact_loc(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let loc = find_nearest_loc(
         snapshot,
+        Some(selected),
         exec.id,
         exec.name.as_deref(),
         Some(exec.action.as_str()),
@@ -89,8 +186,18 @@ fn build_interact_loc(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Optio
     })
 }
 
-fn build_interact_ground(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
-    let obj = find_nearest_ground(snapshot, exec.id, exec.name.as_deref(), exec.tile)?;
+fn build_interact_ground(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
+    let obj = find_nearest_ground(
+        snapshot,
+        Some(selected),
+        exec.id,
+        exec.name.as_deref(),
+        exec.tile,
+    )?;
     Some(InteractReq::Obj {
         x: obj.tile.x,
         z: obj.tile.z,
@@ -101,14 +208,23 @@ fn build_interact_ground(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Op
     })
 }
 
-fn build_interact_item(exec: &InteractExec, snapshot: &SnapshotView<'_>) -> Option<InteractReq> {
+fn build_interact_item(
+    exec: &InteractExec,
+    selected: &SelectedGameData,
+    snapshot: &SnapshotView<'_>,
+) -> Option<InteractReq> {
     let rows = snapshot.inventory()?;
+    let resolved_id = exec.id.or_else(|| {
+        exec.name
+            .as_deref()
+            .and_then(|n| resolve_item_id(selected, n))
+    });
     let item = rows.value.iter().find(|r| {
         r.count > 0
             && matches_id_or_name(
                 r.def.id,
                 r.def.name.as_deref(),
-                exec.id,
+                resolved_id,
                 exec.name.as_deref(),
             )
     })?;
@@ -133,20 +249,22 @@ pub(super) fn build_use_on_req(
         .iter()
         .find(|r| r.def.id == src_id && r.count > 0)?;
     match exec.target_kind {
-        TargetKind::Loc => build_use_on_loc(exec, src, snapshot),
-        TargetKind::Npc => build_use_on_npc(exec, src, snapshot),
+        TargetKind::Loc => build_use_on_loc(exec, src, selected, snapshot),
+        TargetKind::Npc => build_use_on_npc(exec, src, selected, snapshot),
         TargetKind::Item => build_use_on_item(exec, src, selected, snapshot),
-        TargetKind::Ground => build_use_on_ground(exec, src, snapshot),
+        TargetKind::Ground => build_use_on_ground(exec, src, selected, snapshot),
     }
 }
 
 fn build_use_on_loc(
     exec: &UseExec,
     src: &ItemView,
+    selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let loc = find_nearest_loc(
         snapshot,
+        Some(selected),
         exec.target_id,
         exec.target.as_deref(),
         None,
@@ -170,10 +288,12 @@ fn build_use_on_loc(
 fn build_use_on_npc(
     exec: &UseExec,
     src: &ItemView,
+    selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
     let npc = find_npc(
         snapshot,
+        Some(selected),
         exec.target.as_deref().unwrap_or_default(),
         exec.target_id,
     )?;
@@ -195,9 +315,16 @@ fn build_use_on_npc(
 fn build_use_on_ground(
     exec: &UseExec,
     src: &ItemView,
+    selected: &SelectedGameData,
     snapshot: &SnapshotView<'_>,
 ) -> Option<InteractReq> {
-    let obj = find_nearest_ground(snapshot, exec.target_id, exec.target.as_deref(), exec.tile)?;
+    let obj = find_nearest_ground(
+        snapshot,
+        Some(selected),
+        exec.target_id,
+        exec.target.as_deref(),
+        exec.tile,
+    )?;
     Some(InteractReq::UseOn {
         name: src.def.name.clone().unwrap_or_else(|| exec.item.clone()),
         kind: "obj".to_owned(),
@@ -263,6 +390,7 @@ fn matches_id_or_name(
 
 pub(super) fn find_nearest_ground<'a>(
     snapshot: &'a SnapshotView<'_>,
+    selected: Option<&SelectedGameData>,
     want_id: Option<i32>,
     want_name: Option<&str>,
     anchor: Option<WorldTile>,
@@ -272,9 +400,13 @@ pub(super) fn find_nearest_ground<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
+    let resolved_id = want_id.or_else(|| {
+        let data = selected?;
+        resolve_item_id(data, want_name?)
+    });
     let mut best: Option<(&GroundItemView, i32)> = None;
     for obj in rows {
-        if !matches_id_or_name(obj.def.id, obj.def.name.as_deref(), want_id, want_name) {
+        if !matches_id_or_name(obj.def.id, obj.def.name.as_deref(), resolved_id, want_name) {
             continue;
         }
         let dist = origin.map_or(0, |o| loc_dist(obj.tile, o));
@@ -290,6 +422,7 @@ pub(super) fn find_nearest_ground<'a>(
 
 pub(super) fn find_nearest_loc<'a>(
     snapshot: &'a SnapshotView<'_>,
+    selected: Option<&SelectedGameData>,
     want_id: Option<i32>,
     want_name: Option<&str>,
     want_action: Option<&str>,
@@ -300,9 +433,10 @@ pub(super) fn find_nearest_loc<'a>(
         Some(tile) => Some(tile),
         None => snapshot.here().map(|h| h.value),
     };
+    let resolved_id = want_id.or_else(|| resolve_loc_config_id(selected, want_name));
     let mut best: Option<(&LocView, i32)> = None;
     for loc in rows {
-        if !matches_id_or_name(loc.id, loc.name.as_deref(), want_id, want_name) {
+        if !matches_id_or_name(loc.id, loc.name.as_deref(), resolved_id, want_name) {
             continue;
         }
         if let Some(act) = want_action.filter(|a| !a.is_empty()) {
