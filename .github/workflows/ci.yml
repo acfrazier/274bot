@@ -148,6 +148,10 @@ jobs:
         run: cargo run --locked -p xtask -- ci clippy-15
       - name: Clippy
         run: cargo run --locked -p xtask -- ci clippy-16
+      - name: Clippy
+        run: cargo run --locked -p xtask -- ci clippy-17
+      - name: Clippy
+        run: cargo run --locked -p xtask -- ci clippy-18
 
   architecture:
     name: architecture

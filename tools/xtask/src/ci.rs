@@ -82,6 +82,14 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
         "clippy-16",
         "cargo clippy -p tui --no-default-features --features luau --all-targets --no-deps -- -D warnings -D clippy::todo -D clippy::unimplemented",
     ),
+    (
+        "clippy-17",
+        "cargo clippy -p panel --all-targets --no-deps --features live-harness,scenario-luau -- -D warnings -D clippy::todo -D clippy::unimplemented",
+    ),
+    (
+        "clippy-18",
+        "cargo clippy -p tui --all-targets --no-deps --features live-harness,scenario-luau -- -D warnings -D clippy::todo -D clippy::unimplemented",
+    ),
 ];
 
 /// Policy guards and parity checks implemented as Python tools. Each guard has a

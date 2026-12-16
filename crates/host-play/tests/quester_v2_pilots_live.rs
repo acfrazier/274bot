@@ -942,14 +942,13 @@ fn sweep_preflight_passes_for_every_bundled_quest() {
 }
 
 #[test]
-#[ignore = "requires LIVE=1, QUESTER_V2_QUEST=<id>, and Engine Q (44694/1180)"]
+#[ignore = "requires QUEST=<id> (or QUESTER_V2_QUEST=<id>) and a live engine (defaults to Engine A; set BOT_GAME_PORT/BOT_HTTP_PORT for Engine Q)"]
 fn live_v2_quest_by_env() {
-    if !require_live_env() {
+    let quest_env = std::env::var("QUESTER_V2_QUEST").or_else(|_| std::env::var("QUEST"));
+    if quest_env.is_err() && !require_live_env() {
         return;
     }
-    let quest_id = std::env::var("QUESTER_V2_QUEST")
-        .or_else(|_| std::env::var("QUEST"))
-        .expect("set QUESTER_V2_QUEST=<bundled quest id> (or QUEST=<id>)");
+    let quest_id = quest_env.expect("set QUEST=<bundled quest id> (or QUESTER_V2_QUEST=<id>)");
     let doc = script::quester_v2::registry::bundled_quest(&quest_id)
         .unwrap_or_else(|| panic!("unknown bundled Quester v2 quest `{quest_id}`"));
     let deadline_secs = std::env::var("QUESTER_V2_DEADLINE_SECS")

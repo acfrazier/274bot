@@ -64,7 +64,7 @@ impl LiveEnv {
     where
         F: Fn(&str) -> Option<String>,
     {
-        let home = lookup("HOME");
+        let home = lookup("ISOHOME_REAL_HOME").or_else(|| lookup("HOME"));
         Self {
             game_port: env_u16(&lookup, GAME_PORT_NAMES).unwrap_or(DEFAULT_GAME_PORT),
             http_port: env_u16(&lookup, HTTP_PORT_NAMES).unwrap_or(DEFAULT_HTTP_PORT),

@@ -52,7 +52,7 @@ fn failed_log_tail_limits_lines_across_read_blocks() {
 #[test]
 fn ci_step_list_contains_every_lane_and_clippy_command() {
     let names: Vec<String> = steps().into_iter().map(|step| step.name).collect();
-    assert_eq!(CLIPPY_COMMANDS.len(), 16);
+    assert_eq!(CLIPPY_COMMANDS.len(), 18);
     assert_eq!(TEST_LANES.len(), 18);
     assert!(names.iter().any(|name| name == "test-luau-only"));
     assert!(names.iter().any(|name| name == "test-js-only"));
