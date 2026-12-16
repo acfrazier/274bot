@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
 use host::Pump;
+use host_play::live_env::LiveEnv;
 use host_play::{ProfileOptions, ServerProfile, SharedClientTemplate};
 use nav_executor::{TravelEvent, TravelOptions, TravelOutcome, Traveller};
 use nav_planner::router::{find_with, FindOptions, Leg, Route};
@@ -42,27 +43,20 @@ const WEB_TARGETS: [(i32, i32); 2] = [(3095, 3957), (3093, 3957)];
 const WEB_FAILURE: &str = "You fail to cut through it.";
 
 fn selected() -> (Arc<ServerProfile>, Arc<SharedClientTemplate>) {
-    let game_port = std::env::var("WORLD_GAME_PORT")
-        .map(|value| value.parse().expect("WORLD_GAME_PORT must be a port"))
-        .unwrap_or(45594);
-    let http_port = std::env::var("WORLD_HTTP_PORT")
-        .map(|value| value.parse().expect("WORLD_HTTP_PORT must be a port"))
-        .unwrap_or(2080);
+    let env = LiveEnv::from_env();
     let options = ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
-        port: Some(game_port),
+        port: Some(env.game_port),
         asset_host: Some("127.0.0.1".into()),
-        http_port: Some(http_port),
-        nav_pack: Some(PathBuf::from(
-            std::env::var("WORLD_NAV_PACK")
-                .expect("WORLD_NAV_PACK must name the worktree's current-format pack"),
-        )),
+        http_port: Some(env.http_port),
+        nav_pack: Some(env.nav_pack),
         nav_flags: std::env::var_os("WORLD_NAV_FLAGS").map(PathBuf::from),
-        engine_dir: Some(PathBuf::from(
-            std::env::var("WORLD_ENGINE_DIR").expect("WORLD_ENGINE_DIR must name local R289"),
-        )),
+        engine_dir: Some(
+            env.engine_dir
+                .expect("BOT_ENGINE_DIR or WORLD_ENGINE_DIR must name local R289"),
+        ),
         cache_dir: std::env::var_os("WORLD_CACHE_DIR").map(PathBuf::from),
         ..ProfileOptions::default()
     };
@@ -73,8 +67,8 @@ fn selected() -> (Arc<ServerProfile>, Arc<SharedClientTemplate>) {
         .expect("bind explicit local R289 profile");
     assert_eq!(profile.profile_class(), host_play::ProfileClass::Local);
     assert_eq!(profile.client().game_host(), "127.0.0.1");
-    assert_eq!(profile.client().game_port(), game_port);
-    assert_eq!(profile.client().asset_port(), http_port);
+    assert_eq!(profile.client().game_port(), env.game_port);
+    assert_eq!(profile.client().asset_port(), env.http_port);
     let template = SharedClientTemplate::load(Arc::clone(&profile))
         .expect("load selected R289 profile and current-format pack");
     assert!(
@@ -757,12 +751,11 @@ fn logout(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump
 #[ignore = "requires local R289, the selected nav pack, and LIVE=1"]
 fn live_fresh_accounts_cross_both_mage_arena_webs_with_content_actions() {
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("BOT_CPU").as_deref(), Ok("1"));
     assert_eq!(std::env::var("BOT_NAV_BUILD").as_deref(), Ok("skip"));
-    let prefix = std::env::var("BOT_LIVE_NAME_PREFIX").expect("BOT_LIVE_NAME_PREFIX");
+    let env = LiveEnv::from_env();
+    let prefix = env.name_prefix;
     assert!((1..=4).contains(&prefix.len()), "prefix must be 1-4 chars");
-    let evidence_root =
-        PathBuf::from(std::env::var_os("LIVE_EVIDENCE_DIR").expect("LIVE_EVIDENCE_DIR"));
+    let evidence_root = env.evidence_dir.clone();
 
     let (profile, template) = selected();
     let world = template.world().expect("selected nav world");
@@ -861,8 +854,8 @@ fn live_fresh_accounts_cross_both_mage_arena_webs_with_content_actions() {
             "account": &username,
             "revision": 289,
             "nav_format": nav_planner::pack::FORMAT_ID,
-            "nav_pack": std::env::var("WORLD_NAV_PACK").expect("WORLD_NAV_PACK"),
-            "engine_dir": std::env::var("WORLD_ENGINE_DIR").expect("WORLD_ENGINE_DIR"),
+            "nav_pack": env.nav_pack.display().to_string(),
+            "engine_dir": env.engine_dir.as_ref().map(|path| path.display().to_string()),
             "map_members": profile.map_members(),
             "origin": [MAGE_ARENA_ORIGIN.x, MAGE_ARENA_ORIGIN.z, MAGE_ARENA_ORIGIN.level],
             "route_destination": [ROUTE_DESTINATION.x, ROUTE_DESTINATION.z, ROUTE_DESTINATION.level],

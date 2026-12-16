@@ -27,13 +27,14 @@
 //! end, and a final `receipt.json` under
 //! `$LIVE_EVIDENCE_DIR/<quest>/<label>-<account>-<epoch>/`.
 //!
-//! Environment (all required): `LIVE=1`, `BOT_CPU=1`, `BOT_LIVE_NAME_PREFIX`,
-//! `WORLD_GAME_PORT`, `WORLD_HTTP_PORT`, absolute `WORLD_NAV_PACK`,
-//! `WORLD_ENGINE_DIR`, `RS2B0T`, `BOT_CACHE_DIR` (copied into the cell's temp
-//! root before use, so the run never writes the source cache) and
-//! `LIVE_EVIDENCE_DIR` (outside the throwaway HOME).
-//! Paired cells also require `BOT_LIVE_PARTNER_NAME_PREFIX` for role 1. Both
-//! prefixes are 1–4 bytes, and both names retain the same invocation token.
+//! Environment: every setting resolves through [`host_play::live_env::LiveEnv`],
+//! which reads the canonical `BOT_*` names with `WORLD_*` / `GATHERER_*` /
+//! legacy aliases and Engine A defaults. `BOT_LIVE_NAME_PREFIX` (default `lv`),
+//! `BOT_LIVE_PARTNER_NAME_PREFIX` (default `lp`, paired cells), ports, nav
+//! pack, engine dir and evidence root all default to Engine A values, so the
+//! only hard requirement is an engine directory for the run. `BOT_CACHE_DIR` is
+//! copied into the cell's temp root before use (cold-fill when unset) and
+//! `RS2B0T` / `CATALOG_ROOT` stays optional (JS compat scripts only).
 //!
 //! The generic Path smoke (`tests/quester_path_live.rs`) additionally takes
 //! `QUESTER_PATH` (content quest id), `QUESTER_SEEDS` (small JSON file with
@@ -65,6 +66,7 @@ use api::selected::{Knowledge, RunKey};
 use api::snapshot::{ActorKind, ActorTargetView, GameSnapshot, WorldTile};
 use host::Pump;
 use host_play::evidence_writer::{EvidenceJob, EvidenceRequest, EvidenceWriter, PngColor};
+use host_play::live_env::LiveEnv;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate, SlotArm};
 use scenario::{RunnerStatus, Scenario, ScenarioRunner};
 use script::native::{NativePhase, ScriptStatus, StatusValue};
@@ -448,20 +450,6 @@ fn set_pair_name_prefixes(
     Ok(())
 }
 
-fn required_path(name: &str) -> Result<PathBuf, String> {
-    let path = PathBuf::from(required(name)?);
-    if !path.is_absolute() {
-        return Err(format!("{name} must be absolute: {}", path.display()));
-    }
-    Ok(path)
-}
-
-fn required_port(name: &str) -> Result<u16, String> {
-    required(name)?
-        .parse()
-        .map_err(|_| format!("{name} must be a port number"))
-}
-
 fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::create_dir_all(to).map_err(|error| format!("create {}: {error}", to.display()))?;
     for entry in
@@ -486,40 +474,39 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 fn selected_profile(
     temp: &Path,
 ) -> Result<(Arc<host_play::ServerProfile>, Arc<SharedClientTemplate>), String> {
-    let nav_pack = required_path("WORLD_NAV_PACK")?;
-    let engine_dir = required_path("WORLD_ENGINE_DIR")?;
-    let catalog_root = required_path("RS2B0T")?;
-    let source_cache = required_path("BOT_CACHE_DIR")?;
+    let env = LiveEnv::from_env();
+    let nav_pack = env.nav_pack;
+    let engine_dir = env
+        .engine_dir
+        .ok_or("an engine directory (BOT_ENGINE_DIR or WORLD_ENGINE_DIR) is required for Quester live cells")?;
     if !nav_pack.is_file() {
+        return Err(format!("nav pack is not a file: {}", nav_pack.display()));
+    }
+    if !engine_dir.is_dir() {
         return Err(format!(
-            "WORLD_NAV_PACK is not a file: {}",
-            nav_pack.display()
+            "engine dir is not a directory: {}",
+            engine_dir.display()
         ));
     }
-    for (name, path) in [
-        ("WORLD_ENGINE_DIR", &engine_dir),
-        ("RS2B0T", &catalog_root),
-        ("BOT_CACHE_DIR", &source_cache),
-    ] {
-        if !path.is_dir() {
-            return Err(format!("{name} is not a directory: {}", path.display()));
-        }
-    }
     let cache_dir = temp.join("cache");
-    copy_dir(&source_cache, &cache_dir)?;
+    match env.cache_dir.as_deref() {
+        Some(source_cache) if source_cache.is_dir() => copy_dir(source_cache, &cache_dir)?,
+        _ => std::fs::create_dir_all(&cache_dir)
+            .map_err(|error| format!("create {}: {error}", cache_dir.display()))?,
+    }
     let options = ProfileOptions {
-        profile: Some(std::env::var("BOT_SERVER_PROFILE").unwrap_or_else(|_| "local-289".into())),
+        profile: Some(env.server_profile),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(required_port("WORLD_GAME_PORT")?),
-        http_port: Some(required_port("WORLD_HTTP_PORT")?),
+        port: Some(env.game_port),
+        http_port: Some(env.http_port),
         cache_dir: Some(cache_dir),
         nav_pack: Some(nav_pack),
         engine_dir: Some(engine_dir),
         unpack_dir: Some(temp.join("unpack")),
         vault_path: Some(temp.join("vault")),
-        catalog_root: Some(catalog_root),
+        catalog_root: env.catalog_root,
         ..ProfileOptions::default()
     };
     let profile = options.resolve_preset(None)?.bind_runtime()?;
@@ -685,7 +672,7 @@ fn submit_capture(
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
     let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
-        return Err("capture needs BOT_CPU=1 (no CPU PixMap)".into());
+        return Err("capture produced no CPU PixMap framebuffer".into());
     };
     println!(
         "capture-render site=quester {stem} {}x{} render_ms={:.1}",
@@ -1508,13 +1495,8 @@ fn run_cells(
     if matches!(&mode, RunPlan::Single(Mode::PathTerminal)) && !quester_path {
         return Err("PathTerminal requires a quester_path cell".into());
     }
-    if std::env::var("LIVE").as_deref() != Ok("1") {
-        return Err("Quester live cells require LIVE=1".into());
-    }
-    if std::env::var("BOT_CPU").as_deref() != Ok("1") {
-        return Err("Quester live cells require BOT_CPU=1 for PNG evidence".into());
-    }
-    let primary_name_prefix = required("BOT_LIVE_NAME_PREFIX")?;
+    let env = LiveEnv::from_env();
+    let primary_name_prefix = env.name_prefix.clone();
     let run_label = if mode.is_pair() {
         format!("{}-{}", cells[0].label, cells[1].label)
     } else {
@@ -1526,13 +1508,12 @@ fn run_cells(
         Some(isolated) => isolated.home.clone(),
         None => PathBuf::from(required("HOME")?),
     };
-    let evidence_root = required_path("LIVE_EVIDENCE_DIR")?;
+    let evidence_root = env.evidence_dir.clone();
     if evidence_root.starts_with(&home) {
         return Err("LIVE_EVIDENCE_DIR must be outside the throwaway HOME".into());
     }
-    let catalog_root = required_path("RS2B0T")?;
-    if let Some(isolated) = &isolated {
-        isolated.set_rs2b0t(&catalog_root);
+    if let (Some(catalog_root), Some(isolated)) = (env.catalog_root.as_ref(), &isolated) {
+        isolated.set_rs2b0t(catalog_root);
     }
     api::hostlog::set_debug(true);
     let campaign_tick_limit = std::env::var("QUEST_CAMPAIGN_TICKS")
@@ -1583,11 +1564,7 @@ fn run_cells(
         return Err("could not mint every Quester live account".into());
     }
     if mode.is_pair() {
-        set_pair_name_prefixes(
-            &mut names,
-            &primary_name_prefix,
-            &required("BOT_LIVE_PARTNER_NAME_PREFIX")?,
-        )?;
+        set_pair_name_prefixes(&mut names, &primary_name_prefix, &env.partner_name_prefix)?;
     }
     let entries = match fixed_account {
         Some((account, password)) => vec![(account, password)],

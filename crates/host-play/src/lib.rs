@@ -38,6 +38,13 @@ pub mod friendly;
     feature = "test-support",
     feature = "memory-profile"
 ))]
+pub mod live_env;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod live_gate;
 #[cfg(any(
     test,

@@ -8,6 +8,7 @@ use api::interact;
 use api::snapshot::GameSnapshot;
 use client::client::Client;
 use host::Pump;
+use host_play::live_env::LiveEnv;
 use host_play::walk_map::{ActionError, ActionKind, FocusToken, MapContext, MapModel};
 use host_play::{ProfileOptions, SharedClientTemplate, SlotArm, WalkArms};
 use nav_planner::bank_fetch::BankRows;
@@ -17,25 +18,26 @@ use nav_planner::WorldState;
 use serde_json::{json, Value};
 
 fn live_profile_options() -> ProfileOptions {
+    let env = LiveEnv::from_env();
     ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(host_play::live_ports::game_port()),
-        http_port: Some(host_play::live_ports::http_port()),
-        cache_dir: Some(PathBuf::from(
-            std::env::var_os("BOT_CACHE_DIR").expect("disposable cache"),
-        )),
+        port: Some(env.game_port),
+        http_port: Some(env.http_port),
+        cache_dir: Some(
+            env.cache_dir
+                .expect("BOT_CACHE_DIR is required for the snapshot test"),
+        ),
         unpack_dir: Some(PathBuf::from(
             std::env::var_os("NAV_FARES_SNAPSHOT_ROOT").expect("explicit snapshot root"),
         )),
-        engine_dir: Some(PathBuf::from(
-            std::env::var_os("WORLD_ENGINE_DIR").expect("explicit engine"),
-        )),
-        nav_pack: Some(PathBuf::from(
-            std::env::var_os("WORLD_NAV_PACK").expect("explicit pack"),
-        )),
+        engine_dir: Some(
+            env.engine_dir
+                .expect("BOT_ENGINE_DIR or WORLD_ENGINE_DIR is required"),
+        ),
+        nav_pack: Some(env.nav_pack),
         ..ProfileOptions::default()
     }
 }
@@ -118,7 +120,6 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
         return;
     }
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("BOT_CPU").as_deref(), Ok("1"));
     let evidence =
         PathBuf::from(std::env::var_os("NAV_FARES_EVIDENCE").expect("explicit evidence"));
     std::fs::create_dir_all(&evidence).unwrap();
@@ -396,7 +397,6 @@ fn live_shilo_cart_ten_coins_to_zero() {
         return;
     }
     assert_eq!(std::env::var("LIVE").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("BOT_CPU").as_deref(), Ok("1"));
     let evidence_root =
         PathBuf::from(std::env::var_os("NAV_FARES_EVIDENCE").expect("explicit evidence"));
     let profile = live_profile_options()
