@@ -110,7 +110,7 @@ class LiveMapTests(unittest.TestCase):
                     {
                         "globs": ["tools/live-map/upstream-cases.json"],
                         "cells": [
-                            "host.upstream-e2e-adopted|LIVE=1 ${ISOHOME:?} cargo test --locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host-play --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture"
+                            "host.upstream-e2e-adopted|LIVE=1 ${ISOHOME:?} cargo test --locked -p host --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture|--locked -p host --features test-support,js --test upstream_e2e upstream_e2e_corpus -- --ignored --nocapture"
                         ],
                     }
                 ],
@@ -182,7 +182,7 @@ class LiveMapTests(unittest.TestCase):
         self.assertEqual(plan.not_live, ("crates/nav/src/router_tests.rs", "tools/check.py"))
 
     def test_exact_test_source_cover_overrides_not_live_glob(self) -> None:
-        path = "crates/host-play/tests/revision_377_live/menu.rs"
+        path = "crates/host/tests/revision_377_live/menu.rs"
         config = validate_map(
             {
                 "live": {"globs": ["src/**"]},
@@ -191,7 +191,7 @@ class LiveMapTests(unittest.TestCase):
                     {
                         "globs": [path],
                         "cells": [
-                            "host.menu-377-trade-duel-loc-live|LIVE=1 cargo test --locked -p host-play --test revision_377_live -- --ignored --exact menu::trade_duel_loc_menu_377"
+                            "host.menu-377-trade-duel-loc-live|LIVE=1 cargo test --locked -p host --test revision_377_live -- --ignored --exact menu::trade_duel_loc_menu_377"
                         ],
                     }
                 ],
@@ -231,11 +231,11 @@ class LiveMapTests(unittest.TestCase):
             _git(repo, "commit", "--quiet", "-m", "base")
             _git(repo, "branch", "baseline")
             changed = [
-                "crates/host-play/tests/revision_377_live/menu.rs",
-                "crates/host-play/tests/quester_path_live.rs",
-                "crates/host-play/tests/revision_377_live/cook.rs",
-                "crates/host-play/tests/revision_377_live/quantity.rs",
-                "crates/host-play/tests/revision_377_live/varbit.rs",
+                "crates/host/tests/revision_377_live/menu.rs",
+                "crates/host/tests/quester_path_live.rs",
+                "crates/host/tests/revision_377_live/cook.rs",
+                "crates/host/tests/revision_377_live/quantity.rs",
+                "crates/host/tests/revision_377_live/varbit.rs",
             ]
             for relative in changed:
                 target = repo / relative
@@ -282,13 +282,13 @@ class LiveMapTests(unittest.TestCase):
 
     def test_selector_is_derived_from_the_cell_test_command(self) -> None:
         selector = _test_selector_from_command(
-            "ISOHOME nice -n 10 cargo test --locked -p host-play "
+            "ISOHOME nice -n 10 cargo test --locked -p host "
             "--features live-harness,memory-profile --lib "
             "-- --ignored --exact api_gather_live_tests::live_receipt --nocapture --test-threads=1"
         )
         self.assertEqual(
             selector,
-            "--locked -p host-play --features live-harness,memory-profile --lib "
+            "--locked -p host --features live-harness,memory-profile --lib "
             "-- --ignored --exact api_gather_live_tests::live_receipt",
         )
 

@@ -4,14 +4,14 @@ use nav_planner::map::identity::Digest;
 /// The map command binding. Focus is a host token, not a UI identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WalkMapContext {
-    focus: Option<host_play::walk_map::FocusToken>,
+    focus: Option<host::walk_map::FocusToken>,
     nav: PackId,
     overlay: Option<Digest>,
     generation: u64,
 }
 
 impl WalkMapContext {
-    pub(crate) fn from_host(context: host_play::walk_map::MapContext) -> Self {
+    pub(crate) fn from_host(context: host::walk_map::MapContext) -> Self {
         Self {
             focus: context.focus,
             nav: context.nav,
@@ -20,8 +20,8 @@ impl WalkMapContext {
         }
     }
 
-    pub(crate) fn to_host(self) -> host_play::walk_map::MapContext {
-        host_play::walk_map::MapContext {
+    pub(crate) fn to_host(self) -> host::walk_map::MapContext {
+        host::walk_map::MapContext {
             focus: self.focus,
             nav: self.nav,
             overlay: self.overlay,

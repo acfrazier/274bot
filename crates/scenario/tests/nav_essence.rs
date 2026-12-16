@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use api::snapshot::WorldTile;
 use common::{fail, live, mint_seed, options, profiles, wait_ingame};
-use host_play::run_with_io;
+use host::run_with_io;
 use nav_planner::router::find_with;
 use nav_planner::transport::TransportKind;
 use nav_planner::world::NavWorld;

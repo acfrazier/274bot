@@ -53,7 +53,7 @@ impl Scripts {
 
     #[cfg(all(feature = "js", any(test, feature = "test-support")))]
     fn wait_operator_settings_ready_for_test(
-        settings: &host_play::local_state::OperatorScriptSettings,
+        settings: &host::local_state::OperatorScriptSettings,
     ) -> Result<(), String> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -449,7 +449,7 @@ impl Scripts {
             .js
             .get(source.to_script(), lookup)
             .ok_or_else(|| format!("unavailable: {lookup}"))?;
-        host_play::card_siblings(&self.js, card)
+        host::card_siblings(&self.js, card)
     }
 
     /// Disjoint library, operator settings handle and inject bag for live Start.
@@ -458,7 +458,7 @@ impl Scripts {
         &mut self,
     ) -> (
         &mut script_js::JsLibrary,
-        Option<&host_play::local_state::OperatorScriptSettings>,
+        Option<&host::local_state::OperatorScriptSettings>,
         Option<&Map<String, Value>>,
     ) {
         (

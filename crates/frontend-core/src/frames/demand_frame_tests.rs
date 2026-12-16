@@ -24,7 +24,7 @@ fn frame_closure(
         ClientOps::new::<Client, ()>(
             |_: &Client| None,
             publication,
-            |_: &mut Client, _: &mut host_play::WalkArm, _: host_play::FollowFrame<'_>| false,
+            |_: &mut Client, _: &mut host::WalkArm, _: host::FollowFrame<'_>| false,
             |_: &Client| 0,
         ),
     )

@@ -322,8 +322,8 @@ class ParallelTests(unittest.TestCase):
     def test_precompile_failure_tail_is_written_to_cell_log(self) -> None:
         cell = live_map.Cell(
             "cargo-precompile-fails",
-            "${ISOHOME:?} cargo test --locked -p host-play --test sample",
-            "--locked -p host-play --test sample",
+            "${ISOHOME:?} cargo test --locked -p host --test sample",
+            "--locked -p host --test sample",
         )
 
         def fail_precompile(*args, **kwargs):
@@ -376,7 +376,7 @@ class ParallelTests(unittest.TestCase):
     def test_precompile_skips_compound_shell_commands(self) -> None:
         self.assertIsNone(
             run_cells._cargo_test_precompile(
-                "python3 tools/check.py && cargo test --locked -p host-play"
+                "python3 tools/check.py && cargo test --locked -p host"
             )
         )
         self.assertIsNone(
@@ -386,7 +386,7 @@ class ParallelTests(unittest.TestCase):
         )
         self.assertIsNotNone(
             run_cells._cargo_test_precompile(
-                "${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test sample"
+                "${ISOHOME:?} nice -n 10 cargo test --locked -p host --test sample"
             )
         )
 

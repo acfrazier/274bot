@@ -1,7 +1,7 @@
 #[cfg(any(test, feature = "test-support"))]
 use std::io;
 
-use host_play::{local_state::Update, DangerLevel};
+use host::{local_state::Update, DangerLevel};
 
 use crate::prefs::{PreferenceError, PreferencePatch, UiPreferences};
 

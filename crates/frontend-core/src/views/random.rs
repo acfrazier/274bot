@@ -20,7 +20,7 @@ const RANDOM_KIND_NAMES: [&str; 10] = [
 /// `dialog: mysterious old man (hold) (off)`, then, when the Guardian
 /// publishes how it answers the event, ` | Fighting River troll.` (design
 /// V11D 7.1). Returns false when nothing is detected.
-pub(crate) fn write_random(out: &mut String, random: &host_play::RandomStatus) -> bool {
+pub(crate) fn write_random(out: &mut String, random: &host::RandomStatus) -> bool {
     let Some(kind) = random.kind else {
         return false;
     };

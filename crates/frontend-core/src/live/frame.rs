@@ -8,13 +8,13 @@ struct DrivenSlot<'a, 'b, C> {
     runner: &'a mut scenario::ScenarioRunner,
     client: &'b mut C,
     name: &'a str,
-    input: host_play::SlotFrameInput,
-    pending: &'a mut Vec<host_play::live_start::PendingCatalogStart>,
+    input: host::SlotFrameInput,
+    pending: &'a mut Vec<host::live_start::PendingCatalogStart>,
     started_runs: &'a StartedRuns,
-    start_handle: &'a mut Option<host_play::ScriptStartHandle>,
-    catalog: &'a mut Option<host_play::catalog_core::CoreWatch>,
-    pair: &'a mut Option<host_play::paired_core::PairWatch>,
-    live_timing: &'a mut Option<host_play::live_gate::LiveTiming>,
+    start_handle: &'a mut Option<host::ScriptStartHandle>,
+    catalog: &'a mut Option<host::catalog_core::CoreWatch>,
+    pair: &'a mut Option<host::paired_core::PairWatch>,
+    live_timing: &'a mut Option<host::live_gate::LiveTiming>,
     login_requests: &'a mut Vec<String>,
 }
 
@@ -23,7 +23,7 @@ impl RunnerHandle {
         &self,
         client: &mut C,
         name: &str,
-        frame: host_play::SlotFrameInput,
+        frame: host::SlotFrameInput,
         tick_with_hold: T,
         companion_tick: U,
     ) where
@@ -120,18 +120,18 @@ fn feed_slot_inputs<C>(slot: &mut DrivenSlot<'_, '_, C>) {
 fn fire_slot_start<C>(
     slot: &mut DrivenSlot<'_, '_, C>,
     on_start_script: bool,
-) -> host_play::live_start::StartScriptPump {
+) -> host::live_start::StartScriptPump {
     if pair_setup_expired(slot.live_timing) {
         slot.runner
             .fail_start("paired fixture setup deadline expired before Start");
-        return host_play::live_start::StartScriptPump::Hold;
+        return host::live_start::StartScriptPump::Hold;
     }
     let table_plan_id = slot.runner.table_plan_id();
     let table_step_ordinal = slot.runner.table_step_ordinal();
     let table_stop_ordinal = slot.runner.table_stop_ordinal();
-    host_play::live_start::fire_pending_catalog_start(
+    host::live_start::fire_pending_catalog_start(
         slot.pending,
-        host_play::live_start::ScriptPhase {
+        host::live_start::ScriptPhase {
             on_start_script,
             on_stop_script: slot.runner.on_stop_script(),
         },
@@ -150,14 +150,14 @@ fn fire_slot_start<C>(
 
 /// The arming receipt the Start pump clones for one frame's Start.
 fn start_arming(
-    handle: Option<&host_play::ScriptStartHandle>,
-    catalog: Option<&host_play::catalog_core::CoreWatch>,
-    pair: Option<&host_play::paired_core::PairWatch>,
+    handle: Option<&host::ScriptStartHandle>,
+    catalog: Option<&host::catalog_core::CoreWatch>,
+    pair: Option<&host::paired_core::PairWatch>,
     table_plan_id: u64,
     table_step_ordinal: u64,
     table_stop_ordinal: u64,
-) -> host_play::live_start::StartArming {
-    host_play::live_start::StartArming {
+) -> host::live_start::StartArming {
+    host::live_start::StartArming {
         handle: handle.cloned(),
         catalog: catalog.cloned(),
         pair: pair.cloned(),
@@ -171,19 +171,19 @@ fn start_arming(
 /// pass gate, the tick, and the scenario's own Start-script step.
 fn continue_slot<C, T>(
     slot: &mut DrivenSlot<'_, '_, C>,
-    pump: host_play::live_start::StartScriptPump,
+    pump: host::live_start::StartScriptPump,
     tick_with_hold: T,
 ) where
     T: Fn(&mut scenario::ScenarioRunner, &mut C, bool),
 {
     match pump {
-        host_play::live_start::StartScriptPump::Hold => {}
-        host_play::live_start::StartScriptPump::Failed(error) => {
+        host::live_start::StartScriptPump::Hold => {}
+        host::live_start::StartScriptPump::Failed(error) => {
             slot.runner.fail_start(&error);
         }
-        host_play::live_start::StartScriptPump::Continue
-        | host_play::live_start::StartScriptPump::CompiledRunning => {
-            if pump == host_play::live_start::StartScriptPump::CompiledRunning {
+        host::live_start::StartScriptPump::Continue
+        | host::live_start::StartScriptPump::CompiledRunning => {
+            if pump == host::live_start::StartScriptPump::CompiledRunning {
                 slot.runner.observe_script_running();
             }
             if slot.runner.on_stop_script() {
@@ -231,11 +231,11 @@ fn drive_start_script<C>(slot: &mut DrivenSlot<'_, '_, C>) {
     let pump = if pair_setup_expired(slot.live_timing) {
         slot.runner
             .fail_start("paired fixture setup deadline expired before Start");
-        host_play::live_start::StartScriptPump::Hold
+        host::live_start::StartScriptPump::Hold
     } else {
-        host_play::live_start::fire_pending_catalog_start(
+        host::live_start::fire_pending_catalog_start(
             slot.pending,
-            host_play::live_start::ScriptPhase {
+            host::live_start::ScriptPhase {
                 on_start_script: true,
                 on_stop_script: false,
             },
@@ -254,10 +254,10 @@ fn drive_start_script<C>(slot: &mut DrivenSlot<'_, '_, C>) {
     observe_table_slots(slot.runner, slot.start_handle.as_ref(), slot.pending);
     mark_live_script_start(slot.live_timing, slot.pending, true, &pump, Instant::now());
     match pump {
-        host_play::live_start::StartScriptPump::CompiledRunning => {
+        host::live_start::StartScriptPump::CompiledRunning => {
             slot.runner.observe_script_running();
         }
-        host_play::live_start::StartScriptPump::Failed(error) => {
+        host::live_start::StartScriptPump::Failed(error) => {
             slot.runner.fail_start(&error);
         }
         _ => {}
@@ -290,8 +290,8 @@ where
 
 fn observe_table_slots(
     runner: &mut scenario::ScenarioRunner,
-    handle: Option<&host_play::ScriptStartHandle>,
-    pending: &[host_play::live_start::PendingCatalogStart],
+    handle: Option<&host::ScriptStartHandle>,
+    pending: &[host::live_start::PendingCatalogStart],
 ) {
     let Some(handle) = handle else {
         if pending.iter().any(|card| !card.table_executions.is_empty()) {
@@ -322,8 +322,8 @@ fn observe_table_slots(
 /// runner's pass gate ([`script_failure_gate`]) is the last look before a PASS.
 fn forward_script_failures(
     runner: &mut scenario::ScenarioRunner,
-    handle: Option<&host_play::ScriptStartHandle>,
-    pending: &[host_play::live_start::PendingCatalogStart],
+    handle: Option<&host::ScriptStartHandle>,
+    pending: &[host::live_start::PendingCatalogStart],
     started_runs: &StartedRuns,
     only: Option<&str>,
 ) {
@@ -355,17 +355,14 @@ fn forward_script_failures(
 }
 
 /// Whether a started-run slot still belongs to a pending Start.
-fn pending_slot(pending: &[host_play::live_start::PendingCatalogStart], slot: &String) -> bool {
+fn pending_slot(pending: &[host::live_start::PendingCatalogStart], slot: &String) -> bool {
     pending
         .iter()
         .any(|card| card.started && card.slot == *slot)
 }
 
 /// Whether `card`'s slot passes the `only` filter.
-fn card_matches_only(
-    card: &host_play::live_start::PendingCatalogStart,
-    only: Option<&str>,
-) -> bool {
+fn card_matches_only(card: &host::live_start::PendingCatalogStart, only: Option<&str>) -> bool {
     only.is_none_or(|slot| card.slot == slot)
 }
 
@@ -374,7 +371,7 @@ fn card_matches_only(
 /// that failed after the frame's first read cannot end the run in PASS. A
 /// failure that a script publishes after this read happened after the proof.
 fn script_failure_gate(
-    handle: &host_play::ScriptStartHandle,
+    handle: &host::ScriptStartHandle,
     started_runs: &StartedRuns,
 ) -> scenario::PassGate {
     let handle = handle.clone();
@@ -384,7 +381,7 @@ fn script_failure_gate(
 
 /// The first started script's failure receipt, if one published.
 fn started_script_failure(
-    handle: &host_play::ScriptStartHandle,
+    handle: &host::ScriptStartHandle,
     started_runs: &StartedRuns,
 ) -> Option<(String, String)> {
     let started_runs = started_runs.lock().expect("started runs lock poisoned");
@@ -395,7 +392,7 @@ fn started_script_failure(
 
 /// The failure receipt of one started run, if it published one.
 fn run_failure_receipt(
-    handle: &host_play::ScriptStartHandle,
+    handle: &host::ScriptStartHandle,
     slot: &str,
     generation: &u64,
 ) -> Option<(String, String)> {
@@ -404,27 +401,24 @@ fn run_failure_receipt(
         .map(|reason| (slot.to_owned(), reason))
 }
 
-fn pair_setup_expired(timing: &Option<host_play::live_gate::LiveTiming>) -> bool {
+fn pair_setup_expired(timing: &Option<host::live_gate::LiveTiming>) -> bool {
     timing.as_ref().is_some_and(|timing| {
-        timing.setup_expired(
-            host_play::live_gate::PAIR_FIXTURE_SETUP_DEADLINE,
-            Instant::now(),
-        )
+        timing.setup_expired(host::live_gate::PAIR_FIXTURE_SETUP_DEADLINE, Instant::now())
     })
 }
 
 fn mark_live_script_start(
-    timing: &mut Option<host_play::live_gate::LiveTiming>,
-    pending: &[host_play::live_start::PendingCatalogStart],
+    timing: &mut Option<host::live_gate::LiveTiming>,
+    pending: &[host::live_start::PendingCatalogStart],
     on_start_script: bool,
-    pump: &host_play::live_start::StartScriptPump,
+    pump: &host::live_start::StartScriptPump,
     now: Instant,
 ) {
     if !on_start_script
         || !matches!(
             pump,
-            host_play::live_start::StartScriptPump::Continue
-                | host_play::live_start::StartScriptPump::CompiledRunning
+            host::live_start::StartScriptPump::Continue
+                | host::live_start::StartScriptPump::CompiledRunning
         )
         || pending.is_empty()
         || pending.iter().any(|card| !card.started)

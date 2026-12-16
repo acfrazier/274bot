@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use host_play::scenario_luau::{FileLaunch, FileOptions, FileSource, FILE_RECEIPT_NAME};
-use host_play::{run_with_template, ProfileOptions};
+use host::scenario_luau::{FileLaunch, FileOptions, FileSource, FILE_RECEIPT_NAME};
+use host::{run_with_template, ProfileOptions};
 use scenario::RunnerStatus;
 
 const RETIREMENT_HEADROOM: Duration = Duration::from_secs(20);
@@ -76,7 +76,7 @@ pub fn run(options: FileOptions, expect_fail: bool) -> Result<(), String> {
         .ok_or("File scenario E2E needs an evidence output path")?;
     let launch = FileLaunch::prepare(options, &selection, false)?;
     let deadline = launch.settings.deadline + RETIREMENT_HEADROOM;
-    let entries = host_play::mint_live_entries(&launch.accounts);
+    let entries = host::mint_live_entries(&launch.accounts);
     let template = selection.prepare_template()?;
     let mut play = run_with_template(template, false, Vec::new(), |_| (None, None), |_, _, _| {})?;
     let observed = launch.run.clone();

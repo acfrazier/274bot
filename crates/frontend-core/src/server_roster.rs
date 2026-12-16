@@ -1,7 +1,7 @@
 //! Shared non-blocking server-roster editor state and form parsers for both
 //! frontends (S9e, C6 parity).
 //!
-//! Every mutation flows through [`host_play::local_state::LocalStateService::submit_server_roster_edit`]
+//! Every mutation flows through [`host::local_state::LocalStateService::submit_server_roster_edit`]
 //! on the single SQLite writer thread and settles asynchronously inside
 //! [`crate::OperatorSession::poll`]. Neither panel nor TUI ever blocks a frame
 //! or input loop on SQLite I/O.
@@ -11,11 +11,11 @@ use std::path::PathBuf;
 use api::identity::RequestId;
 pub use api::local_state::StoreVersion;
 
-pub use host_play::local_state::{
+pub use host::local_state::{
     ServerRoster, ServerRosterEdit, ServerRosterError, ServerRosterMutation,
     ServerRosterMutationError,
 };
-pub use host_play::{LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers};
+pub use host::{LaunchProfile, LaunchTransport, LaunchWorld, LoginKey, Servers};
 
 /// An in-flight server roster edit awaiting writer settlement.
 pub(crate) struct PendingServerRoster {

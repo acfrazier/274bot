@@ -254,7 +254,7 @@ impl<Io> OperatorSession<Io> {
     }
 }
 
-fn play_holds_arm(play: Option<&host_play::Play>, arm: &Arc<SlotArm>) -> bool {
+fn play_holds_arm(play: Option<&host::Play>, arm: &Arc<SlotArm>) -> bool {
     play.is_some_and(|held| held.holds_arm(arm))
 }
 

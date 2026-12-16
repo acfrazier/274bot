@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use client_adapter::dash3d::CollisionFlag;
 use common::{fail, live, options, profiles, wait_ingame};
-use host_play::run_with_io;
+use host::run_with_io;
 use nav_planner::world::NavWorld;
 
 /// Walk-relevant raw flags compared across pack and live: the client's

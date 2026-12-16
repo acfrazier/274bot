@@ -134,11 +134,7 @@ pub fn with_settings_bag(
 
 impl FixtureProfile {
     /// Spawn this row on `play` with no surface devices (tests only).
-    pub fn spawn_on(
-        self,
-        play: &mut host_play::Play,
-        arm: Option<std::sync::Arc<host_play::SlotArm>>,
-    ) {
+    pub fn spawn_on(self, play: &mut host::Play, arm: Option<std::sync::Arc<host::SlotArm>>) {
         play.spawn_slot(self.profile, None, None, arm);
     }
 }
@@ -220,7 +216,7 @@ pub fn queue_head_server_hold_at(position: u32, total: u32, until: Instant) -> Q
 }
 
 fn handshake_place(position: u32, total: u32) -> QueuePlace {
-    let status = host_play::SlotStatus {
+    let status = host::SlotStatus {
         queue_position: i32::try_from(position).unwrap_or(i32::MAX),
         queue_total: i32::try_from(total).unwrap_or(i32::MAX),
         queue_blocker: Some(host::login_queue::AdmitBlocker::Handshake),
@@ -230,7 +226,7 @@ fn handshake_place(position: u32, total: u32) -> QueuePlace {
 }
 
 fn server_hold_place(position: u32, total: u32, until: Instant) -> QueuePlace {
-    let status = host_play::SlotStatus {
+    let status = host::SlotStatus {
         queue_position: i32::try_from(position).unwrap_or(i32::MAX),
         queue_total: i32::try_from(total).unwrap_or(i32::MAX),
         queue_blocker: Some(host::login_queue::AdmitBlocker::ServerHold { until }),

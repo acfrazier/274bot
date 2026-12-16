@@ -278,7 +278,7 @@ impl<Io> OperatorSession<Io> {
         pending: &mut PendingPreparation,
         worker: Option<NativePreparation>,
         now: Instant,
-    ) -> Result<host_play::PreparedScriptConfig, String> {
+    ) -> Result<host::PreparedScriptConfig, String> {
         if pending
             .copy_start_hold
             .as_ref()
@@ -335,7 +335,7 @@ impl<Io> OperatorSession<Io> {
     /// Commit the joined bag, or record the failure and say `None`.
     fn committed_preparation(
         &mut self,
-        result: Result<host_play::PreparedScriptConfig, String>,
+        result: Result<host::PreparedScriptConfig, String>,
         identity: Option<api::identity::WorkIdentity>,
         op: OperationId,
         name: &str,

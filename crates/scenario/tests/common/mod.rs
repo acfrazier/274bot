@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use host_play::profile_vault::{self, FIRST_UID};
-use host_play::{Play, PlayOptions};
+use host::profile_vault::{self, FIRST_UID};
+use host::{Play, PlayOptions};
 use scenario::ScenarioRunner;
 use vault::{Profile, ProfileSettings};
 
@@ -81,7 +81,7 @@ pub fn profiles<S: AsRef<str>>(entries: &[(S, S)]) -> Vec<Profile> {
 /// never logs into the shared `test` save; player saves accumulate under
 /// the engine's `player/` dir — wipe it to reset.
 pub fn mint_seed(runner: &mut ScenarioRunner, n: usize) -> Vec<(String, String)> {
-    let names = host_play::mint_live_names(n);
+    let names = host::mint_live_names(n);
     runner.set_live_names(&names);
     names.into_iter().map(|u| (u.clone(), u)).collect()
 }
@@ -93,7 +93,7 @@ pub fn options() -> PlayOptions {
         .expect("set ENGINE_DIR to the local engine root for live tests");
     PlayOptions {
         host: "127.0.0.1".into(),
-        transport: host_play::Transport::Tcp,
+        transport: host::Transport::Tcp,
         port: 43594,
         cache_dir: engine_dir
             .join("data/pack/client")

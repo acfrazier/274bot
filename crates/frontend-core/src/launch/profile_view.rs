@@ -15,27 +15,27 @@ pub enum ProfileClass {
 }
 
 impl ProfileClass {
-    pub(crate) fn from_host(class: host_play::ProfileClass) -> Self {
+    pub(crate) fn from_host(class: host::ProfileClass) -> Self {
         match class {
-            host_play::ProfileClass::Local => Self::Local,
-            host_play::ProfileClass::Remote => Self::Remote,
+            host::ProfileClass::Local => Self::Local,
+            host::ProfileClass::Remote => Self::Remote,
         }
     }
 
-    pub(crate) fn to_host(self) -> host_play::ProfileClass {
+    pub(crate) fn to_host(self) -> host::ProfileClass {
         match self {
-            Self::Local => host_play::ProfileClass::Local,
-            Self::Remote => host_play::ProfileClass::Remote,
+            Self::Local => host::ProfileClass::Local,
+            Self::Remote => host::ProfileClass::Remote,
         }
     }
 }
 
 /// The server profile a session is bound to, shared by everything that
 /// reads it.
-pub struct BoundProfile(pub(super) Arc<host_play::ServerProfile>);
+pub struct BoundProfile(pub(super) Arc<host::ServerProfile>);
 
 impl BoundProfile {
-    pub(crate) fn host(&self) -> &Arc<host_play::ServerProfile> {
+    pub(crate) fn host(&self) -> &Arc<host::ServerProfile> {
         &self.0
     }
 
@@ -133,7 +133,7 @@ impl BoundProfile {
 
 /// The world numbers of a published world list, in list order.
 fn public_world_numbers_of(
-    worlds: &host_play::public_worlds::PublicWorlds,
+    worlds: &host::public_worlds::PublicWorlds,
 ) -> impl ExactSizeIterator<Item = u16> + '_ {
     worlds.worlds.iter().map(|world| world.number)
 }

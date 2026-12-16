@@ -6,7 +6,7 @@ use super::search::WalkDisplayName;
 
 /// One borrowed map catalogue row.
 #[derive(Clone, Copy)]
-pub struct WalkMapEntry<'a>(pub(super) host_play::walk_map::Entry<'a>);
+pub struct WalkMapEntry<'a>(pub(super) host::walk_map::Entry<'a>);
 
 impl<'a> WalkMapEntry<'a> {
     pub fn index(self) -> usize {
@@ -64,13 +64,13 @@ pub enum WalkMeaning {
 }
 
 impl WalkMeaning {
-    fn from_host(meaning: host_play::walk_map::Meaning) -> Self {
+    fn from_host(meaning: host::walk_map::Meaning) -> Self {
         match meaning {
-            host_play::walk_map::Meaning::Access => Self::Access,
-            host_play::walk_map::Meaning::Annotation => Self::Annotation,
-            host_play::walk_map::Meaning::PlaceLabel => Self::PlaceLabel,
-            host_play::walk_map::Meaning::Transport => Self::Transport,
-            host_play::walk_map::Meaning::TeleportLanding => Self::TeleportLanding,
+            host::walk_map::Meaning::Access => Self::Access,
+            host::walk_map::Meaning::Annotation => Self::Annotation,
+            host::walk_map::Meaning::PlaceLabel => Self::PlaceLabel,
+            host::walk_map::Meaning::Transport => Self::Transport,
+            host::walk_map::Meaning::TeleportLanding => Self::TeleportLanding,
         }
     }
 }
@@ -83,10 +83,10 @@ pub enum WalkSourceStatus {
 }
 
 impl WalkSourceStatus {
-    pub(super) fn from_host(status: host_play::walk_map::SourceStatus) -> Self {
+    pub(super) fn from_host(status: host::walk_map::SourceStatus) -> Self {
         match status {
-            host_play::walk_map::SourceStatus::Available => Self::Available,
-            host_play::walk_map::SourceStatus::Unavailable => Self::Unavailable,
+            host::walk_map::SourceStatus::Available => Self::Available,
+            host::walk_map::SourceStatus::Unavailable => Self::Unavailable,
         }
     }
 }

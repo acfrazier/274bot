@@ -15,7 +15,7 @@ use super::entry::{WalkMapEntry, WalkSourceStatus};
 use super::services::WalkServices;
 
 /// A shared indexed map catalogue. The world and source documents remain shared.
-pub struct WalkCatalogue(pub(super) host_play::walk_map::Catalogue);
+pub struct WalkCatalogue(pub(super) host::walk_map::Catalogue);
 
 impl WalkCatalogue {
     /// Build a catalogue from explicit, already-decoded map inputs.
@@ -25,13 +25,8 @@ impl WalkCatalogue {
         client: Option<Arc<ClientPois>>,
         services: Option<WalkServices>,
     ) -> Result<Self, MapError> {
-        host_play::walk_map::Catalogue::new(
-            world,
-            identity,
-            client,
-            services.map(|services| services.0),
-        )
-        .map(Self)
+        host::walk_map::Catalogue::new(world, identity, client, services.map(|services| services.0))
+            .map(Self)
     }
 
     pub(crate) fn from_ready(
@@ -42,9 +37,9 @@ impl WalkCatalogue {
         let identity = ready.identity();
         let services = profile
             .world()
-            .and_then(|bound| host_play::load_navpois(profile.host().nav_pack(), &bound).ok())
+            .and_then(|bound| host::load_navpois(profile.host().nav_pack(), &bound).ok())
             .map(Arc::new);
-        let catalogue = host_play::walk_map::Catalogue::from_ready(
+        let catalogue = host::walk_map::Catalogue::from_ready(
             world,
             identity,
             Some(Arc::clone(&ready.0)),
@@ -121,10 +116,10 @@ pub fn walk_towns_unavailable(catalogue: Option<&WalkCatalogue>) -> Option<&'sta
 }
 
 /// Published catalogue lease with the ready directory's pruning lock.
-pub struct WalkReadyCatalogue(Arc<host_play::map_cache::ReadyCatalogue>);
+pub struct WalkReadyCatalogue(Arc<host::map_cache::ReadyCatalogue>);
 
 impl WalkReadyCatalogue {
-    pub(super) fn from_host(ready: Arc<host_play::map_cache::ReadyCatalogue>) -> Self {
+    pub(super) fn from_host(ready: Arc<host::map_cache::ReadyCatalogue>) -> Self {
         Self(ready)
     }
     pub fn identity(&self) -> CatalogueIdentity {
@@ -132,7 +127,7 @@ impl WalkReadyCatalogue {
     }
     /// Wrap an already-opened catalogue fixture for frontend error-path tests.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn from_test_fixture(ready: Arc<host_play::map_cache::ReadyCatalogue>) -> Self {
+    pub fn from_test_fixture(ready: Arc<host::map_cache::ReadyCatalogue>) -> Self {
         Self::from_host(ready)
     }
 }
@@ -226,7 +221,7 @@ fn file_input_stamp(path: &std::path::Path) -> Option<FileInputStamp> {
 
 /// Peek at a profile's already-published catalogue without starting demand.
 pub fn peek_walk_catalogue(profile: &BoundProfile) -> Option<Arc<WalkReadyCatalogue>> {
-    host_play::peek_map_catalogue(profile.host())
+    host::peek_map_catalogue(profile.host())
         .map(WalkReadyCatalogue::from_host)
         .map(Arc::new)
 }

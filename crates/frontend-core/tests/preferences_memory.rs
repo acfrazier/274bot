@@ -31,7 +31,7 @@ use api::test_support::CountingAllocator;
 use frontend_core::command::DrawSwitch;
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{Models, OperatorSession};
-use host_play::local_state::{LocalStateService, PreferencePatch, StateRoot, Update};
+use host::local_state::{LocalStateService, PreferencePatch, StateRoot, Update};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -124,7 +124,7 @@ const QUEUE_FIRST_EXTRA: usize = 166;
 fn maximum_document() -> Vec<u8> {
     use std::io::Write;
     assert_eq!(
-        host_play::local_state::MAX_PREFERENCES_BYTES as usize,
+        host::local_state::MAX_PREFERENCES_BYTES as usize,
         D,
         "the fixture is calibrated to D = 1,048,576 bytes: recalibrate it and measure again"
     );
@@ -210,10 +210,10 @@ fn preferences_peak_and_retained_rust_memory_stay_within_their_measured_tripwire
     let source = dir.join("preferences.json");
     vault::create_private_file(&source, &document).expect("create recovery source");
     drop(document);
-    host_play::local_state::run_preferences_maintenance(
+    host::local_state::run_preferences_maintenance(
         &root,
-        host_play::local_state::Frontend::Headless,
-        &host_play::local_state::MaintenanceAction::RecoverSource(source),
+        host::local_state::Frontend::Headless,
+        &host::local_state::MaintenanceAction::RecoverSource(source),
     )
     .expect("seed preferences before the measurement");
     counter_counts_growth_and_release();

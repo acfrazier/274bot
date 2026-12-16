@@ -8,7 +8,7 @@
 //! own presentation state ([`crate::UiPreferences::begin_patch`]).
 
 use api::identity::RequestId;
-use host_play::local_state::QueuedUpdate;
+use host::local_state::QueuedUpdate;
 
 use super::commands::{no_model, Applied};
 use crate::command::{DrawSwitch, Rejection};

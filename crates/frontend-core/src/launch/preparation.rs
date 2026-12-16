@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use host_play::{SharedClientTemplate, ValidatedTemplate};
+use host::{SharedClientTemplate, ValidatedTemplate};
 
 use super::errors::{ProfileError, ProfileFault, SubmitError};
 use super::play::{ProfileTemplate, ValidatedProfile};
@@ -30,10 +30,10 @@ fn submit_error(error: script::preparation::PreparationError) -> SubmitError {
 
 /// Owned inputs captured on the UI thread for one profile preparation.
 pub(super) struct PreparationInputs {
-    pub(super) options: host_play::ProfileOptions,
-    pub(super) environment: host_play::profile::ProfileEnvironment,
-    pub(super) state_root: host_play::local_state::StateRoot,
-    pub(super) local_state: Arc<host_play::local_state::LocalStateService>,
+    pub(super) options: host::ProfileOptions,
+    pub(super) environment: host::profile::ProfileEnvironment,
+    pub(super) state_root: host::local_state::StateRoot,
+    pub(super) local_state: Arc<host::local_state::LocalStateService>,
     pub(super) saved_revision: u16,
 }
 
@@ -43,7 +43,7 @@ pub(super) struct PreparationInputs {
 pub struct ProfilePreparation {
     pub(super) generation: u64,
     pub(super) inputs: Arc<PreparationInputs>,
-    pub(super) observer: Box<host_play::progress::ProfileProgressObserver>,
+    pub(super) observer: Box<host::progress::ProfileProgressObserver>,
     pub(super) latest: LatestProgress,
 }
 
@@ -159,15 +159,15 @@ impl PreparationJob {
 pub struct ValidationPending {
     generation: u64,
     template: ProfileTemplate,
-    observer: Box<host_play::progress::ProfileProgressObserver>,
+    observer: Box<host::progress::ProfileProgressObserver>,
     latest: LatestProgress,
 }
 
 impl ValidationPending {
     /// Validate `template` before play, captured at launcher `generation`.
     pub fn new(generation: u64, template: ProfileTemplate) -> Self {
-        let (observer, latest) = progress_channel(host_play::progress::ProfileProgress::steps(
-            host_play::progress::ProfileProgressStage::FinalChecks,
+        let (observer, latest) = progress_channel(host::progress::ProfileProgress::steps(
+            host::progress::ProfileProgressStage::FinalChecks,
             0,
             1,
         ));
@@ -253,14 +253,14 @@ impl ValidationJob {
 /// step long enough to look like a lost worker.
 struct PreparationSteps {
     inputs: Arc<PreparationInputs>,
-    observer: host_play::progress::ProfileProgressObserver,
-    template: Option<host_play::TemplatePreparation>,
+    observer: host::progress::ProfileProgressObserver,
+    template: Option<host::TemplatePreparation>,
 }
 
 impl PreparationSteps {
     fn new(
         inputs: Arc<PreparationInputs>,
-        observer: host_play::progress::ProfileProgressObserver,
+        observer: host::progress::ProfileProgressObserver,
     ) -> Self {
         Self {
             inputs,
@@ -275,7 +275,7 @@ impl PreparationSteps {
     ) -> script::preparation::CooperativePreparationStep<
         Result<Arc<SharedClientTemplate>, ProfileError>,
     > {
-        use host_play::progress::{ProfileProgress, ProfileProgressStage};
+        use host::progress::{ProfileProgress, ProfileProgressStage};
         use script::preparation::CooperativePreparationStep as Step;
         let Some(template) = self.template.as_mut() else {
             self.observer.report(ProfileProgress::steps(
@@ -285,7 +285,7 @@ impl PreparationSteps {
             ));
             let inputs = &self.inputs;
             return match inputs.local_state.server_roster() {
-                Err(host_play::local_state::ServerRosterError::NotReady) => Step::Continue {
+                Err(host::local_state::ServerRosterError::NotReady) => Step::Continue {
                     completed: 0,
                     total: Some(1),
                 },
@@ -321,14 +321,14 @@ impl PreparationSteps {
             };
         };
         match template.step_on_worker(
-            std::time::Instant::now() + host_play::TEMPLATE_STEP_WAIT,
+            std::time::Instant::now() + host::TEMPLATE_STEP_WAIT,
             &self.observer,
             worker,
         ) {
-            host_play::TemplateStep::Continue { completed, total } => {
+            host::TemplateStep::Continue { completed, total } => {
                 Step::Continue { completed, total }
             }
-            host_play::TemplateStep::Complete(output) => Step::Complete {
+            host::TemplateStep::Complete(output) => Step::Complete {
                 output: output.map_err(|error| ProfileError(ProfileFault::Prepare(error))),
                 completed: 1,
                 total: Some(1),
@@ -351,7 +351,7 @@ pub enum PreparationCompletion {
 /// Validate the template with the captured observer (the worker body).
 fn validate_template(
     template: &Arc<SharedClientTemplate>,
-    observer: &host_play::progress::ProfileProgressObserver,
+    observer: &host::progress::ProfileProgressObserver,
 ) -> Result<ValidatedTemplate, ProfileError> {
     template
         .validate_for_play_with_progress(observer)

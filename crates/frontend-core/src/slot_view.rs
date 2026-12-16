@@ -1,7 +1,7 @@
 //! The per-slot status rows as a front end reads them: a retained buffer
 //! refreshed once per poll and borrowed row views over it.
 
-use host_play::SlotStatus;
+use host::SlotStatus;
 
 use crate::OperatorSession;
 

@@ -108,7 +108,7 @@ fn prime_local_cache(cache: &Path) -> Result<(), String> {
     let checksums = client_adapter::Client::get_jag_checksums_for(
         api::Transport::Tcp,
         "127.0.0.1",
-        host_play::live_ports::http_port(),
+        host::live_ports::http_port(),
     )
     .map_err(str::to_string)?;
     for (index, file) in [
@@ -129,7 +129,7 @@ fn prime_local_cache(cache: &Path) -> Result<(), String> {
                 transport: api::Transport::Tcp,
                 cache_dir: cache.to_str().ok_or("cache path is not UTF-8")?,
                 host: "127.0.0.1",
-                port: host_play::live_ports::http_port(),
+                port: host::live_ports::http_port(),
             },
             file,
             index + 1,
@@ -168,7 +168,7 @@ fn player_tile(session: &Session, name: &str) -> Result<Tile, String> {
 
 #[cfg(feature = "js")]
 fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
-    let scratch = host_play::WalkArms::default();
+    let scratch = host::WalkArms::default();
     for distance in [40, 32, 24, 16] {
         for (dx, dz) in [(0, distance), (distance, 0), (0, -distance), (-distance, 0)] {
             let dest = Tile {
@@ -176,7 +176,7 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 z: here.z + dz,
                 level: here.level,
             };
-            if host_play::arm_walk_on(host_play::ArmRoute {
+            if host::arm_walk_on(host::ArmRoute {
                 world,
                 from: here,
                 dest,
@@ -186,8 +186,8 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 },
                 state: &WorldState::empty(),
                 bank: &BankRows::default(),
-                admission: host_play::admission::Admission::manual(
-                    host_play::WalkGlobals::default().manual_decision(true),
+                admission: host::admission::Admission::manual(
+                    host::WalkGlobals::default().manual_decision(true),
                     Default::default(),
                     0,
                 ),
@@ -260,18 +260,18 @@ fn prepare_session_n(
     session.ui.nav.pause_script_on_manual_walk_abort = pause_owner;
     session
         .configure_profile(frontend_core::launch::ProfileArgs::from_host(
-            host_play::ProfileOptions {
+            host::ProfileOptions {
                 profile: Some("local-289".into()),
                 revision: Some("289".into()),
                 host: Some("127.0.0.1".into()),
                 asset_host: Some("127.0.0.1".into()),
-                port: Some(host_play::live_ports::game_port()),
-                http_port: Some(host_play::live_ports::http_port()),
+                port: Some(host::live_ports::game_port()),
+                http_port: Some(host::live_ports::http_port()),
                 engine_dir: Some(inputs.engine.clone()),
                 nav_pack: Some(inputs.nav_pack.clone()),
                 cache_dir: Some(inputs.cache.clone()),
                 unpack_dir: Some(inputs.cache.clone()),
-                ..host_play::ProfileOptions::default()
+                ..host::ProfileOptions::default()
             },
         ))
         .map_err(|error| error.to_string())?;
@@ -394,7 +394,7 @@ fn start_walk(session: &Session, name: &str) -> Result<(), String> {
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .ok_or("live navigation world is unavailable")?;
     let destination = reachable_destination(&world, here)?;
     frontend_core::test_support::scripts::play_start_load(
@@ -613,7 +613,7 @@ fn run_manual_click(recovery: bool) -> Result<(), String> {
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .ok_or("live navigation world")?;
     let destination = reachable_destination(&world, initial)?;
     let source = walk_source(destination);
@@ -939,7 +939,7 @@ fn run_group_capture() -> Result<(), String> {
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .ok_or("live navigation world")?;
     let (stamp, dir) = prepare_evidence(&inputs, "panel-group", &name)?;
     for member in [&name, &peer] {
@@ -1125,7 +1125,7 @@ fn run_route_less_resilient() {
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .expect("the play world is available");
     let destination = (12..=24)
         .flat_map(|distance| [(0, distance), (distance, 0), (0, -distance), (-distance, 0)])
@@ -1608,7 +1608,7 @@ fn run_stop_retires_script_walks_and_keeps_the_manual_walk() -> Result<(), Strin
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .ok_or("live navigation world")?;
     let (stamp, dir) = prepare_evidence(&inputs, "state-gap-stop", &walkers[0])?;
     let mut receipt = serde_json::Map::new();

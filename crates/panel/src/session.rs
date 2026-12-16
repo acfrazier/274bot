@@ -42,7 +42,7 @@ pub use frontend_core::walk_map::{
 pub use frontend_core::{CurePoison, SurvivalEdit};
 pub use frontend_core::{MapBakeChoice, ViewportResidency};
 #[cfg(test)]
-pub use host_play::SlotStatus;
+pub use host::SlotStatus;
 pub use nav_planner::contract::{LegView, RouteView};
 pub use nav_planner::paint::{
     collision_at_with, first_remaining_leg, reached, MAX_DRAW_TILES, NEAR_FULL_DENSITY,

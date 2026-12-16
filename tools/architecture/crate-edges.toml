@@ -20,7 +20,6 @@ members = [
     "client-adapter",
     "frontend-core",
     "host",
-    "host-play",
     "nav-bake",
     "nav-executor",
     "nav-planner",
@@ -75,9 +74,53 @@ reason = "host pumps Client instances through client-adapter; dev enables client
 
 [[allow]]
 from = "host"
-to = "vault"
+to = "nav-planner"
 kinds = ["normal"]
-reason = "host reads vaulted credentials and assignments."
+reason = "host plans routes over the packed world."
+
+[[allow]]
+from = "host"
+to = "nav-executor"
+kinds = ["normal"]
+reason = "host polls per-slot Traveller::follow."
+
+[[allow]]
+from = "host"
+to = "nav-bake"
+kinds = ["dev"]
+reason = "dev-only fixture tests bake or validate packs; never production."
+
+[[allow]]
+from = "host"
+to = "script"
+kinds = ["normal", "dev"]
+reason = "host runs per-slot script core transactions; dev enables test-hooks."
+
+[[allow]]
+from = "host"
+to = "script-js"
+kinds = ["optional", "dev"]
+default_activated = true
+reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
+
+[[allow]]
+from = "host"
+to = "script-luau"
+kinds = ["optional", "dev"]
+default_activated = true
+reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
+
+[[allow]]
+from = "host"
+to = "scenario"
+kinds = ["optional", "dev"]
+reason = "scenario stays optional (live-harness / memory-profile) in product builds."
+
+[[allow]]
+from = "host"
+to = "vault"
+kinds = ["normal", "dev"]
+reason = "host unlocks vaulted credentials and profiles; dev enables vault/test-support."
 
 # --- Navigation (keeps nav-executor & nav-bake out of script and products) ---
 
@@ -247,92 +290,18 @@ allowed_features = { normal = [] }
 reason = "scenario reuses script Path schema with default-features = false."
 
 [[allow]]
-from = "host-play"
-to = "api"
-kinds = ["normal", "dev"]
-reason = "host-play exposes api snapshot/interact types; dev enables api/test-support."
-
-[[allow]]
-from = "host-play"
-to = "client-adapter"
-kinds = ["normal"]
-reason = "host-play owns and pumps Client slots through client-adapter."
-
-[[allow]]
-from = "host-play"
-to = "host"
-kinds = ["normal"]
-reason = "host-play orchestrates host slot lifecycle."
-
-[[allow]]
-from = "host-play"
-to = "nav-planner"
-kinds = ["normal"]
-reason = "host-play plans routes over the packed world."
-
-[[allow]]
-from = "host-play"
-to = "nav-executor"
-kinds = ["normal"]
-reason = "host-play polls per-slot Traveller::follow."
-
-[[allow]]
-from = "host-play"
-to = "nav-bake"
-kinds = ["dev"]
-reason = "dev-only fixture tests bake or validate packs; never production."
-
-[[allow]]
-from = "host-play"
-to = "script"
-kinds = ["normal", "dev"]
-reason = "host-play runs per-slot script core transactions; dev enables test-hooks."
-
-[[allow]]
-from = "host-play"
-to = "script-js"
-kinds = ["optional", "dev"]
-default_activated = true
-reason = "script-js is optional (feature js) so native-only and luau-only builds exclude V8."
-
-[[allow]]
-from = "host-play"
-to = "script-luau"
-kinds = ["optional", "dev"]
-default_activated = true
-reason = "script-luau is optional (feature luau) so native-only and js-only builds exclude mlua."
-
-[[allow]]
 from = "scenario"
 to = "host"
-kinds = ["dev"]
-reason = "scenario's engine-backed integration tests poll host slot state."
-
-[[allow]]
-from = "scenario"
-to = "host-play"
 kinds = ["dev"]
 no_default_features_for = ["dev"]
 allowed_features = { dev = ["test-support"] }
-reason = "scenario's integration tests run Play twins without host-play defaults; they enable test-support."
+reason = "scenario's integration tests run Play twins without host defaults; they enable test-support."
 
 [[allow]]
 from = "scenario"
 to = "vault"
 kinds = ["dev"]
 reason = "scenario's live integration tests unlock vaulted profiles."
-
-[[allow]]
-from = "host-play"
-to = "scenario"
-kinds = ["optional", "dev"]
-reason = "scenario stays optional (live-harness / memory-profile) in product builds."
-
-[[allow]]
-from = "host-play"
-to = "vault"
-kinds = ["normal", "dev"]
-reason = "host-play unlocks vault profiles; dev enables vault/test-support."
 
 # --- Shared frontend & product UIs ---
 
@@ -345,14 +314,8 @@ reason = "frontend-core uses api::hostlog and host-facing snapshot vocabulary."
 [[allow]]
 from = "frontend-core"
 to = "host"
-kinds = ["normal"]
-reason = "frontend-core hands host SlotInput/FrameBuf handles to host-play."
-
-[[allow]]
-from = "frontend-core"
-to = "host-play"
 kinds = ["normal", "dev"]
-reason = "frontend-core coordinates operator fleet lifecycle over host-play."
+reason = "frontend-core coordinates operator fleet lifecycle and slot I/O over host."
 
 [[allow]]
 from = "frontend-core"
@@ -426,13 +389,7 @@ reason = "panel renders WalkTo picker and nav paints."
 from = "panel"
 to = "host"
 kinds = ["dev"]
-reason = "dev-only render-test-hooks fixtures; production panel uses frontend-core."
-
-[[allow]]
-from = "panel"
-to = "host-play"
-kinds = ["dev"]
-reason = "dev-only live-probe fixtures; production panel uses frontend-core."
+reason = "dev-only render-test-hooks and live-probe fixtures; production panel uses frontend-core."
 
 [[allow]]
 from = "tui"
@@ -462,13 +419,7 @@ reason = "tui map pane reads packed collision and pins."
 from = "tui"
 to = "host"
 kinds = ["dev"]
-reason = "dev-only tests construct host types; production tui goes through host-play."
-
-[[allow]]
-from = "tui"
-to = "host-play"
-kinds = ["dev"]
-reason = "dev-only test-support/live-probe fixtures."
+reason = "dev-only test-support and live-probe fixtures; production tui uses frontend-core."
 
 # --- Tools & E2E (leaf sinks; nothing may depend on them) ---
 
@@ -480,11 +431,11 @@ reason = "seed-calc offline tool reads api facts; dev enables api/test-support f
 
 [[allow]]
 from = "seed-calc"
-to = "host-play"
+to = "host"
 kinds = ["normal"]
 no_default_features_for = ["normal"]
 allowed_features = { normal = [] }
-reason = "seed-calc reads host-play risk rules without pulling optional script runtimes."
+reason = "seed-calc reads host risk rules without pulling optional script runtimes."
 
 [[allow]]
 from = "seed-calc"

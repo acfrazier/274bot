@@ -17,7 +17,7 @@ mod catalog {
     };
     use crate::test_support::{empty_play, FixtureProfile, IsolatedStores, VaultFixture};
     use crate::OperatorSession;
-    use host_play::{PlayOptions, Transport};
+    use host::{PlayOptions, Transport};
 
     const NAME: &str = "Kalphite Queen team";
     const ID: &str = "kalphite_queen";
@@ -46,7 +46,7 @@ mod catalog {
         });
         let mut core = OperatorSession::<()>::new();
         core.set_spawn_workers(false);
-        core.bind_local_state(host_play::profile_vault::fixture_service(&vault_path));
+        core.bind_local_state(host::profile_vault::fixture_service(&vault_path));
         vault.start_session(&mut core, play);
         for name in names {
             core.fleet_mut().add(name);

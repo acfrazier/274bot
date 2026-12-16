@@ -4,8 +4,8 @@
 use super::*;
 use crate::operations::{ActionKind, Outcome};
 use api::lifecycle::Intent;
+use host::SlotArm;
 use host::{FrameBuf, SlotInput};
-use host_play::SlotArm;
 use std::sync::atomic::Ordering;
 
 impl<Io> OperatorSession<Io> {

@@ -2,7 +2,7 @@
 """Keep each surface's runtime out of every product build that lacks its feature,
 and the retired JS embedder out of every build.
 
-The products are panel, tui and host-play. Each builds in four compositions:
+The products are panel, tui and host. Each builds in four compositions:
 both script surfaces (the default features), JS only, Luau only, and neither.
 A composition's dependency graph (normal and build edges) must hold every crate
 of the surfaces it compiles in and no crate of the others. A build without a
@@ -10,7 +10,7 @@ surface then has none of its code. The build edges count because `luau0-src`
 compiles the Luau VM from source for `mlua-sys`.
 
 Script paint needs the raster crates. The front ends get them from either
-surface, through frontend-core, and host-play gets them from JS alone. Panel's
+surface, through frontend-core, and host gets them from JS alone. Panel's
 unchanged Wayland window decorations may also use tiny-skia/ab_glyph, only
 through winit -> sctk-adwaita. No other workspace crate may feed that origin.
 
@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 
-PRODUCTS = ("panel", "tui", "host-play")
+PRODUCTS = ("panel", "tui", "host")
 # The crates that only one surface brings in.
 SURFACE_CRATES = {
     "js": ("script-js", "v8", "deno_ast", "flatbuffers"),
@@ -166,7 +166,7 @@ def main(compositions: list[str]) -> int:
 def self_test() -> int:
     import unittest
 
-    workspace = {"panel", "tui", "host-play", "frontend-core", "script", "script-js", "script-luau"}
+    workspace = {"panel", "tui", "host", "frontend-core", "script", "script-js", "script-luau"}
     csd = "0tiny-skia v0.11.4\n1sctk-adwaita v0.10.1\n2winit v0.30.13\n3dear-imgui-winit v0.23.0\n4panel v0.2.6\n3panel v0.2.6\n"
 
     class NativeOriginTests(unittest.TestCase):
@@ -181,7 +181,7 @@ def self_test() -> int:
 
         def test_script_origin_is_rejected_beside_allowed_paths(self):
             with self.assertRaises(ValueError):
-                check_origin("panel", "tiny-skia", csd + "0tiny-skia v0.11.4\n1script v0.2.6\n2host-play v0.2.6\n3panel v0.2.6\n", workspace)
+                check_origin("panel", "tiny-skia", csd + "0tiny-skia v0.11.4\n1script v0.2.6\n2host v0.2.6\n3panel v0.2.6\n", workspace)
 
         def test_workspace_intermediate_before_window_is_rejected(self):
             with self.assertRaises(ValueError):
@@ -227,17 +227,17 @@ def self_test() -> int:
                         self.assertFalse(set(RETIRED) & set(required))
 
         def test_a_retired_crate_is_rejected_under_the_js_surface(self):
-            tree = "0deno_core v0.355.0\n1script-js v0.3.1\n2host-play v0.3.1\n"
+            tree = "0deno_core v0.355.0\n1script-js v0.3.1\n2host v0.3.1\n"
             with self.assertRaises(ValueError):
-                check_origin("host-play", "deno_core", tree, workspace)
+                check_origin("host", "deno_core", tree, workspace)
 
         def test_js_only_requires_js_and_forbids_every_luau_crate(self):
-            required, forbidden = rules("host-play", self.surfaces("js-only"))
+            required, forbidden = rules("host", self.surfaces("js-only"))
             self.assertEqual(required, SURFACE_CRATES["js"])
             self.assertEqual(forbidden, RETIRED + SURFACE_CRATES["luau"])
 
         def test_luau_only_forbids_every_js_crate_and_the_host_raster_only(self):
-            self.assertEqual(rules("host-play", self.surfaces("luau-only"))[1], RETIRED + SURFACE_CRATES["js"] + RASTER)
+            self.assertEqual(rules("host", self.surfaces("luau-only"))[1], RETIRED + SURFACE_CRATES["js"] + RASTER)
             for product in ("panel", "tui"):
                 required, forbidden = rules(product, self.surfaces("luau-only"))
                 self.assertEqual(required, SURFACE_CRATES["luau"])

@@ -208,12 +208,12 @@ impl<Io> OperatorSession<Io> {
         staged: StagedMapAction,
         name: Option<&str>,
     ) -> Result<Tile, WalkActionError> {
-        use host_play::walk_map::{WalkActionOutcome, WalkRequest};
+        use host::walk_map::{WalkActionOutcome, WalkRequest};
 
         let play = self.play.as_ref();
         let members = play
             .and_then(|play| play.server_profile())
-            .map_or(&host_play::WorldMembersFact::Unknown, |profile| {
+            .map_or(&host::WorldMembersFact::Unknown, |profile| {
                 profile.world_members()
             });
         let origin = name.and_then(|name| self.walk_origin(name));
@@ -235,8 +235,8 @@ impl<Io> OperatorSession<Io> {
         .run(|| {
             let command = staged.command.map_err(WalkActionError::into_host)?;
             command_destination = Some(command.destination());
-            let play = play.ok_or(host_play::walk_map::ActionError::NoFocus)?;
-            let name = name.ok_or(host_play::walk_map::ActionError::NoFocus)?;
+            let play = play.ok_or(host::walk_map::ActionError::NoFocus)?;
+            let name = name.ok_or(host::walk_map::ActionError::NoFocus)?;
             let context = staged.context.to_host();
             self.dispatch_walk(
                 play,
@@ -274,7 +274,7 @@ impl<Io> OperatorSession<Io> {
         let play = self
             .play
             .as_ref()
-            .ok_or_else(|| WalkActionError::from_host(host_play::walk_map::ActionError::NoFocus))?;
+            .ok_or_else(|| WalkActionError::from_host(host::walk_map::ActionError::NoFocus))?;
         play.map_teleport(command, &staged.context.to_host())
             .map(|()| destination)
             .map_err(WalkActionError::from_host)
@@ -284,12 +284,12 @@ impl<Io> OperatorSession<Io> {
     /// back to the no-snapshot path when the slot publishes no frame.
     fn dispatch_walk(
         &self,
-        play: &host_play::Play,
+        play: &host::Play,
         name: &str,
-        command: host_play::walk_map::MapCommand,
-        context: &host_play::walk_map::MapContext,
+        command: host::walk_map::MapCommand,
+        context: &host::walk_map::MapContext,
         facts: WalkFacts<'_>,
-    ) -> Result<host_play::walk_map::WalkActionOutcome, host_play::walk_map::ActionError> {
+    ) -> Result<host::walk_map::WalkActionOutcome, host::walk_map::ActionError> {
         let arms = self.walk_arms();
         let mut command = Some(command);
         self.frames
@@ -300,7 +300,7 @@ impl<Io> OperatorSession<Io> {
                         .expect("snapshot dispatch retains its map command"),
                     context,
                     Some(snapshot),
-                    host_play::walk_map::MapWalkFacts {
+                    host::walk_map::MapWalkFacts {
                         state: facts.state,
                         bank: facts.bank,
                         input: facts.input,
@@ -313,7 +313,7 @@ impl<Io> OperatorSession<Io> {
                     command.expect("missing snapshot leaves the map command available"),
                     context,
                     None,
-                    host_play::walk_map::MapWalkFacts {
+                    host::walk_map::MapWalkFacts {
                         state: facts.state,
                         bank: facts.bank,
                         input: facts.input,
@@ -330,7 +330,7 @@ impl<Io> OperatorSession<Io> {
 struct WalkFacts<'a> {
     state: &'a nav_planner::world_state::WorldState,
     bank: &'a nav_planner::bank_fetch::BankRows,
-    input: host_play::admission::RiskInput,
+    input: host::admission::RiskInput,
 }
 
 pub(super) fn preserves_walk_destination(kind: WalkActionErrorKind) -> bool {

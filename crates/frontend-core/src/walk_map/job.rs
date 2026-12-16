@@ -20,13 +20,13 @@ pub enum WalkMapStage {
 }
 
 impl WalkMapStage {
-    pub(crate) fn from_host(stage: host_play::map_cache::MapStage) -> Self {
+    pub(crate) fn from_host(stage: host::map_cache::MapStage) -> Self {
         match stage {
-            host_play::map_cache::MapStage::ReadingCache => Self::ReadingCache,
-            host_play::map_cache::MapStage::DerivingPois => Self::DerivingPois,
-            host_play::map_cache::MapStage::BakingPlane => Self::BakingPlane,
-            host_play::map_cache::MapStage::BuildingZoomLevels => Self::BuildingZoomLevels,
-            host_play::map_cache::MapStage::Publishing => Self::Publishing,
+            host::map_cache::MapStage::ReadingCache => Self::ReadingCache,
+            host::map_cache::MapStage::DerivingPois => Self::DerivingPois,
+            host::map_cache::MapStage::BakingPlane => Self::BakingPlane,
+            host::map_cache::MapStage::BuildingZoomLevels => Self::BuildingZoomLevels,
+            host::map_cache::MapStage::Publishing => Self::Publishing,
         }
     }
 }
@@ -63,8 +63,8 @@ pub struct WalkMapJobStatus {
 }
 
 impl WalkMapJobStatus {
-    pub(super) fn from_host(status: host_play::map_cache::MapJobStatus) -> Self {
-        use host_play::map_cache::MapJobStatus as H;
+    pub(super) fn from_host(status: host::map_cache::MapJobStatus) -> Self {
+        use host::map_cache::MapJobStatus as H;
         match status {
             H::Queued => Self {
                 state: WalkMapJobState::Queued,

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use host_play::{Play, SlotStatus};
+use host::{Play, SlotStatus};
 use vault::Vault;
 
 use super::types::SlotTransition;

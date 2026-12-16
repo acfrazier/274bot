@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub use host_play::evidence_writer::{
+pub use host::evidence_writer::{
     EvidenceJob, EvidenceOutcome, EvidenceWriter, RgbaEvidenceRequest, RgbaFrame, WriterConfig,
 };
 #[cfg(feature = "js")]
@@ -161,20 +161,20 @@ type StartedRuns = std::sync::Arc<std::sync::Mutex<Vec<(String, u64)>>>;
 #[derive(Default)]
 struct RunnerState {
     runner: Option<::scenario::ScenarioRunner>,
-    pending: Vec<host_play::live_start::PendingCatalogStart>,
+    pending: Vec<host::live_start::PendingCatalogStart>,
     /// Per started script, the generation its accepted Start runs under (slot
     /// name, generation). Lifecycle receipts of older generations belong to
     /// earlier runs. An entry ends with its Start, at the scenario's Stop.
     started_runs: StartedRuns,
-    start_handle: Option<host_play::ScriptStartHandle>,
-    catalog: Option<host_play::catalog_core::CoreWatch>,
-    pair: Option<host_play::paired_core::PairWatch>,
+    start_handle: Option<host::ScriptStartHandle>,
+    catalog: Option<host::catalog_core::CoreWatch>,
+    pair: Option<host::paired_core::PairWatch>,
     #[cfg(feature = "js")]
-    external: Option<host_play::external_loader::ExternalWatch>,
+    external: Option<host::external_loader::ExternalWatch>,
     #[cfg(feature = "js")]
     external_reload_pending: Option<ExternalReloadPending>,
-    live_timing: Option<host_play::live_gate::LiveTiming>,
-    core_mode: Option<host_play::live_gate::LiveCore>,
+    live_timing: Option<host::live_gate::LiveTiming>,
+    core_mode: Option<host::live_gate::LiveCore>,
     /// Slots whose fixture pressed its logout and asked for the host's
     /// explicit Login (a real one-shot command). The front end drains
     /// them each poll and posts `SlotArm::arm_explicit_login` for that slot.
@@ -274,4 +274,4 @@ pub struct PassHold {
 }
 
 /// An opaque collection of Starts staged for a live scenario.
-pub struct StartPlan(Vec<host_play::live_start::PendingCatalogStart>);
+pub struct StartPlan(Vec<host::live_start::PendingCatalogStart>);

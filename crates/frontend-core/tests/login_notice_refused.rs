@@ -40,7 +40,7 @@ fn raw_failure(driver: &HeadlessDriver) -> Option<Instant> {
     let rows = play.statuses.lock().expect("status rows");
     rows.iter()
         .find(|row| row.username == "bob")
-        .filter(|row| row.startup_phase == host_play::StartupPhase::Error && row.error.is_some())
+        .filter(|row| row.startup_phase == host::StartupPhase::Error && row.error.is_some())
         .map(|row| row.startup_phase_started)
 }
 
@@ -76,8 +76,8 @@ fn a_refused_login_notice_outlives_log_out_and_renews_on_real_retries() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("vault");
     let _ = std::fs::remove_file(&path);
-    let mut vault = host_play::profile_vault::create_fixture_in(
-        &host_play::profile_vault::fixture_service(&dir.join("state/vault")),
+    let mut vault = host::profile_vault::create_fixture_in(
+        &host::profile_vault::fixture_service(&dir.join("state/vault")),
         "local-274",
         &path,
         "login-notice-test-passphrase",

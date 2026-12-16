@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 api = { path = "../../crates/api" }
-host-play = { path = "../../crates/host-play", default-features = false }
+host = { path = "../../crates/host", default-features = false }
 nav-planner = { path = "../../crates/nav-planner" }
 script = { path = "../../crates/script" }
 serde = { version = "1.0.219", features = ["derive"] }

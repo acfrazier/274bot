@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
-use host_play::SlotStatus;
+use host::SlotStatus;
 
 use super::fleet_row::FleetRow;
 use super::phases::Phase;
@@ -129,7 +129,7 @@ fn write_ready(out: &mut String, s: &SlotStatus, manual_walk_cancelled: bool) {
 
 fn write_logged_out(out: &mut String, s: &SlotStatus) {
     match s.login_latch_reason {
-        Some(host_play::LoginLatchReason::RepeatedUnexpectedLogouts {
+        Some(host::LoginLatchReason::RepeatedUnexpectedLogouts {
             count,
             window_seconds,
         }) => {

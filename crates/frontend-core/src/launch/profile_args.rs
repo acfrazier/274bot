@@ -8,12 +8,12 @@ use super::errors::{ProfileError, ProfileFault};
 
 /// Production server-profile inputs from the command line.
 #[derive(Debug)]
-pub struct ProfileArgs(pub(super) host_play::ProfileOptions);
+pub struct ProfileArgs(pub(super) host::ProfileOptions);
 
 impl ProfileArgs {
     /// Profile inputs from explicit host-play options (tests).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn from_host(options: host_play::ProfileOptions) -> Self {
+    pub fn from_host(options: host::ProfileOptions) -> Self {
         Self(options)
     }
 
@@ -55,7 +55,7 @@ impl ProfileArgs {
 
     /// The host-play options (tests).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn as_host(&self) -> &host_play::ProfileOptions {
+    pub fn as_host(&self) -> &host::ProfileOptions {
         &self.0
     }
 }
@@ -65,7 +65,7 @@ impl ProfileArgs {
 pub fn parse_profile_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> Result<(ProfileArgs, Vec<String>), ProfileError> {
-    host_play::parse_profile_args(args)
+    host::parse_profile_args(args)
         .map(|(options, rest)| (ProfileArgs(options), rest))
         .map_err(|error| ProfileError(ProfileFault::Arguments(error)))
 }
@@ -73,15 +73,15 @@ pub fn parse_profile_args(
 /// The ambient inputs (environment, home, state root) a profile resolves
 /// against, captured once.
 pub struct ProfileEnv {
-    pub(super) environment: host_play::profile::ProfileEnvironment,
-    pub(super) state_root: host_play::local_state::StateRoot,
+    pub(super) environment: host::profile::ProfileEnvironment,
+    pub(super) state_root: host::local_state::StateRoot,
 }
 
 impl ProfileEnv {
     /// Capture the process environment and its state root now.
     pub fn capture() -> Self {
-        let environment = host_play::profile::ProfileEnvironment::capture();
-        let state_root = host_play::local_state::StateRoot::new(
+        let environment = host::profile::ProfileEnvironment::capture();
+        let state_root = host::local_state::StateRoot::new(
             environment.home.clone().unwrap_or_default().join(".274bot"),
         );
         Self {
@@ -92,17 +92,17 @@ impl ProfileEnv {
 
     /// Capture the process environment with the composition root's resolved
     /// state path.
-    pub fn capture_with_root(state_root: host_play::local_state::StateRoot) -> Self {
+    pub fn capture_with_root(state_root: host::local_state::StateRoot) -> Self {
         Self {
-            environment: host_play::profile::ProfileEnvironment::capture(),
+            environment: host::profile::ProfileEnvironment::capture(),
             state_root,
         }
     }
 
     /// An explicit environment (tests).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn from_host(environment: host_play::profile::ProfileEnvironment) -> Self {
-        let state_root = host_play::local_state::StateRoot::new(
+    pub fn from_host(environment: host::profile::ProfileEnvironment) -> Self {
+        let state_root = host::local_state::StateRoot::new(
             environment.home.clone().unwrap_or_default().join(".274bot"),
         );
         Self {
@@ -114,8 +114,8 @@ impl ProfileEnv {
     /// An explicit environment and state root (tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn from_host_with_root(
-        environment: host_play::profile::ProfileEnvironment,
-        state_root: host_play::local_state::StateRoot,
+        environment: host::profile::ProfileEnvironment,
+        state_root: host::local_state::StateRoot,
     ) -> Self {
         Self {
             environment,
@@ -129,7 +129,7 @@ fn revision_number_of(revision: Option<&str>) -> Result<Option<u16>, String> {
     let Some(revision) = revision else {
         return Ok(None);
     };
-    host_play::parse_revision(revision)
+    host::parse_revision(revision)
         .map(|revision| revision.as_i32() as u16)
         .map(Some)
 }

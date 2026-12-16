@@ -6,7 +6,7 @@ use super::{
     RunnerStatus, WatchDecision,
 };
 
-pub use host_play::live_gate::CoreWitnesses;
+pub use host::live_gate::CoreWitnesses;
 
 /// The catalog-core and pair-witness methods of a runner handle.
 impl RunnerHandle {
@@ -17,12 +17,11 @@ impl RunnerHandle {
         profile_count: usize,
         witnesses: CoreWitnesses,
     ) -> Result<LiveCoreMode, String> {
-        let mode =
-            host_play::live_gate::LiveCore::resolve(scenario_name, profile_count, witnesses)?;
+        let mode = host::live_gate::LiveCore::resolve(scenario_name, profile_count, witnesses)?;
         let view = match mode {
-            host_play::live_gate::LiveCore::Off => LiveCoreMode::Off,
-            host_play::live_gate::LiveCore::Catalog(_) => LiveCoreMode::Catalog,
-            host_play::live_gate::LiveCore::Pair(_) => LiveCoreMode::Pair,
+            host::live_gate::LiveCore::Off => LiveCoreMode::Off,
+            host::live_gate::LiveCore::Catalog(_) => LiveCoreMode::Catalog,
+            host::live_gate::LiveCore::Pair(_) => LiveCoreMode::Pair,
         };
         self.0
             .lock()
@@ -31,11 +30,7 @@ impl RunnerHandle {
         Ok(view)
     }
 
-    pub(crate) fn configure_core(
-        &self,
-        play: &host_play::Play,
-        names: &[String],
-    ) -> Result<(), String> {
+    pub(crate) fn configure_core(&self, play: &host::Play, names: &[String]) -> Result<(), String> {
         let mut state = self.0.lock().expect("live harness state lock poisoned");
         let mode = state
             .core_mode
@@ -54,7 +49,7 @@ impl RunnerHandle {
         now: Instant,
     ) -> Option<Instant> {
         let state = self.0.lock().expect("live harness state lock poisoned");
-        host_play::live_gate::core_deadline(
+        host::live_gate::core_deadline(
             state.catalog.as_ref(),
             state.pair.as_ref(),
             budget,
@@ -66,19 +61,15 @@ impl RunnerHandle {
     /// Evaluate all configured native watches and produce their terminal records.
     pub fn watch_decision(&self, deadline: Option<Instant>, now: Instant) -> WatchDecision {
         let state = self.0.lock().expect("live harness state lock poisoned");
-        let catalog =
-            host_play::live_gate::catalog_core_gate(state.catalog.as_ref(), deadline, now);
-        let pair = host_play::live_gate::pair_core_gate(state.pair.as_ref(), deadline, now);
+        let catalog = host::live_gate::catalog_core_gate(state.catalog.as_ref(), deadline, now);
+        let pair = host::live_gate::pair_core_gate(state.pair.as_ref(), deadline, now);
         #[cfg(feature = "js")]
-        let external = host_play::live_gate::external_core_gate(state.external.as_ref());
+        let external = host::live_gate::external_core_gate(state.external.as_ref());
         WatchDecision {
-            catalog_record: host_play::live_gate::catalog_core_record(
-                state.catalog.as_ref(),
-                &catalog,
-            ),
-            pair_record: host_play::live_gate::pair_core_record(state.pair.as_ref(), &pair),
+            catalog_record: host::live_gate::catalog_core_record(state.catalog.as_ref(), &catalog),
+            pair_record: host::live_gate::pair_core_record(state.pair.as_ref(), &pair),
             #[cfg(feature = "js")]
-            external_record: host_play::live_gate::external_core_record(
+            external_record: host::live_gate::external_core_record(
                 state.external.as_ref(),
                 &external,
             ),
@@ -96,22 +87,22 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .pair
             .as_ref()
-            .is_some_and(host_play::paired_core::PairWatch::configured)
+            .is_some_and(host::paired_core::PairWatch::configured)
     }
     /// Start the bounded pair-fixture setup clock when this is a configured Flax run.
     pub fn configure_pair_setup_timing(&self, started_at: Instant, core_deadline: Option<Instant>) {
         let mut state = self.0.lock().expect("live harness state lock poisoned");
         let required = matches!(
             state.core_mode,
-            Some(host_play::live_gate::LiveCore::Pair(
-                host_play::paired_core::PairCase::Flax
+            Some(host::live_gate::LiveCore::Pair(
+                host::paired_core::PairCase::Flax
             ))
         ) && state
             .pair
             .as_ref()
-            .is_some_and(host_play::paired_core::PairWatch::configured);
+            .is_some_and(host::paired_core::PairWatch::configured);
         state.live_timing =
-            required.then(|| host_play::live_gate::LiveTiming::new(started_at, core_deadline));
+            required.then(|| host::live_gate::LiveTiming::new(started_at, core_deadline));
     }
 
     /// Whether the bounded paired-fixture setup period has expired.
@@ -122,7 +113,7 @@ impl RunnerHandle {
             .live_timing
             .as_ref()
             .is_some_and(|timing| {
-                timing.setup_expired(host_play::live_gate::PAIR_FIXTURE_SETUP_DEADLINE, now)
+                timing.setup_expired(host::live_gate::PAIR_FIXTURE_SETUP_DEADLINE, now)
             })
     }
 
@@ -146,14 +137,11 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .catalog
             .as_ref()
-            .is_some_and(host_play::catalog_core::CoreWatch::configured)
+            .is_some_and(host::catalog_core::CoreWatch::configured)
     }
 
     /// Find a terminal asset-start failure among this runner's owned slots.
-    pub(crate) fn terminal_startup_failure(
-        &self,
-        statuses: &[host_play::SlotStatus],
-    ) -> Option<String> {
+    pub(crate) fn terminal_startup_failure(&self, statuses: &[host::SlotStatus]) -> Option<String> {
         let names = self.owned_profile_names();
         statuses
             .iter()
@@ -162,7 +150,7 @@ impl RunnerHandle {
 }
 
 /// Find the first owned slot's terminal asset-start failure line.
-fn owned_startup_error(names: &[String], status: &host_play::SlotStatus) -> Option<String> {
+fn owned_startup_error(names: &[String], status: &host::SlotStatus) -> Option<String> {
     let owned = names
         .iter()
         .any(|name| name.as_str() == status.username.as_str());
@@ -244,7 +232,7 @@ impl WatchDecision {
             };
         }
         let started = *grace_started.get_or_insert(now);
-        if now.saturating_duration_since(started) >= host_play::live_gate::SCRIPT_STOP_WAIT {
+        if now.saturating_duration_since(started) >= host::live_gate::SCRIPT_STOP_WAIT {
             PassHold {
                 kind: PassHoldKind::TimedOut,
                 failure: Some(format!(
@@ -301,12 +289,12 @@ pub(super) fn project_runner_status(
     }
 }
 
-fn proof_gate(gate: host_play::live_gate::CoreGate) -> ProofGate {
+fn proof_gate(gate: host::live_gate::CoreGate) -> ProofGate {
     let (kind, failure) = match gate {
-        host_play::live_gate::CoreGate::Disabled => (ProofGateKind::Disabled, None),
-        host_play::live_gate::CoreGate::Pending => (ProofGateKind::Pending, None),
-        host_play::live_gate::CoreGate::Qualified(_) => (ProofGateKind::Qualified, None),
-        host_play::live_gate::CoreGate::Failed(message) => (ProofGateKind::Failed, Some(message)),
+        host::live_gate::CoreGate::Disabled => (ProofGateKind::Disabled, None),
+        host::live_gate::CoreGate::Pending => (ProofGateKind::Pending, None),
+        host::live_gate::CoreGate::Qualified(_) => (ProofGateKind::Qualified, None),
+        host::live_gate::CoreGate::Failed(message) => (ProofGateKind::Failed, Some(message)),
     };
     ProofGate { kind, failure }
 }

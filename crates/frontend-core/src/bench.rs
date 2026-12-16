@@ -26,8 +26,8 @@ pub enum RenderPolicy {
 }
 
 impl RenderPolicy {
-    fn from_host(policy: host_play::memory::RenderPolicy) -> Self {
-        use host_play::memory::RenderPolicy as P;
+    fn from_host(policy: host::memory::RenderPolicy) -> Self {
+        use host::memory::RenderPolicy as P;
         match policy {
             P::RotatingAll => Self::RotatingAll,
             P::FixedOne => Self::FixedOne,
@@ -53,8 +53,8 @@ pub enum Workload {
 }
 
 impl Workload {
-    fn from_host(workload: host_play::memory::Workload) -> Self {
-        use host_play::memory::Workload as W;
+    fn from_host(workload: host::memory::Workload) -> Self {
+        use host::memory::Workload as W;
         match workload {
             W::Idle => Self::Idle,
             W::SeededIdle => Self::SeededIdle,
@@ -66,18 +66,18 @@ impl Workload {
 
 /// The benchmark configuration read from the environment.
 #[derive(Debug)]
-pub struct BenchConfig(Box<host_play::memory::Config>);
+pub struct BenchConfig(Box<host::memory::Config>);
 
 impl BenchConfig {
     /// The configuration `BOT_MEMORY_*` asks for, if the benchmark is on.
     pub fn from_env() -> Result<Option<Self>, BenchError> {
-        host_play::memory::Config::from_env()
+        host::memory::Config::from_env()
             .map(|config| config.map(Self::boxed))
             .map_err(|error| BenchError(BenchStep::Config(error)))
     }
 
     /// Box a prepared `host-play` memory configuration into this benchmark config.
-    fn boxed(config: host_play::memory::Config) -> Self {
+    fn boxed(config: host::memory::Config) -> Self {
         Self(Box::new(config))
     }
 }
@@ -110,12 +110,12 @@ enum BenchStep {
 
 /// Refuse a benchmark run against a profile that is not a live local one.
 pub fn require_live_benchmark(class: ProfileClass) -> Result<(), BenchError> {
-    host_play::memory::require_live_benchmark(class.to_host())
+    host::memory::require_live_benchmark(class.to_host())
         .map_err(|error| BenchError(BenchStep::LiveRequired(error)))
 }
 
 /// One benchmark run: its temporary vault, minted names and render policy.
-pub struct BenchRun(Box<host_play::memory::Run>);
+pub struct BenchRun(Box<host::memory::Run>);
 
 impl BenchRun {
     /// Prepare the run's vault and profile rows in `core`'s bound state root,
@@ -131,14 +131,9 @@ impl BenchRun {
                 "benchmark: local state is not open".into(),
             ))
         })?;
-        host_play::memory::Run::prepare_unseeded_with_state(
-            *config.0,
-            frontend,
-            local_state,
-            server,
-        )
-        .map(|run| Self(Box::new(run)))
-        .map_err(|error| BenchError(BenchStep::Prepare(error)))
+        host::memory::Run::prepare_unseeded_with_state(*config.0, frontend, local_state, server)
+            .map(|run| Self(Box::new(run)))
+            .map_err(|error| BenchError(BenchStep::Prepare(error)))
     }
 
     /// The run's minted profile names.
@@ -174,7 +169,7 @@ impl BenchRun {
     /// Seed the run's navigation from `core`'s play session.
     pub fn bind_seed_nav<Io>(&self, core: &OperatorSession<Io>) -> Result<(), BenchError> {
         self.0
-            .bind_seed_nav(host_play::memory::SeedNav::FromPlay {
+            .bind_seed_nav(host::memory::SeedNav::FromPlay {
                 world: core.nav_world(),
                 obj_names: core.obj_names(),
                 map_members: core.map_members(),
@@ -266,9 +261,9 @@ pub enum StartupMark {
 
 /// Record `mark` (first time only).
 pub fn mark_startup(mark: StartupMark) {
-    host_play::memory::mark_startup(match mark {
-        StartupMark::WindowCreated => host_play::memory::StartupMark::WindowCreated,
-        StartupMark::GpuReady => host_play::memory::StartupMark::GpuReady,
+    host::memory::mark_startup(match mark {
+        StartupMark::WindowCreated => host::memory::StartupMark::WindowCreated,
+        StartupMark::GpuReady => host::memory::StartupMark::GpuReady,
     });
 }
 
@@ -315,7 +310,7 @@ impl AdapterIdentity {
 /// Record the adapter identity once for the run record (writes no log
 /// line).
 pub fn record_adapter(adapter: AdapterIdentity) {
-    host_play::memory::record_adapter(host_play::memory::AdapterRecord {
+    host::memory::record_adapter(host::memory::AdapterRecord {
         name: adapter.name,
         backend: adapter.backend,
         device_type: adapter.device_type,
@@ -334,16 +329,16 @@ pub struct PanelFrameTimer {
     _started: (),
 }
 
-static PANEL_FRAME: Mutex<Option<host_play::memory::PanelFrameTimer>> = Mutex::new(None);
+static PANEL_FRAME: Mutex<Option<host::memory::PanelFrameTimer>> = Mutex::new(None);
 
-fn panel_frame() -> MutexGuard<'static, Option<host_play::memory::PanelFrameTimer>> {
+fn panel_frame() -> MutexGuard<'static, Option<host::memory::PanelFrameTimer>> {
     PANEL_FRAME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl PanelFrameTimer {
     /// Start timing a frame.
     pub fn start() -> Self {
-        let timer = host_play::memory::PanelFrameTimer::start();
+        let timer = host::memory::PanelFrameTimer::start();
         *panel_frame() = Some(timer);
         Self { _started: () }
     }

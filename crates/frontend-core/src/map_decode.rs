@@ -11,7 +11,7 @@ use api::work::{
     CooperativeViolation, InputRevision, JobError, JobSettlement, LedgerError, SubmissionRefusal,
     WorkAdmission, WorkCharge, WorkFamily, WorkFamilySpec, WorkTicket,
 };
-use host_play::map_bind::{
+use host::map_bind::{
     WalkMapDecodeFailure, WalkMapDecodeJob, WALK_MAP_DECODE_INPUT_OVERHEAD,
     WALK_MAP_DECODE_PNG_LIMIT, WALK_MAP_DECODE_SCRATCH_LIMIT,
 };

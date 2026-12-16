@@ -1,7 +1,7 @@
 //! Operator session shared by the native panel and the TUI.
 //!
 //! [`OperatorSession`] owns the production operator lifecycle above
-//! `host-play`: the unlocked vault and [`host_play::Play`], fleet
+//! `host-play`: the unlocked vault and [`host::Play`], fleet
 //! membership and the logout latch, the selected bot, per-slot surface IO,
 //! non-blocking removals, polled status rows and operation results. Front
 //! ends supply a small [`SlotSurface`] (the panel's input/framebuffer
@@ -162,11 +162,11 @@ pub use tui_prefs::{
 };
 
 #[cfg(feature = "neural-combat")]
-pub use host_play::neural_combat::{
+pub use host::neural_combat::{
     NeuralCombatArgs, NeuralCombatConfig, NeuralCombatError, NeuralCombatSlotStatus,
     NeuralCombatStopReason,
 };
-pub use host_play::OpRef;
+pub use host::OpRef;
 pub use selection::{
     marked_startable, profile_id_at, profile_id_for_name, stop_marked, BulkSkip, MarkedSelection,
     ProfileIdentity, StopReport, EMPTY_MARKS_HINT,

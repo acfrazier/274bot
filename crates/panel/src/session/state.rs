@@ -332,11 +332,11 @@ pub struct Session {
     #[cfg(feature = "live-harness")]
     pub(crate) live_script_stop_wait_started: Option<Instant>,
     #[cfg(all(test, feature = "live-harness"))]
-    pub(crate) catalog_core_watch: Arc<Mutex<Option<host_play::catalog_core::CoreWatch>>>,
+    pub(crate) catalog_core_watch: Arc<Mutex<Option<host::catalog_core::CoreWatch>>>,
     #[cfg(all(test, feature = "live-harness"))]
-    pub(crate) paired_core_watch: Arc<Mutex<Option<host_play::paired_core::PairWatch>>>,
+    pub(crate) paired_core_watch: Arc<Mutex<Option<host::paired_core::PairWatch>>>,
     #[cfg(all(test, feature = "js", feature = "live-harness"))]
-    pub(crate) external_core_watch: Arc<Mutex<Option<host_play::external_loader::ExternalWatch>>>,
+    pub(crate) external_core_watch: Arc<Mutex<Option<host::external_loader::ExternalWatch>>>,
     #[cfg(all(feature = "js", feature = "live-harness"))]
     pub(crate) external_core_enabled: bool,
     #[cfg(all(feature = "js", feature = "live-harness"))]
@@ -708,8 +708,8 @@ fn initial_slot_frames() -> Arc<Mutex<HashMap<String, Arc<FrameBuf>>>> {
 /// Test-only watches the catalog and pair core loaders report through.
 #[cfg(all(test, feature = "live-harness"))]
 type CoreWatches = (
-    Arc<Mutex<Option<host_play::catalog_core::CoreWatch>>>,
-    Arc<Mutex<Option<host_play::paired_core::PairWatch>>>,
+    Arc<Mutex<Option<host::catalog_core::CoreWatch>>>,
+    Arc<Mutex<Option<host::paired_core::PairWatch>>>,
 );
 
 /// Test-only watches the catalog and pair core loaders report through.
@@ -765,6 +765,6 @@ fn initial_ui_defaults() -> UiDefaults {
 
 /// Test-only watch the external (JS) core loader reports through.
 #[cfg(all(test, feature = "js", feature = "live-harness"))]
-fn initial_external_watch() -> Arc<Mutex<Option<host_play::external_loader::ExternalWatch>>> {
+fn initial_external_watch() -> Arc<Mutex<Option<host::external_loader::ExternalWatch>>> {
     Arc::new(Mutex::new(None))
 }

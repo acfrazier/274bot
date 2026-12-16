@@ -276,7 +276,7 @@ PAIR_GATE_REFUSAL = "only qualifies under the pair core gate"
 TEST_FAILED = re.compile(r"^test (\S+) \.\.\. FAILED\s*$", re.M)
 TEST_RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", re.M)
 # Lane features shared with the Windows platform gate (gate.ps1).
-GATE_FEATURES = "host-play/live-harness,host-play/test-support,script/path-schema"
+GATE_FEATURES = "host/live-harness,host/test-support,script/path-schema"
 WINDOWS_SYSTEM_ENV = (
     "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS",
     "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION", "OS",

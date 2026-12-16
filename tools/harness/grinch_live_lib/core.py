@@ -374,7 +374,7 @@ def require_one_passed_test(text: str) -> None:
 
 
 def cargo_case(args: argparse.Namespace, name: str, timeout: int, env: dict[str, str], log: Path) -> None:
-    command = [str(args.isohome), "cargo", "test", "-p", "host-play", "--features",
+    command = [str(args.isohome), "cargo", "test", "-p", "host", "--features",
                "test-support,live-harness", "--test", "grinch_live", name,
                "--", "--ignored", "--exact", "--nocapture", "--test-threads=1"]
     run_owned(command, cwd=args.worktree, env=env | {"GRINCH_STDERR_LOG": str(log)},

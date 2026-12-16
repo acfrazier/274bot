@@ -98,8 +98,8 @@ fn driver(label: &str) -> FleetDriver {
     let dir = scratch(label);
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
     let vault_path = dir.join("vault");
-    let mut vault = host_play::profile_vault::create_fixture_in(
-        &host_play::profile_vault::fixture_service(&dir.join("state/vault")),
+    let mut vault = host::profile_vault::create_fixture_in(
+        &host::profile_vault::fixture_service(&dir.join("state/vault")),
         "local-274",
         &vault_path,
         PASSPHRASE,
@@ -274,13 +274,13 @@ fn a_100_bot_world_switch_holds_bounded_state_and_quiet_frames_grow_nothing() {
             .statuses
             .lock()
             .unwrap()
-            .push(host_play::SlotStatus {
+            .push(host::SlotStatus {
                 username: name.clone(),
                 connected: true,
                 ingame: true,
                 scene_state: 2,
                 world: Some(1),
-                ..host_play::SlotStatus::default()
+                ..host::SlotStatus::default()
             });
     }
     d.poll();

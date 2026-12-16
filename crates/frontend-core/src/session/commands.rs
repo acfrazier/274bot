@@ -26,7 +26,7 @@ use std::time::Instant;
 
 use api::identity::{Cancellation, RequestId, Scope, Settlement, SlotKey};
 use api::lifecycle::{Intent, PostReceipt};
-use host_play::SlotArm;
+use host::SlotArm;
 use script::work_admission::{WorkService, WorkStartError};
 
 use super::{OperatorSession, Removal, SAVING};

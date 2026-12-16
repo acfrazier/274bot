@@ -80,7 +80,7 @@ enum UnlockErrorKind {
     #[error("vault: {source}")]
     Join {
         #[source]
-        source: host_play::profile_vault::JoinError,
+        source: host::profile_vault::JoinError,
     },
     /// Another step of the unlock operation failed.
     #[error("{message}")]
@@ -96,9 +96,9 @@ impl UnlockError {
         Self(UnlockErrorKind::Vault { source })
     }
 
-    pub(crate) fn from_join(source: host_play::profile_vault::JoinError) -> Self {
+    pub(crate) fn from_join(source: host::profile_vault::JoinError) -> Self {
         match source {
-            host_play::profile_vault::JoinError::Vault(source) => Self::from_vault(source),
+            host::profile_vault::JoinError::Vault(source) => Self::from_vault(source),
             source => Self(UnlockErrorKind::Join { source }),
         }
     }
@@ -114,12 +114,12 @@ impl UnlockError {
 
 /// Authenticate a sealed vault or create a new one, then join its saved settings.
 pub(crate) fn open_vault_typed(
-    service: &host_play::local_state::LocalStateService,
-    target: &host_play::profile_vault::VaultTarget,
+    service: &host::local_state::LocalStateService,
+    target: &host::profile_vault::VaultTarget,
     typed: &str,
     create: bool,
 ) -> Result<vault::Vault, UnlockError> {
-    use host_play::profile_vault::{self, JoinError};
+    use host::profile_vault::{self, JoinError};
     if create {
         return profile_vault::create(service, target, typed).map_err(UnlockError::from_join);
     }
@@ -135,10 +135,10 @@ pub(crate) fn open_vault_typed(
 /// Forgotten-passphrase reset of the vault `target` after the operator
 /// confirmed it: the file is deleted and its rows retired; the binding stays.
 pub(crate) fn reset_vault(
-    service: &host_play::local_state::LocalStateService,
-    target: &host_play::profile_vault::VaultTarget,
-) -> Result<(), host_play::profile_vault::JoinError> {
-    host_play::profile_vault::reset(service, target).map(|_| ())
+    service: &host::local_state::LocalStateService,
+    target: &host::profile_vault::VaultTarget,
+) -> Result<(), host::profile_vault::JoinError> {
+    host::profile_vault::reset(service, target).map(|_| ())
 }
 
 /// The canonical server profile a launch binds its vault to: the resolved
@@ -147,12 +147,12 @@ pub(crate) const LEGACY_LOCAL_SERVER: &str = "local-274";
 
 /// Whether `arg` is a removed passphrase flag.
 pub fn is_removed_passphrase_flag(arg: &str) -> bool {
-    host_play::passphrase::is_removed_flag(arg)
+    host::passphrase::is_removed_flag(arg)
 }
 
 /// The error a removed passphrase flag reports for `program`.
 pub fn removed_passphrase_flag_error(program: &str) -> String {
-    host_play::passphrase::removed_flag_error(program)
+    host::passphrase::removed_flag_error(program)
 }
 
 /// Why reading the vault passphrase failed: it could not be asked for or
@@ -181,10 +181,10 @@ pub fn obtain_passphrase(
         from_stdin,
         vault_exists,
     } = mode;
-    host_play::passphrase::obtain(
+    host::passphrase::obtain(
         program,
         from_stdin,
-        host_play::passphrase::Purpose::for_vault(vault_exists),
+        host::passphrase::Purpose::for_vault(vault_exists),
     )
     .map(Passphrase::from_secret)
     .map_err(PassphraseError)
@@ -193,5 +193,5 @@ pub fn obtain_passphrase(
 /// Warn once on stderr when the legacy passphrase environment variable is
 /// set (it is ignored).
 pub fn warn_legacy_passphrase_env(program: &str) {
-    host_play::passphrase::warn_legacy_env(program);
+    host::passphrase::warn_legacy_env(program);
 }

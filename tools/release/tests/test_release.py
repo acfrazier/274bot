@@ -2179,8 +2179,8 @@ class VerifiedCatalogTests(unittest.TestCase):
     def make_receipts(self, root, *, revision=289, source_bound=True, extra_scripts=()):
         repo = root / "source"
         for relative in (
-            "crates/host-play/src/catalog_case.rs",
-            "crates/host-play/src/pair_case.rs",
+            "crates/host/src/catalog_case.rs",
+            "crates/host/src/pair_case.rs",
         ):
             destination = repo / relative
             destination.parent.mkdir(parents=True, exist_ok=True)

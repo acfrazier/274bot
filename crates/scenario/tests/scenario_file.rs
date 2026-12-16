@@ -15,7 +15,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::file_scenario::{evidence_path, run as run_file_scenario};
-use host_play::scenario_luau::{FileOptions, FileSource};
+use host::scenario_luau::{FileOptions, FileSource};
 
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)

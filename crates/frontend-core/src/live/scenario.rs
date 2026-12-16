@@ -54,7 +54,7 @@ impl Scenario {
     /// Create the external-loader prerequisite scenario.
     pub fn external_loader_fixture() -> Self {
         use api::interact::cheat;
-        use host_play::external_loader::{BONES_COUNT, LIVE_SCENARIO, PREP_DEADLINE, PREREQ_SHOT};
+        use host::external_loader::{BONES_COUNT, LIVE_SCENARIO, PREP_DEADLINE, PREREQ_SHOT};
         use scenario::{
             Proof, Scenario as AdapterScenario, ScenarioSettings, Seed, Step, StepKind, Wait,
         };

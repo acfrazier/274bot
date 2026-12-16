@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use api::snapshot::WorldTile;
 use common::{fail, live, mint_seed, profiles, wait_ingame};
-use host_play::{run_with_template, ProfileOptions, SharedClientTemplate};
+use host::{run_with_template, ProfileOptions, SharedClientTemplate};
 use nav_planner::router::{find_with, FindOptions, Leg};
 use nav_planner::transport::TransportKind;
 use nav_planner::world::NavWorld;
@@ -98,8 +98,8 @@ fn engine_a_template() -> Arc<SharedClientTemplate> {
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(host_play::live_ports::game_port()),
-        http_port: Some(host_play::live_ports::http_port()),
+        port: Some(host::live_ports::game_port()),
+        http_port: Some(host::live_ports::http_port()),
         engine_dir: Some(engine_dir.clone()),
         cache_dir: Some(engine_dir.join("data/pack/client")),
         unpack_dir: Some(unpack_dir),

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
-use host_play::profile_vault::ProfileStore;
+use host::profile_vault::ProfileStore;
 use vault::{Profile, VaultChange};
 
 use super::{rename_of, Job, ProfileAuditBefore, ProfileAuditKind, Written};

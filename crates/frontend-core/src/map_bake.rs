@@ -17,7 +17,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
-use host_play::map_cache::{MapDemand, MapDemandManager, MapProfileDescriptor};
+use host::map_cache::{MapDemand, MapDemandManager, MapProfileDescriptor};
 
 use crate::launch::BoundProfile;
 use crate::walk_map::{WalkMapCacheError, WalkMapDemand, WalkMapDemandHandle, WalkMapStage};
@@ -48,8 +48,8 @@ pub fn bake_shipped_map_bundle(
     out: &Path,
     mut notify: impl FnMut(WalkMapStage, &str),
 ) -> Result<String, WalkMapBakeError> {
-    let shipped = host_play::bake_shipped_map_bundle(revision, cache, unpack, out, |status| {
-        if let host_play::map_cache::MapJobStatus::Running(progress) = status {
+    let shipped = host::bake_shipped_map_bundle(revision, cache, unpack, out, |status| {
+        if let host::map_cache::MapJobStatus::Running(progress) = status {
             notify(WalkMapStage::from_host(progress.stage), &progress.message);
         }
     })
@@ -149,11 +149,11 @@ pub fn persist_map_bake_choice_for_test(
 
 /// Write the remembered choice into the shared preferences, keeping every
 /// other one. A write still queued when the bounded wait ends comes back
-/// [`host_play::local_state::Update::Queued`].
+/// [`host::local_state::Update::Queued`].
 pub(crate) fn persist_map_bake_choice(
     preferences: &crate::prefs::UiPreferences,
     choice: MapBakeChoice,
-) -> Result<host_play::local_state::Update, crate::prefs::PreferenceError> {
+) -> Result<host::local_state::Update, crate::prefs::PreferenceError> {
     preferences.begin_set(MAP_BAKE_KEY, choice.as_str().into())
 }
 
@@ -235,8 +235,8 @@ impl MapBakeGate {
         profile: &BoundProfile,
         demand: WalkMapDemand,
     ) -> Result<WalkMapDemandHandle, WalkMapCacheError> {
-        let manager = host_play::map_demand_manager().map_err(WalkMapCacheError::from_host)?;
-        let descriptor = host_play::map_profile_descriptor(profile.host().as_ref())
+        let manager = host::map_demand_manager().map_err(WalkMapCacheError::from_host)?;
+        let descriptor = host::map_profile_descriptor(profile.host().as_ref())
             .map_err(WalkMapCacheError::from_host)?;
         self.open(manager, descriptor, demand.to_host())
             .map(WalkMapDemandHandle::from_host)
@@ -251,23 +251,23 @@ impl MapBakeGate {
         &mut self,
         manager: &MapDemandManager,
         descriptor: MapProfileDescriptor,
-        demand: host_play::map_cache::MapDemand,
-    ) -> Result<host_play::map_cache::MapDemandHandle, host_play::map_cache::MapCacheError> {
+        demand: host::map_cache::MapDemand,
+    ) -> Result<host::map_cache::MapDemandHandle, host::map_cache::MapCacheError> {
         let consent = self.accepted || self.choice == MapBakeChoice::Always;
         if demand != MapDemand::Images || consent {
             if demand == MapDemand::Images {
                 self.prompt = MapBakePrompt::None;
             }
-            return host_play::open_map_demand(manager, descriptor, demand);
+            return host::open_map_demand(manager, descriptor, demand);
         }
-        if let Some(handle) = host_play::open_map_ready_terrain(manager, descriptor.clone())? {
+        if let Some(handle) = host::open_map_ready_terrain(manager, descriptor.clone())? {
             self.prompt = MapBakePrompt::None;
             return Ok(handle);
         }
         if self.prompt != MapBakePrompt::Declined {
             self.prompt = MapBakePrompt::None;
         }
-        host_play::open_map_demand(manager, descriptor, MapDemand::ReadyImages)
+        host::open_map_demand(manager, descriptor, MapDemand::ReadyImages)
     }
 
     /// Open with a caller-owned fixture cache in test-support builds.
@@ -277,7 +277,7 @@ impl MapBakeGate {
         manager: &MapDemandManager,
         descriptor: MapProfileDescriptor,
         demand: MapDemand,
-    ) -> Result<host_play::map_cache::MapDemandHandle, host_play::map_cache::MapCacheError> {
+    ) -> Result<host::map_cache::MapDemandHandle, host::map_cache::MapCacheError> {
         self.open(manager, descriptor, demand)
     }
 

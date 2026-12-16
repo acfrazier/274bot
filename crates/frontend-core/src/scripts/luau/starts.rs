@@ -134,10 +134,7 @@ impl Scripts {
         core: &OperatorSession<Io>,
         profile: &str,
     ) -> Result<(), ScriptStartError> {
-        if let Some(reason) = core
-            .play()
-            .and_then(host_play::Play::script_start_wait_reason)
-        {
+        if let Some(reason) = core.play().and_then(host::Play::script_start_wait_reason) {
             return Err(ScriptStartError::waiting(format!(
                 "{profile}: blocked, {reason}"
             )));
@@ -407,10 +404,7 @@ impl Scripts {
                 "Script settings are uncommitted or saving.",
             ));
         }
-        if let Some(reason) = core
-            .play()
-            .and_then(host_play::Play::script_start_wait_reason)
-        {
+        if let Some(reason) = core.play().and_then(host::Play::script_start_wait_reason) {
             return Err(ScriptStartError::waiting(format!(
                 "{}: blocked, {reason}",
                 demand.profile

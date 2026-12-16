@@ -7,7 +7,7 @@ use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use frontend_core::{HeadlessSurface, OperatorCommand, OperatorSession, Targets};
-use host_play::PlayOptions;
+use host::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 /// Hang guard for every wait in this test, never a pass condition and never a
@@ -67,10 +67,10 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     std::fs::create_dir_all(&cache_dir).unwrap();
     let clean_logout = Arc::new(AtomicBool::new(false));
     let requested_logout = Arc::clone(&clean_logout);
-    let play = host_play::run_with_io(
+    let play = host::run_with_io(
         &PlayOptions {
             host: endpoint.ip().to_string(),
-            transport: host_play::Transport::Tcp,
+            transport: host::Transport::Tcp,
             port: endpoint.port(),
             cache_dir: cache_dir.to_string_lossy().into_owned(),
             lowmem: true,
@@ -95,7 +95,7 @@ fn dirty_drop_notice_and_explicit_login_preserve_mode_until_clean_logout() {
     }
     let path = dir.join("vault");
     let _ = std::fs::remove_file(&path);
-    let mut vault = host_play::profile_vault::create_fixture(&path, "test-passphrase-01").unwrap();
+    let mut vault = host::profile_vault::create_fixture(&path, "test-passphrase-01").unwrap();
     vault
         .upsert(Profile {
             username: "alice".into(),

@@ -9,7 +9,7 @@ pub struct WalkSelection {
 }
 
 impl WalkSelection {
-    pub(super) fn from_host(selection: host_play::walk_map::Selection) -> Self {
+    pub(super) fn from_host(selection: host::walk_map::Selection) -> Self {
         Self {
             requested: selection.requested,
             target: selection.target,

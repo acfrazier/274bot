@@ -5,7 +5,7 @@ DESCRIPTION = "A10: three-run p99 gate with a measured clock-quantum allowance; 
 ENTRIES = (
     ("script", "slot::t_track_bench::t_track_core_microbenchmark"),
     ("script", "work_admission::t_track_bench::t_track_admission_microbenchmark"),
-    ("host-play", "t_track_bench::t_track_work_service_microbenchmark"),
+    ("host", "t_track_bench::t_track_work_service_microbenchmark"),
 )
 CLASSES = {
     "seat/owned-batch", "seat/foreground-filter-release", "seat/admit-revoke-taken-batch",

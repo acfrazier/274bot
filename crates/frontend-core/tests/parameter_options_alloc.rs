@@ -7,7 +7,7 @@ use frontend_core::test_support::{
     empty_play, session::with_settings_bag, FixtureProfile, IsolatedStores, VaultFixture,
 };
 use frontend_core::OperatorSession;
-use host_play::{PlayOptions, Transport};
+use host::{PlayOptions, Transport};
 use vault::CompiledSettingsRecord;
 
 #[global_allocator]

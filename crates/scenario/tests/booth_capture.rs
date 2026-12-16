@@ -15,8 +15,8 @@ use api::snapshot::GameSnapshot;
 use client_adapter::render::backend::FrameOutput;
 use client_adapter::SnapshotExt;
 use common::{fail, live, options, profiles, wait_ingame, wait_logged_out};
+use host::run_with_io;
 use host::{FrameBuf, InputEv, SlotInput};
-use host_play::run_with_io;
 
 const W: usize = 765;
 const VX: usize = 4;

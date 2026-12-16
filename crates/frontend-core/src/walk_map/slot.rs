@@ -8,13 +8,13 @@ pub struct WalkSlotStatus {
 }
 
 impl WalkSlotStatus {
-    pub(crate) fn from_host(status: host_play::walk_map::WalkSlotStatus) -> Self {
+    pub(crate) fn from_host(status: host::walk_map::WalkSlotStatus) -> Self {
         match status {
-            host_play::walk_map::WalkSlotStatus::Eligible(ready) => Self {
+            host::walk_map::WalkSlotStatus::Eligible(ready) => Self {
                 origin: Some(ready.origin),
                 exclusion: None,
             },
-            host_play::walk_map::WalkSlotStatus::Excluded(reason) => Self {
+            host::walk_map::WalkSlotStatus::Excluded(reason) => Self {
                 origin: None,
                 exclusion: Some(WalkExclude::from_host(reason)),
             },
@@ -52,18 +52,18 @@ pub enum WalkExclude {
 }
 
 impl WalkExclude {
-    fn from_host(reason: host_play::walk_map::WalkExclude) -> Self {
+    fn from_host(reason: host::walk_map::WalkExclude) -> Self {
         match reason {
-            host_play::walk_map::WalkExclude::NotLoggedIn => Self::NotLoggedIn,
-            host_play::walk_map::WalkExclude::NoPosition => Self::NoPosition,
-            host_play::walk_map::WalkExclude::RunningScript => Self::RunningScript,
+            host::walk_map::WalkExclude::NotLoggedIn => Self::NotLoggedIn,
+            host::walk_map::WalkExclude::NoPosition => Self::NoPosition,
+            host::walk_map::WalkExclude::RunningScript => Self::RunningScript,
         }
     }
-    fn to_host(self) -> host_play::walk_map::WalkExclude {
+    fn to_host(self) -> host::walk_map::WalkExclude {
         match self {
-            Self::NotLoggedIn => host_play::walk_map::WalkExclude::NotLoggedIn,
-            Self::NoPosition => host_play::walk_map::WalkExclude::NoPosition,
-            Self::RunningScript => host_play::walk_map::WalkExclude::RunningScript,
+            Self::NotLoggedIn => host::walk_map::WalkExclude::NotLoggedIn,
+            Self::NoPosition => host::walk_map::WalkExclude::NoPosition,
+            Self::RunningScript => host::walk_map::WalkExclude::RunningScript,
         }
     }
     pub fn as_str(self) -> &'static str {

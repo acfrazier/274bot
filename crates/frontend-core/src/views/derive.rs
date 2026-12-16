@@ -6,7 +6,7 @@ use std::sync::{Arc, TryLockError};
 use std::time::Instant;
 
 use api::lifecycle::LoginRefusal;
-use host_play::{Play, SlotArm, SlotStatus, StartupPhase};
+use host::{Play, SlotArm, SlotStatus, StartupPhase};
 
 use crate::login_notice::LoginFailure;
 use crate::scripts::ScriptRunState as RunState;
@@ -275,7 +275,7 @@ fn latch_phase_of(s: &SlotStatus, arm: &SlotArm) -> (Phase, bool, bool) {
     if let Some(reason) = arm.login_latch_reason() {
         let guard = matches!(
             reason,
-            host_play::LoginLatchReason::RepeatedUnexpectedLogouts { .. }
+            host::LoginLatchReason::RepeatedUnexpectedLogouts { .. }
         );
         return (Phase::LoggedOut, false, guard);
     }

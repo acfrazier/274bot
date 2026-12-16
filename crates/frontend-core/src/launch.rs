@@ -2,18 +2,18 @@
 //! client template a prepared server profile yields, and its one-use final
 //! validation.
 
-pub use host_play::local_state::{
+pub use host::local_state::{
     check_state_root_format, LocalStateService, ServerRoster, ServerRosterEdit, ServerRosterError,
     ServerRosterMutation, ServerRosterMutationError, StateRoot, StateRootFormatError,
 };
 
 #[cfg(feature = "scenario-luau")]
-pub use host_play::scenario_luau::{
+pub use host::scenario_luau::{
     FileLaunch, FileOptions, FilePlan, FileRun, FileShotRequest, FileSource,
 };
 
 #[cfg(feature = "scenario-luau")]
-pub use host_play::mint_live_entries;
+pub use host::mint_live_entries;
 
 mod errors;
 #[cfg(feature = "scenario-luau")]

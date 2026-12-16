@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use host_play::{Play, SlotArm};
+use host::{Play, SlotArm};
 use serde_json::{Map, Value};
 
 use super::VaultFixture;

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use host_play::Play;
+use host::Play;
 use vault::Vault;
 
 use super::tutorial;
@@ -141,7 +141,7 @@ impl<Io> OperatorSession<Io> {
         self.vault_state = self
             .vault
             .as_ref()
-            .map(|vault| host_play::profile_vault::fixture_service(vault.path()));
+            .map(|vault| host::profile_vault::fixture_service(vault.path()));
     }
     /// Adopt an unlocked vault and its freshly built [`Play`]. No slot is
     /// spawned here.
@@ -182,9 +182,9 @@ impl<Io> OperatorSession<Io> {
         let map_members = parts.map_members();
         self.frames.set_keep_world_state(keep_world_state);
         let ops = crate::frames::ClientOps::new(
-            host_play::player_here_tile,
-            host_play::Host::publish_frontend_snapshot,
-            host_play::step_walk_arm_follow,
+            host::player_here_tile,
+            host::Host::publish_frontend_snapshot,
+            host::step_walk_arm_follow,
             |client| client.gens.player,
         );
         #[cfg(feature = "live-harness")]
@@ -195,17 +195,15 @@ impl<Io> OperatorSession<Io> {
         ));
         let per_frame = crate::frames::slot_frame(Arc::clone(&self.frames), hook, ops);
         let mut play = match parts {
-            LaunchParts::Validated(validated, mainland) => {
-                host_play::run_prepared_template_and_state(
-                    validated,
-                    mainland,
-                    self.local_state.clone(),
-                    Vec::new(),
-                    |_| (None, None),
-                    per_frame,
-                )?
-            }
-            LaunchParts::Template(template, mainland) => host_play::run_with_template_and_state(
+            LaunchParts::Validated(validated, mainland) => host::run_prepared_template_and_state(
+                validated,
+                mainland,
+                self.local_state.clone(),
+                Vec::new(),
+                |_| (None, None),
+                per_frame,
+            )?,
+            LaunchParts::Template(template, mainland) => host::run_with_template_and_state(
                 template,
                 mainland,
                 self.local_state.clone(),
@@ -214,7 +212,7 @@ impl<Io> OperatorSession<Io> {
                 per_frame,
             )?,
             LaunchParts::Direct(options) => {
-                host_play::run_with_io(&options, Vec::new(), |_| (None, None), per_frame)
+                host::run_with_io(&options, Vec::new(), |_| (None, None), per_frame)
             }
         };
         #[cfg(feature = "scenario-luau")]
@@ -260,7 +258,7 @@ impl<Io> OperatorSession<Io> {
                 "vault: the saved state is not open; the vault stays locked".into(),
             )
         })?;
-        let target = host_play::profile_vault::VaultTarget::new(&launch.vault_server(), path)
+        let target = host::profile_vault::VaultTarget::new(&launch.vault_server(), path)
             .map_err(UnlockError::from_vault)?;
         let vault = crate::launch::open_vault_typed(&service, &target, typed, create)?;
         self.start_play(vault, launch, hook)
@@ -305,11 +303,11 @@ impl<Io> OperatorSession<Io> {
     /// has none).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_public_worlds_for_test(&mut self, numbers: &[u16]) {
-        self.public_worlds = Some(Arc::new(host_play::public_worlds::PublicWorlds {
+        self.public_worlds = Some(Arc::new(host::public_worlds::PublicWorlds {
             schema_version: 1,
             worlds: numbers
                 .iter()
-                .map(|&number| host_play::public_worlds::PublicWorld {
+                .map(|&number| host::public_worlds::PublicWorld {
                     number,
                     host: format!("w{number}.test"),
                     port: 443,
@@ -336,7 +334,7 @@ impl<Io> OperatorSession<Io> {
     pub fn start_neural_combat_slot(
         &self,
         account: &str,
-        config: host_play::neural_combat::NeuralCombatConfig,
+        config: host::neural_combat::NeuralCombatConfig,
     ) -> Result<(), String> {
         let Some(play) = self.play.as_ref() else {
             return Err("no active Play session".to_owned());
@@ -350,7 +348,7 @@ impl<Io> OperatorSession<Io> {
     pub fn stop_neural_combat_slot(
         &self,
         account: &str,
-    ) -> Option<host_play::neural_combat::NeuralCombatStopReason> {
+    ) -> Option<host::neural_combat::NeuralCombatStopReason> {
         self.play
             .as_ref()
             .and_then(|play| play.stop_neural_combat_slot(account))
@@ -361,7 +359,7 @@ impl<Io> OperatorSession<Io> {
     pub fn neural_combat_slot_status(
         &self,
         account: &str,
-    ) -> Option<host_play::neural_combat::NeuralCombatSlotStatus> {
+    ) -> Option<host::neural_combat::NeuralCombatSlotStatus> {
         self.play
             .as_ref()
             .and_then(|play| play.neural_combat_slot_status(account))

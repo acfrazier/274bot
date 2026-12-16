@@ -1,4 +1,4 @@
-//! Live: the panel path proven headless — `host_play::run_with_io` with a
+//! Live: the panel path proven headless — `host::run_with_io` with a
 //! per-slot `FrameBuf` mailbox + `SlotInput`, no panel window. The
 //! per-frame hook applies `set_draw(true)` (the panel's focus switch), the
 //! renderer proof is a non-zero pixel snapshot, then capture goes on and a
@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 
 use client_adapter::render::backend::FrameOutput;
 use common::{fail, live, options, profiles, wait_ingame};
+use host::run_with_io;
 use host::{FrameBuf, InputEv, SlotInput};
-use host_play::run_with_io;
 
 /// 3D view is 4,4–516,338 in applet coords; (256,167) is its center.
 const VIEWPORT_CLICK_X: i32 = 256;

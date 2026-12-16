@@ -4,8 +4,8 @@
 //! fail closed; writes merge only values changed by the caller into the
 //! shared preferences, through the process local-state service.
 
-pub use host_play::DangerLevel;
-use host_play::WalkGlobals as HostWalkGlobals;
+pub use host::DangerLevel;
+use host::WalkGlobals as HostWalkGlobals;
 use nav_planner::router::FindOptions;
 
 /// Durable movement grants shared by the panel and TUI.
@@ -226,7 +226,7 @@ impl WalkGlobalsView {
     pub(crate) fn persist_danger(
         preferences: &crate::prefs::UiPreferences,
         level: DangerLevel,
-    ) -> Result<host_play::local_state::Update, crate::prefs::PreferenceError> {
+    ) -> Result<host::local_state::Update, crate::prefs::PreferenceError> {
         let allow = matches!(level, DangerLevel::Always);
         let mut patch = crate::prefs::PreferencePatch::default();
         patch.set_member(&["nav", "allow_danger_zones"], Some(allow.into()))?;

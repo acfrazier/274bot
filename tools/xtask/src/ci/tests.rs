@@ -57,11 +57,7 @@ fn ci_step_list_contains_every_lane_and_clippy_command() {
     assert!(names.iter().any(|name| name == "test-luau-only"));
     assert!(names.iter().any(|name| name == "test-js-only"));
     assert!(names.iter().any(|name| name == "test-compat-js"));
-    assert!(
-        names
-            .iter()
-            .any(|name| name == "test-host-play-memory-26.04")
-    );
+    assert!(names.iter().any(|name| name == "test-host-memory-26.04"));
     assert!(names.iter().any(|name| name == "ci-self-check"));
 }
 

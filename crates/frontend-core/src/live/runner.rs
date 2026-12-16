@@ -29,7 +29,7 @@ where
     Companion:
         Fn(&mut scenario::ScenarioRunner, usize, &mut Client) -> bool + Send + Sync + 'static,
 {
-    fn run(&self, client: &mut Client, name: &str, frame: host_play::SlotFrameInput) {
+    fn run(&self, client: &mut Client, name: &str, frame: host::SlotFrameInput) {
         self.runner.frame(
             client,
             name,
@@ -130,10 +130,8 @@ impl StartPlan {
             FleetStart::ClueDuel => scenario::FleetStart::ClueDuel,
             FleetStart::JiveKq => scenario::FleetStart::JiveKq,
         };
-        host_play::live_start::fleet_catalog_starts(
-            fleet, names, library, settings, inject, loadouts,
-        )
-        .map(Self)
+        host::live_start::fleet_catalog_starts(fleet, names, library, settings, inject, loadouts)
+            .map(Self)
     }
 
     #[cfg(feature = "js")]
@@ -148,8 +146,8 @@ impl StartPlan {
             .get(script_source, card.lookup)
             .cloned()
             .ok_or_else(|| format!("loaded script {} is unavailable", card.lookup))?;
-        let siblings = host_play::live_start::card_siblings(library, &loaded)?;
-        let mut starts = vec![host_play::live_start::PendingCatalogStart::load(
+        let siblings = host::live_start::card_siblings(library, &loaded)?;
+        let mut starts = vec![host::live_start::PendingCatalogStart::load(
             card.names[0].clone(),
             loaded.js.clone(),
             loaded.checked,
@@ -161,7 +159,7 @@ impl StartPlan {
             if card.names.len() > 1 {
                 let mut companion_bag = card.bag.unwrap_or_default();
                 companion_bag.insert(key.to_string(), Value::String(screen_name(&card.names[0])));
-                starts.push(host_play::live_start::PendingCatalogStart::load(
+                starts.push(host::live_start::PendingCatalogStart::load(
                     card.names[1].clone(),
                     loaded.js,
                     loaded.checked,
@@ -180,7 +178,7 @@ impl StartPlan {
         id: crate::scripts::CompiledCardId,
         bag: Map<String, Value>,
     ) -> Self {
-        Self(vec![host_play::live_start::PendingCatalogStart::compiled(
+        Self(vec![host::live_start::PendingCatalogStart::compiled(
             slot.into(),
             id.to_script(),
             bag,
@@ -223,10 +221,7 @@ impl RunnerHandle {
 
     /// Install a native catalog witness for a front-end integration test.
     #[cfg(feature = "test-support")]
-    pub fn install_catalog_watch_for_test(
-        &self,
-        watch: Option<host_play::catalog_core::CoreWatch>,
-    ) {
+    pub fn install_catalog_watch_for_test(&self, watch: Option<host::catalog_core::CoreWatch>) {
         self.0
             .lock()
             .expect("live harness state lock poisoned")
@@ -235,7 +230,7 @@ impl RunnerHandle {
 
     /// Install a native pair witness for a front-end integration test.
     #[cfg(feature = "test-support")]
-    pub fn install_pair_watch_for_test(&self, watch: Option<host_play::paired_core::PairWatch>) {
+    pub fn install_pair_watch_for_test(&self, watch: Option<host::paired_core::PairWatch>) {
         self.0
             .lock()
             .expect("live harness state lock poisoned")
@@ -247,7 +242,7 @@ impl RunnerHandle {
     #[cfg(feature = "test-support")]
     pub fn install_external_watch_for_test(
         &self,
-        watch: Option<host_play::external_loader::ExternalWatch>,
+        watch: Option<host::external_loader::ExternalWatch>,
     ) {
         self.0
             .lock()
@@ -306,7 +301,7 @@ impl RunnerHandle {
 
     /// Copy staged adapter Starts for a front-end integration test.
     #[cfg(feature = "test-support")]
-    pub fn pending_starts_for_test(&self) -> Vec<host_play::live_start::PendingCatalogStart> {
+    pub fn pending_starts_for_test(&self) -> Vec<host::live_start::PendingCatalogStart> {
         self.0
             .lock()
             .expect("live harness state lock poisoned")
@@ -331,7 +326,7 @@ impl RunnerHandle {
         let pair = {
             let state = self.0.lock().expect("live harness state lock poisoned");
             match state.core_mode {
-                Some(host_play::live_gate::LiveCore::Pair(case)) => Some((
+                Some(host::live_gate::LiveCore::Pair(case)) => Some((
                     case,
                     state
                         .pair
@@ -347,11 +342,11 @@ impl RunnerHandle {
                 .get(source.to_script(), lookup)
                 .cloned()
                 .ok_or_else(|| format!("loaded script {lookup} is unavailable"))?;
-            let siblings = host_play::live_start::card_siblings(library, &card)?;
-            StartPlan(host_play::live_start::pair_starts(
+            let siblings = host::live_start::card_siblings(library, &card)?;
+            StartPlan(host::live_start::pair_starts(
                 names,
                 case,
-                host_play::live_start::PairLoad {
+                host::live_start::PairLoad {
                     js: card.js,
                     checked: card.checked,
                 },
@@ -427,7 +422,7 @@ impl RunnerHandle {
         }
     }
 
-    pub(crate) fn install_play(&self, play: &host_play::Play) {
+    pub(crate) fn install_play(&self, play: &host::Play) {
         let mut state = self.0.lock().expect("live harness state lock poisoned");
         state.start_handle = Some(play.script_start_handle());
         state.catalog = Some(play.catalog_core_watch());

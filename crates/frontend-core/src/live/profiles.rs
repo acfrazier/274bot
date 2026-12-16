@@ -157,22 +157,22 @@ pub fn live_file_fixture(name: &str) -> Option<(PathBuf, String)> {
 }
 /// Mint live account names without exposing the host-play helper crate.
 fn mint_names(count: usize) -> Vec<String> {
-    host_play::mint_live_names(count)
+    host::mint_live_names(count)
 }
 
 /// Mint passwords for the supplied isolated account names.
 fn mint_entries(names: &[String]) -> Vec<(String, String)> {
-    host_play::mint_live_entries(names)
+    host::mint_live_entries(names)
 }
 
 /// Mint the passphrase for an ephemeral live vault.
 fn vault_passphrase() -> String {
-    host_play::live_vault_passphrase()
+    host::live_vault_passphrase()
 }
 
 /// Return the normal live password for one isolated account name.
 pub fn profile_password(name: &str) -> String {
-    host_play::profile_password(name)
+    host::profile_password(name)
 }
 
 /// Create the panel's null-raster account entries.
@@ -282,7 +282,7 @@ fn create_live_vault<Io>(
     dir: &str,
     spec: &LiveVault<'_>,
 ) -> Result<PathBuf, String> {
-    use host_play::profile_vault::{create, ProfileStore, VaultTarget};
+    use host::profile_vault::{create, ProfileStore, VaultTarget};
     use vault::{Profile, ProfileSettings, RandomEventPolicy, VaultChange};
 
     let service = core

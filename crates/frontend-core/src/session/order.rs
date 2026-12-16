@@ -169,7 +169,7 @@ impl<Io> OperatorSession<Io> {
             crate::profile_order::PROFILE_ORDER_KEY,
             self.profile_order.to_value(),
         ) {
-            Ok(host_play::local_state::Update::Durable) => {
+            Ok(host::local_state::Update::Durable) => {
                 let setting = crate::Setting::ProfileOrder;
                 let had_failure = self.settings.failure(setting).is_some();
                 self.settings.clear_failure(setting);
@@ -178,7 +178,7 @@ impl<Io> OperatorSession<Io> {
                 }
                 self.note_setting(setting, prefs::SettingEventState::Saved);
             }
-            Ok(host_play::local_state::Update::Queued(queued)) => {
+            Ok(host::local_state::Update::Queued(queued)) => {
                 let setting = crate::Setting::ProfileOrder;
                 let had_failure = self.settings.failure(setting).is_some();
                 self.settings.begin(setting);

@@ -305,7 +305,7 @@ pub struct TuiSession {
 #[cfg(all(test, feature = "live-harness"))]
 impl TuiSession {
     /// A session bound to the prepared host `template`.
-    fn new_bound(template: Arc<host_play::SharedClientTemplate>) -> Self {
+    fn new_bound(template: Arc<host::SharedClientTemplate>) -> Self {
         let mut launcher = frontend_core::launch::ProfileLauncher::legacy_local();
         launcher.install_template(frontend_core::launch::ProfileTemplate::from_host(template));
         Self::test_session(launcher)

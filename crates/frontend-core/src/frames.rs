@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use api::snapshot::{GameSnapshot, WorldTile};
-use host_play::{SlotFrameInput, WalkArms};
+use host::{SlotFrameInput, WalkArms};
 use nav_planner::router::Route;
 use nav_planner::world::NavWorld;
 use nav_planner::WorldState;
@@ -180,7 +180,7 @@ pub(crate) struct FrameShared {
     keep_world_state: AtomicBool,
     nav_world: Mutex<Option<Arc<NavWorld>>>,
     map_members: AtomicBool,
-    script_nav_paint: Mutex<Option<host_play::ScriptNavPaint>>,
+    script_nav_paint: Mutex<Option<host::ScriptNavPaint>>,
     /// The slot whose snapshot builds the projection scene (G1).
     scene_demand: demand::SceneDemand,
 }
@@ -238,7 +238,7 @@ impl FrameShared {
         self.map_members.store(map_members, Ordering::Relaxed);
     }
 
-    pub(crate) fn bind_script_nav_paint(&self, paint: host_play::ScriptNavPaint) {
+    pub(crate) fn bind_script_nav_paint(&self, paint: host::ScriptNavPaint) {
         *self
             .script_nav_paint
             .lock()
@@ -312,7 +312,7 @@ impl FrameShared {
         here: Option<(i32, i32, i32)>,
         frame: SlotFrameInput,
     ) -> bool {
-        let cancelled = host_play::cancel_walk_arm_on_manual_input(
+        let cancelled = host::cancel_walk_arm_on_manual_input(
             name,
             &self.walk_arms,
             here.map(|(x, z, level)| WorldTile { x, z, level }),
@@ -387,7 +387,7 @@ impl FrameShared {
         &self,
         name: &str,
         facts: FollowFacts,
-        step: impl FnOnce(&GameSnapshot, &mut host_play::WalkArm, Option<&NavWorld>, bool) -> bool,
+        step: impl FnOnce(&GameSnapshot, &mut host::WalkArm, Option<&NavWorld>, bool) -> bool,
     ) {
         let FollowFacts {
             here,
@@ -417,7 +417,7 @@ impl FrameShared {
             };
             let mut arm = arm.lock().expect("arm lock poisoned");
             let refused = world.as_deref().is_some_and(|world| {
-                host_play::observe_walk_arm_admission(
+                host::observe_walk_arm_admission(
                     &slot.snapshot,
                     &mut arm,
                     world,
@@ -464,7 +464,7 @@ impl FrameShared {
         let Some(arm) = removed else {
             return false;
         };
-        host_play::cancel_walk_arm(
+        host::cancel_walk_arm(
             Some(name),
             &mut arm.lock().expect("arm lock poisoned"),
             None,
@@ -539,7 +539,7 @@ impl<H, P, T, S> ClientOps<H, P, T, S, NoLiveFrame> {
     where
         H: Fn(&C) -> Option<(i32, i32, i32)>,
         P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication,
-        S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool,
+        S: Fn(&mut C, &mut host::WalkArm, host::FollowFrame<'_>) -> bool,
         T: Fn(&C) -> u64,
     {
         Self {
@@ -586,10 +586,7 @@ where
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
-        + Send
-        + Sync
-        + 'static,
+    S: Fn(&mut C, &mut host::WalkArm, host::FollowFrame<'_>) -> bool + Send + Sync + 'static,
     L: LiveClientFrame<C>,
 {
     let ctx = SlotFrameCtx {
@@ -614,10 +611,7 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
-        + Send
-        + Sync
-        + 'static,
+    S: Fn(&mut C, &mut host::WalkArm, host::FollowFrame<'_>) -> bool + Send + Sync + 'static,
     L: LiveClientFrame<C>,
 {
     let SlotFrameCtx {
@@ -671,7 +665,7 @@ fn run_slot_frame<C, G, H, P, T, S, L>(
         (ops.step)(
             client,
             arm,
-            host_play::FollowFrame {
+            host::FollowFrame {
                 snapshot,
                 world,
                 here,
@@ -700,10 +694,7 @@ pub fn run_frame_for_test<C, G, H, P, T, S>(
     H: Fn(&C) -> Option<(i32, i32, i32)> + Send + Sync + 'static,
     P: Fn(&mut G, &mut GameSnapshot, &C) -> host::FrontendPublication + Send + Sync + 'static,
     T: Fn(&C) -> u64 + Send + Sync + 'static,
-    S: Fn(&mut C, &mut host_play::WalkArm, host_play::FollowFrame<'_>) -> bool
-        + Send
-        + Sync
-        + 'static,
+    S: Fn(&mut C, &mut host::WalkArm, host::FollowFrame<'_>) -> bool + Send + Sync + 'static,
 {
     let shared = Arc::new(FrameShared::new());
     let frame = slot_frame::<C, G, H, P, T, S, NoLiveFrame>(

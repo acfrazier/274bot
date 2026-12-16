@@ -3,7 +3,7 @@
 //! The panel picker and the TUI map both call [`walk_marked`], so the marked
 //! set, the per-bot origin, eligibility and the bulk report are the same
 //! whichever front end asked. The host routes each eligible bot from its own
-//! observed tile ([`host_play::Play::map_walk_group`]); a bot that is not
+//! observed tile ([`host::Play::map_walk_group`]); a bot that is not
 //! logged in, has no position yet or is running a script is skipped with
 //! that reason, and a bot the router refuses is reported as failed. A bot
 //! that is marked more than once, or whose profile is gone, is still counted
@@ -17,11 +17,11 @@ use crate::selection::{profile_rows, MarkedSelection};
 use crate::session::OperatorSession;
 
 use crate::walk_map::{WalkActionError, WalkMap, WalkMapContext};
-use host_play::walk_map::{
+use host::walk_map::{
     ActionError, GroupWalkReport, MapContext, MapWalkPlan, WalkRequest, WalkSlotOutcome,
     WalkSlotOutcomeKind, WalkSlotRequest,
 };
-use host_play::{WalkArms, WorldMembersFact};
+use host::{WalkArms, WorldMembersFact};
 
 use nav_planner::router::FindOptions;
 use nav_planner::tile::Tile;
@@ -34,9 +34,9 @@ const DONE: &str = "walking";
 /// per-bot world snapshot.
 pub struct WalkInputs {
     state: WorldState,
-    /// The bot's bank memory rows ([`host_play::Play::bank_rows`]).
+    /// The bot's bank memory rows ([`host::Play::bank_rows`]).
     bank: nav_planner::bank_fetch::BankRows,
-    risk_input: host_play::admission::RiskInput,
+    risk_input: host::admission::RiskInput,
 }
 
 impl WalkInputs {
@@ -44,7 +44,7 @@ impl WalkInputs {
     pub fn new(
         state: WorldState,
         bank: nav_planner::bank_fetch::BankRows,
-        risk_input: host_play::admission::RiskInput,
+        risk_input: host::admission::RiskInput,
     ) -> Self {
         Self {
             state,
@@ -65,7 +65,7 @@ impl WalkInputs {
 
     /// Risk admission input for this bot.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn risk_input(&self) -> &host_play::admission::RiskInput {
+    pub fn risk_input(&self) -> &host::admission::RiskInput {
         &self.risk_input
     }
 }

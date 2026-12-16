@@ -53,81 +53,81 @@ pub fn write_shot(
 #[cfg(feature = "js")]
 /// Resolve the scenario's shared external-loader name.
 pub fn external_loader_scenario_name() -> &'static str {
-    host_play::external_loader::LIVE_SCENARIO
+    host::external_loader::LIVE_SCENARIO
 }
 
 #[cfg(feature = "js")]
 /// Resolve the external-loader command-line scenario token.
 pub fn external_loader_live_name() -> &'static str {
-    host_play::external_loader::LIVE_NAME
+    host::external_loader::LIVE_NAME
 }
 
 #[cfg(feature = "js")]
 /// Stable terminal screenshot label for the external-loader proof.
 pub fn external_loader_terminal_shot() -> &'static str {
-    host_play::external_loader::TERMINAL_SHOT
+    host::external_loader::TERMINAL_SHOT
 }
 
 #[cfg(feature = "js")]
 /// Stable prereq screenshot label for the external-loader proof.
 pub fn external_loader_prereq_shot() -> &'static str {
-    host_play::external_loader::PREREQ_SHOT
+    host::external_loader::PREREQ_SHOT
 }
 
 #[cfg(feature = "js")]
 /// Read the remaining external-loader names and limits used by the panel.
 pub fn external_loader_script_name() -> &'static str {
-    host_play::external_loader::SCRIPT_NAME
+    host::external_loader::SCRIPT_NAME
 }
 
 #[cfg(feature = "js")]
 /// External loader's successful unchanged-reload result text.
 pub fn external_loader_nothing_changed() -> &'static str {
-    host_play::external_loader::NOTHING_CHANGED
+    host::external_loader::NOTHING_CHANGED
 }
 
 #[cfg(feature = "js")]
 /// External loader's stable frozen source digest.
 pub fn external_loader_frozen_sha256() -> &'static str {
-    host_play::external_loader::FROZEN_SHA256
+    host::external_loader::FROZEN_SHA256
 }
 
 #[cfg(feature = "js")]
 /// External loader's bones item id.
 pub fn external_loader_bones_id() -> i32 {
-    host_play::external_loader::BONES_ID
+    host::external_loader::BONES_ID
 }
 
 #[cfg(feature = "js")]
 /// External loader's prayer stat id.
 pub fn external_loader_prayer_stat_id() -> i32 {
-    host_play::external_loader::PRAYER_STAT_ID
+    host::external_loader::PRAYER_STAT_ID
 }
 
 #[cfg(feature = "js")]
 /// External loader's required carried-bones count.
 pub fn external_loader_bones_count() -> i32 {
-    host_play::external_loader::BONES_COUNT
+    host::external_loader::BONES_COUNT
 }
 
 #[cfg(feature = "js")]
 /// Resolve the external-loader source used by the proof.
 pub fn resolve_external_loader_source(path: Option<&Path>) -> Result<PathBuf, String> {
-    host_play::external_loader::resolve_source(path)
+    host::external_loader::resolve_source(path)
 }
 
 #[cfg(feature = "js")]
 /// Freeze the external-loader source into an owned run-local path.
 pub fn materialize_external_loader_source(path: &Path) -> Result<PathBuf, String> {
-    host_play::external_loader::materialize_owned_source(path)
+    host::external_loader::materialize_owned_source(path)
 }
 
 /// Count active TCP sockets to the selected live endpoint.
 pub fn count_tcp_to(host: &str, port: u16) -> Option<usize> {
-    host_play::count_tcp_to(host, port)
+    host::count_tcp_to(host, port)
 }
 
 /// Count the process RSS used by the live stress proof.
 pub fn process_rss_kib() -> u64 {
-    host_play::sample_process().0
+    host::sample_process().0
 }

@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::scripts::SettingsResult;
+use host::SlotArm;
 use host::{FrameBuf, SlotInput};
-use host_play::SlotArm;
 
 /// A removal is owned by the exact arm that received its clean-logout
 /// request. `io` stays here while that worker drains so re-adding the member

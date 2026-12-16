@@ -57,7 +57,7 @@ impl MapRow {
 
 pub(super) struct StagedMapAction {
     pub(super) context: WalkMapContext,
-    pub(super) command: Result<host_play::walk_map::MapCommand, WalkActionError>,
+    pub(super) command: Result<host::walk_map::MapCommand, WalkActionError>,
     pub(super) destination: Option<Tile>,
     pub(super) options: FindOptions,
 }

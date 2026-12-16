@@ -6,7 +6,7 @@
 //! `SetPvpStartFights` command writes it. Both front ends show the same row.
 
 use api::identity::{RequestId, Settlement};
-use host_play::local_state::Update;
+use host::local_state::Update;
 
 use crate::command::MemberReport;
 use crate::prefs::{PreferenceError, PreferencePatch, UiPreferences};

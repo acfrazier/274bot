@@ -184,12 +184,10 @@ impl HeadlessDriver {
     /// [`Self::unlock`].
     pub fn open(state_root: &Path) -> Self {
         let mut session = OperatorSession::open();
-        session.bind_local_state(
-            host_play::local_state::LocalStateService::open_process_with(
-                host_play::local_state::StateRoot::new(state_root.to_path_buf()),
-                host_play::local_state::Frontend::Headless,
-            ),
-        );
+        session.bind_local_state(host::local_state::LocalStateService::open_process_with(
+            host::local_state::StateRoot::new(state_root.to_path_buf()),
+            host::local_state::Frontend::Headless,
+        ));
         let preferences = session
             .preferences()
             .expect("the driver bound its local state just now");

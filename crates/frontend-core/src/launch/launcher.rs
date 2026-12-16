@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use host_play::PlayOptions;
+use host::PlayOptions;
 
 use super::errors::{ProfileError, ProfileFault};
 use super::play::{PlayConfig, PlayLaunch, ProfileTemplate, ValidatedProfile};
@@ -23,7 +23,7 @@ pub struct ProfileLauncher {
     template: Option<ProfileTemplate>,
     args: Option<ProfileArgs>,
     environment: Option<ProfileEnv>,
-    local_state: Option<Arc<host_play::local_state::LocalStateService>>,
+    local_state: Option<Arc<host::local_state::LocalStateService>>,
     /// Moves on every change of the inputs; an older worker completion is
     /// stale.
     generation: u64,
@@ -37,7 +37,7 @@ impl ProfileLauncher {
         Self {
             play: PlayConfig(Box::new(PlayOptions {
                 host: "127.0.0.1".into(),
-                transport: host_play::Transport::Tcp,
+                transport: host::Transport::Tcp,
                 port: 43594,
                 cache_dir: String::new(),
                 lowmem: true,
@@ -70,7 +70,7 @@ impl ProfileLauncher {
         Ok(())
     }
     /// Bind the process's state service before resolving any profile input.
-    pub fn bind_local_state(&mut self, service: Arc<host_play::local_state::LocalStateService>) {
+    pub fn bind_local_state(&mut self, service: Arc<host::local_state::LocalStateService>) {
         self.local_state = Some(service);
     }
 
@@ -100,8 +100,8 @@ impl ProfileLauncher {
         let options = args.0.clone();
         let profile_environment = environment.environment.clone();
         let state_root = environment.state_root.clone();
-        let (observer, latest) = progress_channel(host_play::progress::ProfileProgress::steps(
-            host_play::progress::ProfileProgressStage::SelectingServerProfile,
+        let (observer, latest) = progress_channel(host::progress::ProfileProgress::steps(
+            host::progress::ProfileProgressStage::SelectingServerProfile,
             0,
             1,
         ));
@@ -242,14 +242,14 @@ impl ProfileLauncher {
     }
 
     /// Resolve the configured inputs at `saved_revision` without binding.
-    fn resolve(&self, saved_revision: u16) -> Result<host_play::ProfileSelection, ProfileError> {
+    fn resolve(&self, saved_revision: u16) -> Result<host::ProfileSelection, ProfileError> {
         self.resolve_selection(Some(saved_revision))
     }
 
     fn resolve_selection(
         &self,
         saved_revision: Option<u16>,
-    ) -> Result<host_play::ProfileSelection, ProfileError> {
+    ) -> Result<host::ProfileSelection, ProfileError> {
         let (options, environment) = self.inputs()?;
         let service = self
             .local_state
@@ -274,7 +274,7 @@ impl ProfileLauncher {
     pub fn selection(
         &self,
         saved_revision: Option<u16>,
-    ) -> Result<host_play::ProfileSelection, ProfileError> {
+    ) -> Result<host::ProfileSelection, ProfileError> {
         self.resolve_selection(saved_revision)
     }
 
@@ -312,7 +312,7 @@ impl ProfileLauncher {
         if let Some(profile) = &self.bound {
             profile.class()
         } else if playing {
-            ProfileClass::from_host(host_play::profile::profile_class(
+            ProfileClass::from_host(host::profile::profile_class(
                 self.play.0.transport,
                 [self.play.0.host.as_str()],
             ))
@@ -417,5 +417,5 @@ impl ProfileLauncher {
 /// Whether WalkTo teleports are authorized for `class` against `host`
 /// before any play session runs.
 pub fn debug_teleport_authorized(class: ProfileClass, host: &str) -> bool {
-    host_play::walk_map::debug_teleport_authorized(class.to_host(), host)
+    host::walk_map::debug_teleport_authorized(class.to_host(), host)
 }

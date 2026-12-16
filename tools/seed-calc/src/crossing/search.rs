@@ -1,6 +1,6 @@
 //! Level-floor and policy-C food crossing searches over the product nav world.
 use api::snapshot::WorldTile;
-use host_play::admission::{self, Admission, RiskInput};
+use host::admission::{self, Admission, RiskInput};
 use nav_planner::router::{self, FindOptions};
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;

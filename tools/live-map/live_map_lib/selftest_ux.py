@@ -19,23 +19,23 @@ class LiveMapUxTests(unittest.TestCase):
     def test_selector_strips_shell_redirections_and_operators(self) -> None:
         cases = (
             (
-                "LIVE=1 ${ISOHOME:?} cargo test --locked -p host-play --test quester_upkeep_live "
+                "LIVE=1 ${ISOHOME:?} cargo test --locked -p host --test quester_upkeep_live "
                 "-- --ignored --exact live_cell --nocapture --test-threads=1 "
                 "2>${LIVE_EVIDENCE_DIR:?}/script-trace.log",
-                "--locked -p host-play --test quester_upkeep_live -- --ignored --exact live_cell",
+                "--locked -p host --test quester_upkeep_live -- --ignored --exact live_cell",
             ),
             (
-                "LIVE=1 cargo test --locked -p host-play --test demo -- --ignored --exact one "
+                "LIVE=1 cargo test --locked -p host --test demo -- --ignored --exact one "
                 "2> err.log >/dev/null <in.txt &>all.log && echo ok",
-                "--locked -p host-play --test demo -- --ignored --exact one",
+                "--locked -p host --test demo -- --ignored --exact one",
             ),
             (
-                "LIVE=1 cargo test --locked -p host-play --test demo -- --ignored --exact one || true",
-                "--locked -p host-play --test demo -- --ignored --exact one",
+                "LIVE=1 cargo test --locked -p host --test demo -- --ignored --exact one || true",
+                "--locked -p host --test demo -- --ignored --exact one",
             ),
             (
-                "LIVE=1 cargo test --locked -p host-play --test demo -- --ignored --exact one; echo done",
-                "--locked -p host-play --test demo -- --ignored --exact one",
+                "LIVE=1 cargo test --locked -p host --test demo -- --ignored --exact one; echo done",
+                "--locked -p host --test demo -- --ignored --exact one",
             ),
         )
         for command, expected in cases:
@@ -84,9 +84,9 @@ class LiveMapUxTests(unittest.TestCase):
         for path, expected in (
             ("crates/script/src/clue.rs", sherlock),
             ("crates/script/src/clue/talk.rs", sherlock),
-            ("crates/host-play/tests/sherlock_e2e_live.rs", sherlock),
+            ("crates/host/tests/sherlock_e2e_live.rs", sherlock),
             ("crates/script/src/gatherer/runner.rs", gatherer),
-            ("crates/host-play/tests/gatherer_e2e_live.rs", gatherer),
+            ("crates/host/tests/gatherer_e2e_live.rs", gatherer),
             ("crates/tui/src/vector/phosphor.rs", {"tui.live-jive-kq"}),
             ("crates/tui/src/vector/scene/draw.rs", {"tui.live-jive-kq"}),
         ):

@@ -1,7 +1,7 @@
 //! The combat-engine preference (`combat_engine` in `panel-ui.json`), shared by the panel and
 //! the TUI: the legacy combat state machine, or a neural policy (`RLG2`) loaded from a path.
 
-pub use host_play::{
+pub use host::{
     CombatEngineMode, CombatEnginePreference, BUNDLED_PVE_POLICY, BUNDLED_PVP_POLICY,
     COMBAT_ENGINE_KEY,
 };

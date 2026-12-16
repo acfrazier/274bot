@@ -147,7 +147,7 @@ fn prime_cache(inputs: &Inputs) -> Result<(), String> {
     Ok(())
 }
 
-fn slot_status(session: &TuiSession, name: &str) -> Option<host_play::SlotStatus> {
+fn slot_status(session: &TuiSession, name: &str) -> Option<host::SlotStatus> {
     session.core.play_for_test().and_then(|play| {
         play.statuses()
             .into_iter()
@@ -283,7 +283,7 @@ fn capture_both(
 fn run_tutorial_skip() -> Result<(), String> {
     let inputs = inputs()?;
     prime_cache(&inputs)?;
-    let profile = host_play::ProfileOptions {
+    let profile = host::ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
@@ -294,11 +294,11 @@ fn run_tutorial_skip() -> Result<(), String> {
         nav_pack: Some(inputs.nav_pack.clone()),
         cache_dir: Some(inputs.cache.clone()),
         unpack_dir: Some(inputs.cache.clone()),
-        ..host_play::ProfileOptions::default()
+        ..host::ProfileOptions::default()
     }
     .resolve_preset(None)?
     .bind()?;
-    let template = host_play::SharedClientTemplate::load(profile)?;
+    let template = host::SharedClientTemplate::load(profile)?;
     let profiles = frontend_core::live::LiveProfiles::mint(1);
     let name = profiles
         .names()

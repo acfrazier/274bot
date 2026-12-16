@@ -15,7 +15,7 @@
 
 use api::identity::{Cancellation, RequestId, SessionKey, Settlement};
 use api::lifecycle::{Intent, ParkReason, WorldChoice};
-use host_play::LoginLatchReason;
+use host::LoginLatchReason;
 
 use super::commands::Applied;
 use crate::command::{CommandFailure, Completion, FailureKind, Rejection, SkipReason, Subject};
@@ -220,7 +220,7 @@ impl<Io> OperatorSession<Io> {
     /// new session is ready, `Some` once it settles the member.
     fn relog_outcome(
         &self,
-        arm: &host_play::SlotArm,
+        arm: &host::SlotArm,
         previous: Option<SessionKey>,
         world: u16,
     ) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
@@ -243,8 +243,8 @@ impl<Io> OperatorSession<Io> {
     /// login is still owed, `Some` once a failure settles the member.
     fn relog_terminal(
         &self,
-        arm: &host_play::SlotArm,
-        status: &host_play::SlotStatus,
+        arm: &host::SlotArm,
+        status: &host::SlotStatus,
         previous: Option<SessionKey>,
     ) -> Option<(Settlement<Completion, CommandFailure>, Option<String>)> {
         if arm.login_held_by_error() {

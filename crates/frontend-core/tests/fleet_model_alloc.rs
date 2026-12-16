@@ -8,7 +8,7 @@ use api::test_support::CountingAllocator;
 use frontend_core::command::{DrawSwitch, OperatorCommand, RasterMode};
 use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{FleetModel, Models, OperatorSession, Targets};
-use host_play::PlayOptions;
+use host::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 #[global_allocator]
@@ -62,10 +62,10 @@ fn scratch(label: &str) -> PathBuf {
 fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
     let dir = scratch(label);
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
-    let play = host_play::run_with_io(
+    let play = host::run_with_io(
         &PlayOptions {
             host: "127.0.0.1".into(),
-            transport: host_play::Transport::Tcp,
+            transport: host::Transport::Tcp,
             port: 43594,
             cache_dir: dir.join("cache").to_string_lossy().into_owned(),
             lowmem: true,
@@ -75,9 +75,8 @@ fn session(label: &str, loaded: usize, unloaded: usize) -> OperatorSession<()> {
         |_| (None, None),
         |_, _, _| {},
     );
-    let mut vault =
-        host_play::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
-            .expect("vault");
+    let mut vault = host::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
+        .expect("vault");
     for index in 0..loaded + unloaded {
         vault
             .upsert(Profile {

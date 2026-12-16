@@ -13,9 +13,7 @@ use crate::views::SlotDetail;
 use super::super::VaultFixture;
 use super::library_schema::TestSchema;
 
-fn open_operator_settings(
-    path: std::path::PathBuf,
-) -> host_play::local_state::OperatorScriptSettings {
+fn open_operator_settings(path: std::path::PathBuf) -> host::local_state::OperatorScriptSettings {
     let root = path
         .parent()
         .expect("operator settings path has a parent")
@@ -31,9 +29,8 @@ fn open_operator_settings(
                 .expect("make operator settings source private");
         }
     }
-    let service = host_play::local_state::LocalStateService::open_process(
-        host_play::local_state::StateRoot::new(root),
-    );
+    let service =
+        host::local_state::LocalStateService::open_process(host::local_state::StateRoot::new(root));
     let settings = service.operator_script_settings();
     settings
         .wait_ready(std::time::Duration::from_secs(5))
@@ -43,7 +40,7 @@ fn open_operator_settings(
 
 /// Root-wide operator settings used by parameter-pane tests.
 pub struct TestStore {
-    settings: host_play::local_state::OperatorScriptSettings,
+    settings: host::local_state::OperatorScriptSettings,
 }
 
 impl TestStore {

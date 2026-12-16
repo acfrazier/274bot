@@ -97,17 +97,17 @@ fn profile_for(
 /// A joined preparation's failure in the operator's words.
 fn preparation_failure(
     result: Result<
-        Result<host_play::PreparedScriptConfig, StartError>,
+        Result<host::PreparedScriptConfig, StartError>,
         script::preparation::PreparationError,
     >,
-) -> Result<host_play::PreparedScriptConfig, String> {
+) -> Result<host::PreparedScriptConfig, String> {
     let joined = result.map_err(|error| error.to_string())?;
     joined.map_err(|error| error.to_string())
 }
 
 /// Commit a prepared bag onto its work identity, or say why it did not.
 fn commit_prepared(
-    config: host_play::PreparedScriptConfig,
+    config: host::PreparedScriptConfig,
     identity: api::identity::WorkIdentity,
 ) -> Result<Arc<PreparedConfig>, String> {
     config.commit(identity).map_err(|error| error.to_string())
@@ -128,7 +128,7 @@ const MAX_PENDING_NATIVE_SETTINGS: usize = 64;
 /// finds room; the copy queues the rest ([`OperatorSession::native_copy_room`]).
 const COPY_IN_FLIGHT: usize = MAX_PENDING_NATIVE_SETTINGS - MAX_PENDING_NATIVE_SETTINGS / 4;
 
-type NativePreparation = PreparedTask<Result<host_play::PreparedScriptConfig, StartError>>;
+type NativePreparation = PreparedTask<Result<host::PreparedScriptConfig, StartError>>;
 
 pub(super) struct PendingPreparation {
     profile: Profile,

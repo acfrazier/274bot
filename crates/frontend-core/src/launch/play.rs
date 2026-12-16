@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
-use host_play::{PlayOptions, SharedClientTemplate, ValidatedTemplate};
+use host::{PlayOptions, SharedClientTemplate, ValidatedTemplate};
 
 use super::vault_passphrase::LEGACY_LOCAL_SERVER;
 
@@ -18,7 +18,7 @@ impl PlayConfig {
     pub fn direct(host: &str, port: u16, cache_dir: &str, lowmem: bool) -> Self {
         Self(Box::new(PlayOptions {
             host: host.to_string(),
-            transport: host_play::Transport::Tcp,
+            transport: host::Transport::Tcp,
             port,
             cache_dir: cache_dir.to_string(),
             lowmem,
@@ -194,5 +194,5 @@ impl LaunchParts {
 
 /// The scatter seed tile the legacy local profile gives the login `uid`.
 pub fn default_scatter_tile_for(uid: i32) -> WorldTile {
-    host_play::scatter_tile_for(uid)
+    host::scatter_tile_for(uid)
 }

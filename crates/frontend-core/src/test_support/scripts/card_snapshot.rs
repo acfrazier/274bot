@@ -24,7 +24,7 @@ pub fn install_catalog_cards() {
 #[cfg(feature = "js")]
 /// Open isolated local-state catalogue references beneath `root` (tests).
 pub fn catalogue_references_at(root: &Path) -> Arc<dyn api::local_state::CatalogueReferenceStore> {
-    host_play::local_state::LocalStateService::open_process(host_play::local_state::StateRoot::new(
+    host::local_state::LocalStateService::open_process(host::local_state::StateRoot::new(
         root.to_path_buf(),
     ))
     .catalogue_references()

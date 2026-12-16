@@ -26,7 +26,7 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$repo"
 
 status=0
-cargo test --locked --release -p host-play --no-default-features --lib -- \
+cargo test --locked --release -p host --no-default-features --lib -- \
   --ignored --exact local_state::sql_tests::occupancy_gate_every_sql_job_class --nocapture --test-threads=1 || status=$?
 
 if [[ -s "$report" ]]; then

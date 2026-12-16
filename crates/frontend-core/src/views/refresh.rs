@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, TryLockError};
 use std::time::Instant;
 
-use host_play::{Play, SlotStatus, WalkArm};
+use host::{Play, SlotStatus, WalkArm};
 
 use crate::login_notice::LoginNotice;
 use crate::operations::{OpChange, OperationReport, Outcome};
@@ -24,7 +24,7 @@ use super::text::{capped, set_shared_text};
 pub(crate) struct RowState {
     /// Index of the row's status in the last poll (checked first).
     pub(crate) hint: usize,
-    /// [`host_play::SlotArm::lifetime_id`] of the worker the row last saw (0: none).
+    /// [`host::SlotArm::lifetime_id`] of the worker the row last saw (0: none).
     pub(crate) lifetime: u64,
     /// The clock of the row's login notice ([`FleetRow::login_notice`]).
     /// Boxed and created by the bot's first failed login: a bot that never
@@ -33,7 +33,7 @@ pub(crate) struct RowState {
 }
 
 /// The front end's walk arms (routes its WalkTo armed), keyed by slot.
-pub(crate) type WalkRoutes = HashMap<String, Arc<host_play::SharedMutex<WalkArm>>>;
+pub(crate) type WalkRoutes = HashMap<String, Arc<host::SharedMutex<WalkArm>>>;
 
 /// What a refresh reads, borrowed from the session.
 pub(crate) struct Inputs<'a> {

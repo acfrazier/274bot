@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use host_play::Play;
+use host::Play;
 use parking_lot::Mutex;
 
 mod ack;
@@ -263,12 +263,12 @@ pub fn probe_process() -> ProcessProbe {
         return ProcessProbe::Unsupported;
     }
     #[cfg(target_os = "macos")]
-    let (resident, peak) = host_play::current_footprint_and_peak_bytes();
+    let (resident, peak) = host::current_footprint_and_peak_bytes();
     #[cfg(target_os = "linux")]
-    let (resident, peak) = host_play::current_rss_and_peak_bytes();
+    let (resident, peak) = host::current_rss_and_peak_bytes();
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let resident = host_play::current_resident_bytes();
-    let (rss_peak, cpu_seconds) = host_play::sample_process();
+    let resident = host::current_resident_bytes();
+    let (rss_peak, cpu_seconds) = host::sample_process();
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let peak = (rss_peak > 0).then_some(rss_peak);
     if rss_peak == 0 && cpu_seconds == 0.0 {

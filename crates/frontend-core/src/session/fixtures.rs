@@ -3,7 +3,7 @@
 //! slot IO replacement the lifecycle tests use.
 
 #[cfg(any(test, feature = "test-support"))]
-use host_play::Play;
+use host::Play;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
@@ -57,8 +57,7 @@ impl<Io> OperatorSession<Io> {
         let service = self.vault_state.clone();
         let vault = self.vault_for_write()?;
         vault.set_fixture_writer(Arc::new(move |store, changes| {
-            host_play::profile_vault::ProfileStore::for_vault(store, service.clone())?
-                .commit(changes)
+            host::profile_vault::ProfileStore::for_vault(store, service.clone())?.commit(changes)
         }));
         Some(vault)
     }

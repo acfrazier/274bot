@@ -165,7 +165,7 @@ fn stamp() -> String {
 
 #[cfg(feature = "js")]
 fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
-    let scratch = host_play::WalkArms::default();
+    let scratch = host::WalkArms::default();
     for distance in [40, 32, 24, 16] {
         for (dx, dz) in [(0, distance), (distance, 0), (0, -distance), (-distance, 0)] {
             let dest = Tile {
@@ -173,7 +173,7 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 z: here.z + dz,
                 level: here.level,
             };
-            if host_play::arm_walk_on(host_play::ArmRoute {
+            if host::arm_walk_on(host::ArmRoute {
                 world,
                 from: here,
                 dest,
@@ -183,8 +183,8 @@ fn reachable_destination(world: &NavWorld, here: Tile) -> Result<Tile, String> {
                 },
                 state: &WorldState::empty(),
                 bank: &BankRows::default(),
-                admission: host_play::admission::Admission::manual(
-                    host_play::WalkGlobals::default().manual_decision(true),
+                admission: host::admission::Admission::manual(
+                    host::WalkGlobals::default().manual_decision(true),
                     Default::default(),
                     0,
                 ),
@@ -229,7 +229,7 @@ fn walk_source(destination: Tile) -> String {
 fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> Result<(), String> {
     let inputs = live_inputs()?;
     prime_local_cache(&inputs.cache)?;
-    let profile = host_play::ProfileOptions {
+    let profile = host::ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
@@ -240,11 +240,11 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
         nav_pack: Some(inputs.nav_pack),
         cache_dir: Some(inputs.cache.clone()),
         unpack_dir: Some(inputs.cache),
-        ..host_play::ProfileOptions::default()
+        ..host::ProfileOptions::default()
     }
     .resolve_preset(None)?
     .bind()?;
-    let template = host_play::SharedClientTemplate::load(profile)?;
+    let template = host::SharedClientTemplate::load(profile)?;
     let profiles = frontend_core::live::LiveProfiles::mint(1);
     let name = profiles
         .names()
@@ -294,7 +294,7 @@ fn run_manual_click(cols: u16, rows: u16, pause_owner: bool, recovery: bool) -> 
     let world = session
         .core
         .play_for_test()
-        .and_then(host_play::Play::world)
+        .and_then(host::Play::world)
         .ok_or("live navigation world is unavailable")?;
     let destination = reachable_destination(&world, route_from)?;
     let play = session.core.play_for_test().ok_or("Play disappeared")?;

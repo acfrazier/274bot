@@ -13,28 +13,28 @@ pub enum WalkMapDemand {
 }
 
 impl WalkMapDemand {
-    pub(crate) fn to_host(self) -> host_play::map_cache::MapDemand {
+    pub(crate) fn to_host(self) -> host::map_cache::MapDemand {
         match self {
-            Self::CatalogueOnly => host_play::map_cache::MapDemand::CatalogueOnly,
-            Self::Images => host_play::map_cache::MapDemand::Images,
-            Self::ReadyImages => host_play::map_cache::MapDemand::ReadyImages,
+            Self::CatalogueOnly => host::map_cache::MapDemand::CatalogueOnly,
+            Self::Images => host::map_cache::MapDemand::Images,
+            Self::ReadyImages => host::map_cache::MapDemand::ReadyImages,
         }
     }
-    fn from_host(demand: host_play::map_cache::MapDemand) -> Self {
+    fn from_host(demand: host::map_cache::MapDemand) -> Self {
         match demand {
-            host_play::map_cache::MapDemand::CatalogueOnly => Self::CatalogueOnly,
-            host_play::map_cache::MapDemand::Images => Self::Images,
-            host_play::map_cache::MapDemand::ReadyImages => Self::ReadyImages,
+            host::map_cache::MapDemand::CatalogueOnly => Self::CatalogueOnly,
+            host::map_cache::MapDemand::Images => Self::Images,
+            host::map_cache::MapDemand::ReadyImages => Self::ReadyImages,
         }
     }
 }
 
 /// A demand lease. Dropping it releases this frontend's demand; the shared
 /// worker remains governed by host admission and other consumers.
-pub struct WalkMapDemandHandle(Box<host_play::map_cache::MapDemandHandle>);
+pub struct WalkMapDemandHandle(Box<host::map_cache::MapDemandHandle>);
 
 impl WalkMapDemandHandle {
-    pub(crate) fn from_host(handle: host_play::map_cache::MapDemandHandle) -> Self {
+    pub(crate) fn from_host(handle: host::map_cache::MapDemandHandle) -> Self {
         Self(Box::new(handle))
     }
     pub fn duplicate(&self) -> Self {
@@ -56,13 +56,13 @@ impl WalkMapDemandHandle {
         self.0.cancel();
     }
     pub fn ready_catalogue(&self) -> Result<Arc<WalkReadyCatalogue>, WalkMapCacheError> {
-        host_play::map_ready_catalogue(&self.0)
+        host::map_ready_catalogue(&self.0)
             .map(WalkReadyCatalogue::from_host)
             .map(Arc::new)
             .map_err(WalkMapCacheError::from_host)
     }
     pub fn ready_images(&self) -> Result<Option<Arc<WalkReadyImages>>, WalkMapCacheError> {
-        host_play::map_ready_images(&self.0)
+        host::map_ready_images(&self.0)
             .map(|ready| ready.map(WalkReadyImages::from_host).map(Arc::new))
             .map_err(WalkMapCacheError::from_host)
     }
@@ -70,5 +70,5 @@ impl WalkMapDemandHandle {
 
 /// Reap cache workers after all map-demand leases have been released.
 pub fn reap_walk_map_demand() {
-    host_play::reap_map_demand();
+    host::reap_map_demand();
 }

@@ -23,14 +23,14 @@ pub fn bootstrap() -> Result<(), StartError> {
         script_js::bootstrap_v8_platform().map_err(|error| StartError(error.to_string()))?;
     }
     #[cfg(feature = "memory-profile")]
-    host_play::memory::mark_process_start();
+    host::memory::mark_process_start();
     Ok(())
 }
 
 /// Raise the open-file soft limit before any slot starts (a Finder-launched
 /// macOS app gets 256). The session log records the result when it opens.
 pub fn raise_fd_limit() {
-    let _ = host_play::fd_limit::raise_at_startup();
+    let _ = host::fd_limit::raise_at_startup();
 }
 
 /// Why background work did not stop in order.
@@ -65,26 +65,26 @@ unsafe impl std::alloc::GlobalAlloc for BenchmarkAllocator {
     #[inline]
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         // SAFETY: the caller's `alloc` contract is passed through unchanged.
-        unsafe { host_play::memory::BENCHMARK_ALLOCATOR.alloc(layout) }
+        unsafe { host::memory::BENCHMARK_ALLOCATOR.alloc(layout) }
     }
 
     #[inline]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
         // SAFETY: `ptr` came from this allocator, which is the forwarded one,
         // with this `layout`.
-        unsafe { host_play::memory::BENCHMARK_ALLOCATOR.dealloc(ptr, layout) }
+        unsafe { host::memory::BENCHMARK_ALLOCATOR.dealloc(ptr, layout) }
     }
 
     #[inline]
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         // SAFETY: the caller's `alloc_zeroed` contract is passed through.
-        unsafe { host_play::memory::BENCHMARK_ALLOCATOR.alloc_zeroed(layout) }
+        unsafe { host::memory::BENCHMARK_ALLOCATOR.alloc_zeroed(layout) }
     }
 
     #[inline]
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
         // SAFETY: `ptr`/`layout` came from the forwarded allocator and the
         // caller's `realloc` contract is passed through unchanged.
-        unsafe { host_play::memory::BENCHMARK_ALLOCATOR.realloc(ptr, layout, new_size) }
+        unsafe { host::memory::BENCHMARK_ALLOCATOR.realloc(ptr, layout, new_size) }
     }
 }

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use host_play::local_state::{LocalStateService, StateRoot};
+use host::local_state::{LocalStateService, StateRoot};
 use serde_json::json;
 
 use crate::capacity::RenderPolicyLabel;

@@ -44,11 +44,11 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "clippy-7",
-        "cargo clippy -p host-play --all-targets --no-deps --features memory-profile -- -D warnings -D clippy::todo -D clippy::unimplemented",
+        "cargo clippy -p host --all-targets --no-deps --features memory-profile -- -D warnings -D clippy::todo -D clippy::unimplemented",
     ),
     (
         "clippy-8",
-        "cargo clippy -p host-play --all-targets --no-deps --features memory-profile-no-alloc -- -D warnings -D clippy::todo -D clippy::unimplemented",
+        "cargo clippy -p host --all-targets --no-deps --features memory-profile-no-alloc -- -D warnings -D clippy::todo -D clippy::unimplemented",
     ),
     (
         "clippy-9",
@@ -60,7 +60,7 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "clippy-11",
-        "cargo clippy -p host-play --no-default-features --all-targets --no-deps -- -D warnings -D clippy::todo -D clippy::unimplemented",
+        "cargo clippy -p host --no-default-features --all-targets --no-deps -- -D warnings -D clippy::todo -D clippy::unimplemented",
     ),
     (
         "clippy-12",
@@ -72,7 +72,7 @@ const CLIPPY_COMMANDS: &[(&str, &str)] = &[
     ),
     (
         "clippy-14",
-        "cargo clippy -p host-play --no-default-features --features luau --all-targets --no-deps -- -D warnings -D clippy::todo -D clippy::unimplemented",
+        "cargo clippy -p host --no-default-features --features luau --all-targets --no-deps -- -D warnings -D clippy::todo -D clippy::unimplemented",
     ),
     (
         "clippy-15",
@@ -131,27 +131,27 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     (
         "native-only",
-        "cargo build -p panel --no-default-features && cargo build -p tui --no-default-features && cargo build -p host-play --no-default-features && cargo test -p host-play --no-default-features --lib && python3 -B tools/architecture/native_dependencies.py --self-test && python3 -B tools/architecture/native_dependencies.py",
+        "cargo build -p panel --no-default-features && cargo build -p tui --no-default-features && cargo build -p host --no-default-features && cargo test -p host --no-default-features --lib && python3 -B tools/architecture/native_dependencies.py --self-test && python3 -B tools/architecture/native_dependencies.py",
     ),
     (
         "luau-only",
-        "cargo build -p panel --no-default-features --features luau && cargo build -p tui --no-default-features --features luau && cargo build -p host-play --no-default-features --features luau && cargo test -p host-play --no-default-features --features luau --lib",
+        "cargo build -p panel --no-default-features --features luau && cargo build -p tui --no-default-features --features luau && cargo build -p host --no-default-features --features luau && cargo test -p host --no-default-features --features luau --lib",
     ),
     (
         "js-only",
-        "cargo build -p panel --no-default-features --features js && cargo build -p tui --no-default-features --features js && cargo build -p host-play --no-default-features --features js",
+        "cargo build -p panel --no-default-features --features js && cargo build -p tui --no-default-features --features js && cargo build -p host --no-default-features --features js",
     ),
     (
         "grinch-oracles",
-        "cargo test -p host-play --features live-harness,test-support --test grinch_live",
+        "cargo test -p host --features live-harness,test-support --test grinch_live",
     ),
     (
-        "host-play-memory",
-        "cargo test -p host-play --features memory-profile",
+        "host-memory",
+        "cargo test -p host --features memory-profile",
     ),
     (
-        "host-play-memory-no-alloc",
-        "cargo test -p host-play --features memory-profile-no-alloc --lib",
+        "host-memory-no-alloc",
+        "cargo test -p host --features memory-profile-no-alloc --lib",
     ),
     (
         "host-performance",
@@ -167,8 +167,8 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     ("tui-memory", "cargo test -p tui --features memory-profile"),
     (
-        "host-play-memory-26.04",
-        "cargo test -p host-play --features memory-profile",
+        "host-memory-26.04",
+        "cargo test -p host --features memory-profile",
     ),
     (
         "vendor-render-test-hooks",
@@ -176,7 +176,7 @@ const TEST_LANES: &[(&str, &str)] = &[
     ),
     (
         "host-render-test-hooks",
-        "cargo test -p host --features render-test-hooks && cargo test -p host -p host-play -p frontend-core -p panel -p tui --features panel/lock-order,tui/lock-order --lib",
+        "cargo test -p host --features render-test-hooks && cargo test -p host -p frontend-core -p panel -p tui --features panel/lock-order,tui/lock-order --lib",
     ),
     (
         "compat-js",

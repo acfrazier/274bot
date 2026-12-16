@@ -10,7 +10,7 @@ impl Session {
     }
 
     #[cfg(test)]
-    pub fn install_catalog_core_watch(&self, watch: Option<host_play::catalog_core::CoreWatch>) {
+    pub fn install_catalog_core_watch(&self, watch: Option<host::catalog_core::CoreWatch>) {
         *self
             .catalog_core_watch
             .lock()
@@ -21,7 +21,7 @@ impl Session {
     }
 
     #[cfg(test)]
-    pub fn install_paired_core_watch(&self, watch: Option<host_play::paired_core::PairWatch>) {
+    pub fn install_paired_core_watch(&self, watch: Option<host::paired_core::PairWatch>) {
         self.core.live_runner().install_pair_watch_for_test(watch);
     }
 
@@ -46,7 +46,7 @@ impl Session {
     }
 
     #[cfg(all(test, feature = "js"))]
-    pub fn external_core_watch(&self) -> Option<host_play::external_loader::ExternalWatch> {
+    pub fn external_core_watch(&self) -> Option<host::external_loader::ExternalWatch> {
         self.external_core_watch
             .lock()
             .expect("external_core_watch lock is never poisoned")

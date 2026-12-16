@@ -320,11 +320,11 @@ pub fn session_log_setting(preferences: &crate::prefs::UiPreferences) -> bool {
 /// Store the preference durably, keeping every other one. A preferences
 /// file the service refused is never written: that is an error. A write
 /// still queued when the bounded wait ends comes back
-/// [`host_play::local_state::Update::Queued`].
+/// [`host::local_state::Update::Queued`].
 pub(crate) fn persist_session_log_setting(
     preferences: &crate::prefs::UiPreferences,
     on: bool,
-) -> Result<host_play::local_state::Update, crate::prefs::PreferenceError> {
+) -> Result<host::local_state::Update, crate::prefs::PreferenceError> {
     preferences.begin_set(SESSION_LOG_KEY, serde_json::Value::Bool(on))
 }
 
@@ -438,7 +438,7 @@ pub(crate) fn apply_session_log(on: bool) -> Option<PathBuf> {
             let file = SessionLogFile::start(logs_dir(), DEFAULT_ROTATION);
             let path = file.path().to_path_buf();
             store.set_file(Some(file));
-            if let Some(line) = host_play::fd_limit::raise_at_startup() {
+            if let Some(line) = host::fd_limit::raise_at_startup() {
                 store.process_line(api::hostlog::Source::Host, api::hostlog::Level::Info, line);
             }
             Some(path)

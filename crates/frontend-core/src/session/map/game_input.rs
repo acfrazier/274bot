@@ -10,43 +10,43 @@ pub enum GameInputEvent {
     /// A captured panel event sent to the focused slot.
     Captured(InputEv),
     /// A client wire command (TUI movement and dialogue).
-    Wire(host_play::WireCmd),
+    Wire(host::WireCmd),
 }
 
 impl GameInputEvent {
     /// Stage one client-pathfound walk step without exposing the host command type.
     pub fn walk(x: i32, z: i32, level: i32) -> Self {
-        Self::Wire(host_play::WireCmd::Walk { x, z, level })
+        Self::Wire(host::WireCmd::Walk { x, z, level })
     }
 
     /// Stage a request to continue the focused client's dialogue.
     pub fn continue_dialogue() -> Self {
-        Self::Wire(host_play::WireCmd::Continue)
+        Self::Wire(host::WireCmd::Continue)
     }
 
     /// Stage the selected dialogue answer for the focused client.
     pub fn answer(option: i32) -> Self {
-        Self::Wire(host_play::WireCmd::Answer(option))
+        Self::Wire(host::WireCmd::Answer(option))
     }
 
     /// Stage a scene walk the client settles at the nearest reachable tile
     /// to `(x, z)`: the client's own ground click.
     pub fn walk_nearest(x: i32, z: i32, level: i32) -> Self {
-        Self::Wire(host_play::WireCmd::WalkNearest { x, z, level })
+        Self::Wire(host::WireCmd::WalkNearest { x, z, level })
     }
 
     /// Stage the 1-based menu slot `operation` of `target`, resolved on the
     /// slot's own thread against its current snapshot (a target that left or
     /// changed is refused there, see [`crate::OperatorSession::take_wire_refusals`]).
-    pub fn op(target: host_play::OpRef, operation: u8) -> Self {
-        Self::Wire(host_play::WireCmd::Op { target, operation })
+    pub fn op(target: host::OpRef, operation: u8) -> Self {
+        Self::Wire(host::WireCmd::Op { target, operation })
     }
 
     /// Stage the client's orbit camera (`yaw` 0-2047, `pitch` 128-383): the
     /// viewport follows the client's camera, so an operator orbit is written
     /// to the client and read back from its snapshot.
     pub fn camera(yaw: i32, pitch: i32) -> Self {
-        Self::Wire(host_play::WireCmd::Camera { yaw, pitch })
+        Self::Wire(host::WireCmd::Camera { yaw, pitch })
     }
 }
 

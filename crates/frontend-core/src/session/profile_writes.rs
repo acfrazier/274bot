@@ -199,7 +199,7 @@ impl<Io> OperatorSession<Io> {
     pub(super) fn ensure_writer(&mut self) {
         if self.writer.is_none() {
             if let Some(vault) = self.vault.as_ref() {
-                let store = host_play::profile_vault::ProfileStore::for_vault(
+                let store = host::profile_vault::ProfileStore::for_vault(
                     vault.store(),
                     self.vault_state.clone(),
                 )

@@ -235,7 +235,7 @@ def catalog_scenario_names(repo, candidate_commit):
     names = {}
     for file in ("catalog_case.rs", "pair_case.rs"):
         try:
-            source = run_git(repo, "show", f"{candidate_commit}:crates/host-play/src/{file}")
+            source = run_git(repo, "show", f"{candidate_commit}:crates/host/src/{file}")
         except (OSError, ReleaseError):
             return None
         parsed = _parse_case_file(source)
@@ -399,7 +399,7 @@ def verify_verified_catalog_file(root, record):
 
 def staged_map_catalogue_receipt(base, revision, repo, run):
     """Build one revision's map catalogue from the packaged data with
-    host-play's release_map_catalogue example and verify its receipt.
+    host's release_map_catalogue example and verify its receipt.
     `run` is the caller's command runner and `repo` the repository root,
     so a patched release.run is what executes the checker."""
     base = Path(base)
@@ -417,7 +417,7 @@ def staged_map_catalogue_receipt(base, revision, repo, run):
             environment["TEMP"] = home
             environment["TMP"] = home
         output = run([
-            "cargo", "run", "--locked", "--quiet", "-p", "host-play",
+            "cargo", "run", "--locked", "--quiet", "-p", "host",
             "--no-default-features", "--example", "release_map_catalogue",
             "--", base, "--revision", str(revision),
         ], cwd=repo, env=environment, capture=True, timeout=900)

@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
-use host_play::profile_vault::ProfileStore;
+use host::profile_vault::ProfileStore;
 use vault::{Profile, ScriptAssignment, Vault, VaultChange};
 
 use crate::operations::OperationId;

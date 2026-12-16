@@ -13,11 +13,11 @@ required-features = ["scenario-luau"]
 
 [features]
 # Engine-backed integration tests (`tests/`) run the product's Play twins with
-# or without the JS and Luau runtimes; these forward to the host-play dev-dep.
+# or without the JS and Luau runtimes; these forward to the host dev-dep.
 default = ["js", "luau"]
-js = ["host-play/js"]
-luau = ["host-play/luau"]
-scenario-luau = ["host-play/scenario-luau"]
+js = ["host/js"]
+luau = ["host/luau"]
+scenario-luau = ["host/scenario-luau"]
 
 [dependencies]
 api = { path = "../api" }
@@ -36,7 +36,6 @@ script = { path = "../script", default-features = false }
 # nav-planner's state-route worlds. Product builds never select them.
 api = { path = "../api", features = ["test-support"] }
 nav-planner = { path = "../nav-planner", features = ["test-support"] }
-host = { path = "../host" }
 # JS-enabled tests inherit script-js's unprotected V8 test platform.
-host-play = { path = "../host-play", default-features = false, features = ["test-support"] }
+host = { path = "../host", default-features = false, features = ["test-support"] }
 vault = { path = "../vault" }

@@ -20,7 +20,7 @@ CONTRACT = 1
 FRONTENDS = (("tui", "tui-harness"), ("panel", "panel-harness"))
 FRONTEND_FEATURES = ("scenario-luau", "live-harness")
 CELL_CAPS_S = {"jive_kbd": 3600, "quester_queue": 7500}
-GATE_FEATURES = "host-play/live-harness,host-play/test-support,script/path-schema"
+GATE_FEATURES = "host/live-harness,host/test-support,script/path-schema"
 VENDOR = ["--manifest-path", "vendor/fr-client-rust/Cargo.toml"]
 NAV_NAMES = ("274bot.navpack", "274bot.navflags")
 
@@ -129,9 +129,9 @@ def lanes(tree: Path) -> list[dict]:
         ("test-script-load", _script_load_lane(tree)),
         ("test-script-no-default", ["test", "--locked", "-p", "script", "--no-default-features",
                                     "--no-fail-fast"]),
-        ("test-host-play-memory", ["test", "--locked", "-p", "host-play", "--features", "memory-profile",
+        ("test-host-memory", ["test", "--locked", "-p", "host", "--features", "memory-profile",
                                    "--no-fail-fast"]),
-        ("test-host-play-memory-no-alloc", ["test", "--locked", "-p", "host-play", "--features",
+        ("test-host-memory-no-alloc", ["test", "--locked", "-p", "host", "--features",
                                             "memory-profile-no-alloc", "--lib", "--no-fail-fast"]),
         ("test-host-performance", ["test", "--locked", "-p", "host", "--features", "performance-profile",
                                    "--no-fail-fast"]),

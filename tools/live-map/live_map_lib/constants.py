@@ -29,8 +29,8 @@ UPSTREAM_SHARED_PATH_GLOBS = (
     "crates/script/src/native/request.rs",
     "crates/script/src/slot.rs",
     "crates/script/src/slot/**",
-    "crates/host-play/src/play_scripts.rs",
-    "crates/host-play/src/script_runtime.rs",
-    "crates/host-play/tests/upstream_e2e.rs",
-    "crates/host-play/tests/upstream_e2e/**",
+    "crates/host/src/play_scripts.rs",
+    "crates/host/src/script_runtime.rs",
+    "crates/host/tests/upstream_e2e.rs",
+    "crates/host/tests/upstream_e2e/**",
 )

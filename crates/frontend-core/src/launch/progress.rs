@@ -18,8 +18,8 @@ pub enum ProgressStage {
 }
 
 impl ProgressStage {
-    fn from_host(stage: host_play::progress::ProfileProgressStage) -> Self {
-        use host_play::progress::ProfileProgressStage as S;
+    fn from_host(stage: host::progress::ProfileProgressStage) -> Self {
+        use host::progress::ProfileProgressStage as S;
         match stage {
             S::SelectingServerProfile => Self::SelectingServerProfile,
             S::CheckingGameFiles => Self::CheckingGameFiles,
@@ -33,8 +33,8 @@ impl ProgressStage {
         }
     }
 
-    fn to_host(self) -> host_play::progress::ProfileProgressStage {
-        use host_play::progress::ProfileProgressStage as S;
+    fn to_host(self) -> host::progress::ProfileProgressStage {
+        use host::progress::ProfileProgressStage as S;
         match self {
             Self::SelectingServerProfile => S::SelectingServerProfile,
             Self::CheckingGameFiles => S::CheckingGameFiles,
@@ -72,8 +72,8 @@ pub struct ProgressView {
 }
 
 impl ProgressView {
-    fn from_host(progress: host_play::progress::ProfileProgress) -> Self {
-        use host_play::progress::ProfileProgressUnit as U;
+    fn from_host(progress: host::progress::ProfileProgress) -> Self {
+        use host::progress::ProfileProgressUnit as U;
         Self {
             stage: ProgressStage::from_host(progress.stage),
             completed: progress.completed,
@@ -97,8 +97,8 @@ impl ProgressView {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    pub(super) fn to_host(self) -> host_play::progress::ProfileProgress {
-        use host_play::progress::ProfileProgress;
+    pub(super) fn to_host(self) -> host::progress::ProfileProgress {
+        use host::progress::ProfileProgress;
         let stage = self.stage.to_host();
         match self.unit {
             ProgressUnit::Bytes => ProfileProgress::bytes(stage, self.completed, self.total),
@@ -144,15 +144,14 @@ impl ProgressView {
     }
 }
 
-pub(super) type LatestProgress =
-    Arc<std::sync::Mutex<Option<host_play::progress::ProfileProgress>>>;
+pub(super) type LatestProgress = Arc<std::sync::Mutex<Option<host::progress::ProfileProgress>>>;
 
 pub(super) fn progress_channel(
-    initial: host_play::progress::ProfileProgress,
-) -> (host_play::progress::ProfileProgressObserver, LatestProgress) {
+    initial: host::progress::ProfileProgress,
+) -> (host::progress::ProfileProgressObserver, LatestProgress) {
     let latest = Arc::new(std::sync::Mutex::new(Some(initial)));
     let worker_latest = Arc::clone(&latest);
-    let observer = host_play::progress::ProfileProgressObserver::new(move |progress| {
+    let observer = host::progress::ProfileProgressObserver::new(move |progress| {
         if let Ok(mut latest) = worker_latest.try_lock() {
             *latest = Some(progress);
         }

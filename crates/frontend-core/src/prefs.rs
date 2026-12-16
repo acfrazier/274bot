@@ -12,7 +12,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub use host_play::local_state::{
+pub use host::local_state::{
     Frontend as StateFrontend, PreferenceError, PreferencePatch, PreferenceSnapshot, Update,
 };
 
@@ -138,21 +138,21 @@ pub(crate) fn persist_viewport_residency(
 /// the arguments are not a maintenance command; otherwise the process exit
 /// code, after the report or refusal is printed.
 pub fn maintenance_command(frontend: StateFrontend, args: &[String]) -> Option<i32> {
-    host_play::local_state::maintenance_command(frontend, args)
+    host::local_state::maintenance_command(frontend, args)
 }
 
 /// A handle on the preferences document. [`Self::share`] gives another
 /// handle on the same document (no copy of it).
 pub struct UiPreferences {
-    inner: host_play::local_state::Preferences,
+    inner: host::local_state::Preferences,
 }
 
 impl UiPreferences {
-    pub(crate) fn new(inner: host_play::local_state::Preferences) -> Self {
+    pub(crate) fn new(inner: host::local_state::Preferences) -> Self {
         Self { inner }
     }
 
-    pub(crate) fn inner(&self) -> &host_play::local_state::Preferences {
+    pub(crate) fn inner(&self) -> &host::local_state::Preferences {
         &self.inner
     }
 
@@ -258,7 +258,7 @@ const WRITE_HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(600
 impl UiPreferences {
     /// Fixture seam: the preferences of `service` (a test's own process
     /// service, shared with its loadouts or a peer writer).
-    pub fn of_service_for_test(service: &Arc<host_play::local_state::LocalStateService>) -> Self {
+    pub fn of_service_for_test(service: &Arc<host::local_state::LocalStateService>) -> Self {
         Self::new(service.preferences())
     }
 
@@ -266,9 +266,9 @@ impl UiPreferences {
     /// over `root` (a test's scratch state directory).
     pub fn open_for_test(root: PathBuf) -> Self {
         Self::new(
-            host_play::local_state::LocalStateService::open_process(
-                host_play::local_state::StateRoot::new(root),
-            )
+            host::local_state::LocalStateService::open_process(host::local_state::StateRoot::new(
+                root,
+            ))
             .preferences(),
         )
     }

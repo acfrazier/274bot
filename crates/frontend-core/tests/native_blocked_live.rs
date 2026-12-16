@@ -14,7 +14,7 @@ use frontend_core::{
     fleet_row_matches, HeadlessSurface, OperatorCommand, OperatorSession, Targets,
 };
 use host::Pump;
-use host_play::{ProfileOptions, SharedClientTemplate};
+use host::{ProfileOptions, SharedClientTemplate};
 use scenario::{Proof, RunnerStatus, ScenarioRunner, Step, StepKind, Wait};
 use serde_json::json;
 use vault::{Profile, ProfileSettings, RasterMode};
@@ -83,7 +83,7 @@ fn wait_script_state(
     }
 }
 
-fn run_state(play: &host_play::Play, account: &str) -> ScriptRunState {
+fn run_state(play: &host::Play, account: &str) -> ScriptRunState {
     match play.script_state(account) {
         script::RunState::Idle => ScriptRunState::Idle,
         script::RunState::Starting => ScriptRunState::Starting,
@@ -158,15 +158,15 @@ fn gatherer_parked_status_is_shared_and_controllable() {
     let _home = script::IsolatedEnv::enter("blocked-run-live");
     let root = required_path("BLOCKED_EVIDENCE_DIR");
     std::fs::create_dir_all(&root).unwrap();
-    let names = host_play::mint_live_names(1);
+    let names = host::mint_live_names(1);
     let account = names[0].clone();
-    let password = host_play::mint_live_entries(&names)[0].1.clone();
+    let password = host::mint_live_entries(&names)[0].1.clone();
     let run_stamp = scenario::shot::stamp_utc(SystemTime::now());
     let directory = root.join(format!("gatherer-running-blocked_{account}_{run_stamp}"));
     std::fs::create_dir_all(&directory).unwrap();
     let vault_path = directory.join("vault");
     let mut vault =
-        host_play::profile_vault::create_fixture(&vault_path, "blocked-run-live-pass-01").unwrap();
+        host::profile_vault::create_fixture(&vault_path, "blocked-run-live-pass-01").unwrap();
     vault
         .upsert(Profile {
             username: account.clone(),
@@ -184,8 +184,8 @@ fn gatherer_parked_status_is_shared_and_controllable() {
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(host_play::live_ports::game_port()),
-        http_port: Some(host_play::live_ports::http_port()),
+        port: Some(host::live_ports::game_port()),
+        http_port: Some(host::live_ports::http_port()),
         cache_dir: Some(required_path("BOT_CACHE_DIR")),
         nav_pack: Some(required_path("BLOCKED_NAV_PACK")),
         engine_dir: Some(required_path("BLOCKED_ENGINE_DIR")),
@@ -248,7 +248,7 @@ fn gatherer_parked_status_is_shared_and_controllable() {
     }));
     let frame_state = Arc::clone(&state);
     let frame_account = account.clone();
-    let play = host_play::run_with_template(
+    let play = host::run_with_template(
         template,
         true,
         vec![],

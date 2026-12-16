@@ -27,7 +27,7 @@ pub struct WalkObservedService {
 }
 
 impl WalkObservedService {
-    pub(crate) fn from_host(service: host_play::walk_map::ObservedService) -> Self {
+    pub(crate) fn from_host(service: host::walk_map::ObservedService) -> Self {
         Self {
             npc_index: service.npc_index,
             kind: service.kind,
@@ -51,7 +51,7 @@ pub fn observed_walk_services(
     snapshot: &GameSnapshot,
     context: WalkMapContext,
 ) -> Result<Vec<WalkObservedService>, WalkActionError> {
-    host_play::walk_map::observed_services(snapshot, context.to_host(), context.to_host())
+    host::walk_map::observed_services(snapshot, context.to_host(), context.to_host())
         .map(|rows| {
             rows.into_iter()
                 .map(WalkObservedService::from_host)

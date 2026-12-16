@@ -241,21 +241,21 @@ pub fn runner_status_for_test(handle: &RunnerHandle) -> Option<RunnerStatus> {
 
 /// Create a catalog witness configured for one slot.
 pub fn catalog_watch_for_test(
-    case: host_play::catalog_core::CoreCase,
+    case: host::catalog_core::CoreCase,
     username: &str,
-) -> host_play::catalog_core::CoreWatch {
-    let watch = host_play::catalog_core::CoreWatch::default();
+) -> host::catalog_core::CoreWatch {
+    let watch = host::catalog_core::CoreWatch::default();
     watch.configure(case, username);
     watch
 }
 
 /// Create a paired witness configured for two slots.
 pub fn pair_watch_for_test(
-    case: host_play::paired_core::PairCase,
+    case: host::paired_core::PairCase,
     first: &str,
     second: &str,
-) -> host_play::paired_core::PairWatch {
-    let watch = host_play::paired_core::PairWatch::default();
+) -> host::paired_core::PairWatch {
+    let watch = host::paired_core::PairWatch::default();
     watch.configure(case, first, second);
     watch
 }
@@ -266,14 +266,14 @@ pub fn external_watch_for_test(
     account: &str,
     path: impl AsRef<Path>,
     source_sha256: impl Into<String>,
-) -> host_play::external_loader::ExternalWatch {
-    let watch = host_play::external_loader::ExternalWatch::default();
+) -> host::external_loader::ExternalWatch {
+    let watch = host::external_loader::ExternalWatch::default();
     watch.configure(account, PathBuf::from(path.as_ref()), source_sha256.into());
     watch
 }
 /// Read the normalized compiled-card identity from a pending Start.
 pub fn pending_compiled_id(
-    start: &host_play::live_start::PendingCatalogStart,
+    start: &host::live_start::PendingCatalogStart,
 ) -> Option<crate::scripts::CompiledCardId> {
     start
         .compiled
@@ -293,10 +293,10 @@ pub fn safe_shot_label(label: &str) -> String {
 /// The paired settings bag `case` gives seat `slot_index` (`me` beside
 /// `partner`) when the card declares no schema.
 pub fn pair_settings_without_schema(
-    case: host_play::paired_core::PairCase,
+    case: host::paired_core::PairCase,
     slot_index: usize,
     me: &str,
     partner: &str,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    host_play::paired_core::pair_settings(case, &[], slot_index, me, partner)
+    host::paired_core::pair_settings(case, &[], slot_index, me, partner)
 }

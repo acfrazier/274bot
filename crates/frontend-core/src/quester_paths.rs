@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::prefs::{PreferenceError, PreferencePatch, UiPreferences};
-use host_play::local_state::Update;
+use host::local_state::Update;
 
 /// Shared settings label used by panel and TUI.
 pub const LOAD_PATHS_LABEL: &str = "Load quest Paths from folder";

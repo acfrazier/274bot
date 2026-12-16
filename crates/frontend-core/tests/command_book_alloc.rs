@@ -12,7 +12,7 @@ use frontend_core::command::{
 };
 use frontend_core::surface::{InputEv, InputSender, SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{GameInputEvent, MapDesk, Models, OperatorSession, Targets};
-use host_play::PlayOptions;
+use host::PlayOptions;
 use vault::{Profile, ProfileSettings};
 
 #[global_allocator]
@@ -155,10 +155,10 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
     let dir = std::env::temp_dir().join(format!("274bot-command-alloc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("test directory");
     std::env::set_var("NAV_PACK", dir.join("empty.navpack"));
-    let play = host_play::run_with_io(
+    let play = host::run_with_io(
         &PlayOptions {
             host: "127.0.0.1".into(),
-            transport: host_play::Transport::Tcp,
+            transport: host::Transport::Tcp,
             port: 43594,
             cache_dir: dir.join("cache").to_string_lossy().into_owned(),
             lowmem: true,
@@ -168,9 +168,8 @@ fn game_input_submitted_through_the_session_allocates_nothing_after_warm_up() {
         |_| (None, None),
         |_, _, _| {},
     );
-    let mut vault =
-        host_play::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
-            .expect("vault");
+    let mut vault = host::profile_vault::create_fixture(&dir.join("vault"), "test-passphrase-01")
+        .expect("vault");
     vault
         .upsert(Profile {
             username: "alice".into(),

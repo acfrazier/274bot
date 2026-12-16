@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{fail, live, mint_seed, options, profiles, wait_ingame};
-use host_play::run_with_io;
+use host::run_with_io;
 use scenario::{RunnerStatus, ScenarioRunner};
 
 #[test]

@@ -27,8 +27,7 @@ tern-sdk = { version = "0.2.0", optional = true }
 [dev-dependencies]
 api = { path = "../api", features = ["test-support"] }
 frontend-core = { path = "../frontend-core", default-features = false, features = ["test-support"] }
-host = { path = "../host" }
-host-play = { path = "../host-play", default-features = false, features = ["test-support", "live-probe"] }
+host = { path = "../host", default-features = false, features = ["test-support", "live-probe"] }
 
 [[bin]]
 name = "tui-play"

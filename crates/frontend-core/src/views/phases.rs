@@ -4,7 +4,7 @@ use std::fmt::{self, Write as _};
 use std::time::Instant;
 
 use host::login_queue::AdmitBlocker;
-use host_play::SlotStatus;
+use host::SlotStatus;
 
 /// The [`Phase::label`] words, in discriminant order.
 const PHASE_LABELS: [&str; 10] = [

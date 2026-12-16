@@ -5,7 +5,7 @@
 //!   unlocked vault accounts that are not in an active `TeamHub` party or `extra_friendly_names`).
 //! - `extra_friendly_names` (normalized lowercase/trimmed external friendly player names).
 
-pub use host_play::{
+pub use host::{
     canonical_friendly_key, normalize_config_name, FriendlyNameError, FriendlyTargetConfig,
     FRIENDLY_TARGETS_KEY, MAX_EXTRA_FRIENDLY_NAMES, MAX_FRIENDLY_NAME_CHARS,
 };

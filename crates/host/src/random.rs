@@ -32,7 +32,7 @@ pub use solvers::{
 
 /// The detect/claim contracts live in `api::random` so `script` can answer
 /// the `on_random` knock without depending on `host` (the same types are
-/// `host::RandomClaim` / `host::DetectedRandom` / `host::RandomKind` here).
+/// `crate::RandomClaim` / `crate::DetectedRandom` / `crate::RandomKind` here).
 pub use api::random::{DetectedRandom, RandomClaim, RandomKind};
 
 pub use api::game_data::SelectedGameData;

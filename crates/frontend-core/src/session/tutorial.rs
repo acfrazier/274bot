@@ -50,7 +50,7 @@
 use std::collections::HashMap;
 
 use api::hostlog::{Category, Level, Source};
-use host_play::SlotStatus;
+use host::SlotStatus;
 
 use super::{MapDesk, OperatorSession, SubmitError, Submitted};
 use crate::launch::ProfileClass;
@@ -128,7 +128,7 @@ const TUTORIAL_SET_REPLY: &str = "set tutorial: to 1000";
 const SETVAR_BUSY_REPLY: &str = "Please finish what you are doing first.";
 
 /// The tutorial bookkeeping of every slot, for one play session: a new
-/// [`host_play::Play`] starts it empty.
+/// [`host::Play`] starts it empty.
 #[derive(Debug, Default)]
 pub(crate) struct TutorialProbe {
     slots: HashMap<String, SlotTutorial>,

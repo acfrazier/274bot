@@ -190,7 +190,7 @@ impl<Io> OperatorSession<Io> {
                 Some("reset vault: the saved state is not open".into()),
             );
         };
-        let target = match host_play::profile_vault::VaultTarget::new(server, path) {
+        let target = match host::profile_vault::VaultTarget::new(server, path) {
             Ok(target) => target,
             Err(error) => {
                 return Applied::Rejected(

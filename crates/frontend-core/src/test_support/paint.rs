@@ -163,15 +163,15 @@ impl TestPaint {
     /// Publish this paint on `name`'s status row in `play`, as the slot's
     /// observe does after a script tick; the session reads it at its next
     /// poll (tests). Adds the row when it is missing.
-    pub fn publish(&self, play: &host_play::Play, name: &str) {
+    pub fn publish(&self, play: &host::Play, name: &str) {
         let paint = Some(std::sync::Arc::new(self.paint.clone()));
         let mut rows = play.statuses.lock().expect("status rows");
         match rows.iter_mut().find(|row| row.username == name) {
             Some(row) => row.script_paint = paint,
-            None => rows.push(host_play::SlotStatus {
+            None => rows.push(host::SlotStatus {
                 username: name.to_owned(),
                 script_paint: paint,
-                ..host_play::SlotStatus::default()
+                ..host::SlotStatus::default()
             }),
         }
     }

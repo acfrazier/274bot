@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use api::host_log;
 use api::identity::SessionKey;
-use host_play::{Play, SlotStatus};
+use host::{Play, SlotStatus};
 use vault::{Profile, Vault};
 
 use crate::capacity::{CapacityNotice, RenderPolicyLabel};
@@ -93,7 +93,7 @@ pub struct OperatorSession<Io> {
     /// The state service the open vault was joined over: its profile rows
     /// live in that root, so every write of the vault commits there even if
     /// the session binds another service later.
-    vault_state: Option<Arc<host_play::local_state::LocalStateService>>,
+    vault_state: Option<Arc<host::local_state::LocalStateService>>,
     play: Option<Play>,
     fleet: Fleet,
     selected: Option<String>,
@@ -153,7 +153,7 @@ pub struct OperatorSession<Io> {
     mem_relog: HashMap<String, Option<SessionKey>>,
     /// The bound server's public worlds, read once when the play starts
     /// (`None` on a one-world server): the Switch world choices.
-    public_worlds: Option<Arc<host_play::public_worlds::PublicWorlds>>,
+    public_worlds: Option<Arc<host::public_worlds::PublicWorlds>>,
     /// Operation outcomes taken by the last poll (reused buffer).
     op_changes: Vec<OpChange>,
     /// Reused buffer for operation log lines.
@@ -174,11 +174,11 @@ pub struct OperatorSession<Io> {
     /// (`session/tutorial.rs`); every play replacement starts it empty.
     tutorial: tutorial::TutorialProbe,
     walk_globals: crate::walk_permissions::WalkGlobals,
-    walk_globals_store: Option<host_play::local_state::Preferences>,
+    walk_globals_store: Option<host::local_state::Preferences>,
     /// The process local-state service the front end's composition root
     /// opened; every `Play` this session adopts uses it, so the process has
     /// one writer for its state files.
-    local_state: Option<Arc<host_play::local_state::LocalStateService>>,
+    local_state: Option<Arc<host::local_state::LocalStateService>>,
     /// The preferences handle the per-frame snapshot read uses, made when
     /// the service is bound.
     preference_reader: Option<crate::prefs::UiPreferences>,
@@ -243,7 +243,7 @@ pub struct OperatorSession<Io> {
     order_reconciled_at: Option<u64>,
     /// Order writes that are not commands (a rename or a reconcile), still
     /// queued on the writer thread; a failure is logged.
-    order_writes: Vec<host_play::local_state::QueuedUpdate>,
+    order_writes: Vec<host::local_state::QueuedUpdate>,
     /// Operator commands: the book and their settlement state.
     commands: commands::CommandDesk,
     /// Load all's preferred selection when nothing is selected.
@@ -321,7 +321,7 @@ type SessionMaps<Io> = (
     Vec<StartSettled>,
     Vec<OpChange>,
     Vec<i32>,
-    Vec<host_play::local_state::QueuedUpdate>,
+    Vec<host::local_state::QueuedUpdate>,
 );
 
 /// The empty per-slot maps and row queues a fresh session holds.

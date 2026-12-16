@@ -4,7 +4,7 @@
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Arc;
 
-use host_play::WalkArms;
+use host::WalkArms;
 
 use super::OperatorSession;
 
@@ -16,11 +16,7 @@ impl<Io> OperatorSession<Io> {
     }
     /// Read `name`'s walk arm (tests and the live probe proofs).
     #[cfg(any(test, feature = "test-support"))]
-    pub fn with_walk_arm<R>(
-        &self,
-        name: &str,
-        f: impl FnOnce(&host_play::WalkArm) -> R,
-    ) -> Option<R> {
+    pub fn with_walk_arm<R>(&self, name: &str, f: impl FnOnce(&host::WalkArm) -> R) -> Option<R> {
         let arm = self
             .frames
             .walk_arms()

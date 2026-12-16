@@ -1992,7 +1992,7 @@ fn every_request_has_a_row_exception_or_explicit_t6_open_state() {
     let row_paths =
         parse_native_rows_luau_paths(&read(&crate_dir().join("tests/native_rows/rows.txt")));
     let live_map = read(&crate_dir().join("../../tools/live-map/map.toml"));
-    let host_play_tests = crate_dir().join("../host-play/tests");
+    let host_play_tests = crate_dir().join("../host/tests");
     let scenario_tests = crate_dir().join("../scenario");
     let open = open_t6_bindings();
     for row in &census.rows {
@@ -2079,7 +2079,7 @@ fn every_t6_cell_requirement_fails_closed_in_negative_fixtures() {
             "a cell without the required source cover",
             "host.luau-lifecycle",
             "LIVE=1 cargo test --test script_api_live",
-            "crates/host-play/src/**",
+            "crates/host/src/**",
             "api.wait()",
             "does not include `crates/script-luau/src/**`",
         ),
@@ -2186,7 +2186,7 @@ fn t6_scenario_cell_requires_the_selected_file() {
 #[test]
 fn t6_refuses_a_binding_found_only_in_another_cell() {
     let map = read(&crate_dir().join("../../tools/live-map/map.toml"));
-    let tests = crate_dir().join("../host-play/tests");
+    let tests = crate_dir().join("../host/tests");
     let error = exception_cell_error("interact.held", "host.luau-walk", &map, |name| {
         std::fs::read_to_string(tests.join(name)).ok()
     })
@@ -2279,7 +2279,7 @@ cells = [
             r#"
 [[cover]]
 # globs = ["crates/script-luau/src/**"]
-globs = ["crates/host-play/src/**"]
+globs = ["crates/host/src/**"]
 cells = ["host.luau-lifecycle|LIVE=1 cargo test --test script_api_live"]
 "#,
             "does not include `crates/script-luau/src/**`",
@@ -2298,7 +2298,7 @@ other = ["host.luau-lifecycle|LIVE=1 cargo test --test script_api_live"]
             "glob text outside the globs array",
             r#"
 [[cover]]
-globs = ["crates/host-play/src/**"]
+globs = ["crates/host/src/**"]
 extra_globs = ["crates/script-luau/src/**"]
 cells = ["host.luau-lifecycle|LIVE=1 cargo test --test script_api_live"]
 "#,
@@ -2319,7 +2319,7 @@ fn repeated_live_cell_with_identical_command_is_accepted() {
     let command = "LIVE=1 cargo test --test script_api_live -- --exact selected";
     let map = format!(
         "{}{}",
-        live_map_fixture(command, "crates/host-play/src/**"),
+        live_map_fixture(command, "crates/host/src/**"),
         live_map_fixture(command, "crates/script-luau/src/**")
     );
     exception_cell_error("wait", "host.luau-lifecycle", &map, |_| {

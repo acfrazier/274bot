@@ -11,8 +11,7 @@ workspace = true
 # neither front end nor on any window/terminal library.
 [dependencies]
 api = { path = "../api" }
-host = { path = "../host" }
-host-play = { path = "../host-play", default-features = false }
+host = { path = "../host", default-features = false }
 nav-planner = { path = "../nav-planner" }
 script = { path = "../script" }
 script-js = { path = "../script-js", optional = true }
@@ -34,31 +33,31 @@ client-adapter = { workspace = true }
 # Integration tests use the fixture seams behind this crate's test-support.
 frontend-core = { path = ".", default-features = false, features = ["test-support"] }
 # The capacity smoke forces the macOS/Windows measure and reads receipts.
-host-play = { path = "../host-play", default-features = false, features = ["test-support"] }
+host = { path = "../host", default-features = false, features = ["test-support"] }
 png = "0.18.1"
 scenario = { path = "../scenario", default-features = false }
 
 [features]
 canvas-raster = ["script/canvas-raster"]
 default = ["js", "luau", "neural-combat"]
-js = ["host-play/js", "dep:script-js", "canvas-raster"]
+js = ["host/js", "dep:script-js", "canvas-raster"]
 # Luau paints through the native canvas, so a front end with `luau` and without `js` draws script paint.
-luau = ["host-play/luau", "dep:script-luau", "canvas-raster"]
-neural-combat = ["host-play/neural-combat", "script/neural-combat", "script-luau?/neural-combat"]
-scenario-luau = ["luau", "host-play/scenario-luau", "dep:scenario"]
+luau = ["host/luau", "dep:script-luau", "canvas-raster"]
+neural-combat = ["host/neural-combat", "script/neural-combat", "script-luau?/neural-combat"]
+scenario-luau = ["luau", "host/scenario-luau", "dep:scenario"]
 # Test-only lifecycle and capacity fixture seams; enabled from dev-dependencies,
 # never production builds.
-test-support = ["api/test-support", "host-play/test-support", "host/test-support", "script-js?/test-hooks"]
+test-support = ["api/test-support", "host/test-support", "script-js?/test-hooks"]
 # Forwarded from the front ends (ruling D3): the opt-in Debug command
 # catalogue, the `--live`/`--smoke` harness, the memory benchmark and the
 # render diagnostics.
-debug-catalog = ["host-play/debug-catalog"]
-live-harness = ["host-play/live-harness", "dep:scenario"]
+debug-catalog = ["host/debug-catalog"]
+live-harness = ["host/live-harness", "dep:scenario"]
 # Test-only Guardian Fight facts carried into live scenario receipts.
-live-probe = ["host-play/live-probe", "host/live-probe"]
-memory-profile = ["host-play/memory-profile"]
-memory-profile-no-alloc = ["memory-profile", "host-play/memory-profile-no-alloc"]
-render-diagnostics = ["host/render-diagnostics", "host-play/render-diagnostics"]
+live-probe = ["host/live-probe"]
+memory-profile = ["host/memory-profile"]
+memory-profile-no-alloc = ["memory-profile", "host/memory-profile-no-alloc"]
+render-diagnostics = ["host/render-diagnostics"]
 # Opt-in test integration for the real host render-fault bridge.
 render-test-hooks = ["host/render-test-hooks"]
-lock-order = ["host-play/lock-order"]
+lock-order = ["host/lock-order"]

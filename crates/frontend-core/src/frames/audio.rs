@@ -10,22 +10,22 @@ pub enum AudioChange {
 }
 
 impl AudioChange {
-    fn from_host(change: host_play::audio::AudioChange) -> Self {
+    fn from_host(change: host::audio::AudioChange) -> Self {
         match change {
-            host_play::audio::AudioChange::None => Self::None,
-            host_play::audio::AudioChange::Opened => Self::Opened,
-            host_play::audio::AudioChange::Closed => Self::Closed,
+            host::audio::AudioChange::None => Self::None,
+            host::audio::AudioChange::Opened => Self::Opened,
+            host::audio::AudioChange::Closed => Self::Closed,
         }
     }
 }
 
 /// The focused-slot speaker gate: at most one speaker `S`, owned by the
 /// focused slot while its applied client mode plays music.
-pub struct AudioGate<S>(host_play::audio::AudioGate<S>);
+pub struct AudioGate<S>(host::audio::AudioGate<S>);
 
 impl<S> Default for AudioGate<S> {
     fn default() -> Self {
-        Self(host_play::audio::AudioGate::new())
+        Self(host::audio::AudioGate::new())
     }
 }
 

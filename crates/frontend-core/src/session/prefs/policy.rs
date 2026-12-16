@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use api::identity::RequestId;
-use host_play::local_state::Update;
+use host::local_state::Update;
 
 use super::super::commands::Applied;
 use super::{no_model, no_store, not_accepted, DrawPolicy, PrefWriteWatch, SettingEventState};

@@ -282,12 +282,12 @@ jobs:
             cache_key: workspace
             save_cache: false
             os: ubuntu-24.04
-          - lane: host-play-memory
+          - lane: host-memory
             free_disk: false
             cache_key: workspace
             save_cache: false
             os: ubuntu-24.04
-          - lane: host-play-memory-no-alloc
+          - lane: host-memory-no-alloc
             free_disk: false
             cache_key: workspace
             save_cache: false
@@ -312,7 +312,7 @@ jobs:
             cache_key: workspace
             save_cache: false
             os: ubuntu-24.04
-          - lane: host-play-memory-26.04
+          - lane: host-memory-26.04
             os: ubuntu-26.04
             free_disk: false
             cache_key: workspace

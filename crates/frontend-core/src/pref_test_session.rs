@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use api::identity::Settlement;
-use host_play::local_state::{LocalStateService, StateRoot};
+use host::local_state::{LocalStateService, StateRoot};
 
 use crate::command::{Completion, DrawSwitch, OperatorCommand, RasterMode};
 use crate::surface::{SlotAttach, SlotSurface, SpawnProfile};

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use api::loadout::Loadout;
-use host_play::local_state::LocalStateService;
+use host::local_state::LocalStateService;
 
 /// Why the loadout store could not be reloaded or saved: the store's own
 /// sentence, which the editors show after "Save failed: ", under the kind of

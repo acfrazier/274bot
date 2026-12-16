@@ -7,7 +7,7 @@ use crate::operations::{write_op, ActionKind, Outcome};
 use crate::views::Inputs;
 use api::hostlog::{Category, Level, Source};
 use host::CapacityEval;
-use host_play::SlotArm;
+use host::SlotArm;
 
 impl<Io> OperatorSession<Io> {
     /// One UI frame or headless tick: advances removals, reaps finished workers, resolves

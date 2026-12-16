@@ -5,14 +5,14 @@ use nav_planner::map::MapError;
 
 /// Map-cache error with the original host wording.
 #[derive(Debug)]
-pub struct WalkMapCacheError(Box<host_play::map_cache::MapCacheError>);
+pub struct WalkMapCacheError(Box<host::map_cache::MapCacheError>);
 
 impl WalkMapCacheError {
-    pub(crate) fn from_host(error: host_play::map_cache::MapCacheError) -> Self {
+    pub(crate) fn from_host(error: host::map_cache::MapCacheError) -> Self {
         Self(Box::new(error))
     }
     pub(crate) fn map_error(error: MapError) -> Self {
-        Self(Box::new(host_play::map_cache::MapCacheError::Map(error)))
+        Self(Box::new(host::map_cache::MapCacheError::Map(error)))
     }
 }
 
@@ -24,15 +24,15 @@ impl fmt::Display for WalkMapCacheError {
 impl std::error::Error for WalkMapCacheError {}
 
 /// Published terrain images with the ready directory's pruning lock.
-pub struct WalkReadyImages(Arc<host_play::map_cache::ReadyImages>);
+pub struct WalkReadyImages(Arc<host::map_cache::ReadyImages>);
 
 impl WalkReadyImages {
-    pub(super) fn from_host(ready: Arc<host_play::map_cache::ReadyImages>) -> Self {
+    pub(super) fn from_host(ready: Arc<host::map_cache::ReadyImages>) -> Self {
         Self(ready)
     }
     /// Wrap an already-opened image fixture for front-end renderer tests.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn from_test_fixture(ready: Arc<host_play::map_cache::ReadyImages>) -> Self {
+    pub fn from_test_fixture(ready: Arc<host::map_cache::ReadyImages>) -> Self {
         Self::from_host(ready)
     }
     pub fn image_identity(&self) -> nav_planner::map::identity::ImageIdentity {

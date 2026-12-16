@@ -33,12 +33,8 @@ impl RunnerHandle {
 
     /// Configure the owned external-loader watch for this live account.
     pub fn configure_external_loader(&self, account: String, source: PathBuf) {
-        let watch = host_play::external_loader::ExternalWatch::default();
-        watch.configure(
-            account,
-            source,
-            host_play::external_loader::FROZEN_SHA256.into(),
-        );
+        let watch = host::external_loader::ExternalWatch::default();
+        watch.configure(account, source, host::external_loader::FROZEN_SHA256.into());
         self.0
             .lock()
             .expect("live harness state lock poisoned")
@@ -52,7 +48,7 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .external
             .as_ref()
-            .is_some_and(host_play::external_loader::ExternalWatch::configured)
+            .is_some_and(host::external_loader::ExternalWatch::configured)
     }
 
     pub fn external_loader_cleanup_pending(&self) -> bool {
@@ -61,7 +57,7 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .external
             .as_ref()
-            .is_some_and(host_play::external_loader::ExternalWatch::cleanup_pending)
+            .is_some_and(host::external_loader::ExternalWatch::cleanup_pending)
     }
 
     pub fn external_loader_needs_terminal_hold(&self) -> bool {
@@ -70,7 +66,7 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .external
             .as_ref()
-            .is_some_and(host_play::external_loader::ExternalWatch::needs_terminal_hold)
+            .is_some_and(host::external_loader::ExternalWatch::needs_terminal_hold)
     }
 
     pub fn external_loader_terminal_capture_due(&self) -> bool {
@@ -79,7 +75,7 @@ impl RunnerHandle {
             .expect("live harness state lock poisoned")
             .external
             .as_ref()
-            .is_some_and(host_play::external_loader::ExternalWatch::terminal_capture_due)
+            .is_some_and(host::external_loader::ExternalWatch::terminal_capture_due)
     }
 
     pub fn note_external_loader_capture_requested(&self) {
@@ -142,7 +138,7 @@ impl RunnerHandle {
         statuses: &crate::StatusBuf,
         now: Instant,
     ) {
-        use host_play::external_loader::Operation;
+        use host::external_loader::Operation;
 
         let mut state = self.0.lock().expect("live harness state lock poisoned");
         let Some(watch) = state.external.clone() else {
@@ -160,7 +156,7 @@ impl RunnerHandle {
         if let Some((bones, prayer)) = core.with_slot_snapshot(&account, slot_counts) {
             watch.note_inventory(now, &account, bones, prayer);
         }
-        if watch.status() == host_play::external_loader::ExternalWatchStatus::Failed {
+        if watch.status() == host::external_loader::ExternalWatchStatus::Failed {
             note_failed_cleanup(core, &watch, &account, now);
             return;
         }
@@ -204,13 +200,13 @@ fn slot_counts(snapshot: &api::snapshot::GameSnapshot) -> (i32, i32) {
     let bones = snapshot
         .inventory()
         .iter()
-        .filter(|item| item.def.id == host_play::external_loader::BONES_ID)
+        .filter(|item| item.def.id == host::external_loader::BONES_ID)
         .map(|item| item.count)
         .sum();
     let prayer = snapshot
         .stats()
         .iter()
-        .find(|stat| stat.index == host_play::external_loader::PRAYER_STAT_ID)
+        .find(|stat| stat.index == host::external_loader::PRAYER_STAT_ID)
         .map(|stat| stat.xp)
         .unwrap_or(0);
     (bones, prayer)
@@ -219,7 +215,7 @@ fn slot_counts(snapshot: &api::snapshot::GameSnapshot) -> (i32, i32) {
 /// The failed watch's cleanup pump: stop a running script, then note progress.
 fn note_failed_cleanup<Io>(
     core: &mut crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     now: Instant,
 ) {
@@ -233,7 +229,7 @@ fn note_failed_cleanup<Io>(
     }
     watch.note_cleanup_progress(
         now,
-        host_play::external_loader::CleanupObservation { idle, stop_invoked },
+        host::external_loader::CleanupObservation { idle, stop_invoked },
     );
 }
 
@@ -242,7 +238,7 @@ fn note_failed_cleanup<Io>(
 fn pump_load_raw_ts<Io>(
     scripts: &mut crate::Scripts,
     core: &crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &mut Option<crate::scripts::ScriptChoice>,
 ) {
@@ -316,13 +312,13 @@ fn lookup_is_file_card_at(scripts: &crate::Scripts, lookup: &str, path: &Path) -
 fn note_loaded_card<Io>(
     scripts: &crate::Scripts,
     core: &crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     card: &crate::scripts::LoadedCard<'_>,
 ) {
     use crate::scripts::CardSource;
-    use host_play::external_loader::SCRIPT_NAME;
+    use host::external_loader::SCRIPT_NAME;
 
     let count = scripts
         .cards()
@@ -336,7 +332,7 @@ fn note_loaded_card<Io>(
     let selected =
         selection.as_ref() == Some(&choice) || scripts.pending_browse(account) == Some(&choice);
     let running = core.script_state(account) != crate::scripts::ScriptRunState::Idle;
-    watch.note_load(host_play::external_loader::LoadedFile {
+    watch.note_load(host::external_loader::LoadedFile {
         registration_count: count,
         name: card.name(),
         path: card.path(),
@@ -352,7 +348,7 @@ fn note_loaded_card<Io>(
 fn pump_start<Io>(
     scripts: &mut crate::Scripts,
     core: &mut crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     now: Instant,
@@ -369,7 +365,7 @@ fn pump_start<Io>(
 fn pump_stop<Io>(
     core: &mut crate::OperatorSession<Io>,
     statuses: &crate::StatusBuf,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     now: Instant,
 ) {
@@ -382,14 +378,14 @@ fn pump_stop<Io>(
     match script_state {
         ScriptRunState::Idle => watch.note_stop(
             now,
-            host_play::external_loader::StopObservation {
+            host::external_loader::StopObservation {
                 idle: true,
                 paint_present: paint,
             },
         ),
         ScriptRunState::Stopping => watch.note_stop(
             now,
-            host_play::external_loader::StopObservation {
+            host::external_loader::StopObservation {
                 idle: false,
                 paint_present: paint,
             },
@@ -398,7 +394,7 @@ fn pump_stop<Io>(
             core.stop_script(account);
             watch.note_stop(
                 now,
-                host_play::external_loader::StopObservation {
+                host::external_loader::StopObservation {
                     idle: false,
                     paint_present: paint,
                 },
@@ -412,7 +408,7 @@ fn pump_stop<Io>(
 fn pump_reload_unchanged<Io>(
     scripts: &mut crate::Scripts,
     core: &mut crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     pending: &mut Option<ExternalReloadPending>,
@@ -440,7 +436,7 @@ fn pump_reload_unchanged<Io>(
         return;
     }
     if outcome.is_nothing_changed() {
-        watch.note_reload_unchanged(host_play::external_loader::NOTHING_CHANGED);
+        watch.note_reload_unchanged(host::external_loader::NOTHING_CHANGED);
     } else {
         watch.fail(format!("unchanged reload: {outcome:?}"));
     }
@@ -451,7 +447,7 @@ fn pump_reload_unchanged<Io>(
 fn pump_reload_changed<Io>(
     scripts: &mut crate::Scripts,
     core: &mut crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     pending: &mut Option<ExternalReloadPending>,
@@ -545,7 +541,7 @@ struct ChangedReloadNote<'a, 'b> {
 fn begin_changed_reload<Io>(
     scripts: &mut crate::Scripts,
     core: &mut crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     pending: &mut Option<ExternalReloadPending>,
@@ -560,12 +556,12 @@ fn begin_changed_reload<Io>(
             return;
         }
     };
-    let source_before = host_play::external_loader::source_sha256(&before_bytes);
+    let source_before = host::external_loader::source_sha256(&before_bytes);
     let compiled_before = scripts
         .card(CardSource::File, &path.display().to_string())
         .map(|card| card.sha256().to_owned())
         .unwrap_or_default();
-    if let Err(error) = host_play::external_loader::apply_harmless_whitespace(&path) {
+    if let Err(error) = host::external_loader::apply_harmless_whitespace(&path) {
         watch.fail(error);
         return;
     }
@@ -579,7 +575,7 @@ fn begin_changed_reload<Io>(
     *pending = Some(ExternalReloadPending::Changed {
         path,
         source_before,
-        source_after: host_play::external_loader::source_sha256(&after_bytes),
+        source_after: host::external_loader::source_sha256(&after_bytes),
         compiled_before,
     });
     let target = scripts.reload_target(core, Some(account), selection.as_ref());
@@ -590,13 +586,13 @@ fn begin_changed_reload<Io>(
 fn note_reload_changed_card<Io>(
     scripts: &crate::Scripts,
     core: &crate::OperatorSession<Io>,
-    watch: &host_play::external_loader::ExternalWatch,
+    watch: &host::external_loader::ExternalWatch,
     account: &str,
     selection: &Option<crate::scripts::ScriptChoice>,
     note: &ChangedReloadNote<'_, '_>,
 ) {
     use crate::scripts::CardSource;
-    use host_play::external_loader::SCRIPT_NAME;
+    use host::external_loader::SCRIPT_NAME;
 
     let card = note.card;
     let count = scripts
@@ -611,7 +607,7 @@ fn note_reload_changed_card<Io>(
     let selected =
         selection.as_ref() == Some(&choice) || scripts.pending_browse(account) == Some(&choice);
     let running = core.script_state(account) != crate::scripts::ScriptRunState::Idle;
-    watch.note_reload_changed(host_play::external_loader::ReloadedFile {
+    watch.note_reload_changed(host::external_loader::ReloadedFile {
         registration_count: count,
         applied: note.applied,
         nothing_changed: note.nothing_changed,

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use host_play::{PlayOptions, SlotArm, Transport};
+use host::{PlayOptions, SlotArm, Transport};
 
 use crate::pref_test_session::BareSurface;
 use crate::test_support::{empty_play, FixtureProfile, IsolatedStores, VaultFixture};
@@ -25,7 +25,7 @@ fn session_with_alice(stores: &IsolatedStores) -> OperatorSession<()> {
     });
     let mut core = OperatorSession::<()>::new();
     core.set_spawn_workers(false);
-    core.bind_local_state(host_play::profile_vault::fixture_service(&vault_path));
+    core.bind_local_state(host::profile_vault::fixture_service(&vault_path));
     vault.start_session(&mut core, play);
     core
 }

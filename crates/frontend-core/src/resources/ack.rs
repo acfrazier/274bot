@@ -28,6 +28,6 @@ pub fn clear_background_bots_ack_error(error: &mut Option<String>) {
 /// Submit the acknowledgement without waiting for storage.
 pub fn begin_persist_background_bots_ack(
     preferences: &UiPreferences,
-) -> Result<host_play::local_state::Update, host_play::local_state::PreferenceError> {
+) -> Result<host::local_state::Update, host::local_state::PreferenceError> {
     preferences.begin_set(BACKGROUND_BOTS_ACK_KEY, serde_json::Value::Bool(true))
 }

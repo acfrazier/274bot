@@ -4,7 +4,7 @@ use std::sync::Arc;
 use api::condition::PoisonState;
 use api::game_data::SelectedGameData;
 use api::snapshot::WorldTile;
-use host_play::admission::{self, Admission, RiskInput, RiskPolicy};
+use host::admission::{self, Admission, RiskInput, RiskPolicy};
 use nav_planner::producer;
 use nav_planner::router;
 use nav_planner::world::NavWorld;
@@ -147,7 +147,7 @@ pub fn product_route_zones(
 
 pub fn product_admission(input: RiskInput, grants: ZoneExempt) -> Admission {
     let mut admission = Admission::manual(
-        host_play::WalkGlobals::default().manual_decision(grants.is_all()),
+        host::WalkGlobals::default().manual_decision(grants.is_all()),
         input,
         1,
     );

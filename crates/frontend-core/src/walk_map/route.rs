@@ -10,19 +10,19 @@ pub enum WalkRouteSource {
 }
 
 impl WalkRouteSource {
-    pub(super) fn from_host(source: host_play::walk_map::RouteSource) -> Self {
+    pub(super) fn from_host(source: host::walk_map::RouteSource) -> Self {
         match source {
-            host_play::walk_map::RouteSource::Manual => Self::Manual,
-            host_play::walk_map::RouteSource::Script => Self::Script,
-            host_play::walk_map::RouteSource::Live => Self::Live,
+            host::walk_map::RouteSource::Manual => Self::Manual,
+            host::walk_map::RouteSource::Script => Self::Script,
+            host::walk_map::RouteSource::Live => Self::Live,
         }
     }
 
-    pub(super) fn to_host(self) -> host_play::walk_map::RouteSource {
+    pub(super) fn to_host(self) -> host::walk_map::RouteSource {
         match self {
-            Self::Manual => host_play::walk_map::RouteSource::Manual,
-            Self::Script => host_play::walk_map::RouteSource::Script,
-            Self::Live => host_play::walk_map::RouteSource::Live,
+            Self::Manual => host::walk_map::RouteSource::Manual,
+            Self::Script => host::walk_map::RouteSource::Script,
+            Self::Live => host::walk_map::RouteSource::Live,
         }
     }
 }
@@ -38,7 +38,7 @@ pub struct WalkRouteStamp {
 }
 
 impl WalkRouteStamp {
-    fn from_host(stamp: host_play::walk_map::RouteStamp) -> Self {
+    fn from_host(stamp: host::walk_map::RouteStamp) -> Self {
         let destination = stamp.destination;
         Self {
             source: WalkRouteSource::from_host(stamp.source),
@@ -88,34 +88,26 @@ pub struct RouteProjectionView<'a> {
 }
 
 impl<'a> RouteProjectionView<'a> {
-    pub(crate) fn from_host(projection: host_play::walk_map::RouteProjection<'a>) -> Self {
+    pub(crate) fn from_host(projection: host::walk_map::RouteProjection<'a>) -> Self {
         Self {
             stamp: WalkRouteStamp::from_host(projection.stamp),
             route: match projection.route {
-                host_play::walk_map::RouteProjectionPath::Legacy(route) => {
-                    WalkRoutePath::Legacy(route)
-                }
-                host_play::walk_map::RouteProjectionPath::Compact(view) => {
-                    WalkRoutePath::Compact(view)
-                }
+                host::walk_map::RouteProjectionPath::Legacy(route) => WalkRoutePath::Legacy(route),
+                host::walk_map::RouteProjectionPath::Compact(view) => WalkRoutePath::Compact(view),
             },
             aim: projection.aim.map(|tile| (tile.x, tile.z, tile.level)),
         }
     }
-    pub(crate) fn to_host(self) -> host_play::walk_map::RouteProjection<'a> {
-        host_play::walk_map::RouteProjection {
-            stamp: host_play::walk_map::RouteStamp {
+    pub(crate) fn to_host(self) -> host::walk_map::RouteProjection<'a> {
+        host::walk_map::RouteProjection {
+            stamp: host::walk_map::RouteStamp {
                 source: self.stamp.source.to_host(),
                 generation: self.stamp.generation,
                 destination: self.stamp.destination(),
             },
             route: match self.route {
-                WalkRoutePath::Legacy(route) => {
-                    host_play::walk_map::RouteProjectionPath::Legacy(route)
-                }
-                WalkRoutePath::Compact(view) => {
-                    host_play::walk_map::RouteProjectionPath::Compact(view)
-                }
+                WalkRoutePath::Legacy(route) => host::walk_map::RouteProjectionPath::Legacy(route),
+                WalkRoutePath::Compact(view) => host::walk_map::RouteProjectionPath::Compact(view),
             },
             aim: self.aim(),
         }

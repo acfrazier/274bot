@@ -15,7 +15,7 @@ use api::condition::{PoisonState, SessionMark};
 use api::interact::{cheat, tele_args};
 use api::snapshot::{GameSnapshot, WorldTile};
 use host::Pump;
-use host_play::{
+use host::{
     mint_live_entries, mint_live_names, register_guard_action_observer_for_test, run_with_template,
     GuardDrinkAction, ProfileOptions, SharedClientTemplate, SlotArm,
 };
@@ -561,7 +561,7 @@ fn run_survival_live_cell(scenario: &str, evidence_prefix: &str, stop_after_mirr
     let run = run_guard_cure_live(&account, &vault_path, Arc::clone(&trace), stop_after_mirror);
     trace.lock().guard_drinks = guard_action_observer.actions();
     let disk_result = if vault_path.is_file() {
-        match host_play::profile_vault::unlock_fixture(&vault_path, VAULT_PASSPHRASE) {
+        match host::profile_vault::unlock_fixture(&vault_path, VAULT_PASSPHRASE) {
             Ok(vault) => {
                 let policy = vault
                     .get(&account)
@@ -626,8 +626,8 @@ fn run_guard_cure_live(
         revision: Some("289".into()),
         host: Some("127.0.0.1".into()),
         asset_host: Some("127.0.0.1".into()),
-        port: Some(host_play::live_ports::game_port()),
-        http_port: Some(host_play::live_ports::http_port()),
+        port: Some(host::live_ports::game_port()),
+        http_port: Some(host::live_ports::http_port()),
         engine_dir: Some(required_path("ENGINE_DIR")?),
         cache_dir: Some(required_path("BOT_CACHE_DIR")?),
         unpack_dir: Some(vault_path.with_extension("runtime-cache")),
@@ -646,7 +646,7 @@ fn run_guard_cure_live(
         return Err("fixture requires Engine A's members world".into());
     }
 
-    let mut vault = host_play::profile_vault::create_fixture(vault_path, VAULT_PASSPHRASE)
+    let mut vault = host::profile_vault::create_fixture(vault_path, VAULT_PASSPHRASE)
         .map_err(|error| format!("create evidence vault: {error}"))?;
     let mut settings = ProfileSettings {
         auto_login: true,

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use host_play::scenario_luau::{FileOptions, FileSource};
+use host::scenario_luau::{FileOptions, FileSource};
 
 /// Consume scenario-file flags, returning the parsed file options and the
 /// arguments owned by the calling front end. `--live-file PATH` selects a

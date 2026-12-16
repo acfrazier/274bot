@@ -37,7 +37,7 @@ impl<Io> OperatorSession<Io> {
         generation: u64,
     ) -> WalkMapContext {
         let focus = name.and_then(|name| self.play.as_ref()?.map_focus(name));
-        WalkMapContext::from_host(host_play::walk_map::MapContext {
+        WalkMapContext::from_host(host::walk_map::MapContext {
             focus,
             nav,
             overlay,
@@ -156,10 +156,10 @@ impl<Io> OperatorSession<Io> {
         })
     }
 
-    pub(crate) fn walk_risk_input(&self, name: Option<&str>) -> host_play::admission::RiskInput {
+    pub(crate) fn walk_risk_input(&self, name: Option<&str>) -> host::admission::RiskInput {
         let world = self.nav_world();
         name.and_then(|name| self.walk_risk_input_for(name, world.as_deref()))
-            .unwrap_or_else(|| host_play::admission::unavailable(self.map_members()))
+            .unwrap_or_else(|| host::admission::unavailable(self.map_members()))
     }
 
     /// The focused slot's admission risk input over its snapshot and the
@@ -168,11 +168,11 @@ impl<Io> OperatorSession<Io> {
         &self,
         name: &str,
         world: Option<&NavWorld>,
-    ) -> Option<host_play::admission::RiskInput> {
+    ) -> Option<host::admission::RiskInput> {
         self.with_slot_snapshot(name, |snapshot| {
-            host_play::admission::capture(
+            host::admission::capture(
                 snapshot,
-                host_play::admission::CaptureFlags {
+                host::admission::CaptureFlags {
                     map_members: self.map_members(),
                     off_debt: false,
                 },

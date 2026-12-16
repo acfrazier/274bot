@@ -91,8 +91,7 @@ lock-order = ["frontend-core/lock-order"]
 [dev-dependencies]
 api = { path = "../api", features = ["test-support"] }
 frontend-core = { path = "../frontend-core", default-features = false, features = ["test-support"] }
-# Render fixtures import host hooks directly; production panel stays host-free.
-host = { path = "../host", features = ["render-test-hooks"] }
-host-play = { path = "../host-play", default-features = false, features = ["live-probe"] }
+# Render and live-probe fixtures import host hooks directly; production panel stays host-free.
+host = { path = "../host", default-features = false, features = ["render-test-hooks", "live-probe"] }
 parking_lot = "0.12"
 wgpu = { version = "29", features = ["counters"] }

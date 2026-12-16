@@ -102,8 +102,8 @@ impl IsolatedStores {
 /// A `Play` over `options` with no saved profiles, no slot threads and no
 /// per-frame client work: a test attaches its own arms and status rows. The
 /// (empty) profile list stays inside frontend-core.
-pub fn empty_play(options: &host_play::PlayOptions) -> host_play::Play {
-    host_play::run_with_io(options, Vec::new(), |_| (None, None), |_, _, _| {})
+pub fn empty_play(options: &host::PlayOptions) -> host::Play {
+    host::run_with_io(options, Vec::new(), |_| (None, None), |_, _, _| {})
 }
 
 /// The thread's script catalogue selection (`$RS2B0T`, or the isolated
@@ -122,7 +122,7 @@ impl VaultFixture {
     /// Create a new vault at `path` (panics on failure: a fixture).
     pub fn create(path: &Path, passphrase: &str) -> Self {
         Self {
-            vault: host_play::profile_vault::create_fixture(path, passphrase)
+            vault: host::profile_vault::create_fixture(path, passphrase)
                 .expect("create fixture vault"),
         }
     }
@@ -130,7 +130,7 @@ impl VaultFixture {
     /// Reopen an encrypted fixture and join its state database.
     pub fn unlock(path: &Path, passphrase: &str) -> Self {
         Self {
-            vault: host_play::profile_vault::unlock_fixture(path, passphrase)
+            vault: host::profile_vault::unlock_fixture(path, passphrase)
                 .expect("unlock fixture vault"),
         }
     }
@@ -155,7 +155,7 @@ impl VaultFixture {
 
     /// Adopt this vault and `play` into `core`, as an unlock does (status
     /// rows seeded, no slot spawned).
-    pub fn start_session<Io>(self, core: &mut crate::OperatorSession<Io>, play: host_play::Play) {
+    pub fn start_session<Io>(self, core: &mut crate::OperatorSession<Io>, play: host::Play) {
         core.start(self.vault, play);
     }
 

@@ -180,8 +180,8 @@ fn log_out_stops_a_login_that_keeps_retrying_for_the_single_command_and_the_flee
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("vault");
     let _ = std::fs::remove_file(&path);
-    let mut vault = host_play::profile_vault::create_fixture_in(
-        &host_play::profile_vault::fixture_service(&dir.join("state/vault")),
+    let mut vault = host::profile_vault::create_fixture_in(
+        &host::profile_vault::fixture_service(&dir.join("state/vault")),
         "local-274",
         &path,
         "logout-retry-test-passphrase",

@@ -125,6 +125,6 @@ pub enum ParameterCommit {
 
 #[cfg(any(feature = "js", feature = "luau"))]
 pub(in crate::scripts) struct OperatorSave {
-    pub(super) receipt: host_play::local_state::OperatorScriptSettingsEdit,
+    pub(super) receipt: host::local_state::OperatorScriptSettingsEdit,
     pub(super) commands: Vec<RequestId>,
 }

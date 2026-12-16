@@ -14,7 +14,7 @@ pub struct WalkMapLayers {
 }
 
 impl WalkMapLayers {
-    pub(super) fn from_host(layers: host_play::walk_map::Layers) -> Self {
+    pub(super) fn from_host(layers: host::walk_map::Layers) -> Self {
         Self {
             terrain: layers.terrain,
             banks: layers.banks,
@@ -29,8 +29,8 @@ impl WalkMapLayers {
         }
     }
 
-    pub(super) fn to_host(self) -> host_play::walk_map::Layers {
-        host_play::walk_map::Layers {
+    pub(super) fn to_host(self) -> host::walk_map::Layers {
+        host::walk_map::Layers {
             terrain: self.terrain,
             banks: self.banks,
             transports: self.transports,

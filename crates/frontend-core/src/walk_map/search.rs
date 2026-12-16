@@ -6,7 +6,7 @@ use super::catalogue::WalkCatalogue;
 
 /// Catalogue query state. Updating is done on edit/publication, not in paint.
 #[derive(Default)]
-pub struct WalkSearch(host_play::walk_map::Search);
+pub struct WalkSearch(host::walk_map::Search);
 
 impl WalkSearch {
     pub fn update(&mut self, catalogue: &WalkCatalogue, query: &str) -> Result<bool, MapError> {
@@ -32,13 +32,13 @@ impl<'a> WalkDisplayName<'a> {
 
 impl fmt::Display for WalkDisplayName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&host_play::walk_map::DisplayName::new(self.0), f)
+        fmt::Display::fmt(&host::walk_map::DisplayName::new(self.0), f)
     }
 }
 
 /// Append a display form into the caller's reused buffer (`/` becomes space).
 pub fn display_walk_name_into(raw: &str, out: &mut String) {
-    host_play::walk_map::display_name_into(raw, out);
+    host::walk_map::display_name_into(raw, out);
 }
 
 /// Validate that a search query stays within the map text boundary.

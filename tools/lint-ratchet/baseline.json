@@ -103,7 +103,7 @@
         "test": 0
       }
     },
-    "host-play": {
+    "host": {
       "clippy::large_enum_variant": {
         "non_test": 5,
         "test": 0

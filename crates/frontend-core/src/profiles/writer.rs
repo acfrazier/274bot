@@ -6,7 +6,7 @@ use std::sync::mpsc::Sender;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::{Mutex, PoisonError};
 
-use host_play::profile_vault::ProfileStore;
+use host::profile_vault::ProfileStore;
 
 use super::commit::commit_segment;
 use super::{rename_of, Job, Written};

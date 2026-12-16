@@ -9,7 +9,7 @@ use super::layers::WalkMapLayers;
 use super::selection::WalkSelection;
 
 /// The user-visible map model. Host model state is retained privately.
-pub struct WalkMap(host_play::walk_map::MapModel);
+pub struct WalkMap(host::walk_map::MapModel);
 
 impl Default for WalkMap {
     fn default() -> Self {
@@ -19,7 +19,7 @@ impl Default for WalkMap {
 
 impl WalkMap {
     pub fn new() -> Self {
-        Self(host_play::walk_map::MapModel::default())
+        Self(host::walk_map::MapModel::default())
     }
 
     pub fn center(&self) -> [f64; 2] {
@@ -74,7 +74,7 @@ impl WalkMap {
     }
 
     pub fn parse_coordinates(input: &str) -> Result<Tile, WalkActionError> {
-        host_play::walk_map::MapModel::parse_coordinates(input).map_err(WalkActionError::from_host)
+        host::walk_map::MapModel::parse_coordinates(input).map_err(WalkActionError::from_host)
     }
 
     pub fn select_poi(
@@ -104,7 +104,7 @@ impl WalkMap {
         current: WalkMapContext,
         origin: Option<Tile>,
         options: FindOptions,
-    ) -> Result<host_play::walk_map::MapCommand, WalkActionError> {
+    ) -> Result<host::walk_map::MapCommand, WalkActionError> {
         self.0
             .confirm(kind.to_host(), &current.to_host(), origin, options)
             .map_err(WalkActionError::from_host)
@@ -114,7 +114,7 @@ impl WalkMap {
         &mut self,
         current: WalkMapContext,
         options: FindOptions,
-    ) -> Result<host_play::walk_map::MapWalkPlan, WalkActionError> {
+    ) -> Result<host::walk_map::MapWalkPlan, WalkActionError> {
         self.0
             .confirm_walk_plan(&current.to_host(), options)
             .map_err(WalkActionError::from_host)

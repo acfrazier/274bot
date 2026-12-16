@@ -13,7 +13,7 @@ use frontend_core::surface::{SlotAttach, SlotSurface, SpawnProfile};
 use frontend_core::{
     Models, NavPreference, OperatorNotice, OperatorSession, Setting, SettingStatus, Targets,
 };
-use host_play::local_state::{LocalStateService, StateRoot};
+use host::local_state::{LocalStateService, StateRoot};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;

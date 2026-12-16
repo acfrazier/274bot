@@ -213,7 +213,7 @@ pub struct Scripts {
     js: script_js::JsLibrary,
     #[cfg(any(feature = "js", feature = "luau"))]
     /// The root-wide operator settings handle, bound after local-state startup.
-    operator_settings: Option<host_play::local_state::OperatorScriptSettings>,
+    operator_settings: Option<host::local_state::OperatorScriptSettings>,
     #[cfg(any(feature = "js", feature = "luau"))]
     /// A settings-load failure shown once until readiness recovers.
     operator_settings_error: Option<String>,
@@ -224,7 +224,7 @@ pub struct Scripts {
     /// Shipped and imported Luau scripts and their no-VM manifest reader.
     luau: luau::LuauLibrary,
     #[cfg(feature = "luau")]
-    luau_import_updates: Vec<host_play::local_state::QueuedUpdate>,
+    luau_import_updates: Vec<host::local_state::QueuedUpdate>,
     #[cfg(feature = "luau")]
     /// Shared file preparation for the profiles starting the same Luau card.
     luau_start_work: Vec<luau::StartPreparation>,

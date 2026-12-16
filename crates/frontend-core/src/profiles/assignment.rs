@@ -24,7 +24,7 @@ struct AssignmentState<'a> {
 }
 
 pub(super) fn durable_assignment_changes<'a>(
-    store: &'a host_play::profile_vault::ProfileStore,
+    store: &'a host::profile_vault::ProfileStore,
     batch: &'a [Job],
 ) -> Vec<(OperationId, &'static str, AssignmentChange)> {
     if !might_change_assignment(store, batch) {
@@ -36,12 +36,12 @@ pub(super) fn durable_assignment_changes<'a>(
 }
 
 /// Whether any job in the batch can change an assignment.
-fn might_change_assignment(store: &host_play::profile_vault::ProfileStore, batch: &[Job]) -> bool {
+fn might_change_assignment(store: &host::profile_vault::ProfileStore, batch: &[Job]) -> bool {
     batch.iter().any(|job| job_changes_assignment(store, job))
 }
 
 /// Whether one job's changes can change an assignment.
-fn job_changes_assignment(store: &host_play::profile_vault::ProfileStore, job: &Job) -> bool {
+fn job_changes_assignment(store: &host::profile_vault::ProfileStore, job: &Job) -> bool {
     job.changes
         .iter()
         .any(|change| change_changes_assignment(store, change))
@@ -49,7 +49,7 @@ fn job_changes_assignment(store: &host_play::profile_vault::ProfileStore, job: &
 
 /// Whether one queued change touches an assignment.
 fn change_changes_assignment(
-    store: &host_play::profile_vault::ProfileStore,
+    store: &host::profile_vault::ProfileStore,
     change: &VaultChange,
 ) -> bool {
     match change {
@@ -71,7 +71,7 @@ fn change_changes_assignment(
 /// The changed profile names and the assignment states they seed, in the
 /// order the batch first touches them.
 fn collect_assignment_names<'a>(
-    store: &'a host_play::profile_vault::ProfileStore,
+    store: &'a host::profile_vault::ProfileStore,
     batch: &'a [Job],
 ) -> (Vec<AssignmentNameState<'a>>, Vec<AssignmentState<'a>>) {
     let mut names: Vec<AssignmentNameState<'a>> = Vec::new();

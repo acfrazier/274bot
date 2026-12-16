@@ -12,7 +12,7 @@ impl<Io> OperatorSession<Io> {
     /// Bind the process local-state service the front end's composition
     /// root opened, before any `Play` starts: [`Self::start`] hands it to
     /// each `Play`, so slots and forms write through one service.
-    pub fn bind_local_state(&mut self, service: Arc<host_play::local_state::LocalStateService>) {
+    pub fn bind_local_state(&mut self, service: Arc<host::local_state::LocalStateService>) {
         self.preference_reader = Some(crate::prefs::UiPreferences::new(service.preferences()));
         self.local_state = Some(service);
         self.preferences_adopted = false;
@@ -30,10 +30,10 @@ impl<Io> OperatorSession<Io> {
     /// resolved path and bind it.
     pub fn open_process_state(
         &mut self,
-        root: host_play::local_state::StateRoot,
-        frontend: host_play::local_state::Frontend,
-    ) -> Arc<host_play::local_state::LocalStateService> {
-        let service = host_play::local_state::LocalStateService::open_process_with(root, frontend);
+        root: host::local_state::StateRoot,
+        frontend: host::local_state::Frontend,
+    ) -> Arc<host::local_state::LocalStateService> {
+        let service = host::local_state::LocalStateService::open_process_with(root, frontend);
         self.bind_local_state(Arc::clone(&service));
         service
     }
@@ -155,12 +155,12 @@ impl<Io> OperatorSession<Io> {
         true
     }
     /// The process local-state service bound at startup, if any.
-    pub(crate) fn local_state(&self) -> Option<&Arc<host_play::local_state::LocalStateService>> {
+    pub(crate) fn local_state(&self) -> Option<&Arc<host::local_state::LocalStateService>> {
         self.local_state.as_ref()
     }
     /// [`Self::local_state`] for front-end tests.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn local_state_for_test(&self) -> Option<&Arc<host_play::local_state::LocalStateService>> {
+    pub fn local_state_for_test(&self) -> Option<&Arc<host::local_state::LocalStateService>> {
         self.local_state.as_ref()
     }
 }
