@@ -91,8 +91,9 @@ pub mod client_types {
     #[cfg(feature = "scenario-observe")]
     pub use client::client::DecodedDomainWatermark;
     pub use client::client::{
-        skill, Client as RawClient, ClientConfig, ClientGens, ClientNpc, ClientPlayer, GameShell,
-        LoginError, LoginStage, LoginTransportError, MiniMenuAction, Skill, APPLET_H, APPLET_W,
+        present, skill, Client as RawClient, ClientConfig, ClientGens, ClientNpc, ClientPlayer,
+        GameShell, LoginError, LoginStage, LoginTransportError, MiniMenuAction, Skill, APPLET_H,
+        APPLET_W,
     };
 }
 
