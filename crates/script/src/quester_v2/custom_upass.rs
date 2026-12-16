@@ -10,6 +10,7 @@ use super::exec::{walk_near, StepPoll};
 use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeTick, WalkOptions};
+use crate::survival;
 use api::game_data::SelectedGameData;
 use api::WorldTile;
 use std::task::Poll;
@@ -100,7 +101,7 @@ impl UpassGridExec {
 
     fn maybe_eat_food(&mut self, tick: &mut NativeTick<'_>) -> bool {
         let snapshot = tick.cx.snapshot();
-        if current_hitpoints(&snapshot) > 25 {
+        if survival::hitpoints(&snapshot).unwrap_or(99) > 25 {
             return false;
         }
         let now = tick.cx.evidence().tick;
@@ -110,7 +111,7 @@ impl UpassGridExec {
         {
             return true;
         }
-        let req = find_edible_item(&snapshot).map(|food| InteractReq::Held {
+        let req = survival::edible_item(&snapshot).map(|food| InteractReq::Held {
             name: food.def.name.clone().unwrap_or_default(),
             action: "Eat".to_owned(),
             slot: Some(food.slot),
@@ -287,33 +288,6 @@ fn saw_trap_message(snapshot: &api::snapshot::SnapshotView<'_>) -> bool {
         .take(4)
         .any(|row| row.text.contains("It's a trap!"));
     found
-}
-
-fn find_edible_item<'a>(
-    snapshot: &'a api::snapshot::SnapshotView<'_>,
-) -> Option<&'a api::snapshot::ItemView> {
-    let rows = snapshot.inventory()?.value;
-    rows.iter().find(|row| is_edible_row(row))
-}
-
-fn is_edible_row(row: &api::snapshot::ItemView) -> bool {
-    row.count > 0
-        && row
-            .actions
-            .iter()
-            .flatten()
-            .any(|a| a.eq_ignore_ascii_case("Eat"))
-}
-
-fn current_hitpoints(snapshot: &api::snapshot::SnapshotView<'_>) -> i32 {
-    let Some(stats) = snapshot.stats() else {
-        return 99;
-    };
-    stats
-        .value
-        .iter()
-        .find(|r| r.index == 3)
-        .map_or(99, |r| r.effective)
 }
 
 fn is_hand_holds(loc: &api::snapshot::LocView, hand_holds_id: Option<i32>) -> bool {

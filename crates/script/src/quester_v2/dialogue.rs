@@ -6,6 +6,7 @@
 //! `quester::families::dialogue`.
 
 use super::emit::PendingEmit;
+use crate::dialogue::matching_option;
 use crate::interact::InteractReq;
 use crate::native::{ActionContext, NativeActions};
 use api::snapshot::ChatOptionView;
@@ -152,9 +153,7 @@ impl DialogueDrive {
 
 fn pick_option(prefer: &[String], used: &mut [bool], options: &[ChatOptionView]) -> i32 {
     if let Some((pref_idx, opt_idx)) = find_matching_option(prefer, used, options, true) {
-        if let Some(slot) = used.get_mut(pref_idx) {
-            *slot = true;
-        }
+        used[pref_idx] = true;
         return (opt_idx + 1) as i32;
     }
     if let Some((_, opt_idx)) = find_matching_option(prefer, used, options, false) {
@@ -170,22 +169,16 @@ fn find_matching_option(
     unused_only: bool,
 ) -> Option<(usize, usize)> {
     for (pref_idx, want) in prefer.iter().enumerate() {
-        if unused_only && used.get(pref_idx).copied().unwrap_or(false) {
+        if unused_only && used[pref_idx] {
             continue;
         }
-        let needle = want.trim().to_ascii_lowercase();
+        let needle = want.trim();
         if needle.is_empty() {
             continue;
         }
-        if let Some(opt_idx) = match_choice_text(options, &needle) {
+        if let Ok(Some(opt_idx)) = matching_option(options, needle, false) {
             return Some((pref_idx, opt_idx));
         }
     }
     None
-}
-
-fn match_choice_text(options: &[ChatOptionView], needle: &str) -> Option<usize> {
-    options
-        .iter()
-        .position(|opt| opt.text.to_ascii_lowercase().contains(needle))
 }

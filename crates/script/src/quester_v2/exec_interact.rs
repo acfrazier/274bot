@@ -110,22 +110,45 @@ impl TalkExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        if !self.emit.busy() {
-            return Ok(false);
-        }
-        match self.emit.poll(actions, cx) {
-            None => Ok(true),
-            Some(true) => {
-                self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
-                Ok(true)
+        let Self {
+            emit,
+            dialogue,
+            clicked_tick,
+            choices,
+            retries,
+            authored_tile,
+            tile,
+            radius,
+            npc,
+            npc_id,
+            ..
+        } = self;
+        poll_busy_emit(emit, actions, cx, |accepted, cx| match accepted {
+            true => {
+                *dialogue = Some(DialogueDrive::new(choices.clone()));
+                Ok(())
             }
-            Some(false) => {
-                self.clicked_tick = None;
-                self.dialogue = None;
-                self.record_retry_and_tighten(&cx.snapshot(), "talk action rejected")?;
-                Ok(true)
+            false => {
+                *clicked_tick = None;
+                *dialogue = None;
+                *retries = retries.saturating_add(1);
+                if *retries > MAX_ACTION_RETRIES {
+                    let label = npc.as_deref().unwrap_or("NPC");
+                    return Err(ActionError::Blocked(Arc::from(format!(
+                        "talk action rejected for `{label}` after {MAX_ACTION_RETRIES} retries"
+                    ))));
+                }
+                if authored_tile.is_none() {
+                    if let Some(found) =
+                        find_npc(&cx.snapshot(), npc.as_deref().unwrap_or(""), *npc_id)
+                    {
+                        *tile = Some(found.tile);
+                    }
+                }
+                *radius = (*radius).min(1);
+                Ok(())
             }
-        }
+        })
     }
 
     fn poll_dialogue(
@@ -231,27 +254,43 @@ impl InteractExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        if !self.emit.busy() {
-            return Ok(false);
-        }
-        match self.emit.poll(actions, cx) {
-            None => Ok(true),
-            Some(true) => {
-                self.accepted_tick = Some(cx.evidence().tick);
-                self.last_tile = cx.snapshot().here().map(|h| h.value);
-                if !self.choices.is_empty() {
-                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+        let Self {
+            emit,
+            accepted_tick,
+            last_tile,
+            choices,
+            dialogue,
+            radius,
+            retries,
+            name,
+            action,
+            ..
+        } = self;
+        poll_busy_emit(emit, actions, cx, |accepted, cx| match accepted {
+            true => {
+                *accepted_tick = Some(cx.evidence().tick);
+                *last_tile = here_tile(&cx.snapshot());
+                if !choices.is_empty() {
+                    *dialogue = Some(DialogueDrive::new(choices.clone()));
                 }
-                Ok(true)
+                Ok(())
             }
-            Some(false) => {
-                self.accepted_tick = None;
-                self.dialogue = None;
-                self.radius = self.radius.min(1);
-                self.bump_retry("interact action rejected")?;
-                Ok(true)
+            false => {
+                *accepted_tick = None;
+                *dialogue = None;
+                *radius = (*radius).min(1);
+                *retries = retries.saturating_add(1);
+                if *retries > MAX_ACTION_RETRIES {
+                    let label = name.as_deref().unwrap_or("target");
+                    return Err(ActionError::Blocked(Arc::from(format!(
+                        "interact action rejected for `{label}` ({}) after \
+                         {MAX_ACTION_RETRIES} retries",
+                        action
+                    ))));
+                }
+                Ok(())
             }
-        }
+        })
     }
 
     fn poll_active_state(
@@ -406,28 +445,42 @@ impl UseExec {
         actions: &mut NativeActions,
         cx: &mut ActionContext<'_>,
     ) -> Result<bool, ActionError> {
-        if !self.emit.busy() {
-            return Ok(false);
-        }
-        match self.emit.poll(actions, cx) {
-            None => Ok(true),
-            Some(true) => {
-                self.accepted_tick = Some(cx.evidence().tick);
-                self.last_tile = cx.snapshot().here().map(|h| h.value);
-                self.uses_done = self.uses_done.saturating_add(1);
-                if !self.choices.is_empty() {
-                    self.dialogue = Some(DialogueDrive::new(self.choices.clone()));
+        let Self {
+            emit,
+            accepted_tick,
+            last_tile,
+            choices,
+            dialogue,
+            radius,
+            uses_done,
+            retries,
+            item,
+            ..
+        } = self;
+        poll_busy_emit(emit, actions, cx, |accepted, cx| match accepted {
+            true => {
+                *accepted_tick = Some(cx.evidence().tick);
+                *last_tile = here_tile(&cx.snapshot());
+                *uses_done = uses_done.saturating_add(1);
+                if !choices.is_empty() {
+                    *dialogue = Some(DialogueDrive::new(choices.clone()));
                 }
-                Ok(true)
+                Ok(())
             }
-            Some(false) => {
-                self.accepted_tick = None;
-                self.dialogue = None;
-                self.radius = self.radius.min(1);
-                self.bump_retry("use action rejected")?;
-                Ok(true)
+            false => {
+                *accepted_tick = None;
+                *dialogue = None;
+                *radius = (*radius).min(1);
+                *retries = retries.saturating_add(1);
+                if *retries > MAX_ACTION_RETRIES {
+                    return Err(ActionError::Blocked(Arc::from(format!(
+                        "use action rejected for `{}` after {MAX_ACTION_RETRIES} retries",
+                        item
+                    ))));
+                }
+                Ok(())
             }
-        }
+        })
     }
 
     fn poll_active_state(
@@ -548,6 +601,27 @@ impl UseExec {
             return idle_working();
         }
         StepPoll::Done
+    }
+}
+
+fn here_tile(snapshot: &SnapshotView<'_>) -> Option<WorldTile> {
+    snapshot.here().map(|observed| observed.value)
+}
+
+/// Poll a pending `PendingEmit` to its receipt. `on_result` runs with the
+/// host's accept flag once the interaction settles.
+fn poll_busy_emit(
+    emit: &mut PendingEmit,
+    actions: &mut NativeActions,
+    cx: &mut ActionContext<'_>,
+    on_result: impl FnOnce(bool, &mut ActionContext<'_>) -> Result<(), ActionError>,
+) -> Result<bool, ActionError> {
+    if !emit.busy() {
+        return Ok(false);
+    }
+    match emit.poll(actions, cx) {
+        None => Ok(true),
+        Some(accepted) => on_result(accepted, cx).map(|()| true),
     }
 }
 
