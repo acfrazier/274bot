@@ -148,6 +148,7 @@ pub fn apply_paint_override(saved: &NavSettings, choice: Option<bool>) -> NavSet
 
 /// Map a scenario's session-only nav bag onto panel settings. Colours stay
 /// the rs2b0t Path-paint defaults (the scenario does not author HTML).
+#[cfg(feature = "live-harness")]
 pub fn from_scenario(n: &frontend_core::live::ScenarioNav, saved: &NavSettings) -> NavSettings {
     NavSettings {
         allow_teleports: n.allow_teleports(),

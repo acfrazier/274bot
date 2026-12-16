@@ -63,6 +63,7 @@ impl ShotCapture {
     }
 }
 
+#[cfg(feature = "live-harness")]
 pub(super) fn discard_capture_for_failure(capture: ShotCapture) -> String {
     let ShotCapture {
         label,
@@ -299,6 +300,7 @@ pub(super) enum TerminalOutcome {
 
 pub(super) const CAPTURE_QUEUE: usize = 8;
 pub(crate) const CAPTURE_NAME_BYTES: usize = 256;
+pub(crate) const RECORD_LABEL: &str = "__headed_record_frame";
 
 impl ShotRequest {
     pub(super) fn metadata_bytes(&self) -> usize {

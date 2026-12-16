@@ -77,6 +77,7 @@ pub(crate) fn present_actor_frame(
         frame,
     } = delivery;
     let stamp = *frame.stamp();
+    #[cfg(feature = "live-harness")]
     let backend = crate::qualify::GameBackend::of(frame.output());
     #[cfg(feature = "render-diagnostics")]
     let mut frame = frame;
@@ -97,6 +98,7 @@ pub(crate) fn present_actor_frame(
             .and_then(|result| result.as_ref().ok())
             .and_then(Option::as_ref),
     );
+    #[cfg(feature = "live-harness")]
     if let Some(backend) = backend {
         crate::qualify::note_game_frame(backend);
     }
@@ -147,7 +149,7 @@ fn present_diagnostics(
 
 /// Whether a presented file frame still matches the pending file request it
 /// was captured for.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 fn file_frame_matches(
     frame: &FilePresentedFrame,
     request: &frontend_core::launch::FileShotRequest,
@@ -157,7 +159,7 @@ fn file_frame_matches(
 
 /// The pending file shot request for `name`, if the shot state is waiting on
 /// one. Lends nothing: the request is cloned out.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 pub(crate) fn pending_file_request(
     shot_state: &Arc<Mutex<crate::window::ShotState>>,
     file_shots: &[frontend_core::launch::FileShotRequest],
@@ -176,7 +178,7 @@ pub(crate) fn pending_file_request(
 }
 
 /// The file frame matching `request`, if `file_frame` carries one.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 fn matching_file_frame<'x>(
     file_frame: &'x Option<FilePresentedFrame>,
     request: &frontend_core::launch::FileShotRequest,
@@ -190,12 +192,15 @@ fn matching_file_frame<'x>(
 /// confirms the focused slot is still `name` (refusing with `mismatch` if not),
 /// then — under `scenario-luau` — serves the bounded file snapshot when a file
 /// request is pending, else the bounded pair snapshot.
+#[cfg(feature = "live-harness")]
 pub(crate) fn build_actor_sidecar<'a>(
     session: &'a Session,
     name: &'a str,
     mismatch: crate::window::CaptureError,
-    #[cfg(feature = "scenario-luau")] file_frame: &'a Option<FilePresentedFrame>,
-    #[cfg(feature = "scenario-luau")] pending_file: &'a Option<
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))] file_frame: &'a Option<
+        FilePresentedFrame,
+    >,
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))] pending_file: &'a Option<
         frontend_core::launch::FileShotRequest,
     >,
 ) -> impl FnOnce(usize) -> Result<String, crate::window::CaptureError> + 'a {
@@ -203,12 +208,35 @@ pub(crate) fn build_actor_sidecar<'a>(
         if session.focused_name().as_deref() != Some(name) {
             return Err(mismatch);
         }
-        #[cfg(feature = "scenario-luau")]
+        #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
         if let Some(request) = pending_file.as_ref() {
             let file_frame = matching_file_frame(file_frame, request)
                 .ok_or(crate::window::CaptureError::InvalidScene)?;
             return bounded_file_actor_sidecar(session, request, file_frame, maximum);
         }
         bounded_pair_actor_sidecar(session, name, maximum)
+    }
+}
+
+/// The operator build never captures a sidecar; the closure is only consumed
+/// when a pending shot asks for one.
+#[cfg(not(feature = "live-harness"))]
+pub(crate) fn build_actor_sidecar(
+    _session: &Session,
+    _name: &str,
+    _mismatch: crate::window::CaptureError,
+) -> impl FnOnce(usize) -> Result<String, crate::window::CaptureError> {
+    move |_| Err(crate::window::CaptureError::InvalidScene)
+}
+
+/// Record the generation of the last presented upload.
+pub(crate) fn record_presented_upload(
+    last_upload: &mut Option<(String, u64)>,
+    name: String,
+    gen: u64,
+    took_frame: bool,
+) {
+    if took_frame {
+        *last_upload = Some((name, gen));
     }
 }

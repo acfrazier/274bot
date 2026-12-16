@@ -35,29 +35,74 @@ impl Drop for TerminalGuard {
     }
 }
 
-/// One pass of the headless loop: pump the session, print the proof lines,
-/// and return the live run's exit code once it decided.
-fn headless_step(session: &mut TuiSession, app: &mut TuiApp) -> Option<i32> {
+/// What a run loop watches each frame beyond the operator's own work: the
+/// interactive panel watches nothing; a proof run decides its own exit.
+pub(super) trait RunWatch {
+    /// The run's exit code once it decided; its proof lines are held.
+    fn poll(&mut self, session: &mut TuiSession) -> Option<i32>;
+    /// Write the held proof lines.
+    fn flush(&mut self);
+    /// The result of the operator quitting before the run decided.
+    fn quit(&self) -> Result<i32, String>;
+    /// Settle the loop's `result` once the loop ended.
+    fn finish(
+        &mut self,
+        session: &mut TuiSession,
+        app: &mut TuiApp,
+        result: Result<i32, String>,
+    ) -> Result<i32, String>;
+}
+
+/// The interactive panel: it runs until the operator quits.
+struct Interactive;
+
+impl RunWatch for Interactive {
+    fn poll(&mut self, _session: &mut TuiSession) -> Option<i32> {
+        None
+    }
+
+    fn flush(&mut self) {}
+
+    fn quit(&self) -> Result<i32, String> {
+        Ok(0)
+    }
+
+    fn finish(
+        &mut self,
+        _session: &mut TuiSession,
+        _app: &mut TuiApp,
+        result: Result<i32, String>,
+    ) -> Result<i32, String> {
+        result
+    }
+}
+
+/// One pass of the headless loop: pump the session, write the proof lines,
+/// and return the run's exit code once it decided.
+fn headless_step(
+    session: &mut TuiSession,
+    app: &mut TuiApp,
+    watch: &mut impl RunWatch,
+) -> Option<i32> {
     crate::frame_watch::beat();
     session.pump(app);
-    let (code, lines) = session.live_status();
-    write_proof_lines(&lines);
+    let code = watch.poll(session);
+    watch.flush();
     code
 }
 
 /// One pass of the headed loop before it waits for input: pump the session,
 /// hold the proof lines until the terminal is restored, and draw. Returns
-/// the live run's exit code, without drawing, once it decided.
+/// the run's exit code, without drawing, once it decided.
 fn headed_frame<B: ratatui::backend::Backend>(
     session: &mut TuiSession,
     app: &mut TuiApp,
     terminal: &mut Terminal<B>,
-    deferred: &mut Vec<ProofLine>,
+    watch: &mut impl RunWatch,
 ) -> Result<Option<i32>, String> {
     crate::frame_watch::beat();
     session.pump(app);
-    let (code, lines) = session.live_status();
-    deferred.extend(lines);
+    let code = watch.poll(session);
     if code.is_some() {
         return Ok(code);
     }
@@ -101,34 +146,46 @@ fn draw_servers_overlay(frame: &mut ratatui::Frame<'_>, app: &mut TuiApp, sessio
     );
 }
 
-/// The crossterm event loop. `--live` runs headed when a controlling
-/// terminal is available and degrades to a headless pump loop otherwise, so
-/// the PASS/FAIL still lands in CI; headed proof is held until after
-/// terminal restore so it cannot paint into Ratatui rows.
-pub(super) fn run_loop(mut session: TuiSession, mut app: TuiApp) -> Result<i32, String> {
+/// The interactive crossterm event loop.
+pub(super) fn run_loop(session: TuiSession, app: TuiApp) -> Result<i32, String> {
+    run_watched_loop(session, app, Interactive)
+}
+
+/// The crossterm event loop under `watch`. It runs headed when a
+/// controlling terminal is available and degrades to a headless pump loop
+/// otherwise, so a proof run's PASS/FAIL still lands in CI; headed proof is
+/// held until after terminal restore so it cannot paint into Ratatui rows.
+pub(super) fn run_watched_loop(
+    mut session: TuiSession,
+    mut app: TuiApp,
+    mut watch: impl RunWatch,
+) -> Result<i32, String> {
     app.map_bake = session.map_desk.bake_gate().choice();
     app.viewport_residency = session.core.viewport_residency();
     if enable_raw_mode().is_err() {
-        let result = run_headless(&mut session, &mut app);
-        return session.finish_live_exit(&mut app, result);
+        let result = run_headless(&mut session, &mut app, &mut watch);
+        return watch.finish(&mut session, &mut app, result);
     }
     RAW_MODE.store(true, Ordering::SeqCst);
     let (mut terminal, _guard) = match guarded_terminal(std::io::stdout()) {
         Ok(setup) => setup,
-        Err(error) => return session.finish_live_exit(&mut app, Err(error)),
+        Err(error) => return watch.finish(&mut session, &mut app, Err(error)),
     };
-    let mut deferred = Vec::new();
-    let result = run_headed_loop(&mut session, &mut app, &mut terminal, &mut deferred);
+    let result = run_headed_loop(&mut session, &mut app, &mut terminal, &mut watch);
     drop(terminal);
     restore_terminal();
-    let result = session.finish_live_exit(&mut app, result);
-    write_proof_lines(&deferred);
+    let result = watch.finish(&mut session, &mut app, result);
+    watch.flush();
     result
 }
 
-fn run_headless(session: &mut TuiSession, app: &mut TuiApp) -> Result<i32, String> {
+fn run_headless(
+    session: &mut TuiSession,
+    app: &mut TuiApp,
+    watch: &mut impl RunWatch,
+) -> Result<i32, String> {
     loop {
-        if let Some(code) = headless_step(session, app) {
+        if let Some(code) = headless_step(session, app, watch) {
             return Ok(code);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -160,10 +217,10 @@ fn run_headed_loop<B: ratatui::backend::Backend>(
     session: &mut TuiSession,
     app: &mut TuiApp,
     terminal: &mut Terminal<B>,
-    deferred: &mut Vec<ProofLine>,
+    watch: &mut impl RunWatch,
 ) -> Result<i32, String> {
     loop {
-        if let Some(code) = headed_frame(session, app, terminal, deferred)? {
+        if let Some(code) = headed_frame(session, app, terminal, watch)? {
             return Ok(code);
         }
         let poll = if app.scene_visible() {
@@ -178,11 +235,7 @@ fn run_headed_loop<B: ratatui::backend::Backend>(
             dispatch(session, app, action);
         }
         if app.quit {
-            return if session.is_live_mode() {
-                Err("live run stopped before completion".into())
-            } else {
-                Ok(0)
-            };
+            return watch.quit();
         }
     }
 }

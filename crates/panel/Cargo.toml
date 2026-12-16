@@ -17,7 +17,7 @@ client = { workspace = true, features = ["audio"] }
 dear-imgui-rs = "0.23.0"
 dear-imgui-wgpu = { version = "0.23.0", default-features = false, features = ["wgpu-29"] }
 dear-imgui-winit = "0.23.0"
-frontend-core = { path = "../frontend-core", default-features = false, features = ["debug-catalog", "live-harness"] }
+frontend-core = { path = "../frontend-core", default-features = false, features = ["debug-catalog"] }
 native-tls = "0.2"
 nav-planner = { path = "../nav-planner" }
 serde = { version = "1.0.219", features = ["derive"] }
@@ -51,17 +51,22 @@ windows-sys = { version = "0.52", features = [
 name = "panel-play"
 path = "src/main.rs"
 
+[[bin]]
+name = "panel-harness"
+path = "src/harness_main.rs"
+required-features = ["live-harness"]
+
 [[example]]
 name = "catalog_watch"
-required-features = ["js"]
+required-features = ["js", "live-harness"]
 
 [[example]]
 name = "pair_watch"
-required-features = ["js"]
+required-features = ["js", "live-harness"]
 
 [[example]]
 name = "external_watch"
-required-features = ["js"]
+required-features = ["js", "live-harness"]
 
 # Winit requires the OS main thread on macOS, unlike libtest's worker threads.
 [[test]]
@@ -71,6 +76,7 @@ harness = false
 
 [features]
 default = ["js", "luau", "neural-combat"]
+live-harness = ["frontend-core/live-harness"]
 js = ["frontend-core/js"]
 luau = ["frontend-core/luau"]
 neural-combat = ["frontend-core/neural-combat"]

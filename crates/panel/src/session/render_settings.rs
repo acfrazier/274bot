@@ -383,4 +383,9 @@ impl Session {
         }
         let _ = self.set_focused_lowmem(lowmem);
     }
+
+    /// Apply a session-only memory choice to every slot, including companions.
+    pub fn set_memory_override(&mut self, memory_override: Option<bool>) {
+        self.memory_override = memory_override;
+    }
 }

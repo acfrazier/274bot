@@ -5,9 +5,11 @@ use std::mem;
 use std::time::Instant;
 
 use super::capture::{
-    copy_text_with_capacity, discard_capture_for_failure, CaptureError, ShotCapture, ShotStatus,
-    TerminalOutcome, TerminalStatus, CAPTURE_NAME_BYTES, CAPTURE_QUEUE,
+    copy_text_with_capacity, CaptureError, ShotStatus, TerminalOutcome, TerminalStatus,
+    CAPTURE_NAME_BYTES, CAPTURE_QUEUE,
 };
+#[cfg(feature = "live-harness")]
+use super::capture::{discard_capture_for_failure, ShotCapture};
 use super::shot_state::ShotState;
 
 impl ShotState {
@@ -29,6 +31,7 @@ impl ShotState {
         }
     }
 
+    #[cfg(feature = "live-harness")]
     pub(crate) fn fail_capture_label(
         &mut self,
         label: &str,
@@ -278,6 +281,7 @@ impl ShotState {
         Ok(())
     }
 
+    #[cfg(feature = "live-harness")]
     pub(crate) fn take_done_for_write(&mut self) -> Option<ShotCapture> {
         if self.write_pending_label.is_some() || self.done.is_empty() {
             return None;
@@ -310,6 +314,7 @@ impl ShotState {
         Some(capture)
     }
 
+    #[cfg(feature = "live-harness")]
     fn record_discarded_capture(&mut self, capture: ShotCapture, error: CaptureError) {
         let mut label = discard_capture_for_failure(capture);
         let _ = self.record_capture_failure_owned(&mut label, error);
@@ -318,6 +323,7 @@ impl ShotState {
     /// Bound all three path owners before the pure builder copies any path.
     /// The directory remains charged between writes; the two output paths
     /// stay in the pending-writer charge until durable completion.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn with_pending_output_paths<T>(
         &mut self,
         label: &str,
@@ -452,6 +458,7 @@ fn diagnostic_label_clone(label: &str) -> Result<String, CaptureError> {
     Ok(diagnostic_label)
 }
 
+#[cfg(feature = "live-harness")]
 fn reserve_pending_label(label: &str) -> Result<String, CaptureError> {
     let mut pending_label = String::new();
     pending_label

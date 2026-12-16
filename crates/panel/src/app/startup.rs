@@ -13,8 +13,9 @@ pub(super) enum Boot {
     /// prints it.
     Unlock { pass: Passphrase },
     /// Legacy live harnesses spawn. Failure is fatal (`FAIL:` + exit).
+    #[cfg(feature = "live-harness")]
     Live(LiveBoot),
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     File {
         options: frontend_core::launch::FileOptions,
         purpose: FilePurpose,
@@ -116,7 +117,9 @@ pub(super) fn startup_progress(
 /// The deferred boot for a [`run_panel`] call, from the run mode and `--vault-pass-stdin`. Pure,
 /// so the mapping is testable; nothing here spawns or unlocks.
 pub(super) fn boot_for(mode: &RunMode, vault_pass: Option<Passphrase>) -> Option<Boot> {
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(not(all(feature = "live-harness", feature = "scenario-luau")))]
+    let _ = mode;
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     match mode {
         RunMode::File(options) => {
             return Some(Boot::File {
@@ -138,15 +141,20 @@ pub(super) fn boot_for(mode: &RunMode, vault_pass: Option<Passphrase>) -> Option
         }
         _ => {}
     }
-    match mode.live_name() {
-        Some("null_raster") => Some(Boot::Live(LiveBoot::NullRaster)),
-        Some("stress50") => Some(Boot::Live(LiveBoot::Stress50)),
-        Some("stress50_full") => Some(Boot::Live(LiveBoot::Stress50Full)),
-        Some(name) if name.starts_with("script_") => Some(Boot::Live(LiveBoot::Script {
-            name: name.to_string(),
-        })),
-        _ => vault_pass.map(|pass| Boot::Unlock { pass }),
+    #[cfg(feature = "live-harness")]
+    {
+        match mode.live_name() {
+            Some("null_raster") => Some(Boot::Live(LiveBoot::NullRaster)),
+            Some("stress50") => Some(Boot::Live(LiveBoot::Stress50)),
+            Some("stress50_full") => Some(Boot::Live(LiveBoot::Stress50Full)),
+            Some(name) if name.starts_with("script_") => Some(Boot::Live(LiveBoot::Script {
+                name: name.to_string(),
+            })),
+            _ => vault_pass.map(|pass| Boot::Unlock { pass }),
+        }
     }
+    #[cfg(not(feature = "live-harness"))]
+    vault_pass.map(|pass| Boot::Unlock { pass })
 }
 
 /// Execute a deferred [`Boot`] after GPU init. Returns the fatal `FAIL:` message for live-harness
@@ -177,6 +185,7 @@ fn boot_execute(state: &mut PanelState, boot: Boot) -> Result<(), String> {
             }
             Ok(())
         }
+        #[cfg(feature = "live-harness")]
         Boot::Live(live) => {
             state.live = Some(live.start(
                 &mut state.session,
@@ -185,7 +194,7 @@ fn boot_execute(state: &mut PanelState, boot: Boot) -> Result<(), String> {
             )?);
             Ok(())
         }
-        #[cfg(feature = "scenario-luau")]
+        #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
         Boot::File {
             mut options,
             purpose,

@@ -14,6 +14,7 @@ impl Session {
             nav_publish: Arc::clone(&self.nav_publish),
             nav_paint_cache: Mutex::new(crate::nav_paint_cache::Cache::default()),
             audio_fail: Mutex::new(None),
+            #[cfg(feature = "live-harness")]
             live_runner: self.core.live_runner().share(),
             scatter_template: self.launcher.template().map(ProfileTemplate::share),
             #[cfg(feature = "scenario-luau")]

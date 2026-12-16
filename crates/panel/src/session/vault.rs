@@ -5,6 +5,7 @@ use super::*;
 
 impl Session {
     /// Configure the optional prepare / run-prepared fixture path for the next live boot.
+    #[cfg(feature = "live-harness")]
     pub fn set_fixture_boot(
         &mut self,
         mode: frontend_core::live::FixtureMode,
@@ -15,6 +16,7 @@ impl Session {
     }
 
     /// Resolve the identity receipt path for `scenario`.
+    #[cfg(feature = "live-harness")]
     pub fn fixture_identity_path(&self, scenario: &str) -> PathBuf {
         self.fixture_path
             .clone()
@@ -23,6 +25,7 @@ impl Session {
 
     /// The server profile a live run's vault is bound to: the configured
     /// profile is bound first, as the unlock that follows binds it.
+    #[cfg(feature = "live-harness")]
     pub(super) fn live_vault_server(&mut self) -> Result<String, String> {
         self.ensure_profile_bound()
             .map_err(|error| format!("server profile: {error}"))?;

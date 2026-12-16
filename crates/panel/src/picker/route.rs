@@ -222,6 +222,7 @@ pub(crate) fn bind_focused_route_cache(session: &Session, here: Option<WorldTile
     let read = |projection: Option<RouteProjectionView<'_>>| {
         update_route_cache(projection.map(route_computation), here);
     };
+    #[cfg(feature = "live-harness")]
     let has_live_route = session
         .core
         .live_runner()
@@ -239,6 +240,7 @@ pub(crate) fn bind_focused_route_cache(session: &Session, here: Option<WorldTile
                 false
             }
         });
+    #[cfg(feature = "live-harness")]
     if has_live_route {
         return;
     }

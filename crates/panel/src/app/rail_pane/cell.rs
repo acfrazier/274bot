@@ -112,12 +112,12 @@ fn cell_game_pane_owns(state: &PanelState, name: &str) -> bool {
 
 /// Whether a shot/file request currently holds this member's frame.
 fn cell_actor_frame_held(state: &PanelState, name: &str) -> bool {
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let file_held = state
         .file_promoted
         .as_ref()
         .is_some_and(|(request, _)| request.account == name);
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(not(all(feature = "scenario-luau", feature = "live-harness")))]
     let file_held = false;
     file_held
         || state
@@ -136,16 +136,16 @@ fn cell_present_frame(gpu: &mut Gpu, state: &mut PanelState, name: &str) {
     let Some(frame) = slot.pixels.take_presented() else {
         return;
     };
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let file_frame = file_frame_for_upload_parts(
         &state.session,
         &state.file_shots,
         name,
         frame.stamp().mailbox_sequence(),
     );
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let pending_file = pending_file_request(&state.shot_state, &state.file_shots, name);
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let sidecar = build_actor_sidecar(
         &state.session,
         name,
@@ -153,7 +153,7 @@ fn cell_present_frame(gpu: &mut Gpu, state: &mut PanelState, name: &str) {
         &file_frame,
         &pending_file,
     );
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(not(all(feature = "scenario-luau", feature = "live-harness")))]
     let sidecar = build_actor_sidecar(
         &state.session,
         name,
@@ -173,9 +173,9 @@ fn cell_present_frame(gpu: &mut Gpu, state: &mut PanelState, name: &str) {
         },
         sidecar,
     );
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(not(all(feature = "scenario-luau", feature = "live-harness")))]
     let _ = sequence;
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     if sequence > 0 {
         state.file_presented = file_frame.filter(|frame| frame.generation == sequence);
         if state

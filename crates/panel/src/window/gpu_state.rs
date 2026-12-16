@@ -157,6 +157,7 @@ pub(super) fn note_adapter_identity(adapter: &wgpu::Adapter) {
             .with_pci(info.vendor, info.device, info.device_pci_bus_id),
         );
     }
+    #[cfg(feature = "live-harness")]
     crate::qualify::note_adapter(adapter);
     if std::env::var("BOT_DEBUG").as_deref() == Ok("1") {
         let info = adapter.get_info();

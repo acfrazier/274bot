@@ -3,10 +3,11 @@
 
 use std::time::Instant;
 
-use crate::headed_record::RECORD_LABEL;
 use client::render::backend::{CaptureGeometry, ReadbackBudget, ReadbackPermit};
 
-use super::capture::{map_readback_error, ActiveCapture, CaptureError, ShotCapture, CAPTURE_QUEUE};
+use super::capture::{
+    map_readback_error, ActiveCapture, CaptureError, ShotCapture, CAPTURE_QUEUE, RECORD_LABEL,
+};
 use super::shot_state::ShotState;
 #[cfg(feature = "render-test-hooks")]
 use super::test_hooks;

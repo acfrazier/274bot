@@ -1,13 +1,48 @@
-//! The TUI frame hook and slot surface for the shared operator core.
+//! The TUI frame hook, mainland seeding and slot surface for the shared
+//! operator core.
 
 use super::*;
 
+/// The mainland seed state a slot's frame hands to [`seed_mainland_on_ready`].
+pub(super) struct MainlandSeed<'a> {
+    pub(super) sent: &'a Mutex<HashSet<String>>,
+    pub(super) name: &'a str,
+    pub(super) enabled: bool,
+    pub(super) ready: bool,
+    pub(super) last_login_reconnect: Option<bool>,
+}
+
+/// Claim the one mainland seed for a slot's cold login. Reconnects retain
+/// scenario-owned position, while an ordinary interactive boot stays opt-in.
+fn take_mainland_seed(seed: &MainlandSeed<'_>) -> bool {
+    seed.enabled
+        && seed.last_login_reconnect != Some(true)
+        && seed
+            .sent
+            .lock()
+            .expect("mainland seed mutex")
+            .insert(seed.name.to_string())
+}
+
+pub(super) fn seed_mainland_on_ready<D: api::interact::Driver>(
+    driver: &mut D,
+    seed: &MainlandSeed<'_>,
+) -> bool {
+    if seed.ready && take_mainland_seed(seed) {
+        api::interact::mainland_hop(driver);
+        true
+    } else {
+        false
+    }
+}
+
 /// The TUI's per-frame client work on every slot: mainland seeding beyond
-/// the core's shared frame publication and live harness.
+/// the core's shared frame publication, and the live harness's logout.
 pub(super) struct TuiFrameHook {
     /// Hop a fresh slot to the mainland once in a loaded scene.
     pub(super) mainland: bool,
     pub(super) mainland_sent: Mutex<HashSet<String>>,
+    #[cfg(feature = "live-harness")]
     pub(super) live_logout: Option<LiveLogoutAccounts>,
 }
 
@@ -24,6 +59,7 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
         let Self {
             mainland,
             mainland_sent,
+            #[cfg(feature = "live-harness")]
             live_logout,
         } = self;
         if frame.session_boundary() {
@@ -44,12 +80,14 @@ impl frontend_core::frames::FrameHook for TuiFrameHook {
                 "mainland hop queued"
             );
         }
+        #[cfg(feature = "live-harness")]
         if let Some(logouts) = live_logout {
             frame_live_logout(logouts, c, name, frame);
         }
     }
 }
 
+#[cfg(feature = "live-harness")]
 fn frame_live_logout(
     logouts: &LiveLogoutAccounts,
     c: &mut Client,

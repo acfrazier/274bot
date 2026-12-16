@@ -4,11 +4,6 @@
 
 use client::render::backend::ReadbackPermit;
 
-/// Whole-window readback label for recording frames. Distinct from every
-/// scenario shot label so the render pass can route the capture to the
-/// recorder instead of the PNG ledger.
-pub(crate) const RECORD_LABEL: &str = "__headed_record_frame";
-
 /// Scenario position for one recorded frame (owned so the sidecar line
 /// outlives the runner lock).
 #[derive(Debug, Clone)]

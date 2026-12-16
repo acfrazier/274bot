@@ -3,9 +3,11 @@
 
 use super::super::*;
 use super::capture::{capture_game_mouse, focused_paint, overlay_script_paint, MouseCaptureView};
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 use super::present::pending_file_request;
-use super::present::{build_actor_sidecar, present_actor_frame, ActorFrameDelivery};
+use super::present::{
+    build_actor_sidecar, present_actor_frame, record_presented_upload, ActorFrameDelivery,
+};
 
 /// The Game pane window chrome: never collapsed, scrolled or resized.
 fn game_window_flags() -> WindowFlags {
@@ -154,12 +156,12 @@ fn game_draw_body(
     let buf = state.session.focused_pixels();
     let gen = buf.as_ref().map(|p| p.generation()).unwrap_or(0);
     let dirty = state.last_upload.as_ref() != Some(&(name.to_string(), gen));
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     let file_held = state
         .file_promoted
         .as_ref()
         .is_some_and(|(request, _)| request.account == name);
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(not(all(feature = "scenario-luau", feature = "live-harness")))]
     let file_held = false;
     let held = file_held
         || state
@@ -263,7 +265,7 @@ fn game_draw_overlays(
 
 /// Upload and present one new frame for the single-bot pane, then record the
 /// upload and (under `scenario-luau`) promote the file capture state.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 fn game_upload_present(
     state: &mut PanelState,
     gpu: &mut Gpu,
@@ -314,7 +316,7 @@ fn game_upload_present(
 }
 
 /// Upload and present one new frame for the single-bot pane (no file scenario).
-#[cfg(not(feature = "scenario-luau"))]
+#[cfg(not(all(feature = "scenario-luau", feature = "live-harness")))]
 fn game_upload_present(
     state: &mut PanelState,
     gpu: &mut Gpu,
@@ -344,7 +346,7 @@ fn game_upload_present(
 
 /// Under `scenario-luau`, pair the pending file request with the presented
 /// file frame so the capture can be promoted into `file_promoted`.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 fn promote_pending_file(
     pending_file: Option<frontend_core::launch::FileShotRequest>,
     presented: &Option<FilePresentedFrame>,

@@ -1,39 +1,6 @@
-//! Live-harness helpers: mainland seeding, live prepare/status/exit handling.
+//! Live-harness helpers: live prepare/status/exit handling.
 
 use super::*;
-
-/// The mainland seed state a slot's frame hands to [`seed_mainland_on_ready`].
-pub(super) struct MainlandSeed<'a> {
-    pub(super) sent: &'a Mutex<HashSet<String>>,
-    pub(super) name: &'a str,
-    pub(super) enabled: bool,
-    pub(super) ready: bool,
-    pub(super) last_login_reconnect: Option<bool>,
-}
-
-/// Claim the one mainland seed for a slot's cold login. Reconnects retain
-/// scenario-owned position, while an ordinary interactive boot stays opt-in.
-fn take_mainland_seed(seed: &MainlandSeed<'_>) -> bool {
-    seed.enabled
-        && seed.last_login_reconnect != Some(true)
-        && seed
-            .sent
-            .lock()
-            .expect("mainland seed mutex")
-            .insert(seed.name.to_string())
-}
-
-pub(super) fn seed_mainland_on_ready<D: api::interact::Driver>(
-    driver: &mut D,
-    seed: &MainlandSeed<'_>,
-) -> bool {
-    if seed.ready && take_mainland_seed(seed) {
-        api::interact::mainland_hop(driver);
-        true
-    } else {
-        false
-    }
-}
 
 /// The owned inputs `--live script_*` reads from its scenario view.
 struct LiveViewInputs {
@@ -120,6 +87,39 @@ struct LiveProofTail<'a> {
     evidence: String,
     failure: Option<String>,
     soaking: bool,
+}
+
+/// A `--live` / `--live-file` run: the scenario runner decides its exit,
+/// and its proof lines are held until written.
+#[derive(Default)]
+pub(super) struct LiveWatch {
+    held: Vec<ProofLine>,
+}
+
+impl RunWatch for LiveWatch {
+    fn poll(&mut self, session: &mut TuiSession) -> Option<i32> {
+        let (code, lines) = session.live_status();
+        self.held.extend(lines);
+        code
+    }
+
+    fn flush(&mut self) {
+        write_proof_lines(&self.held);
+        self.held.clear();
+    }
+
+    fn quit(&self) -> Result<i32, String> {
+        Err("live run stopped before completion".into())
+    }
+
+    fn finish(
+        &mut self,
+        session: &mut TuiSession,
+        app: &mut TuiApp,
+        result: Result<i32, String>,
+    ) -> Result<i32, String> {
+        session.finish_live_exit(app, result)
+    }
 }
 
 fn arm_live_soak(session: &mut TuiSession, budget: Option<std::time::Duration>) {
@@ -499,17 +499,7 @@ impl TuiSession {
     }
 
     pub(super) fn is_live_mode(&self) -> bool {
-        let file = {
-            #[cfg(feature = "scenario-luau")]
-            {
-                self.file_run.is_some()
-            }
-            #[cfg(not(feature = "scenario-luau"))]
-            {
-                false
-            }
-        };
-        self.live_name.is_some() || file
+        self.live_name.is_some() || self.file_owned()
     }
 
     /// The `--live` terminal state: `Some(exit code)` when the runner passed

@@ -1,9 +1,15 @@
 //! Command-line parsing for the panel: run modes, flags and live-harness arguments.
 
+#[cfg(feature = "live-harness")]
 use super::*;
 
+const OPERATOR_USAGE: &str =
+"usage: panel-play [--profile NAME|--rs2b2t] [--lowmem|--highmem] [--vault-pass-stdin]\n\
+       --vault-pass-stdin read the vault passphrase from a piped stdin (or ask on the terminal) and unlock before the window opens; without it use the in-window prompt";
+
+#[cfg(feature = "live-harness")]
 const LIVE_USAGE: &str =
-"usage: panel-play [--profile NAME|--rs2b2t] [--smoke] [--qualify [--qualify-hold SECONDS] [--qualify-receipt PATH]] [--lowmem|--highmem] [--vault-pass-stdin] [--nav-paints on|off] [--live null_raster|stress50|stress50_full|<scenario>] [--live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--prepare-fixture <scenario>] [--run-prepared] [--fixture-path PATH] [--server-root PATH]\n\
+"usage: panel-harness [--profile NAME|--rs2b2t] [--smoke] [--qualify [--qualify-hold SECONDS] [--qualify-receipt PATH]] [--lowmem|--highmem] [--vault-pass-stdin] [--nav-paints on|off] [--live null_raster|stress50|stress50_full|<scenario>] [--live-file PATH [--case NAME] [--evidence PATH] [--expect engine|content|crc=VALUE] [--seed-pack PATH] [--seed-pack-grant ID]] [--prepare-fixture <scenario>] [--run-prepared] [--fixture-path PATH] [--server-root PATH]\n\
        BUDGET_S=<seconds>  override a table scenario deadline (rs2b0t); PASS keeps the window until the budget ends; File scenarios use their declared whole deadline\n\
        --smoke           run the registered render_smoke File scenario and require its receipt and scene2 PNG\n\
        --qualify         run render_smoke with [qualify] key=value markers, a fixed hold, scene2 PNG and JSON receipt; exit 0 only on a full pass\n\
@@ -12,27 +18,30 @@ const LIVE_USAGE: &str =
        --prepare-fixture offline server-native .sav write (no live boot); --run-prepared reuses identity with zero setup cheats\n\
        --vault-pass-stdin read the vault passphrase from a piped stdin (or ask on the terminal) and unlock before the window opens; without it use the in-window prompt";
 
-/// What `panel-play` should do this run: the normal interactive panel, a
-/// legacy live harness, a registered Luau File scenario, or offline fixture prepare.
+/// What `panel-play` should do this run: the normal interactive panel, or —
+/// with `live-harness` — a legacy live harness, a registered Luau File
+/// scenario, or offline fixture prepare.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RunMode {
     Interactive,
+    #[cfg(feature = "live-harness")]
     Live(String),
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     Smoke(frontend_core::launch::FileOptions),
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
     Smoke,
     /// `--qualify`: the registered render_smoke File scenario judged by
     /// explicit markers, a fixed hold and a JSON receipt.
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     Qualify {
         file: frontend_core::launch::FileOptions,
         config: crate::qualify::QualifyConfig,
     },
     /// A whole-deadline Luau file scenario.
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     File(frontend_core::launch::FileOptions),
     /// Offline prepare only — no GPU/window; writes `.sav` + identity receipt.
+    #[cfg(feature = "live-harness")]
     PrepareFixture(String),
 }
 
@@ -41,13 +50,15 @@ pub struct PanelArgs {
     pub mode: RunMode,
     pub profile: frontend_core::launch::ProfileArgs,
     /// Dedicated catalog_watch proof bridge; ordinary panel-play stays false.
+    #[cfg(feature = "live-harness")]
     pub catalog_core: bool,
     /// Dedicated pair_watch proof bridge; ordinary panel-play stays false.
+    #[cfg(feature = "live-harness")]
     pub pair_core: bool,
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "live-harness", feature = "js"))]
     /// Dedicated external_watch proof bridge; ordinary panel-play stays false.
     pub external_core: bool,
-    #[cfg(feature = "js")]
+    #[cfg(all(feature = "live-harness", feature = "js"))]
     /// Absolute raw `.ts` override; absent uses the tracked host-play fixture.
     pub external_ts: Option<std::path::PathBuf>,
     /// Session-only headed live paint choice; absent preserves panel behavior.
@@ -55,16 +66,59 @@ pub struct PanelArgs {
     /// Session-only memory choice; absent preserves the vault profile and UI gate.
     pub memory_override: Option<bool>,
     /// When set with `--live script_*`, apply run-prepared fixture mode.
+    #[cfg(feature = "live-harness")]
     pub run_prepared: bool,
     /// Identity receipt path override (`~/.274bot/fixtures/<scenario>.json`).
+    #[cfg(feature = "live-harness")]
     pub fixture_path: Option<std::path::PathBuf>,
     /// Server engine root for offline prepare (or `BOT_SERVER_ROOT`).
+    #[cfg(feature = "live-harness")]
     pub server_root: Option<std::path::PathBuf>,
     /// `--vault-pass-stdin`: read the vault passphrase from piped stdin (or a hidden prompt)
     /// and unlock before the window opens; never an argument or environment variable.
     pub vault_pass_stdin: bool,
 }
 
+/// Operator entry point: memory, vault and profile flags only.
+pub fn parse_operator_args(
+    args: impl IntoIterator<Item = impl AsRef<str>>,
+) -> Result<PanelArgs, (i32, String)> {
+    let (memory_override, args) = parse_memory_override(args)?;
+    let (vault_pass_stdin, args) = parse_vault_pass_flags(args.into_iter().collect::<Vec<_>>())?;
+    let (profile, rest) = frontend_core::launch::parse_profile_args(args)
+        .map_err(|msg| (2, format!("panel-play: {msg}")))?;
+    if let Some(arg) = rest.into_iter().next() {
+        if arg == "--help" || arg == "-h" {
+            return Err((0, OPERATOR_USAGE.into()));
+        }
+        return Err((2, format!("panel-play: unknown {arg}")));
+    }
+    Ok(PanelArgs {
+        mode: RunMode::Interactive,
+        profile,
+        #[cfg(feature = "live-harness")]
+        catalog_core: false,
+        #[cfg(feature = "live-harness")]
+        pair_core: false,
+        #[cfg(all(feature = "live-harness", feature = "js"))]
+        external_core: false,
+        #[cfg(all(feature = "live-harness", feature = "js"))]
+        external_ts: None,
+        #[cfg(feature = "live-harness")]
+        run_prepared: false,
+        #[cfg(feature = "live-harness")]
+        fixture_path: None,
+        #[cfg(feature = "live-harness")]
+        server_root: None,
+        nav_paints: None,
+        memory_override,
+        vault_pass_stdin,
+    })
+}
+
+/// Harness entry point: every operator flag plus the live, smoke, qualify and
+/// fixture flags.
+#[cfg(feature = "live-harness")]
 pub fn parse_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
     env_live: Option<&str>,
@@ -113,6 +167,7 @@ pub fn parse_args(
 
 /// The command-line flags parsed before the run mode: memory, vault, profile,
 /// navigation paints, fixture and qualify settings.
+#[cfg(feature = "live-harness")]
 struct ParsedFlags {
     memory_override: Option<bool>,
     vault_pass_stdin: bool,
@@ -126,6 +181,7 @@ struct ParsedFlags {
 
 /// Parse every flag that is not part of the run mode, leaving the remainder
 /// for the live/file mode parser.
+#[cfg(feature = "live-harness")]
 fn parse_flags(
     args: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> Result<(ParsedFlags, Vec<String>), (i32, String)> {
@@ -153,7 +209,7 @@ fn parse_flags(
     ))
 }
 
-#[cfg(not(feature = "scenario-luau"))]
+#[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
 /// Reject `--live-file` family flags when the parser lacks Luau file support.
 fn reject_live_file_flags(rest: Vec<String>) -> Result<Vec<String>, (i32, String)> {
     if rest.iter().any(|arg| {
@@ -175,7 +231,7 @@ fn reject_live_file_flags(rest: Vec<String>) -> Result<Vec<String>, (i32, String
     Ok(rest)
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 /// Resolve the run mode from the parsed live mode, an optional File scenario
 /// and the fixture flags, rejecting incompatible combinations.
 fn resolve_run_mode(
@@ -212,7 +268,7 @@ fn resolve_run_mode(
     Ok(parsed_mode)
 }
 
-#[cfg(not(feature = "scenario-luau"))]
+#[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
 /// Resolve the run mode from the parsed live mode and fixture flags.
 fn resolve_run_mode(
     parsed_mode: RunMode,
@@ -233,6 +289,7 @@ fn resolve_run_mode(
 /// Reject mode combinations the panel cannot run: a File scenario with
 /// `--vault-pass-stdin`, `--smoke` without Luau, or `--run-prepared` outside
 /// a `script_` live scenario.
+#[cfg(feature = "live-harness")]
 fn validate_mode_requirements(
     mode: &RunMode,
     #[cfg(feature = "scenario-luau")] vault_pass_stdin: bool,
@@ -288,6 +345,7 @@ fn parse_vault_pass_flags(args: Vec<String>) -> Result<(bool, Vec<String>), (i32
 }
 
 #[derive(Debug, Default)]
+#[cfg(feature = "live-harness")]
 struct FixtureFlags {
     prepare_fixture: Option<String>,
     run_prepared: bool,
@@ -295,6 +353,7 @@ struct FixtureFlags {
     server_root: Option<PathBuf>,
 }
 
+#[cfg(feature = "live-harness")]
 fn parse_fixture_flags(args: Vec<String>) -> Result<(FixtureFlags, Vec<String>), (i32, String)> {
     let mut flags = FixtureFlags::default();
     let mut rest = Vec::with_capacity(args.len());
@@ -342,6 +401,7 @@ fn parse_fixture_flags(args: Vec<String>) -> Result<(FixtureFlags, Vec<String>),
 }
 
 #[derive(Debug, Default)]
+#[cfg(feature = "live-harness")]
 struct QualifyFlags {
     qualify: bool,
     hold_s: Option<u64>,
@@ -350,6 +410,7 @@ struct QualifyFlags {
 
 /// Consumes `--qualify`, `--qualify-hold <seconds>` and
 /// `--qualify-receipt <path>`; the rest is left for the mode parser.
+#[cfg(feature = "live-harness")]
 fn parse_qualify_flags(args: Vec<String>) -> Result<(QualifyFlags, Vec<String>), (i32, String)> {
     let mut flags = QualifyFlags::default();
     let mut rest = Vec::with_capacity(args.len());
@@ -392,7 +453,7 @@ fn parse_qualify_flags(args: Vec<String>) -> Result<(QualifyFlags, Vec<String>),
 }
 
 /// Fold qualify flags into a whole-deadline render_smoke File run.
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 fn apply_qualify_flags(
     mode: RunMode,
     flags: QualifyFlags,
@@ -425,7 +486,7 @@ fn apply_qualify_flags(
 
 /// The parser remains useful without the Luau feature, but qualify is a
 /// scenario-backed run and must not silently degrade to a table scenario.
-#[cfg(not(feature = "scenario-luau"))]
+#[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
 fn apply_qualify_flags(
     mode: RunMode,
     flags: QualifyFlags,
@@ -446,7 +507,7 @@ fn apply_qualify_flags(
     Ok(mode)
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 fn smoke_file_options() -> frontend_core::launch::FileOptions {
     let (options, rest) = frontend_core::launch::parse_file_options(["--live", "render_smoke"])
         .expect("render_smoke is registered as a File scenario");
@@ -478,6 +539,7 @@ fn parse_memory_override(
     Ok((value, rest))
 }
 
+#[cfg(feature = "live-harness")]
 fn parse_nav_paints(args: Vec<String>) -> Result<(Option<bool>, Vec<String>), (i32, String)> {
     let mut value = None;
     let mut rest = Vec::with_capacity(args.len());
@@ -504,7 +566,7 @@ fn parse_nav_paints(args: Vec<String>) -> Result<(Option<bool>, Vec<String>), (i
     Ok((value, rest))
 }
 
-#[cfg(feature = "js")]
+#[cfg(all(feature = "live-harness", feature = "js"))]
 fn parse_external_ts(args: Vec<String>) -> Result<(Option<PathBuf>, Vec<String>), (i32, String)> {
     let mut value = None;
     let mut rest = Vec::with_capacity(args.len());
@@ -531,6 +593,7 @@ fn parse_external_ts(args: Vec<String>) -> Result<(Option<PathBuf>, Vec<String>)
 
 impl RunMode {
     /// The `--live` harness name, `None` for interactive and File modes.
+    #[cfg(feature = "live-harness")]
     pub(super) fn live_name(&self) -> Option<&str> {
         match self {
             RunMode::Live(name) => Some(name),
@@ -538,6 +601,7 @@ impl RunMode {
         }
     }
 
+    #[cfg(feature = "live-harness")]
     fn is_smoke(&self) -> bool {
         #[cfg(feature = "scenario-luau")]
         {
@@ -549,26 +613,31 @@ impl RunMode {
         }
     }
 
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     pub(super) fn qualify_config(&self) -> Option<&crate::qualify::QualifyConfig> {
         match self {
             RunMode::Qualify { config, .. } => Some(config),
             _ => None,
         }
     }
-    #[cfg(not(feature = "scenario-luau"))]
+    #[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
     pub(super) fn qualify_config(&self) -> Option<&crate::qualify::QualifyConfig> {
         None
     }
 
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
     pub(super) fn is_file(&self) -> bool {
         matches!(
             self,
             RunMode::File(_) | RunMode::Smoke(_) | RunMode::Qualify { .. }
         )
     }
+    #[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
+    pub(super) fn is_file(&self) -> bool {
+        false
+    }
 
+    #[cfg(feature = "live-harness")]
     pub(super) fn prepare_fixture_name(&self) -> Option<&str> {
         match self {
             RunMode::PrepareFixture(name) => Some(name),
@@ -580,6 +649,7 @@ impl RunMode {
 /// `--live NAME` wins over `BOT_LIVE` (empty env ignored); `--smoke` wins over both. Table IDs
 /// accept bare and `script_` names; File IDs only with `scenario-luau`. Unknown names or flags
 /// → `Err((2, msg))`; `--help`/`-h` → `Err((0, usage))`.
+#[cfg(feature = "live-harness")]
 pub fn parse_live_args(
     args: impl IntoIterator<Item = impl AsRef<str>>,
     env_live: Option<&str>,
@@ -614,6 +684,7 @@ pub fn parse_live_args(
 }
 
 /// Resolve a `--live`/`BOT_LIVE` name to its run mode, rejecting unknown names.
+#[cfg(feature = "live-harness")]
 fn live_name_mode(name: &str) -> Result<RunMode, (i32, String)> {
     #[cfg(feature = "scenario-luau")]
     if let Some(mode) = live_file_mode(name)? {
@@ -629,7 +700,7 @@ fn live_name_mode(name: &str) -> Result<RunMode, (i32, String)> {
     Ok(RunMode::Live(name.to_string()))
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "live-harness", feature = "scenario-luau"))]
 /// When `--live NAME` names a registered File scenario, build its run mode.
 fn live_file_mode(name: &str) -> Result<Option<RunMode>, (i32, String)> {
     let (file, rest) = frontend_core::launch::parse_file_options(["--live", name])
@@ -642,6 +713,7 @@ fn live_file_mode(name: &str) -> Result<Option<RunMode>, (i32, String)> {
 }
 
 /// Whether a bare `--live` name is an accepted table or `script_` scenario.
+#[cfg(feature = "live-harness")]
 fn live_script_ok(name: &str) -> bool {
     name.strip_prefix("script_").is_some_and(|n| {
         #[cfg(feature = "js")]

@@ -130,6 +130,7 @@ impl Session {
 
     /// Starts recording saved-setting transitions for the headed recorder's settings sidecar;
     /// until then a transition costs one bool check and records nothing.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn watch_setting_events(&mut self) {
         self.record_setting_events = true;
         self.core.watch_setting_events(true);
@@ -137,6 +138,7 @@ impl Session {
 
     /// The panel-owned members' transitions and overflow status since the
     /// last call.
+    #[cfg(feature = "live-harness")]
     pub(crate) fn take_panel_setting_events(&mut self) -> (Vec<frontend_core::SettingEvent>, bool) {
         (
             std::mem::take(&mut self.setting_events),

@@ -10,11 +10,13 @@ fn frame_pumps(
     terminal_failure: &Mutex<Option<window::PanelError>>,
 ) -> bool {
     let exit = frame_pumps_inner(state, terminal_failure);
+    #[cfg(any(feature = "live-harness", feature = "memory-profile"))]
     let now = Instant::now();
-    let deadline = earliest_deadline(
-        state.record.next_ui_deadline(now),
-        state.session.next_error_expiry_deadline(),
-    );
+    #[cfg(feature = "live-harness")]
+    let record_deadline = state.record.next_ui_deadline(now);
+    #[cfg(not(feature = "live-harness"))]
+    let record_deadline = None;
+    let deadline = earliest_deadline(record_deadline, state.session.next_error_expiry_deadline());
     #[cfg(feature = "memory-profile")]
     let deadline = match state.memory.as_ref() {
         Some(run) => earliest_deadline(deadline, Some(run.next_poll_deadline(now))),
@@ -39,11 +41,16 @@ fn frame_pumps_inner(
     state: &mut PanelState,
     terminal_failure: &Mutex<Option<window::PanelError>>,
 ) -> bool {
+    #[cfg(not(feature = "live-harness"))]
+    let _ = terminal_failure;
     state.session.poll_panel_preferences();
     apply_amber_current(&state.session.ui.chrome);
+    #[cfg(feature = "live-harness")]
     let wrote_shots = pump_shots(state);
+    #[cfg(feature = "live-harness")]
     pump_record(state);
     state.session.pump_status();
+    #[cfg(feature = "live-harness")]
     if state.record.is_finalizing()
         || terminal_failure
             .lock()
@@ -57,6 +64,7 @@ fn frame_pumps_inner(
         return exit;
     }
     state.session.poll_quester_paths_reload();
+    #[cfg(feature = "live-harness")]
     if let Some(exit) = pump_live_run(state, terminal_failure, wrote_shots) {
         return exit;
     }
@@ -85,13 +93,20 @@ fn pump_memory_run(
     match result {
         Ok(true) => {
             state.session.retire_play();
+            #[cfg(feature = "live-harness")]
             if !state.record.is_finalizing() {
                 eprintln!("PASS: memory panel observation complete");
             }
-            Some(finish_recording_for_exit(
+            #[cfg(feature = "live-harness")]
+            return Some(finish_recording_for_exit(
                 &mut state.record,
                 terminal_failure,
-            ))
+            ));
+            #[cfg(not(feature = "live-harness"))]
+            {
+                eprintln!("PASS: memory panel observation complete");
+                None
+            }
         }
         Ok(false) => None,
         Err(error) => {
@@ -101,16 +116,20 @@ fn pump_memory_run(
                 .lock()
                 .expect("terminal_failure lock is never poisoned") =
                 Some(window::PanelError::MemoryRunFailure(error.to_string()));
-            Some(finish_recording_for_exit(
+            #[cfg(feature = "live-harness")]
+            return Some(finish_recording_for_exit(
                 &mut state.record,
                 terminal_failure,
-            ))
+            ));
+            #[cfg(not(feature = "live-harness"))]
+            Some(true)
         }
     }
 }
 
 /// Ticks the headed `--live` harness. `Some(true)` ends the run (the
 /// recording has been finalized or refused); `None` keeps the frame going.
+#[cfg(feature = "live-harness")]
 fn pump_live_run(
     state: &mut PanelState,
     terminal_failure: &Mutex<Option<window::PanelError>>,
@@ -168,6 +187,7 @@ pub(super) fn ui_frame(
     if frame_pumps(state, terminal_failure) {
         return true;
     }
+    #[cfg(feature = "live-harness")]
     if state.live.is_none() && ui.is_key_pressed_with_repeat(Key::F12, false) {
         enqueue_manual_shot(state);
     }
@@ -289,10 +309,13 @@ pub(super) fn publish_ui_pacing(state: &PanelState, startup_active: bool) {
 }
 
 fn compute_ui_pacing(state: &PanelState, startup_active: bool) -> window::UiPacing {
+    #[cfg(feature = "live-harness")]
+    let live_active =
+        state.live.is_some() || state.shot_write.is_some() || state.record.is_finalizing();
+    #[cfg(not(feature = "live-harness"))]
+    let live_active = false;
     if startup_active
-        || state.live.is_some()
-        || state.shot_write.is_some()
-        || state.record.is_finalizing()
+        || live_active
         || state.session.preferences_pending()
         || state.session.startup_focus_pending.is_some()
         || (state.session.walkto_open && picker::pack().is_none())

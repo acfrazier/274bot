@@ -528,6 +528,7 @@ fn present_surface_frame(surface_frame: wgpu::CurrentSurfaceTexture) -> bool {
         wgpu::CurrentSurfaceTexture::Success(frame)
         | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
             frame.present();
+            #[cfg(feature = "live-harness")]
             crate::qualify::note_frame_presented();
             true
         }

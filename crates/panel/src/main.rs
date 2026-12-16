@@ -5,8 +5,7 @@ static ALLOCATOR: frontend_core::process::BenchmarkAllocator =
 
 fn parse_args() -> panel::PanelArgs {
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    let env = std::env::var("BOT_LIVE").ok();
-    match panel::parse_args(argv, env.as_deref()) {
+    match panel::parse_operator_args(argv) {
         Ok(args) => args,
         Err((code, msg)) => {
             eprintln!("{msg}");

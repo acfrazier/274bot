@@ -11,6 +11,7 @@ pub mod focus;
 mod frame_watch;
 pub mod game_view;
 pub mod grid;
+#[cfg(feature = "live-harness")]
 pub mod headed_record;
 mod input_capture;
 pub mod loadouts;
@@ -22,6 +23,7 @@ pub mod overlay;
 pub mod paint;
 pub mod picker;
 pub mod profile_script;
+#[cfg(feature = "live-harness")]
 pub mod qualify;
 pub mod quester_window;
 pub mod rail;
@@ -45,6 +47,6 @@ pub use theme::*;
 #[cfg(test)]
 mod test_alloc;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "live-harness"))]
 #[path = "manual_click_live_tests.rs"]
 mod manual_click_live_tests;

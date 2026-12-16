@@ -18,6 +18,7 @@ pub use crate::focus::{
 };
 pub use crate::game_view::GameView;
 pub use crate::grid::grid_cells;
+#[cfg(feature = "live-harness")]
 pub use crate::headed_record::{HeadedRecord, RecordFinish, RecordFrame, SettingState, StepInfo};
 pub use crate::overlay::{PathOverlay, QueueCards};
 pub use crate::paint::PaintOverlay;
@@ -88,8 +89,10 @@ pub use frontend_core::{
     ResourceView, Setting, SettingStatus, Targets,
 };
 
+#[cfg(feature = "live-harness")]
 #[path = "live_harness.rs"]
 mod live_harness;
+#[cfg(feature = "live-harness")]
 use live_harness::*;
 
 mod account;
@@ -108,12 +111,14 @@ mod panel_pane;
 mod profile_import_ui;
 mod profiles_window;
 mod rail_pane;
+#[cfg(feature = "live-harness")]
 mod recording;
 mod run;
 mod script_browse;
 mod script_params;
 mod script_prefs;
 mod settings_windows;
+#[cfg(feature = "live-harness")]
 mod shots;
 mod startup;
 mod status_log;
@@ -134,12 +139,14 @@ use self::panel_pane::*;
 use self::profile_import_ui::*;
 pub(crate) use self::profiles_window::*;
 pub use self::rail_pane::*;
+#[cfg(feature = "live-harness")]
 use self::recording::*;
 pub use self::run::*;
 use self::script_browse::*;
 use self::script_params::*;
 use self::script_prefs::*;
 use self::settings_windows::*;
+#[cfg(feature = "live-harness")]
 use self::shots::*;
 use self::startup::*;
 use self::status_log::*;
@@ -209,7 +216,7 @@ fn amber_style(ctx: &mut dear_imgui_rs::Context) {
     apply_amber(style, &crate::theme::ChromeColors::default());
 }
 
-#[cfg(feature = "scenario-luau")]
+#[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct FilePresentedFrame {
     request_id: u64,
@@ -218,6 +225,7 @@ struct FilePresentedFrame {
     tick: u64,
 }
 
+#[cfg(feature = "live-harness")]
 struct PendingShotWrite {
     label: String,
     job: frontend_core::live::EvidenceJob,
@@ -240,6 +248,7 @@ struct PanelState {
     panel_dock_node: Option<Id>,
     last_upload: Option<(String, u64)>,
     /// Focus to restore after sequenced pair terminal captures.
+    #[cfg(feature = "live-harness")]
     pair_capture_restore: Option<String>,
     /// Cached queue-card overlay for the focused slot (see `overlay`).
     overlay: PathOverlay,
@@ -261,6 +270,7 @@ struct PanelState {
     debug_resources: u64,
     /// Headed `--live` watch (`null_raster`, `stress50`, `stress50_full`,
     /// `script_<name>`) or `--smoke`; `None` interactive.
+    #[cfg(feature = "live-harness")]
     live: Option<LiveHarness>,
     /// OS window: MultiBox resizes its inner size when the rail covers or leaves the 765×503 blit.
     os_window: Option<Arc<dyn OsWindow>>,
@@ -271,18 +281,21 @@ struct PanelState {
     /// → the render readback (`window::ShotState`) → the shot files.
     shot_state: Arc<Mutex<crate::window::ShotState>>,
     /// Per-run shot dir (`~/.274bot/smoke/<runId>`), created on demand.
+    #[cfg(feature = "live-harness")]
     shot_dir: Option<PathBuf>,
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     file_shots: Vec<frontend_core::launch::FileShotRequest>,
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     file_presented: Option<FilePresentedFrame>,
-    #[cfg(feature = "scenario-luau")]
+    #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
     file_promoted: Option<(frontend_core::launch::FileShotRequest, FilePresentedFrame)>,
     /// One metadata-only completion handle; the shared writer owns the raw
     /// pixels and process readback permit until durable completion.
+    #[cfg(feature = "live-harness")]
     shot_write: Option<PendingShotWrite>,
     /// Headed recording (`HEADED_RECORD=1`): whole-window frames into `<shot_dir>/record.mp4`,
     /// with step and settings sidecars. Finalized on PASS/FAIL and on `Drop` (mp4 stays playable).
+    #[cfg(feature = "live-harness")]
     record: HeadedRecord,
     /// One application-owned WalkTo map renderer (not per bot).
     walk_map: WalkMapRenderer,
@@ -344,6 +357,7 @@ impl PanelState {
             dock_layout: None,
             panel_dock_node: None,
             last_upload: None,
+            #[cfg(feature = "live-harness")]
             pair_capture_restore: None,
             overlay: PathOverlay::new(),
             queue_cards: QueueCards::default(),
@@ -354,24 +368,31 @@ impl PanelState {
             not_loaded_label: String::new(),
             not_loaded_generation: None,
             debug_resources: 0,
+            #[cfg(feature = "live-harness")]
             live: None,
             os_window: None,
             last_fit_need: None,
             shot_state,
+            #[cfg(feature = "live-harness")]
             shot_dir: None,
-            #[cfg(feature = "scenario-luau")]
+            #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
             file_shots: Vec::new(),
-            #[cfg(feature = "scenario-luau")]
+            #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
             file_presented: None,
-            #[cfg(feature = "scenario-luau")]
+            #[cfg(all(feature = "scenario-luau", feature = "live-harness"))]
             file_promoted: None,
+            #[cfg(feature = "live-harness")]
             shot_write: None,
+            #[cfg(feature = "live-harness")]
             record: HeadedRecord::from_env(),
             walk_map: WalkMapRenderer::new(),
         };
+        #[cfg(feature = "live-harness")]
         if state.record.enabled() {
             state.session.watch_setting_events();
         }
+        #[cfg(not(feature = "live-harness"))]
+        let _ = &mut state;
         state
     }
 
@@ -449,6 +470,7 @@ fn new_shot_state() -> Arc<Mutex<crate::window::ShotState>> {
 
 /// A live exit polls the independent recorder while continuing normal UI
 /// frames. The supervisor owns its deadline; this path never waits on IO.
+#[cfg(feature = "live-harness")]
 pub(super) fn finish_recording_for_exit(
     record: &mut HeadedRecord,
     terminal_failure: &Mutex<Option<window::PanelError>>,
