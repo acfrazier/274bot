@@ -1,0 +1,640 @@
+{
+  "id": "chompybird",
+  "display": "Big Chompy Bird Hunting",
+  "varp": "chompybird",
+  "complete": 65,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "fletching",
+      "level": 5
+    },
+    {
+      "skill": "crafting",
+      "level": 5
+    }
+  ],
+  "extra_coins": 50,
+  "must_keep": [
+    "ogre_bow",
+    "ogre_arrow",
+    "empty_ogre_bellows",
+    "filled_ogre_bellow3",
+    "bloated_toad",
+    "raw_chompy",
+    "cooked_s_chompy"
+  ],
+  "items": [
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "chisel",
+      "qty": 1
+    },
+    {
+      "item": "bronze_axe",
+      "qty": 1
+    },
+    {
+      "item": "coins",
+      "qty": 50
+    },
+    {
+      "item": "potato",
+      "qty": 1
+    },
+    {
+      "item": "onion",
+      "qty": 1
+    },
+    {
+      "item": "tomato",
+      "qty": 1
+    },
+    {
+      "item": "cabbage",
+      "qty": 1
+    },
+    {
+      "item": "logs",
+      "qty": 3
+    },
+    {
+      "item": "shark",
+      "qty": 5
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with Rantz east of the Ogre City",
+      "journal_markers": [],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, I'll make you some 'stabbers'."
+          ],
+          "comment": "Agree to make ogre arrows ('stabbers') for Rantz"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "stage_max": 9,
+      "comment": "Buy flufsies from Fycie, gather achey logs and wolf bones, fletch ogre arrows, deliver to Rantz",
+      "journal_markers": [
+        "I agreed to get",
+        "I brought",
+        "Rantz says I need to get some"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2629,
+            2998,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 146
+          },
+          "comment": "Enter Rantz's cave to reach Fycie and Bugs"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fycie",
+          "npc_id": 1011,
+          "tile": [
+            2650,
+            9393,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, I'll give you 50 bright pretties."
+          ],
+          "skip_if": {
+            "has_item": "feather",
+            "has_qty": 24
+          },
+          "comment": "Buy 25 feathers from Fycie for 50 coins"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Walk through",
+          "tile": [
+            2647,
+            9377,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2600,
+              9350,
+              2700,
+              9420,
+              146
+            ]
+          },
+          "comment": "Leave Rantz's cave back into the ogre area"
+        },
+        {
+          "kind": "acquire",
+          "item": "achey_tree_logs",
+          "qty": 3,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "achey_tree_logs",
+            "has_qty": 3
+          },
+          "comment": "Chop achey trees near the ogre area for arrow shafts"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear for the Feldip wolves"
+        },
+        {
+          "kind": "combat",
+          "npc": "Wolf",
+          "tile": [
+            2610,
+            2961,
+            0
+          ],
+          "radius": 16,
+          "neural": true,
+          "loot": "wolf_bones",
+          "kill_count": 3,
+          "budget_ticks": 500,
+          "skip_if": {
+            "has_item": "wolf_bones",
+            "has_qty": 3
+          },
+          "comment": "Kill wolves for wolf bones to chisel into arrowheads"
+        },
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "achey_tree_logs",
+          "repeat": 3,
+          "skip_if": {
+            "has_item": "ogre_arrow_shaft",
+            "has_qty": 6
+          },
+          "comment": "Cut achey logs into ogre arrow shafts"
+        },
+        {
+          "kind": "use",
+          "item": "chisel",
+          "target_kind": "item",
+          "target": "wolf_bones",
+          "repeat": 3,
+          "skip_if": {
+            "has_item": "wolfbone_arrowheads",
+            "has_qty": 6
+          },
+          "comment": "Chisel wolf bones into ogre arrowheads"
+        },
+        {
+          "kind": "use",
+          "item": "feather",
+          "target_kind": "item",
+          "target": "ogre_arrow_shaft",
+          "repeat": 6,
+          "skip_if": {
+            "has_item": "ogre_headless_arrow",
+            "has_qty": 6
+          },
+          "comment": "Attach feathers to the shafts"
+        },
+        {
+          "kind": "use",
+          "item": "wolfbone_arrowheads",
+          "target_kind": "item",
+          "target": "ogre_headless_arrow",
+          "repeat": 6,
+          "skip_if": {
+            "has_item": "ogre_arrow",
+            "has_qty": 6
+          },
+          "comment": "Fletch the ogre arrows (sets the made-arrows bit Rantz checks)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "How do we make the chompys come?",
+            "Ok, thanks."
+          ],
+          "comment": "Hand six ogre arrows to Rantz and ask about bait"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "stage_max": 14,
+      "comment": "Confirm bait instructions with Rantz",
+      "journal_markers": [
+        "Rantz told me",
+        "grow fat on swamp gas"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "How do we make the chompys come?",
+            "Ok, thanks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 15
+          },
+          "comment": "Learn that fatsy toadies bait the chompy birds"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "stage_max": 24,
+      "comment": "Get ogre bellows from the chest, fill with swamp gas, inflate a toad, show Rantz",
+      "journal_markers": [
+        "I need to bring",
+        "fatsy toady"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2629,
+            2998,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 146
+          },
+          "comment": "Enter Rantz's cave for the ogre chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Unlock",
+          "tile": [
+            2637,
+            9398,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "empty_ogre_bellows"
+          },
+          "comment": "Lift the rock off the ogre chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            2637,
+            9398,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "empty_ogre_bellows"
+          },
+          "comment": "Search the opened chest for ogre bellows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Walk through",
+          "tile": [
+            2647,
+            9377,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2600,
+              9350,
+              2700,
+              9420,
+              146
+            ]
+          },
+          "comment": "Leave the cave with the bellows"
+        },
+        {
+          "kind": "use",
+          "item": "empty_ogre_bellows",
+          "target_kind": "loc",
+          "target": "Swamp bubbles",
+          "tile": [
+            2598,
+            2965,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "filled_ogre_bellow3"
+          },
+          "comment": "Fill the bellows with swamp gas"
+        },
+        {
+          "kind": "use",
+          "item": "filled_ogre_bellow3",
+          "target_kind": "npc",
+          "target": "Swamp toad",
+          "tile": [
+            2599,
+            2962,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "has_item": "bloated_toad"
+          },
+          "comment": "Inflate a swamp toad into a bloated toad"
+        },
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "comment": "Show Rantz the bloated toad and get the bait spot"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "stage_max": 29,
+      "comment": "Place the bloated toad in the clearing Rantz pointed at",
+      "journal_markers": [
+        "I should drop a toad"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2636,
+            2966,
+            0
+          ],
+          "radius": 1,
+          "comment": "Walk to the bait clearing south of Rantz"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bloated toad",
+          "action": "Drop",
+          "comment": "Place the bloated toad bait on the ground"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "stage_max": 49,
+      "comment": "Wait for the chompy bird, take Rantz's bow, shoot and pluck the chompy, deliver it",
+      "journal_markers": [
+        "I dropped a fatsy toady",
+        "I should see how",
+        "stabbie chucker"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell Rantz the bait is placed"
+        },
+        {
+          "kind": "wait",
+          "ticks": 60,
+          "comment": "Wait for a chompy bird to be lured by the toad"
+        },
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Come on, let me have a go...",
+            "I'm actually quite strong... please let me try."
+          ],
+          "skip_if": {
+            "has_item": "ogre_bow"
+          },
+          "comment": "Ask Rantz for the ogre bow after he keeps missing"
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "locked_slots": {
+            "righthand": "ogre_bow"
+          },
+          "food_hp": 40,
+          "reserved_slots": 12,
+          "comment": "Wield the ogre bow; chompies cannot be hurt by melee or other bows"
+        },
+        {
+          "kind": "combat",
+          "npc": "Chompy bird",
+          "npc_id": 1015,
+          "radius": 12,
+          "neural": true,
+          "loot": "raw_chompy",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "comment": "Shoot your own chompy bird with ogre arrows"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Chompy bird",
+          "action": "Pluck",
+          "radius": 4,
+          "comment": "Pluck the dead chompy for a raw chompy"
+        },
+        {
+          "kind": "talk",
+          "npc": "Rantz",
+          "npc_id": 1010,
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "comment": "Show Rantz the raw chompy"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "stage_max": 64,
+      "comment": "Cook the chompy with each child's seasoning and hand it to Rantz",
+      "journal_markers": [
+        "has asked me to",
+        "seasoning",
+        "I've cooked"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Bugs",
+          "npc_id": 1012,
+          "tile": [
+            2640,
+            9391,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Bugs what seasoning he wants on his chompy"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fycie",
+          "npc_id": 1011,
+          "tile": [
+            2650,
+            9393,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Fycie what seasoning she wants on her chompy"
+        },
+        {
+          "kind": "acquire",
+          "item": "potato",
+          "qty": 1,
+          "comment": "Rantz wants potato or onion with his chompy"
+        },
+        {
+          "kind": "acquire",
+          "item": "onion",
+          "qty": 1,
+          "comment": "Alternative seasoning for Rantz"
+        },
+        {
+          "kind": "acquire",
+          "item": "tomato",
+          "qty": 1,
+          "comment": "Fycie wants tomato or doogle leaves"
+        },
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 1,
+          "comment": "Bugs wants equa leaves or cabbage"
+        },
+        {
+          "kind": "use",
+          "item": "raw_chompy",
+          "target_kind": "loc",
+          "target": "Fire",
+          "tile": [
+            2630,
+            2985,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "cooked_chompy"
+          },
+          "comment": "Cook the raw chompy on a fire"
+        },
+        {
+          "kind": "use",
+          "item": "cooked_chompy",
+          "target_kind": "item",
+          "target": "potato",
+          "skip_if": {
+            "has_item": "cooked_s_chompy"
+          },
+          "comment": "Season the cooked chompy for Rantz"
+        },
+        {
+          "kind": "use",
+          "item": "cooked_s_chompy",
+          "target_kind": "npc",
+          "target": "Rantz",
+          "tile": [
+            2630,
+            2981,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand the seasoned chompy to Rantz to finish the quest"
+        }
+      ]
+    }
+  ]
+}

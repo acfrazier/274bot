@@ -1,0 +1,1008 @@
+{
+  "id": "haunted",
+  "display": "Ernest the Chicken",
+  "varp": "haunted",
+  "complete": 3,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "closet_key",
+    "rubber_tube",
+    "oil_can",
+    "pressure_gauge"
+  ],
+  "items": [
+    {
+      "item": "spade",
+      "qty": 1
+    },
+    {
+      "item": "cabbage",
+      "qty": 16,
+      "method": "gather"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Pick cabbages for food, then start the quest with Veronica outside Draynor Manor",
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 16,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "cabbage",
+            "has_qty": 16
+          },
+          "comment": "Pick 16 cabbages from the patch west of the manor as food"
+        },
+        {
+          "kind": "talk",
+          "npc": "Veronica",
+          "tile": [
+            3110,
+            3330,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Aha, sounds like a quest. I'll help."
+          ],
+          "comment": "Start Ernest the Chicken with Veronica"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Find Ernest upstairs and ask Professor Oddenstein to turn him back",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Professor Oddenstein",
+          "tile": [
+            3110,
+            3367,
+            2
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm looking for a guy called Ernest.",
+            "Change him back this instant!"
+          ],
+          "comment": "Ask about Ernest and demand he be turned back"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "stage_max": 3,
+      "comment": "Dig the closet key, unlock the closet, fight the skeleton, poison the fountain for the gauge, solve the basement lever maze for the oil can, then return the parts to the professor",
+      "journal_markers": [
+        "I need to bring Dr Oddenstein parts for his machine",
+        "Oil Can",
+        "Pressure Gauge",
+        "Rubber Tube"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "closet_key"
+              },
+              {
+                "has_item": "rubber_tube"
+              },
+              {
+                "has_item": "oil_can"
+              }
+            ]
+          },
+          "comment": "Take the spade from the manor ground spawn"
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Compost heap",
+          "tile": [
+            3084,
+            3360,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "closet_key"
+              },
+              {
+                "has_item": "rubber_tube"
+              }
+            ]
+          },
+          "comment": "Dig through the compost heap for the closet key"
+        },
+        {
+          "kind": "use",
+          "item": "closet_key",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            3107,
+            3367,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3108,
+                  3366,
+                  3112,
+                  3368,
+                  0
+                ]
+              },
+              {
+                "has_item": "rubber_tube"
+              }
+            ]
+          },
+          "comment": "Unlock the closet door and step inside"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 10,
+          "skip_if": {
+            "has_item": "rubber_tube"
+          },
+          "comment": "Equip melee gear and food before the closet skeleton"
+        },
+        {
+          "kind": "combat",
+          "npc": "Skeleton",
+          "tile": [
+            3110,
+            3367,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "rubber_tube"
+          },
+          "comment": "Kill the level-25 skeleton guarding the rubber tube"
+        },
+        {
+          "kind": "acquire",
+          "item": "rubber_tube",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "rubber_tube"
+          },
+          "comment": "Take the rubber tube from the closet"
+        },
+        {
+          "kind": "acquire",
+          "item": "poison",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "poison"
+              },
+              {
+                "has_item": "poisoned_fish_food"
+              },
+              {
+                "has_item": "pressure_gauge"
+              }
+            ]
+          },
+          "comment": "Take the poison from the manor ground spawn"
+        },
+        {
+          "kind": "acquire",
+          "item": "fish_food",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "fish_food"
+              },
+              {
+                "has_item": "poisoned_fish_food"
+              },
+              {
+                "has_item": "pressure_gauge"
+              }
+            ]
+          },
+          "comment": "Take the fish food from the upstairs ground spawn"
+        },
+        {
+          "kind": "use",
+          "item": "poison",
+          "target_kind": "item",
+          "target": "fish_food",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "poisoned_fish_food"
+              },
+              {
+                "has_item": "pressure_gauge"
+              }
+            ]
+          },
+          "comment": "Combine poison with fish food"
+        },
+        {
+          "kind": "use",
+          "item": "poisoned_fish_food",
+          "target_kind": "loc",
+          "target": "Fountain",
+          "tile": [
+            3087,
+            3334,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "pressure_gauge"
+          },
+          "comment": "Pour poisoned fish food into the fountain to kill the piranhas"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fountain",
+          "action": "Search",
+          "tile": [
+            3087,
+            3334,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pressure_gauge",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "pressure_gauge"
+          },
+          "comment": "Search the poisoned fountain for the pressure gauge"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bookcase",
+          "action": "Search",
+          "tile": [
+            3097,
+            3358,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "on_level": 152
+              }
+            ]
+          },
+          "comment": "Search the west bookcase to reveal the secret door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Climb-down",
+          "tile": [
+            3092,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "on_level": 152
+              }
+            ]
+          },
+          "comment": "Climb down the ladder into the basement lever maze"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever A",
+          "action": "Pull",
+          "tile": [
+            3108,
+            9745,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever A down (bit 0 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever B",
+          "action": "Pull",
+          "tile": [
+            3118,
+            9752,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever B down (bit 1 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3108,
+            9758,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3107,
+                  9758,
+                  3109,
+                  9760,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 4to7 door into the C/D lever room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever D",
+          "action": "Pull",
+          "tile": [
+            3108,
+            9767,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever D down (bit 3 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3105,
+            9760,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3102,
+                  9759,
+                  3104,
+                  9761,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 4to5 door into the middle room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3102,
+            9758,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3101,
+                  9755,
+                  3103,
+                  9757,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 5to8 door back toward the ladder room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever A",
+          "action": "Pull",
+          "tile": [
+            3108,
+            9745,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever A up (bit 0 off)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever B",
+          "action": "Pull",
+          "tile": [
+            3118,
+            9752,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever B up (bit 1 off)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3102,
+            9758,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3101,
+                  9758,
+                  3103,
+                  9760,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 5to8 door into the middle room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9760,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3097,
+                  9759,
+                  3099,
+                  9761,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 5to6 door into the south-west room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3097,
+            9763,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3096,
+                  9763,
+                  3098,
+                  9765,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 3to6 door into the E/F lever room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever F",
+          "action": "Pull",
+          "tile": [
+            3096,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever F down (bit 5 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever E",
+          "action": "Pull",
+          "tile": [
+            3097,
+            9767,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever E down (bit 4 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3100,
+                  9764,
+                  3102,
+                  9766,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 2to3 door into the centre-south room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3105,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3105,
+                  9764,
+                  3107,
+                  9766,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 1to2 door into the C/D lever room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever C",
+          "action": "Pull",
+          "tile": [
+            3112,
+            9760,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever C down (bit 2 on)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3105,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3102,
+                  9764,
+                  3104,
+                  9766,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 1to2 door back into the centre-south room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3097,
+                  9764,
+                  3099,
+                  9766,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 2to3 door back into the E/F lever room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever E",
+          "action": "Pull",
+          "tile": [
+            3097,
+            9767,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Pull lever E up (bit 4 off)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9765,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3100,
+                  9764,
+                  3102,
+                  9766,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 2to3 door south again"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3102,
+            9763,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3101,
+                  9760,
+                  3103,
+                  9762,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 2to5 door into the middle room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3102,
+            9758,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3101,
+                  9755,
+                  3103,
+                  9757,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 5to8 door back to the ladder room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9755,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3097,
+                  9754,
+                  3099,
+                  9756,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 8to9 door into the oil room"
+        },
+        {
+          "kind": "acquire",
+          "item": "oil_can",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "oil_can"
+          },
+          "comment": "Take the oil can from the maze's objective room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3100,
+            9755,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3100,
+                  9754,
+                  3102,
+                  9756,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the 8to9 door back to the ladder room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Climb-up",
+          "tile": [
+            3117,
+            9754,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "in_area": [
+                  3087,
+                  3356,
+                  3097,
+                  3366,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb back up the ladder into the secret room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            3096,
+            3357,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oil_can"
+              },
+              {
+                "not_in_area": [
+                  3091,
+                  3354,
+                  3098,
+                  3363,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pull the exit lever to reopen the bookcase door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Professor Oddenstein",
+          "tile": [
+            3110,
+            3367,
+            2
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "oil_can"
+          },
+          "comment": "Hand the oil can, pressure gauge and rubber tube to the professor to finish"
+        }
+      ]
+    }
+  ]
+}

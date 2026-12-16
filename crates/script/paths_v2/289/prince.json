@@ -1,0 +1,286 @@
+{
+  "id": "prince",
+  "display": "Prince Ali Rescue",
+  "varp": "princequest",
+  "complete": 110,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "mining",
+      "level": 1
+    }
+  ],
+  "extra_coins": 0,
+  "must_keep": [
+    "princeskey",
+    "keyprint",
+    "blondwig",
+    "skinpaste",
+    "pink_skirt",
+    "rope"
+  ],
+  "items": [
+    {
+      "item": "rope",
+      "qty": 2
+    },
+    {
+      "item": "beer",
+      "qty": 3
+    },
+    {
+      "item": "pink_skirt",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start with Hassan in Al-Kharid Palace, then speak to Osman the spy master",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Hassan",
+          "tile": [
+            3286,
+            3177,
+            0
+          ],
+          "radius": 4,
+          "comment": "Start Prince Ali Rescue with Hassan in Al-Kharid Palace"
+        },
+        {
+          "kind": "talk",
+          "npc": "Osman",
+          "tile": [
+            3286,
+            3180,
+            0
+          ],
+          "radius": 4,
+          "comment": "Receive quest details from Osman the spy master"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Talk to Leela near Draynor Village for advice on the rescue",
+      "journal_markers": [
+        "speak to Osman"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Leela",
+          "tile": [
+            3113,
+            3263,
+            0
+          ],
+          "radius": 6,
+          "comment": "Get rescue advice from Leela near Draynor Village"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Gather escape equipment: rope, blonde wig, skin paste, pink skirt, and duplicate bronze key",
+      "journal_markers": [
+        "Talk to Leela",
+        "duplicate of the key",
+        "Get some rope",
+        "colour the Princes' skin",
+        "skirt similar",
+        "Get a Wig"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 2,
+          "comment": "Buy two coils of rope from Ned in Draynor Village"
+        },
+        {
+          "kind": "acquire",
+          "item": "blondwig",
+          "qty": 1,
+          "comment": "Obtain a blonde wig (Ned makes wigs from wool, or buy pre-made)"
+        },
+        {
+          "kind": "acquire",
+          "item": "skinpaste",
+          "qty": 1,
+          "comment": "Obtain skin paste from Aggie in Draynor Village"
+        },
+        {
+          "kind": "acquire",
+          "item": "pink_skirt",
+          "qty": 1,
+          "method": "shop",
+          "comment": "Buy a pink skirt from Thessalia in Varrock"
+        },
+        {
+          "kind": "acquire",
+          "item": "princeskey",
+          "qty": 1,
+          "comment": "Make a duplicate bronze key from soft clay and a bronze bar"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Get the guard drunk with beer, then return to Leela",
+      "journal_markers": [
+        "deal with the Guard",
+        "getting him drunk"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "beer",
+          "qty": 3,
+          "comment": "Buy three beers from the Rusty Anchor bartender in Port Sarim"
+        },
+        {
+          "kind": "use",
+          "item": "beer",
+          "target_kind": "npc",
+          "target": "Guard",
+          "tile": [
+            3123,
+            3245,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Give beer to the jail guard to make him drunk"
+        },
+        {
+          "kind": "talk",
+          "npc": "Leela",
+          "tile": [
+            3113,
+            3263,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I hoped to get him drunk."
+          ],
+          "comment": "Report the guard is drunk to Leela"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Enter the jail, tie up Lady Keli with rope, and free Prince Ali",
+      "journal_markers": [
+        "deal with Lady Keli",
+        "use some Rope"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3123,
+            3245,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter Draynor jail"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "npc",
+          "target": "Lady Keli",
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 2,
+          "comment": "Tie up Lady Keli with rope"
+        },
+        {
+          "kind": "use",
+          "item": "princeskey",
+          "target_kind": "loc",
+          "target": "Door",
+          "target_id": 1541,
+          "tile": [
+            3128,
+            3246,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Unlock Prince Ali's cell door with the duplicate bronze key"
+        },
+        {
+          "kind": "use",
+          "item": "blondwig",
+          "target_kind": "npc",
+          "target": "Prince Ali",
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 2,
+          "comment": "Give Prince Ali the blonde wig disguise"
+        },
+        {
+          "kind": "use",
+          "item": "pink_skirt",
+          "target_kind": "npc",
+          "target": "Prince Ali",
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 2,
+          "comment": "Give Prince Ali the pink skirt disguise"
+        },
+        {
+          "kind": "use",
+          "item": "skinpaste",
+          "target_kind": "npc",
+          "target": "Prince Ali",
+          "tile": [
+            3128,
+            3244,
+            0
+          ],
+          "radius": 2,
+          "comment": "Apply skin paste to Prince Ali for the disguise"
+        }
+      ]
+    },
+    {
+      "stage": 100,
+      "comment": "Return to Hassan in Al-Kharid to claim the quest reward",
+      "journal_markers": [
+        "return to Hassan",
+        "claim my reward"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Hassan",
+          "tile": [
+            3286,
+            3177,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report Prince Ali's rescue to Hassan and claim reward"
+        }
+      ]
+    }
+  ]
+}

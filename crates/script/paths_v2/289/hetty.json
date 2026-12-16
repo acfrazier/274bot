@@ -1,0 +1,236 @@
+{
+  "id": "hetty",
+  "display": "Witch's Potion",
+  "varp": "hetty",
+  "complete": 3,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 20,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "onion",
+      "qty": 1
+    },
+    {
+      "item": "eye_of_newt",
+      "qty": 1
+    },
+    {
+      "item": "burnt_meat",
+      "qty": 1
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Witch's Potion by talking to Hetty in her house in Rimmington",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Hetty",
+          "tile": [
+            2968,
+            3206,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I am in search of a quest.",
+            "Yes help me become one with my darker side."
+          ],
+          "comment": "Accept the quest from Hetty"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Gather onion, rat's tail, eye of newt and burnt meat, then hand them to Hetty",
+      "journal_markers": [
+        "I spoke to Hetty in her house at Rimmington",
+        "Hetty needs me to bring her the following"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "rats_tail",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rats_tail"
+          },
+          "comment": "Withdraw a rat's tail from the bank if available"
+        },
+        {
+          "kind": "combat",
+          "npc": "Rat",
+          "tile": [
+            2955,
+            3204,
+            0
+          ],
+          "radius": 8,
+          "neural": false,
+          "loot": "rats_tail",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "rats_tail"
+          },
+          "comment": "Kill a rat in the Rimmington colony for its tail"
+        },
+        {
+          "kind": "acquire",
+          "item": "onion",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "onion"
+          },
+          "comment": "Get an onion from bank or the Rimmington onion patch"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Onion",
+          "action": "Pick",
+          "tile": [
+            2950,
+            3251,
+            0
+          ],
+          "radius": 4,
+          "until_item": "onion",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "onion"
+          },
+          "comment": "Pick an onion in Rimmington"
+        },
+        {
+          "kind": "acquire",
+          "item": "eye_of_newt",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "eye_of_newt"
+          },
+          "comment": "Get an eye of newt from bank or Betty's shop in Port Sarim"
+        },
+        {
+          "kind": "acquire",
+          "item": "burnt_meat",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "burnt_meat"
+          },
+          "comment": "Withdraw a piece of burnt meat from the bank"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_beef",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "burnt_meat"
+              },
+              {
+                "has_item": "cooked_meat"
+              }
+            ]
+          },
+          "comment": "Get raw beef from bank or Wydin's General Store in Port Sarim"
+        },
+        {
+          "kind": "use",
+          "item": "raw_beef",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            2970,
+            3209,
+            0
+          ],
+          "radius": 6,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "burnt_meat"
+              },
+              {
+                "has_item": "cooked_meat"
+              },
+              {
+                "lacks_item": "raw_beef"
+              }
+            ]
+          },
+          "comment": "Cook the raw beef on the Rimmington range"
+        },
+        {
+          "kind": "use",
+          "item": "cooked_meat",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            2970,
+            3209,
+            0
+          ],
+          "radius": 6,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "burnt_meat"
+          },
+          "comment": "Cook the meat again until it burns into burnt meat"
+        },
+        {
+          "kind": "talk",
+          "npc": "Hetty",
+          "tile": [
+            2968,
+            3206,
+            0
+          ],
+          "radius": 6,
+          "comment": "Hand the onion, rat's tail, eye of newt and burnt meat to Hetty"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Drink from Hetty's cauldron to finish the quest",
+      "journal_markers": [
+        "I brought her an onion, a rat's tail",
+        "I should drink from the cauldron"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "hettycauldron",
+          "action": "Drink From",
+          "tile": [
+            2967,
+            3205,
+            0
+          ],
+          "radius": 3,
+          "comment": "Drink from the cauldron in Hetty's house"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "close_modal": true,
+          "comment": "Close the potion message box and finish the quest"
+        }
+      ]
+    }
+  ]
+}

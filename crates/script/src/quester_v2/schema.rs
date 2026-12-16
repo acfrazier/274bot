@@ -465,7 +465,21 @@ pub fn tile_from_array(tile: [i32; 3]) -> WorldTile {
 
 pub fn slot_from_id(id: &str) -> Option<WornSlot> {
     let norm = id.trim().to_ascii_lowercase();
-    WornSlot::ALL.iter().copied().find(|slot| slot.id() == norm)
+    if let Some(slot) = WornSlot::ALL.iter().copied().find(|slot| slot.id() == norm) {
+        return Some(slot);
+    }
+    match norm.as_str() {
+        "head" | "helmet" | "helm" => Some(WornSlot::Hat),
+        "cape" => Some(WornSlot::Back),
+        "neck" | "amulet" => Some(WornSlot::Front),
+        "weapon" | "mainhand" => Some(WornSlot::RightHand),
+        "body" | "chest" => Some(WornSlot::Torso),
+        "shield" | "offhand" => Some(WornSlot::LeftHand),
+        "gloves" => Some(WornSlot::Hands),
+        "boots" => Some(WornSlot::Feet),
+        "ammo" | "arrows" => Some(WornSlot::Quiver),
+        _ => None,
+    }
 }
 
 pub fn resolve_item_id(data: &SelectedGameData, name_or_alias: &str) -> Option<i32> {

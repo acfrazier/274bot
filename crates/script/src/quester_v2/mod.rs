@@ -5,6 +5,8 @@
 mod bank_scan;
 mod card;
 pub mod combat;
+mod custom_lock;
+mod custom_mm;
 mod custom_upass;
 pub mod dialogue;
 mod emit;

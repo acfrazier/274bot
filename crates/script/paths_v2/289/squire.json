@@ -1,0 +1,452 @@
+{
+  "id": "squire",
+  "display": "The Knight's Sword",
+  "varp": "squire",
+  "complete": 7,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "cooking",
+      "level": 10
+    },
+    {
+      "skill": "smithing",
+      "level": 15
+    },
+    {
+      "skill": "mining",
+      "level": 10
+    }
+  ],
+  "extra_coins": 80,
+  "must_keep": [
+    "knights_portrait",
+    "faladian_sword"
+  ],
+  "items": [
+    {
+      "item": "redberry_pie",
+      "qty": 1
+    },
+    {
+      "item": "iron_bar",
+      "qty": 2
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the Squire in the White Knights' Castle courtyard",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Squire",
+          "tile": [
+            2977,
+            3342,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "And how is life as a squire?",
+            "I can make a new sword if you like...",
+            "So would these dwarves make another one?",
+            "Ok, I'll give it a go."
+          ],
+          "comment": "Accept the task of replacing Sir Vyvin's lost sword"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ask Reldo in the Varrock Palace library about the Imcando dwarves",
+      "journal_markers": [
+        "The Squire suggests I speak to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Reldo",
+          "tile": [
+            3209,
+            3495,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What do you know about the Imcando dwarves?"
+          ],
+          "comment": "Learn that Imcando dwarves live on the Asgarnian peninsula and love redberry pie"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Bring a redberry pie to Thurgo on the Asgarnian southern peninsula",
+      "journal_markers": [
+        "Reldo couldn't give me much information about the"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "redberry_pie",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "redberry_pie"
+          },
+          "comment": "Obtain a redberry pie (banked, or cook one at Cooking 10)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thurgo",
+          "tile": [
+            3001,
+            3144,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Would you like a redberry pie?",
+            "Would you like some redberry pie?"
+          ],
+          "comment": "Win Thurgo's trust with a redberry pie"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Ask Thurgo to make a special sword",
+      "journal_markers": [
+        "He will help me now I have gained his trust through"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Thurgo",
+          "tile": [
+            3001,
+            3144,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you make me a special sword?"
+          ],
+          "comment": "Thurgo agrees but needs a picture of the sword"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Report back to the Squire to learn where the portrait is kept",
+      "journal_markers": [
+        "Thurgo needs a picture of the sword before he can help."
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Squire",
+          "tile": [
+            2977,
+            3342,
+            0
+          ],
+          "radius": 4,
+          "comment": "Squire points to the portrait of Sir Vyvin's father in his cupboard"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Steal the portrait from Sir Vyvin's cupboard upstairs",
+      "journal_markers": [
+        "The Squire told me about a portrait"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "knights_portrait",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "knights_portrait"
+          },
+          "comment": "Ensure no portrait is banked, since the cupboard yields nothing then"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2985,
+            3335,
+            2
+          ],
+          "radius": 0,
+          "comment": "Stand at the cupboard in Sir Vyvin's room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2985,
+            3335,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "knights_portrait"
+          },
+          "comment": "Open Sir Vyvin's cupboard"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "comment": "Wait for Sir Vyvin to move away from the cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2985,
+            3335,
+            2
+          ],
+          "radius": 2,
+          "until_item": "knights_portrait",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "knights_portrait"
+          },
+          "comment": "Take the portrait of Sir Vyvin's father"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Give Thurgo the portrait, gather two iron bars and blurite ore, then receive the replica sword",
+      "journal_markers": [
+        "According to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Thurgo",
+          "tile": [
+            3001,
+            3144,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "About that sword..."
+          ],
+          "comment": "Hand over the portrait; Thurgo asks for two iron bars and blurite ore"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_bar",
+          "qty": 2,
+          "skip_if": {
+            "has_qty": 2,
+            "has_item": "iron_bar"
+          },
+          "comment": "Obtain two iron bars (banked or smelted at a furnace)"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "bronze_pickaxe"
+          },
+          "comment": "Ensure a pickaxe is held for the blurite rock"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear and food for the ice dungeon crossing"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3009,
+            3150,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the ladder into the Asgarnian Ice Dungeon at Mudskipper Point"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3009,
+            3150,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Descend into the ice dungeon"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2993,
+            9564,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2985,
+              9536,
+              3071,
+              9599,
+              0
+            ]
+          },
+          "comment": "Cross the pirate corridor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3009,
+            9580,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2985,
+              9536,
+              3071,
+              9599,
+              0
+            ]
+          },
+          "comment": "Move toward the hobgoblin cave"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3031,
+            9582,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2985,
+              9536,
+              3071,
+              9599,
+              0
+            ]
+          },
+          "comment": "Pass the hobgoblins toward the ice warrior cave"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3048,
+            9567,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "blurite_ore"
+          },
+          "comment": "Reach the blurite rock guarded by ice warriors"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Blurite rock",
+          "action": "Prospect",
+          "tile": [
+            3049,
+            9566,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "blurite_ore"
+          },
+          "comment": "Prospect the blurite rock"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Blurite rock",
+          "action": "Mine",
+          "tile": [
+            3049,
+            9566,
+            0
+          ],
+          "radius": 2,
+          "until_item": "blurite_ore",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "blurite_ore"
+          },
+          "comment": "Mine the blurite ore"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thurgo",
+          "tile": [
+            3001,
+            3144,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "About that sword..."
+          ],
+          "comment": "Deliver the blurite ore and two iron bars; Thurgo forges the Faladian sword"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Return the replica sword to the Squire",
+      "journal_markers": [
+        "QUEST COMPLETE!"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Squire",
+          "tile": [
+            2977,
+            3342,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand the Faladian sword to the Squire to complete the quest"
+        }
+      ]
+    }
+  ]
+}

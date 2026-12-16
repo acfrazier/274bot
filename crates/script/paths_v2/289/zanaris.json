@@ -1,0 +1,549 @@
+{
+  "id": "zanaris",
+  "display": "Lost City",
+  "varp": "zanaris",
+  "complete": 6,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "woodcutting",
+      "level": 36
+    },
+    {
+      "skill": "crafting",
+      "level": 31
+    },
+    {
+      "skill": "magic",
+      "level": 35
+    }
+  ],
+  "extra_coins": 8116,
+  "must_keep": [
+    "knife",
+    "dramen_branch",
+    "dramen_staff"
+  ],
+  "items": [
+    {
+      "item": "bronze_axe",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 20
+    },
+    {
+      "item": "mindrune",
+      "qty": 45,
+      "method": "shop"
+    },
+    {
+      "item": "firerune",
+      "qty": 260,
+      "method": "shop"
+    },
+    {
+      "item": "airrune",
+      "qty": 180,
+      "method": "shop"
+    },
+    {
+      "item": "chaosrune",
+      "qty": 32,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Lost City with the adventurer camped in Lumbridge Swamp",
+      "journal_markers": [
+        "I can start this quest by speaking to the adventurers"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Warrior",
+          "tile": [
+            3145,
+            3202,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What are you camped here for?",
+            "Who's Zanaris?",
+            "If it's hidden how are you planning to find it?",
+            "Looks like you don't know either."
+          ],
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Adventurer in Lumbridge Swamp starts the quest"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Buy an axe, chop the leprechaun tree to summon Shamus, and ask how to reach Zanaris",
+      "journal_markers": [
+        "Apparently there is a leprechaun",
+        "He told me that the entrance to Zanaris"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_axe",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Buy a bronze axe from Bob in Lumbridge to chop the leprechaun tree"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Leprechaun tree",
+          "action": "Chop",
+          "tile": [
+            3138,
+            3212,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Chop the leprechaun tree in Lumbridge Swamp to summon Shamus"
+        },
+        {
+          "kind": "talk",
+          "npc": "Shamus",
+          "npc_id": 654,
+          "tile": [
+            3139,
+            3211,
+            0
+          ],
+          "radius": 15,
+          "choices": [
+            "How does it fit in a shed then?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Shamus reveals the shed portal and the Dramen staff requirement"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Strip gear for Entrana, sail from Port Sarim, descend the cave, get an axe from zombies, defeat the Tree spirit",
+      "journal_markers": [
+        "I can find a Dramen Tree",
+        "The Dramen Tree was guarded by a powerful Tree Spirit"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "lefthand",
+            "righthand",
+            "legs",
+            "neck",
+            "ring"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Monk of Entrana forbids weapons and armour on the island"
+        },
+        {
+          "kind": "acquire",
+          "item": "knife",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "knife"
+          },
+          "comment": "Knife is needed to carve the Dramen branch into a staff"
+        },
+        {
+          "kind": "acquire",
+          "item": "lobster",
+          "qty": 20,
+          "skip_if": {
+            "has_qty": 20,
+            "has_item": "lobster"
+          },
+          "comment": "Food for the Tree spirit fight"
+        },
+        {
+          "kind": "acquire",
+          "item": "mindrune",
+          "qty": 45,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 45,
+            "has_item": "mindrune"
+          },
+          "comment": "Buy mind runes from Betty for Fire Strike"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 260,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 260,
+            "has_item": "firerune"
+          },
+          "comment": "Buy fire runes from Betty for Fire Strike / Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 180,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 180,
+            "has_item": "airrune"
+          },
+          "comment": "Buy air runes from Betty for Fire Strike / Fire Bolt"
+        },
+        {
+          "kind": "acquire",
+          "item": "chaosrune",
+          "qty": 32,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 32,
+            "has_item": "chaosrune"
+          },
+          "comment": "Buy chaos runes from Betty for Fire Bolt"
+        },
+        {
+          "kind": "talk",
+          "npc": "Monk of Entrana",
+          "tile": [
+            3045,
+            3236,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Yes, okay, I'm ready to go."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2816,
+                  9728,
+                  2879,
+                  9791,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Sail to Entrana with the monk"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gangplank",
+          "action": "Cross",
+          "tile": [
+            2834,
+            3333,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Disembark on Entrana"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2820,
+            3374,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Well that is a risk I will have to take."
+          ],
+          "skip_if": {
+            "in_area": [
+              2816,
+              9728,
+              2879,
+              9791,
+              0
+            ]
+          },
+          "comment": "Descend the Entrana cave ladder into the Dramen tree dungeon"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2843,
+            9764,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Move to the zombie spawn area for an axe"
+        },
+        {
+          "kind": "combat",
+          "npc": "Zombie",
+          "tile": [
+            2843,
+            9764,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "loot": "bronze_axe",
+          "budget_ticks": 500,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_axe"
+              },
+              {
+                "worn_item": "bronze_axe"
+              }
+            ]
+          },
+          "comment": "Kill Entrana zombies until a bronze axe drops"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Magic-only loadout with food for the Tree spirit"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Dramen tree",
+          "action": "Chop down",
+          "tile": [
+            2860,
+            9734,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Chop the Dramen tree to summon the Tree spirit"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2860,
+            9737,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Stand by the summoned Tree spirit"
+        },
+        {
+          "kind": "combat",
+          "npc": "Tree spirit",
+          "npc_id": 655,
+          "tile": [
+            2860,
+            9737,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "budget_ticks": 600,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Defeat the level 101 Tree spirit with Fire Bolt (Fire Strike fallback)"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Cut a branch from the now-undefended Dramen tree",
+      "journal_markers": [
+        "With the Spirit defeated I can cut a branch"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Dramen tree",
+          "action": "Chop down",
+          "tile": [
+            2860,
+            9734,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "dramen_branch"
+          },
+          "comment": "Chop a Dramen branch from the tree"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Carve the Dramen branch into a Dramen staff",
+      "journal_markers": [
+        "I should craft the branch from the tree into a staff"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "dramen_branch",
+          "skip_if": {
+            "has_item": "dramen_staff"
+          },
+          "comment": "Use the knife on the Dramen branch to carve the staff"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Leave the cave, wield the Dramen staff, and enter Zanaris through the Lumbridge Swamp shed",
+      "journal_markers": [
+        "I should enter Zanaris by going to the shed"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Magic door",
+          "action": "Open",
+          "tile": [
+            2874,
+            9750,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              9728,
+              2879,
+              9791,
+              0
+            ]
+          },
+          "comment": "Exit the Entrana dungeon"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "righthand": "dramen_staff"
+          },
+          "skip_if": {
+            "worn_item": "dramen_staff"
+          },
+          "comment": "Wield the Dramen staff, required to pass the shed portal"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3201,
+            3169,
+            0
+          ],
+          "radius": 0,
+          "comment": "Approach the Lumbridge Swamp shed from the west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Zanaris door",
+          "action": "Open",
+          "tile": [
+            3202,
+            3169,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter the shed while wielding the Dramen staff to reach Zanaris"
+        }
+      ]
+    }
+  ]
+}

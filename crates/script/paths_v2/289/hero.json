@@ -1,0 +1,720 @@
+{
+  "id": "hero",
+  "display": "Hero's Quest",
+  "varp": "heroquest",
+  "complete": 15,
+  "members": true,
+  "min_qp": 55,
+  "prereqs": [
+    "blackarmgang",
+    "dragon",
+    "arthur",
+    "zanaris"
+  ],
+  "skills": [
+    {
+      "skill": "mining",
+      "level": 50
+    },
+    {
+      "skill": "herblore",
+      "level": 25
+    },
+    {
+      "skill": "fishing",
+      "level": 53
+    },
+    {
+      "skill": "cooking",
+      "level": 53
+    }
+  ],
+  "extra_coins": 131,
+  "must_keep": [
+    "hot_feather",
+    "petecandlestick",
+    "master_thief_armband",
+    "grip_keys",
+    "id_papers",
+    "misc_key"
+  ],
+  "items": [
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "fishing_rod",
+      "qty": 1
+    },
+    {
+      "item": "bread",
+      "qty": 10,
+      "method": "shop"
+    },
+    {
+      "item": "vial_water",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "fishing_bait",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "unidentified_harralander",
+      "qty": 1
+    },
+    {
+      "item": "raw_shark",
+      "qty": 5
+    },
+    {
+      "item": "rune_arrow",
+      "qty": 100
+    }
+  ],
+  "gear": {
+    "style": "ranged"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Apply to Achietties at the Heroes' Guild entrance in Burthorpe",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Achietties",
+          "tile": [
+            2903,
+            3510,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm a hero, may I apply to join?",
+            "I'll start looking for all those things then."
+          ],
+          "comment": "Start Hero's Quest"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Mine the rockslide in White Wolf Mountain and kill the Ice Queen for ice gloves",
+      "journal_markers": [
+        "An Entranan firebird feather"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "ice_gloves"
+          },
+          "comment": "Ensure a pickaxe is held to clear the rockslide"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rockslide",
+          "action": "Mine",
+          "tile": [
+            2838,
+            3517,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_gloves"
+              },
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Clear the rockslide blocking the Ice Queen's cave"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_gloves"
+              },
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Gear up for the Ice Queen"
+        },
+        {
+          "kind": "combat",
+          "npc": "Ice Queen",
+          "tile": [
+            2866,
+            9956,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "ice_gloves",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ice_gloves"
+              },
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Kill the Ice Queen for the ice gloves"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Sail to Entrana (no weapons or armour) and kill the firebird for its feather",
+      "journal_markers": [
+        "I obtained ice gloves from the Ice Queen",
+        "I need to defeat the firebird on Entrana"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Monk of Entrana",
+          "tile": [
+            3045,
+            3236,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, okay, I'm ready to go."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2816,
+                  3328,
+                  2879,
+                  3391,
+                  0
+                ]
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Sail to Entrana unarmed and unarmoured"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "lefthand": "ice_gloves"
+          },
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "ice_gloves"
+              },
+              {
+                "has_item": "hot_feather"
+              }
+            ]
+          },
+          "comment": "Wear ice gloves so the fire feather can be picked up"
+        },
+        {
+          "kind": "combat",
+          "npc": "Entrana Fire Bird",
+          "tile": [
+            2847,
+            3386,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "hot_feather",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "hot_feather"
+          },
+          "comment": "Kill the firebird and take its feather with ice gloves"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Ask Gerrant in Port Sarim about lava eels and make an oily fishing rod",
+      "journal_markers": [
+        "Gerrant, the fishing shop owner in Port Sarim"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gerrant",
+          "tile": [
+            3013,
+            3225,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I want to find out how to catch a lava eel."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "blamish_snail_slime"
+              },
+              {
+                "has_item": "blamish_oil"
+              },
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Get a jar of blamish slime from Gerrant"
+        },
+        {
+          "kind": "acquire",
+          "item": "unidentified_harralander",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "harralander"
+              },
+              {
+                "has_item": "harralandervial"
+              },
+              {
+                "has_item": "blamish_oil"
+              },
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Obtain harralander (bank or herb drop)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified harralander",
+          "action": "Identify",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "harralandervial"
+              },
+              {
+                "has_item": "blamish_oil"
+              },
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "use",
+          "item": "harralander",
+          "target_kind": "item",
+          "target": "vial_water",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "harralandervial"
+              },
+              {
+                "has_item": "blamish_oil"
+              },
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Grind harralander into water vial"
+        },
+        {
+          "kind": "use",
+          "item": "blamish_snail_slime",
+          "target_kind": "item",
+          "target": "harralandervial",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "blamish_oil"
+              },
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Mix slime with harralander to make blamish oil"
+        },
+        {
+          "kind": "use",
+          "item": "blamish_oil",
+          "target_kind": "item",
+          "target": "fishing_rod",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "oily_fishing_rod"
+              },
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Rub the oil into the fishing rod"
+        },
+        {
+          "kind": "acquire",
+          "item": "fishing_bait",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Buy fishing bait from Harry"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lava fishing spot",
+          "action": "Fish",
+          "tile": [
+            2889,
+            9766,
+            0
+          ],
+          "radius": 12,
+          "until_item": "raw_lava_eel",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_lava_eel"
+              },
+              {
+                "has_item": "lava_eel"
+              }
+            ]
+          },
+          "comment": "Catch a raw lava eel"
+        },
+        {
+          "kind": "use",
+          "item": "raw_lava_eel",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            3019,
+            3237,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "lava_eel"
+          },
+          "comment": "Cook the lava eel on the range"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Straven in Varrock points to the Phoenix Gang password in Brimhaven",
+      "journal_markers": [
+        "I spoke to Straven about the Master Thieves Armband"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Straven",
+          "tile": [
+            3246,
+            9780,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Discuss the master thief's armband with Straven"
+        },
+        {
+          "kind": "talk",
+          "npc": "Alfonse the waiter",
+          "tile": [
+            2793,
+            3188,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Do you sell Gherkins?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Give Alfonse the Phoenix password 'Gherkin'"
+        },
+        {
+          "kind": "talk",
+          "npc": "Charlie the cook",
+          "tile": [
+            2790,
+            3191,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm a fellow member of the Phoenix gang.",
+            "I want to steal Scarface Pete's candlesticks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Charlie reveals the secret door into Scarface Pete's hideout"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Enter the mansion via the kitchen panel, get Grip's key, kill Grip and loot the candlestick chest",
+      "journal_markers": [
+        "Charlie told me about a secret door",
+        "A rival gang member collected a candlestick for me"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Push",
+          "tile": [
+            2787,
+            3190,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2770,
+              3180,
+              2790,
+              3200,
+              0
+            ]
+          },
+          "comment": "Push the kitchen panel to enter Scarface Pete's mansion"
+        },
+        {
+          "kind": "talk",
+          "npc": "Grip",
+          "tile": [
+            2774,
+            3192,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Anything I can do now?"
+          ],
+          "skip_if": {
+            "has_item": "misc_key"
+          },
+          "comment": "Ask Grip for work and receive the miscellaneous key"
+        },
+        {
+          "kind": "use",
+          "item": "misc_key",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2781,
+            3198,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2770,
+              3180,
+              2790,
+              3200,
+              0
+            ]
+          },
+          "comment": "Unlock the side door with Grip's miscellaneous key"
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "food_hp": 120,
+          "skip_if": {
+            "has_item": "petecandlestick"
+          },
+          "comment": "Gear up ranged for Grip"
+        },
+        {
+          "kind": "combat",
+          "npc": "Grip",
+          "tile": [
+            2774,
+            3192,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "grip_keys",
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "petecandlestick"
+          },
+          "comment": "Defeat Grip and take the treasure room keyring"
+        },
+        {
+          "kind": "use",
+          "item": "grip_keys",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2774,
+            3196,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "petecandlestick"
+          },
+          "comment": "Unlock the treasure room door with Grip's keys"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            2770,
+            3199,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "petecandlestick"
+          },
+          "comment": "Open the chest and take Pete's candlestick"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Return to Straven for the armband, then deliver all three items to Achietties",
+      "journal_markers": [
+        "As soon as they have given me my candlestick",
+        "I have all required items"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Straven",
+          "tile": [
+            3246,
+            9780,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "master_thief_armband"
+          },
+          "comment": "Hand the candlestick to Straven for the master thief's armband"
+        },
+        {
+          "kind": "talk",
+          "npc": "Achietties",
+          "tile": [
+            2903,
+            3510,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the fire feather, lava eel and armband to complete Hero's Quest"
+        }
+      ]
+    }
+  ]
+}

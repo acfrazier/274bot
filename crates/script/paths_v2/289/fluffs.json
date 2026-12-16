@@ -1,0 +1,770 @@
+{
+  "id": "fluffs",
+  "display": "Gertrude's Cat",
+  "varp": "fluffs",
+  "complete": 6,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 100,
+  "must_keep": [
+    "gertrudekittens"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 100
+    },
+    {
+      "item": "raw_sardine",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1
+    },
+    {
+      "item": "doogleleaves",
+      "qty": 1,
+      "method": "ground"
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Gertrude's Cat at her house south of the road west out of Varrock",
+      "journal_markers": [
+        "I can start this quest by talking to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gertrude",
+          "tile": [
+            3151,
+            3410,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Well, I suppose I could"
+          ],
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Accept the challenge of finding Fluffs"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Pay Shilop/Wilough at the Varrock marketplace for the secret play area location",
+      "journal_markers": [
+        "I need to speak to Shilop and Wilough"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 100,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Have 100 coins to pay the boy"
+        },
+        {
+          "kind": "talk",
+          "npc": "Shilop",
+          "tile": [
+            3221,
+            3434,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What will make you tell me?",
+            "Okay then, I'll pay."
+          ],
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Buy the play area location from Shilop (Wilough if he is the one present)"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Bring milk to Fluffs in the abandoned lumber mill north-east of the Jolly Boar Inn",
+      "journal_markers": [
+        "go to their play area"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "doogleleaves",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Pick doogle leaves near Gertrude's herb patch"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_sardine",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Buy a raw sardine from Gerrant in Port Sarim"
+        },
+        {
+          "kind": "use",
+          "item": "doogleleaves",
+          "target_kind": "item",
+          "target": "raw_sardine",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Rub doogle leaves over the sardine"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "bucket_milk"
+          },
+          "comment": "Grab an empty bucket in Lumbridge"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_milk",
+          "qty": 1,
+          "method": "craft",
+          "skip_if": {
+            "has_item": "bucket_milk"
+          },
+          "comment": "Milk a cow for a bucket of milk"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3305,
+            3492,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  0
+                ]
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Approach the broken fence into the lumber yard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken fence",
+          "action": "Climb-over",
+          "tile": [
+            3305,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  0
+                ]
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Climb over the broken fence into the yard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Walk to the base of the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb up to the mill floor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 2,
+          "comment": "Stand next to Fluffs"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_milk",
+          "target_kind": "npc",
+          "target": "Gertrudes cat",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Give Fluffs a bucket of milk"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Feed Fluffs a seasoned sardine so she will follow",
+      "journal_markers": [
+        "I found the lost cat but it won't come back"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "doogleleaves",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Pick doogle leaves"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_sardine",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Buy a raw sardine"
+        },
+        {
+          "kind": "use",
+          "item": "doogleleaves",
+          "target_kind": "item",
+          "target": "raw_sardine",
+          "skip_if": {
+            "has_item": "seasoned_sardine"
+          },
+          "comment": "Season the sardine with doogle leaves"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3305,
+            3492,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  0
+                ]
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Approach the broken fence"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken fence",
+          "action": "Climb-over",
+          "tile": [
+            3305,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3288,
+                  3493,
+                  3327,
+                  3527,
+                  0
+                ]
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Climb over the broken fence"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Walk to the ladder base"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb up to Fluffs"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 2,
+          "comment": "Stand next to Fluffs"
+        },
+        {
+          "kind": "use",
+          "item": "seasoned_sardine",
+          "target_kind": "npc",
+          "target": "Gertrudes cat",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Give Fluffs the seasoned sardine"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Search the crates in the lumber yard for Fluffs' kitten and return it to her",
+      "journal_markers": [
+        "I gave the cat milk and sardines"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3310,
+            3509,
+            1
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Go to the top of the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3310,
+            3509,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down into the lumber yard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3305,
+            3504,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Walk to the yard hub"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3298,
+            3514,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the north-west crate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3303,
+            3506,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the west crate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3305,
+            3500,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the south-west crate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3307,
+            3507,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the east crate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3311,
+            3511,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the north crate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            3310,
+            3499,
+            0
+          ],
+          "radius": 1,
+          "until_item": "gertrudekittens",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "gertrudekittens"
+          },
+          "comment": "Search the south-east crate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "lacks_item": "gertrudekittens"
+              }
+            ]
+          },
+          "comment": "Return to the ladder base with the kitten"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3310,
+            3509,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "lacks_item": "gertrudekittens"
+              }
+            ]
+          },
+          "comment": "Climb up to Fluffs with the kitten"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "lacks_item": "gertrudekittens"
+          },
+          "comment": "Stand next to Fluffs"
+        },
+        {
+          "kind": "use",
+          "item": "gertrudekittens",
+          "target_kind": "npc",
+          "target": "Gertrudes cat",
+          "tile": [
+            3306,
+            3512,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "gertrudekittens"
+              },
+              {
+                "varp_bit_set": 5
+              }
+            ]
+          },
+          "comment": "Give Fluffs her kitten back"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Wait for the reunion cutscene to finish"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Leave the lumber yard and report back to Gertrude",
+      "journal_markers": [
+        "I gave Fluffs her kitten back"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3310,
+            3509,
+            1
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Go to the top of the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3310,
+            3509,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down into the lumber yard"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3305,
+            3504,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              0
+            ]
+          },
+          "comment": "Walk to the yard hub"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3305,
+            3494,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              0
+            ]
+          },
+          "comment": "Walk to the broken fence"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken fence",
+          "action": "Climb-over",
+          "tile": [
+            3305,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3288,
+              3493,
+              3327,
+              3527,
+              0
+            ]
+          },
+          "comment": "Climb out of the yard over the broken fence"
+        },
+        {
+          "kind": "talk",
+          "npc": "Gertrude",
+          "tile": [
+            3151,
+            3410,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report Fluffs' rescue to Gertrude and claim the pet kitten"
+        }
+      ]
+    }
+  ]
+}

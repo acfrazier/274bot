@@ -1,0 +1,787 @@
+{
+  "id": "sheepherder",
+  "display": "Sheep Herder",
+  "varp": "sheepherderquest",
+  "complete": 3,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 100,
+  "must_keep": [
+    "poisoned_feed",
+    "plague_jacket",
+    "plague_trousers"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 100
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the task from Councillor Halgrive near the East Ardougne Zoo and receive poisoned sheep feed",
+      "journal_markers": [
+        "I can start this quest by speaking to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Councillor Halgrive",
+          "npc_id": 289,
+          "tile": [
+            2617,
+            3299,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What's wrong?",
+            "I can do that for you."
+          ],
+          "comment": "Start Sheep Herder and receive poisoned_feed"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Buy the protective plague suit from Doctor Orbon in the chapel north of Ardougne Zoo",
+      "journal_markers": [
+        "I need to get some protective clothing from"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Doctor Orbon",
+          "npc_id": 290,
+          "tile": [
+            2614,
+            3306,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, I'll take it."
+          ],
+          "skip_if": {
+            "has_item": "plague_jacket"
+          },
+          "comment": "Pay 100 coins for plague_jacket and plague_trousers"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "stage_max": 2,
+      "comment": "Wear the plague suit, grab the cattleprod from the barn, herd each diseased sheep into the pen, poison it, and incinerate its bones",
+      "journal_markers": [
+        "I bought some protective clothing from Dr Orbon",
+        "I must find the first sheep and herd it to the pen.",
+        "I must find the second sheep and herd it to the pen.",
+        "I must find the third sheep and herd it to the pen.",
+        "I must find the fourth sheep and herd it to the pen.",
+        "I have herded the first sheep to the pen. Now I must kill it safely.",
+        "I have herded the second sheep to the pen. Now I must kill it safely.",
+        "I have herded the third sheep to the pen. Now I must kill it safely.",
+        "I have herded the fourth sheep to the pen. Now I must kill it safely.",
+        "I have killed the first sheep. Now I must incinerate its",
+        "I have killed the second sheep. Now I must incinerate its",
+        "I have killed the third sheep. Now I must incinerate its",
+        "I have killed the fourth sheep. Now I must incinerate its",
+        "I should return to"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "torso": "plague_jacket"
+          },
+          "skip_if": {
+            "worn_item": "plague_jacket"
+          },
+          "comment": "Wear the plague jacket (required to prod the sheep)"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "legs": "plague_trousers"
+          },
+          "skip_if": {
+            "worn_item": "plague_trousers"
+          },
+          "comment": "Wear the plague trousers (required to prod the sheep)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Open the pen gate to enter the enclosure and reach the barn"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Prod",
+          "action": "Take",
+          "tile": [
+            2604,
+            3357,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "cattleprod"
+          },
+          "comment": "Take the cattleprod from the barn inside the pen"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "righthand": "cattleprod"
+          },
+          "skip_if": {
+            "worn_item": "cattleprod"
+          },
+          "comment": "Wield the cattleprod in the right hand"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Leave the pen so the sheep can be herded from outside"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2610,
+            3343,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Approach diseased sheep 1's spawn area"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 1",
+          "id": 292,
+          "action": "Prod",
+          "tile": [
+            2614,
+            3347,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Prod sheep 1 east, away from the boulder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 1",
+          "id": 292,
+          "action": "Prod",
+          "tile": [
+            2613,
+            3367,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Prod sheep 1 north-west toward the pen's north fence"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 1",
+          "id": 292,
+          "action": "Prod",
+          "tile": [
+            2594,
+            3366,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Prod sheep 1 into the pen gate zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Enter the pen to poison sheep 1"
+        },
+        {
+          "kind": "use",
+          "item": "poisoned_feed",
+          "target_kind": "npc",
+          "target": "Diseased sheep 1",
+          "target_id": 292,
+          "tile": [
+            2596,
+            3362,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Feed the poisoned feed to sheep 1 inside the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Bones",
+          "action": "Take",
+          "tile": [
+            2596,
+            3362,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesa"
+          },
+          "comment": "Pick up sheep 1's bones"
+        },
+        {
+          "kind": "use",
+          "item": "sheepbonesa",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2605,
+            3360,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "sheepbonesa"
+          },
+          "comment": "Incinerate sheep 1's bones in the special furnace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Leave the pen to herd the next sheep"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2622,
+            3366,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Approach diseased sheep 2's spawn area"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 2",
+          "id": 293,
+          "action": "Prod",
+          "tile": [
+            2622,
+            3366,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Prod sheep 2 west toward the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 2",
+          "id": 293,
+          "action": "Prod",
+          "tile": [
+            2594,
+            3366,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Prod sheep 2 into the pen gate zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Enter the pen to poison sheep 2"
+        },
+        {
+          "kind": "use",
+          "item": "poisoned_feed",
+          "target_kind": "npc",
+          "target": "Diseased sheep 2",
+          "target_id": 293,
+          "tile": [
+            2597,
+            3363,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Feed the poisoned feed to sheep 2 inside the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Bones",
+          "action": "Take",
+          "tile": [
+            2597,
+            3363,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesb"
+          },
+          "comment": "Pick up sheep 2's bones"
+        },
+        {
+          "kind": "use",
+          "item": "sheepbonesb",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2605,
+            3360,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "sheepbonesb"
+          },
+          "comment": "Incinerate sheep 2's bones in the special furnace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Leave the pen to herd the next sheep"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2561,
+            3388,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Approach diseased sheep 3's spawn area far to the west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 3",
+          "id": 294,
+          "action": "Prod",
+          "tile": [
+            2597,
+            3388,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Prod sheep 3 east toward the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 3",
+          "id": 294,
+          "action": "Prod",
+          "tile": [
+            2594,
+            3366,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Prod sheep 3 into the pen gate zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Enter the pen to poison sheep 3"
+        },
+        {
+          "kind": "use",
+          "item": "poisoned_feed",
+          "target_kind": "npc",
+          "target": "Diseased sheep 3",
+          "target_id": 294,
+          "tile": [
+            2597,
+            3360,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Feed the poisoned feed to sheep 3 inside the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Bones",
+          "action": "Take",
+          "tile": [
+            2597,
+            3360,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesc"
+          },
+          "comment": "Pick up sheep 3's bones"
+        },
+        {
+          "kind": "use",
+          "item": "sheepbonesc",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2605,
+            3360,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "sheepbonesc"
+          },
+          "comment": "Incinerate sheep 3's bones in the special furnace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Leave the pen to herd the last sheep"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2611,
+            3390,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Approach diseased sheep 4's spawn area"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 4",
+          "id": 295,
+          "action": "Prod",
+          "tile": [
+            2597,
+            3388,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Prod sheep 4 west toward the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Diseased sheep 4",
+          "id": 295,
+          "action": "Prod",
+          "tile": [
+            2594,
+            3366,
+            0
+          ],
+          "radius": 10,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Prod sheep 4 into the pen gate zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Enter the pen to poison sheep 4"
+        },
+        {
+          "kind": "use",
+          "item": "poisoned_feed",
+          "target_kind": "npc",
+          "target": "Diseased sheep 4",
+          "target_id": 295,
+          "tile": [
+            2596,
+            3359,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Feed the poisoned feed to sheep 4 inside the pen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Bones",
+          "action": "Take",
+          "tile": [
+            2596,
+            3359,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sheepbonesd"
+          },
+          "comment": "Pick up sheep 4's bones"
+        },
+        {
+          "kind": "use",
+          "item": "sheepbonesd",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2605,
+            3360,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "lacks_item": "sheepbonesd"
+          },
+          "comment": "Incinerate sheep 4's bones in the special furnace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2594,
+            3362,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2595,
+              3351,
+              2609,
+              3364,
+              0
+            ]
+          },
+          "comment": "Leave the pen now that all four sheep are disposed of"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Report back to Councillor Halgrive for the 100 gold refund and 3000 coin reward",
+      "journal_markers": [
+        "I should return to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Councillor Halgrive",
+          "npc_id": 289,
+          "tile": [
+            2617,
+            3299,
+            0
+          ],
+          "radius": 4,
+          "comment": "Complete Sheep Herder and collect the reward"
+        }
+      ]
+    }
+  ]
+}

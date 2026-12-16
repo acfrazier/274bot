@@ -1,0 +1,421 @@
+{
+  "id": "hauntedmine",
+  "display": "Haunted Mine",
+  "varp": "hauntedmine",
+  "complete": 11,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "priestperil"
+  ],
+  "skills": [
+    {
+      "skill": "agility",
+      "level": 15
+    },
+    {
+      "skill": "crafting",
+      "level": 35
+    }
+  ],
+  "extra_coins": 0,
+  "must_keep": [
+    "hauntedmine_lift_key",
+    "hauntedmine_reward_key",
+    "crystalshard_necklace_unstrung",
+    "crystalshard_necklace"
+  ],
+  "items": [
+    {
+      "item": "chisel",
+      "qty": 1
+    },
+    {
+      "item": "ball_of_wool",
+      "qty": 1
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "iron_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "shark",
+      "qty": 10
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the Saradominist Zealot south of Mort'ton",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Zealot",
+          "npc_id": 1528,
+          "tile": [
+            3444,
+            3258,
+            0
+          ],
+          "radius": 4,
+          "comment": "Talk to the fanatic Saradominist outside the Morytanian mines to begin"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Find a way into the sealed mines: pickpocket the Zealot for the lift key, then crawl through the cart tunnel in the high mountains",
+      "journal_markers": [
+        "I need to find some way",
+        "other than the sealed main entrance"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Zealot",
+          "action": "Pickpocket",
+          "tile": [
+            3444,
+            3258,
+            0
+          ],
+          "radius": 3,
+          "until_item": "hauntedmine_lift_key",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "hauntedmine_lift_key"
+          },
+          "comment": "Steal the Zealot's key, needed to start the mine lift"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 6,
+          "comment": "Travel to the thin cart tunnel high in the mountains west of Mort'ton"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cart tunnel",
+          "action": "Crawl down",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2680,
+              4380,
+              2760,
+              4420,
+              0
+            ]
+          },
+          "comment": "Crawl down the cramped tunnel to enter the mines"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Ride the water-powered lift down to the lower levels",
+      "journal_markers": [
+        "I have found a lift",
+        "requires a key to be started"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Water Valve",
+          "action": "Turn",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Turn the valve to start the water-powered lift"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lift",
+          "action": "Go down in",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Ride the lift down to the flooded lower levels"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "The lower levels are dark: pick glowing fungus from the upper levels and use it as a light source",
+      "journal_markers": [
+        "The mines are too dark",
+        "I need to find some other source of light"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Glowing fungus",
+          "action": "Pick",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "until_item": "glowing_fungus",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "glowing_fungus"
+          },
+          "comment": "Pick a glowing fungus from the water in the upper levels"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Walk-down",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 7
+          },
+          "comment": "Descend the dark stairs carrying the glowing fungus"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Solve the track points lever puzzle and reach the boss room",
+      "journal_markers": [
+        "Now I can continue my search for the crystals"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Points settings",
+          "action": "Check",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "comment": "Check the points settings to learn which levers change the track points"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "comment": "Pull the lettered levers to set the track points"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mine cart",
+          "action": "Search",
+          "tile": [
+            2724,
+            4400,
+            0
+          ],
+          "radius": 3,
+          "comment": "Search the puzzle mine cart"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2770,
+              4430,
+              2800,
+              4480,
+              0
+            ]
+          },
+          "comment": "Open the door into the boss room"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Take the innocent looking key, summon and defeat Treus Dayth",
+      "journal_markers": [
+        "Poor puny mortal",
+        "the machinery within the room falls silent"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 150,
+          "reserved_slots": 8,
+          "skip_if": {
+            "varp_bit_set": 9
+          },
+          "comment": "Gear up for the level 95 ghost Treus Dayth"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Innocent looking key",
+          "action": "Take",
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 3,
+          "until_item": "hauntedmine_reward_key",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "hauntedmine_reward_key"
+          },
+          "comment": "Take the key from the crate, summoning Treus Dayth"
+        },
+        {
+          "kind": "combat",
+          "npc": "Treus Dayth",
+          "npc_id": 1540,
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "varp_bit_set": 9
+          },
+          "comment": "Fight the ghost while dodging the possessed mine carts, cranes and pickaxes"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Open the reward door and cut a shard from the crystal",
+      "journal_markers": [
+        "Now I can continue my search for the crystals"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "hauntedmine_reward_key",
+          "target_kind": "loc",
+          "target": "Large door",
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 10
+          },
+          "comment": "Unlock the large double door with the crystal-mine key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 10
+          },
+          "comment": "Open the reward door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crystal outcrop",
+          "action": "Cut",
+          "tile": [
+            2788,
+            4455,
+            0
+          ],
+          "radius": 3,
+          "until_item": "crystalshard_necklace_unstrung",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "crystalshard_necklace"
+          },
+          "comment": "Cut a shard from the crystal outcrop with the chisel"
+        },
+        {
+          "kind": "use",
+          "item": "ball_of_wool",
+          "target_kind": "item",
+          "target": "crystalshard_necklace_unstrung",
+          "skip_if": {
+            "has_item": "crystalshard_necklace"
+          },
+          "comment": "String the crystal shard into the Salve amulet"
+        }
+      ]
+    }
+  ]
+}

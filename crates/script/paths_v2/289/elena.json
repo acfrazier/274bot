@@ -1,0 +1,1403 @@
+{
+  "id": "elena",
+  "display": "Plague City",
+  "varp": "elenaquest",
+  "complete": 29,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 50,
+  "must_keep": [
+    "gasmask",
+    "spade",
+    "rope",
+    "elena_picture",
+    "turnip_book",
+    "scruffy_note",
+    "warrant",
+    "elenakey"
+  ],
+  "items": [
+    {
+      "item": "spade",
+      "qty": 1
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 4
+    },
+    {
+      "item": "chocolate_dust",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "bucket_milk",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "snape_grass",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "coins",
+      "qty": 50
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 40,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Plague City with Edmond in East Ardougne",
+      "journal_markers": [
+        "I can start this quest by speaking to Edmond"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Edmond",
+          "npc_id": 714,
+          "tile": [
+            2568,
+            3334,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What's happened to her?",
+            "Can I help find her?"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Gather dwellberries in McGrubor's Wood and give them to Alrena for a gas mask",
+      "journal_markers": [
+        "I need to get some Dwellberries for Alrena"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "dwellberries",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "dwellberries"
+          }
+        },
+        {
+          "kind": "talk",
+          "npc": "Alrena",
+          "npc_id": 710,
+          "tile": [
+            2573,
+            3333,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Alrena grinds the berries and hands over the gas mask"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Tell Edmond about the gas mask to begin softening the garden soil",
+      "journal_markers": [
+        "I need to talk to Edmond about getting into West Ardougne"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Edmond",
+          "npc_id": 714,
+          "tile": [
+            2568,
+            3334,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 3
+          }
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Buy rope, fetch four buckets of water and pour them on the mud patch",
+      "journal_markers": [
+        "I need to use Water to soften the ground in Edmond's garden"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Buy rope from Aemad's Adventurers' Shop"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 4,
+          "method": "ground",
+          "skip_if": {
+            "has_qty": 4,
+            "has_item": "bucket_water"
+          },
+          "comment": "Take four empty buckets from the ground near the well"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_water",
+          "qty": 4,
+          "method": "auto",
+          "skip_if": {
+            "has_qty": 4,
+            "has_item": "bucket_water"
+          },
+          "comment": "Fill the buckets at the well"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_water",
+          "target_kind": "loc",
+          "target": "Mud patch",
+          "target_id": 0,
+          "tile": [
+            2566,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "repeat": 4,
+          "skip_if": {
+            "varp_bit_set": 7
+          },
+          "comment": "Pour four buckets of water to soften the soil"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Take the picture and spade, then dig into the softened mud",
+      "journal_markers": [
+        "I've softened the ground in Edmond's garden enough to dig"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Picture",
+          "id": 0,
+          "action": "Take",
+          "tile": [
+            2576,
+            3334,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "elena_picture"
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Spade",
+          "id": 0,
+          "action": "Take",
+          "tile": [
+            2574,
+            3331,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "spade"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Mud patch",
+          "tile": [
+            2566,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 8
+          },
+          "comment": "Dig into the soft soil and fall into the sewers"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Tie the rope to the sewer grill in the sewers",
+      "journal_markers": [
+        "I need to find a way out of the sewers and into West"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mud pile",
+          "action": "Climb",
+          "tile": [
+            2561,
+            9738,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          },
+          "comment": "Climb back up to the garden to grab the picture"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Picture",
+          "action": "Take",
+          "tile": [
+            2576,
+            3334,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "elena_picture"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Mud patch",
+          "tile": [
+            2566,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          },
+          "comment": "Dig back down into the sewers"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Sewer pipe",
+          "tile": [
+            2530,
+            9701,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 9
+          },
+          "comment": "Tie the rope to the sewer grill"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Pull the grill off with Edmond",
+      "journal_markers": [
+        "I've tied a rope to the sewer grill but I need help to pull it off"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Edmond",
+          "npc_id": 714,
+          "tile": [
+            2535,
+            9719,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 10
+          },
+          "comment": "Edmond pulls the grill off with the rope"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Wear the gas mask, squeeze through the pipe into West Ardougne and show Jethick the picture",
+      "journal_markers": [
+        "I've managed to clear the way into West Ardougne",
+        "I've spoken to Jethick"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hat": "gasmask"
+          },
+          "skip_if": {
+            "worn_item": "gasmask"
+          },
+          "comment": "Wear the gas mask before entering West Ardougne"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Open",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Climb-down",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mud pile",
+          "action": "Climb",
+          "tile": [
+            2561,
+            9738,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Picture",
+          "action": "Take",
+          "tile": [
+            2576,
+            3334,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "elena_picture"
+          }
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Mud patch",
+          "tile": [
+            2566,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Open",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Climb-down",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer pipe",
+          "action": "Search",
+          "tile": [
+            2530,
+            9701,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          },
+          "comment": "Squeeze through the pipe into West Ardougne"
+        },
+        {
+          "kind": "talk",
+          "npc": "Jethick",
+          "npc_id": 725,
+          "tile": [
+            2540,
+            3305,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for a woman from East Ardougne."
+          ],
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Show Elena's picture to Jethick and receive the turnip book"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Return the book to the Rehnisons and ask about Elena",
+      "journal_markers": [
+        "I've spoken to Jethick, he thinks Elena was staying with"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2531,
+            3328,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I'm a friend of Jethick's, I have come to return a book he borrowed."
+          ],
+          "skip_if": {
+            "lacks_item": "turnip_book"
+          },
+          "comment": "Hand the book to Ted Rehnison at the door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ted Rehnison",
+          "npc_id": 721,
+          "tile": [
+            2531,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hi, I hear a woman called Elena is staying here."
+          ],
+          "skip_if": {
+            "varp_bit_set": 22
+          }
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Speak to Milli upstairs about what happened",
+      "journal_markers": [
+        "The Rehnisons' daughter Milli may have seen Elena"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Walk-up",
+          "tile": [
+            2527,
+            3332,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 1
+          }
+        },
+        {
+          "kind": "talk",
+          "npc": "Milli Rehnison",
+          "npc_id": 724,
+          "tile": [
+            2531,
+            3330,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Hello. Your parents say you saw what happened to Elena..."
+          ],
+          "skip_if": {
+            "varp_bit_set": 23
+          }
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Leave the Rehnison house and ask the mourner at the plague house about clearance",
+      "journal_markers": [
+        "I need to get access to the Plague House"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Walk-down",
+          "tile": [
+            2527,
+            3332,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2531,
+            3328,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2527,
+              3329,
+              2533,
+              3333,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2533,
+            3272,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I fear not a mere plague.",
+            "How do I get clearance?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "varp_bit_set": 24
+              },
+              {
+                "varp_bit_set": 25
+              }
+            ]
+          },
+          "comment": "Mourner at the black-crossed plague house door points to Bravek"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Get past the clerk into Bravek's office and ask for the hangover cure recipe",
+      "journal_markers": [
+        "I need clearance from either the Head Mourner or Bravek"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Clerk",
+          "tile": [
+            2528,
+            3317,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I need permission to enter a plague house.",
+            "This is urgent though!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Clerk introduces you to Bravek"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2529,
+            3314,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2530,
+              3312,
+              2539,
+              3316,
+              0
+            ]
+          },
+          "comment": "Open Bravek's office door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bravek",
+          "npc_id": 711,
+          "tile": [
+            2536,
+            3314,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "This is really important though!",
+            "Do you know what is in the cure?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 26
+          },
+          "comment": "Bravek hands over the scruffy note with the cure recipe"
+        }
+      ]
+    },
+    {
+      "stage": 12,
+      "comment": "Leave West Ardougne, make the hangover cure and return to Bravek",
+      "journal_markers": [
+        "I need to bring Bravek the Hangover Cure"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2530,
+            3314,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  2530,
+                  3312,
+                  2539,
+                  3316,
+                  0
+                ]
+              },
+              {
+                "has_item": "hangover_cure"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2529,
+            3302,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "hangover_cure"
+              },
+              {
+                "not_in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Open",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "hangover_cure"
+              },
+              {
+                "not_in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Climb-down",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "hangover_cure"
+              },
+              {
+                "not_in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mud pile",
+          "action": "Climb",
+          "tile": [
+            2561,
+            9738,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "hangover_cure"
+              },
+              {
+                "not_in_area": [
+                  2528,
+                  9696,
+                  2570,
+                  9740,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "acquire",
+          "item": "chocolate_dust",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "chocolate_dust"
+              },
+              {
+                "has_item": "chocolaty_milk"
+              },
+              {
+                "has_item": "hangover_cure"
+              }
+            ]
+          },
+          "comment": "Buy chocolate dust from Heckel Funch in the Gnome Stronghold"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_milk",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_milk"
+              },
+              {
+                "has_item": "chocolaty_milk"
+              },
+              {
+                "has_item": "hangover_cure"
+              }
+            ]
+          },
+          "comment": "Buy a bucket of milk from Heckel Funch"
+        },
+        {
+          "kind": "acquire",
+          "item": "snape_grass",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "snape_grass"
+              },
+              {
+                "has_item": "hangover_cure"
+              }
+            ]
+          },
+          "comment": "Take snape grass on the Hobgoblin peninsula"
+        },
+        {
+          "kind": "use",
+          "item": "chocolate_dust",
+          "target_kind": "item",
+          "target": "bucket_milk",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "chocolaty_milk"
+              },
+              {
+                "has_item": "hangover_cure"
+              }
+            ]
+          },
+          "comment": "Mix chocolate dust into the milk"
+        },
+        {
+          "kind": "use",
+          "item": "snape_grass",
+          "target_kind": "item",
+          "target": "chocolaty_milk",
+          "skip_if": {
+            "has_item": "hangover_cure"
+          },
+          "comment": "Add snape grass to finish the hangover cure"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Spade",
+          "action": "Take",
+          "tile": [
+            2574,
+            3331,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "spade"
+              },
+              {
+                "in_area": [
+                  2528,
+                  9696,
+                  2570,
+                  9740,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hat": "gasmask"
+          },
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "gasmask"
+              },
+              {
+                "in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Mud patch",
+          "tile": [
+            2566,
+            3331,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2528,
+                  9696,
+                  2570,
+                  9740,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2496,
+                  3264,
+                  2560,
+                  3328,
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer pipe",
+          "action": "Search",
+          "tile": [
+            2530,
+            9701,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2496,
+              3264,
+              2560,
+              3328,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc": "Bravek",
+          "npc_id": 711,
+          "tile": [
+            2536,
+            3314,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try this."
+          ],
+          "skip_if": {
+            "varp_bit_set": 27
+          },
+          "comment": "Give Bravek the hangover cure"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bravek",
+          "npc_id": 711,
+          "tile": [
+            2536,
+            3314,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "They won't listen to me!"
+          ],
+          "skip_if": {
+            "has_item": "warrant"
+          },
+          "comment": "Bravek hands over the warrant to enter the plague house"
+        }
+      ]
+    },
+    {
+      "stage": 13,
+      "comment": "Enter the plague house, find the key in the barrel and free Elena",
+      "journal_markers": [
+        "I need to get into the Plague House and find Elena"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2533,
+            3272,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I have a warrant from Bravek to enter here."
+          ],
+          "skip_if": {
+            "in_area": [
+              2533,
+              3264,
+              2544,
+              3271,
+              0
+            ]
+          },
+          "comment": "Sneak into the plague house with the warrant"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel",
+          "action": "Search",
+          "tile": [
+            2536,
+            3266,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "elenakey"
+          },
+          "comment": "Find the small key in the barrel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Spooky stairs",
+          "action": "Walk-Down",
+          "tile": [
+            2536,
+            3270,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 151
+          },
+          "comment": "Go down to the basement cell"
+        },
+        {
+          "kind": "use",
+          "item": "elenakey",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2543,
+            9671,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2540,
+              9669,
+              2542,
+              9673,
+              0
+            ]
+          },
+          "comment": "Unlock Elena's cell door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Elena",
+          "npc_id": 715,
+          "tile": [
+            2541,
+            9672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 28
+          },
+          "comment": "Free Elena from her cell"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Spooky stairs",
+          "action": "Walk-Up",
+          "tile": [
+            2536,
+            3270,
+            151
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2533,
+            3272,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2533,
+              3264,
+              2544,
+              3271,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "stage": 14,
+      "comment": "Return to Edmond to complete the quest",
+      "journal_markers": [
+        "I should go and talk to Edmond again"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Open",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Climb-down",
+          "tile": [
+            2529,
+            3303,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3328,
+              2624,
+              3392,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mud pile",
+          "action": "Climb",
+          "tile": [
+            2561,
+            9738,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2528,
+              9696,
+              2570,
+              9740,
+              0
+            ]
+          }
+        },
+        {
+          "kind": "talk",
+          "npc": "Edmond",
+          "npc_id": 714,
+          "tile": [
+            2568,
+            3334,
+            0
+          ],
+          "radius": 4,
+          "comment": "Edmond rewards you with the Ardougne Teleport scroll"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1035 @@
+{
+  "id": "grail",
+  "display": "Holy Grail",
+  "varp": "grail",
+  "complete": 10,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "arthur"
+  ],
+  "skills": [
+    {
+      "skill": "attack",
+      "level": 20
+    }
+  ],
+  "extra_coins": 500,
+  "must_keep": [
+    "holy_table_napkin",
+    "magic_whistle",
+    "grail_bell",
+    "magic_golden_feather",
+    "holy_grail"
+  ],
+  "items": [
+    {
+      "item": "lobster",
+      "qty": 20
+    },
+    {
+      "item": "coins",
+      "qty": 1000
+    }
+  ],
+  "gear": {
+    "style": "melee",
+    "locked_slots": {
+      "righthand": "excalibur"
+    }
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Holy Grail with King Arthur in Camelot Castle",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Arthur",
+          "tile": [
+            2764,
+            3515,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Tell me of this quest.",
+            "I'd enjoy trying that."
+          ],
+          "comment": "Accept the quest for the Holy Grail from King Arthur"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Enter Merlin's study next to the Camelot library and ask for directions",
+      "journal_markers": [
+        "King Arthur has sent me questing for the Holy Grail"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2764,
+            3503,
+            1
+          ],
+          "radius": 2,
+          "comment": "Open Merlin's workshop door to spawn Merlin"
+        },
+        {
+          "kind": "talk",
+          "npc": "Merlin",
+          "tile": [
+            2767,
+            3500,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Thank you for the advice."
+          ],
+          "comment": "Ask Merlin how to find the Grail"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Sail to Entrana (no gear) and speak to the High Priest, then the Crone",
+      "journal_markers": [
+        "Merlin suggested two things to help find the Grail"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Monk of Entrana",
+          "tile": [
+            3045,
+            3236,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, okay, I'm ready to go."
+          ],
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2816,
+              3328,
+              2879,
+              3391,
+              0
+            ]
+          },
+          "comment": "Sail to Entrana with the High Priest's ferry"
+        },
+        {
+          "kind": "talk",
+          "npc": "High Priest",
+          "tile": [
+            2851,
+            3349,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, I will go searching."
+          ],
+          "comment": "Speak to the High Priest and the Crone about the six heads and the whistle"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Return, get the napkin from Galahad, take two magic whistles in Draynor Manor, reissue Excalibur, cross realms and beat the Black Knight Titan",
+      "journal_markers": [
+        "According to a Crone on Entrana"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Monk of Entrana",
+          "tile": [
+            2835,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'm ready to go."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              3328,
+              2879,
+              3391,
+              0
+            ]
+          },
+          "comment": "Sail back from Entrana"
+        },
+        {
+          "kind": "talk",
+          "npc": "Galahad",
+          "tile": [
+            2612,
+            3474,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek an item from the realm of the Fisher King."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "holy_table_napkin"
+              },
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Obtain the holy table napkin from Brother Galahad"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3106,
+            3361,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the whistle room door in Draynor Manor while holding the napkin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Magic whistle",
+          "action": "Take",
+          "tile": [
+            3107,
+            3359,
+            2
+          ],
+          "radius": 5,
+          "until_item": "magic_whistle",
+          "until_qty": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pick up two magic whistles from the manor floor"
+        },
+        {
+          "kind": "talk",
+          "npc": "The Lady of the Lake",
+          "tile": [
+            2924,
+            3405,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek the sword Excalibur."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "excalibur"
+              },
+              {
+                "worn_item": "excalibur"
+              }
+            ]
+          },
+          "comment": "Have Excalibur reissued for 500 coins"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Stand at the point of realm crossing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Magic whistle",
+          "action": "Blow",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Blow the whistle to cross into the Realm of the Fisher King"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "excalibur"
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Wield Excalibur, the only thing that can defeat the Titan"
+        },
+        {
+          "kind": "combat",
+          "npc": "Black Knight Titan",
+          "npc_id": 221,
+          "tile": [
+            2791,
+            4722,
+            0
+          ],
+          "radius": 6,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4712,
+              2790,
+              4727,
+              0
+            ]
+          },
+          "comment": "Defeat the Black Knight Titan blocking the castle path"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fisherman",
+          "tile": [
+            2802,
+            4706,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Any idea how to get into the castle?"
+          ],
+          "skip_if": {
+            "has_item": "grail_bell"
+          },
+          "comment": "Ask the fisherman how to enter the castle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Grail bell",
+          "action": "Take",
+          "tile": [
+            2762,
+            4694,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grail_bell"
+          },
+          "comment": "Pick up the grail bell spawned by the fisherman"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4694,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 1,
+            "in_area": [
+              2624,
+              4672,
+              2687,
+              4735,
+              1
+            ]
+          },
+          "comment": "Ring the bell near the Grail Maiden to be teleported inside the castle"
+        },
+        {
+          "kind": "talk",
+          "npc": "The Fisher King",
+          "tile": [
+            2762,
+            4688,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "You don't look too well."
+          ],
+          "comment": "Speak to the Fisher King and offer to find Percival"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Retry after failing the Titan: napkin, whistles, Excalibur, cross and kill the Titan again",
+      "journal_markers": [
+        "I need to find a weapon that can defeat him somehow"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Monk of Entrana",
+          "tile": [
+            2835,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'm ready to go."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2816,
+              3328,
+              2879,
+              3391,
+              0
+            ]
+          },
+          "comment": "Sail back from Entrana"
+        },
+        {
+          "kind": "talk",
+          "npc": "Galahad",
+          "tile": [
+            2612,
+            3474,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have lost the holy table napkin",
+            "I seek an item from the realm of the Fisher King."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "holy_table_napkin"
+              },
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-obtain the holy table napkin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3106,
+            3361,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the whistle room door in Draynor Manor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Magic whistle",
+          "action": "Take",
+          "tile": [
+            3107,
+            3359,
+            2
+          ],
+          "radius": 5,
+          "until_item": "magic_whistle",
+          "until_qty": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "magic_whistle",
+                "has_qty": 2
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pick up two magic whistles"
+        },
+        {
+          "kind": "talk",
+          "npc": "The Lady of the Lake",
+          "tile": [
+            2924,
+            3405,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek the sword Excalibur."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "excalibur"
+              },
+              {
+                "worn_item": "excalibur"
+              }
+            ]
+          },
+          "comment": "Have Excalibur reissued for 500 coins"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Stand at the point of realm crossing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Magic whistle",
+          "action": "Blow",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4672,
+                  2815,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Cross into the Realm of the Fisher King"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "excalibur"
+          },
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "excalibur"
+              },
+              {
+                "on_level": 0,
+                "in_area": [
+                  2752,
+                  4712,
+                  2790,
+                  4727,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Wield Excalibur"
+        },
+        {
+          "kind": "combat",
+          "npc": "Black Knight Titan",
+          "npc_id": 221,
+          "tile": [
+            2791,
+            4722,
+            0
+          ],
+          "radius": 6,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "on_level": 0,
+            "in_area": [
+              2752,
+              4712,
+              2790,
+              4727,
+              0
+            ]
+          },
+          "comment": "Defeat the Black Knight Titan"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fisherman",
+          "tile": [
+            2802,
+            4706,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Any idea how to get into the castle?"
+          ],
+          "skip_if": {
+            "has_item": "grail_bell"
+          },
+          "comment": "Ask the fisherman about the bells"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Grail bell",
+          "action": "Take",
+          "tile": [
+            2762,
+            4694,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "grail_bell"
+          },
+          "comment": "Pick up the grail bell"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Grail bell",
+          "action": "Ring",
+          "tile": [
+            2762,
+            4694,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 1,
+            "in_area": [
+              2624,
+              4672,
+              2687,
+              4735,
+              1
+            ]
+          },
+          "comment": "Ring the bell to enter the Grail castle"
+        },
+        {
+          "kind": "talk",
+          "npc": "The Fisher King",
+          "tile": [
+            2762,
+            4688,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "You don't look too well."
+          ],
+          "comment": "Speak to the Fisher King"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Return to Gielinor, get the magic golden feather from Arthur and free Sir Percival from the goblin sacks",
+      "journal_markers": [
+        "The Fisher King is very sick"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Magic whistle",
+          "action": "Blow",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              4672,
+              2815,
+              4735,
+              0
+            ]
+          },
+          "comment": "Blow the whistle to leave the Realm of the Fisher King"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Arthur",
+          "tile": [
+            2764,
+            3515,
+            0
+          ],
+          "radius": 4,
+          "choices": [],
+          "skip_if": {
+            "has_item": "magic_golden_feather"
+          },
+          "comment": "Receive the magic golden feather from King Arthur"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Open",
+          "tile": [
+            2960,
+            3507,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the goblin sacks to free Sir Percival"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sir Percival",
+          "tile": [
+            2960,
+            3507,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Your father wishes to speak to you."
+          ],
+          "comment": "Tell Percival his father is dying and give him a magic whistle"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Cross to the restored realm, take the Holy Grail and return it to King Arthur",
+      "journal_markers": [
+        "I honoured the Fisher King's request to find his son"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "has_item": "holy_grail"
+              }
+            ]
+          },
+          "comment": "Walk to the point of realm crossing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Magic whistle",
+          "action": "Blow",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 0,
+                "in_area": [
+                  2624,
+                  4672,
+                  2687,
+                  4735,
+                  0
+                ]
+              },
+              {
+                "has_item": "holy_grail"
+              }
+            ]
+          },
+          "comment": "Blow the whistle to enter the restored Realm of the Fisher King"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Holy grail",
+          "action": "Take",
+          "tile": [
+            2649,
+            4684,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "holy_grail"
+          },
+          "comment": "Take the Holy Grail from the castle altar"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Magic whistle",
+          "action": "Blow",
+          "tile": [
+            2741,
+            3235,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2624,
+              4672,
+              2687,
+              4735,
+              0
+            ]
+          },
+          "comment": "Blow the whistle to return to Gielinor"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Arthur",
+          "tile": [
+            2764,
+            3515,
+            0
+          ],
+          "radius": 4,
+          "choices": [],
+          "comment": "Deliver the Holy Grail to King Arthur to complete the quest"
+        }
+      ]
+    }
+  ]
+}

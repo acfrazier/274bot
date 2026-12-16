@@ -1,0 +1,468 @@
+{
+  "id": "ikov",
+  "display": "Temple of Ikov",
+  "varp": "ikov",
+  "complete": 80,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "ranged",
+      "level": 40
+    },
+    {
+      "skill": "thieving",
+      "level": 42
+    }
+  ],
+  "extra_coins": 0,
+  "must_keep": [
+    "ikov_pendantoflucien",
+    "ikov_lever",
+    "ikov_shinykey",
+    "ikov_staffofarmardyl",
+    "ikov_pendantofarmardyl"
+  ],
+  "items": [
+    {
+      "item": "yew_shortbow",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 12
+    },
+    {
+      "item": "limpwurt_root",
+      "qty": 20
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Farm 20 limpwurt roots from hobgoblins, then accept the quest from Lucien at the Flying Horse Inn in Ardougne",
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Wear melee gear and carry food for the hobgoblin root farm"
+        },
+        {
+          "kind": "acquire",
+          "item": "limpwurt_root",
+          "qty": 20,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "limpwurt_root",
+            "has_qty": 20
+          },
+          "comment": "Gather 20 limpwurt roots (hobgoblin drops) for Winelda"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lucien",
+          "npc_id": 273,
+          "tile": [
+            2573,
+            3321,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm a mighty hero!",
+            "That sounds like a laugh!"
+          ],
+          "comment": "Start Temple of Ikov and receive Lucien's pendant"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Light candle, descend the dark stairs, slash the web, take the Boots of Lightness, climb back up",
+      "journal_markers": [
+        "Lucien has asked me to retrieve the Staff of Armadyl"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "lit_candle",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "lit_candle"
+          },
+          "comment": "Take the lit candle from the monastery floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-down",
+          "tile": [
+            2651,
+            9808,
+            0
+          ],
+          "radius": 2,
+          "comment": "Descend the dark stairs into the Temple of Ikov"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Big web",
+          "action": "Slash",
+          "tile": [
+            2654,
+            9766,
+            0
+          ],
+          "radius": 2,
+          "comment": "Slash the web blocking the Boots of Lightness"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Boots of lightness",
+          "action": "Take",
+          "tile": [
+            2654,
+            9767,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ikov_bootsoflightness"
+          },
+          "comment": "Pick up the Boots of Lightness"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Big web",
+          "action": "Slash",
+          "tile": [
+            2654,
+            9766,
+            0
+          ],
+          "radius": 2,
+          "comment": "Slash the web again to clear the way back"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            2638,
+            9763,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb back up the dark stairs"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Cross the lava bridge wearing only light gear, repair and pull the lever, enter the chamber of fear",
+      "journal_markers": [
+        "I have entered the chamber of fear"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "feet": "ikov_bootsoflightness"
+          },
+          "forbid_slots": [
+            "torso",
+            "legs",
+            "lefthand",
+            "righthand"
+          ],
+          "comment": "Wear Boots of Lightness and strip heavy armour so the lava bridge holds"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2647,
+            9828,
+            0
+          ],
+          "radius": 2,
+          "comment": "Cross the lava bridge to the west side"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Lever",
+          "action": "Take",
+          "tile": [
+            2637,
+            9819,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ikov_lever"
+          },
+          "comment": "Pick up the broken lever"
+        },
+        {
+          "kind": "use",
+          "item": "ikov_lever",
+          "target_kind": "loc",
+          "target": "Lever bracket",
+          "tile": [
+            2671,
+            9804,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Fit the lever into the bracket"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2671,
+            9804,
+            0
+          ],
+          "radius": 2,
+          "comment": "Pull the mended lever to open the gate"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "neck": "ikov_pendantoflucien"
+          },
+          "comment": "Wear Lucien's pendant to pass the Door of Fear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2662,
+            9815,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the Door of Fear with the pendant worn"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Disable the trap on the lever, pull it, and open the next door",
+      "journal_markers": [
+        "I found a trap on a lever and have disabled it. I pulled the lever"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Search for traps",
+          "tile": [
+            2665,
+            9850,
+            0
+          ],
+          "radius": 2,
+          "comment": "Search the lever for traps (requires 42 thieving)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2665,
+            9850,
+            0
+          ],
+          "radius": 2,
+          "comment": "Pull the lever to open the door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2648,
+            9857,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the door beyond the lever"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Fight the Fire Warrior of Lesarkus with ice arrows, then speak to Winelda",
+      "journal_markers": [
+        "I killed it using arrows made of ice and my trusty bow"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "ice_arrow",
+          "qty": 125,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "ice_arrow",
+            "has_qty": 125
+          },
+          "comment": "Search the ice cavern chests for ice arrows (only weapon that hurts the Fire Warrior)"
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "locked_slots": {
+            "righthand": "yew_shortbow",
+            "quiver": "ice_arrow"
+          },
+          "food_hp": 120,
+          "comment": "Equip yew shortbow and ice arrows for the Fire Warrior"
+        },
+        {
+          "kind": "combat",
+          "npc": "Fire Warrior of Lesarkus",
+          "npc_id": 277,
+          "tile": [
+            2646,
+            9870,
+            0
+          ],
+          "radius": 6,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "comment": "Defeat the Fire Warrior of Lesarkus with ice arrows"
+        },
+        {
+          "kind": "talk",
+          "npc": "Winelda",
+          "npc_id": 276,
+          "tile": [
+            2656,
+            9875,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes I do!"
+          ],
+          "comment": "Ask Winelda to teleport across the lava"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Winelda needs 20 limpwurt roots before she will teleport you across",
+      "journal_markers": [
+        "My path is blocked by lava"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "limpwurt_root",
+          "qty": 20,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "limpwurt_root",
+            "has_qty": 20
+          },
+          "comment": "Gather 20 limpwurt roots for Winelda's potion"
+        },
+        {
+          "kind": "talk",
+          "npc": "Winelda",
+          "npc_id": 276,
+          "tile": [
+            2656,
+            9875,
+            0
+          ],
+          "radius": 3,
+          "comment": "Hand over 20 limpwurt roots and be teleported across the lava"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Take the Staff of Armadyl from the guardian chamber and return to Lucien north of Varrock",
+      "journal_markers": [
+        "My path was blocked by lava",
+        "I now have the staff"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "neck"
+          ],
+          "comment": "Remove Lucien's pendant so the Guardians of Armadyl do not attack on sight"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Staff of armadyl",
+          "action": "Take",
+          "tile": [
+            2643,
+            9899,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "ikov_staffofarmardyl"
+          },
+          "comment": "Take the Staff of Armadyl from the guardian chamber"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3176,
+            3480,
+            0
+          ],
+          "radius": 2,
+          "comment": "Travel to Lucien's house north of Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lucien",
+          "npc_id": 272,
+          "tile": [
+            3176,
+            3476,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes! Here it is."
+          ],
+          "comment": "Give Lucien the Staff of Armadyl to complete the quest"
+        }
+      ]
+    }
+  ]
+}

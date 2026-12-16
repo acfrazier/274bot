@@ -161,20 +161,8 @@ impl DagGatherStep {
     }
 
     fn poll_ground_or_reach(&mut self, tick: &mut NativeTick<'_>) -> Result<bool, ActionError> {
-        if let Some(mut ground) = self.ground.take() {
-            match ground.poll(tick.actions, &mut tick.cx, tick.state) {
-                Poll::Pending => {
-                    self.ground = Some(ground);
-                    return Ok(true);
-                }
-                Poll::Ready(Err(err)) => return Err(err),
-                Poll::Ready(Ok(TakeOutcome::Picked { .. })) => {}
-                Poll::Ready(Ok(_)) => {
-                    if let Some(tile) = self.active_tile.take() {
-                        self.excluded.push(tile);
-                    }
-                }
-            }
+        if self.poll_ground_handle(tick)? {
+            return Ok(true);
         }
         if let Some(mut reach) = self.reach.take() {
             match reach.poll(tick.actions, &mut tick.cx, tick.state) {
@@ -187,6 +175,44 @@ impl DagGatherStep {
             }
         }
         Ok(false)
+    }
+
+    fn poll_ground_handle(&mut self, tick: &mut NativeTick<'_>) -> Result<bool, ActionError> {
+        let Some(mut ground) = self.ground.take() else {
+            return Ok(false);
+        };
+        match ground.poll(tick.actions, &mut tick.cx, tick.state) {
+            Poll::Pending => {
+                if self
+                    .spot_wait_deadline
+                    .is_some_and(|d| tick.cx.evidence().tick >= d)
+                {
+                    ground.cancel();
+                    self.spot_wait_deadline = None;
+                    if let Some(tile) = self.active_tile.take() {
+                        self.excluded.push(tile);
+                    }
+                    return Ok(false);
+                }
+                self.ground = Some(ground);
+                Ok(true)
+            }
+            Poll::Ready(Err(err)) => {
+                self.spot_wait_deadline = None;
+                Err(err)
+            }
+            Poll::Ready(Ok(TakeOutcome::Picked { .. })) => {
+                self.spot_wait_deadline = None;
+                Ok(false)
+            }
+            Poll::Ready(Ok(_)) => {
+                self.spot_wait_deadline = None;
+                if let Some(tile) = self.active_tile.take() {
+                    self.excluded.push(tile);
+                }
+                Ok(false)
+            }
+        }
     }
 
     fn poll_gather_or_use(
@@ -294,6 +320,7 @@ impl DagGatherStep {
             tick.actions,
             &mut tick.cx,
         )?);
+        self.spot_wait_deadline = Some(tick.cx.evidence().tick.saturating_add(MAX_SPOT_WAIT_TICKS));
         Ok(StepOutcome::Pending)
     }
 

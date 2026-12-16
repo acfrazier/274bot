@@ -1,0 +1,680 @@
+{
+  "id": "routequest",
+  "display": "In Search of the Myreque",
+  "varp": "routequest",
+  "complete": 105,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "priestperil",
+    "druidspirit"
+  ],
+  "skills": [
+    {
+      "skill": "agility",
+      "level": 25
+    },
+    {
+      "skill": "attack",
+      "level": 40
+    },
+    {
+      "skill": "strength",
+      "level": 40
+    },
+    {
+      "skill": "defence",
+      "level": 40
+    },
+    {
+      "skill": "hitpoints",
+      "level": 40
+    }
+  ],
+  "extra_coins": 10,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "steel_longsword",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "steel_sword",
+      "qty": 2,
+      "method": "bank"
+    },
+    {
+      "item": "steel_dagger",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "steel_mace",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "steel_warhammer",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "druid_pouch",
+      "qty": 5,
+      "method": "bank"
+    },
+    {
+      "item": "woodplank",
+      "qty": 6,
+      "method": "bank"
+    },
+    {
+      "item": "nails",
+      "qty": 30,
+      "method": "bank"
+    },
+    {
+      "item": "hammer",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "coins",
+      "qty": 10,
+      "method": "bank"
+    },
+    {
+      "item": "lobster",
+      "qty": 10,
+      "method": "bank"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the Stranger (Vanstrom Klause) in the Hair of the Dog Inn, Canifis",
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee protection before crossing Mort Myre"
+        },
+        {
+          "kind": "acquire",
+          "item": "steel_longsword",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Steel longsword required by Vanstrom's delivery list"
+        },
+        {
+          "kind": "acquire",
+          "item": "steel_sword",
+          "qty": 2,
+          "method": "bank",
+          "comment": "Two steel swords required by Vanstrom's delivery list"
+        },
+        {
+          "kind": "acquire",
+          "item": "steel_dagger",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Steel dagger required by Vanstrom's delivery list"
+        },
+        {
+          "kind": "acquire",
+          "item": "steel_mace",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Steel mace required by Vanstrom's delivery list"
+        },
+        {
+          "kind": "acquire",
+          "item": "steel_warhammer",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Steel warhammer required by Vanstrom's delivery list"
+        },
+        {
+          "kind": "acquire",
+          "item": "druid_pouch",
+          "qty": 5,
+          "method": "bank",
+          "comment": "At least 5 druid pouch charges to defend against ghasts"
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 6,
+          "method": "bank",
+          "comment": "Six planks: three for Cyreg, three for the bridge rungs"
+        },
+        {
+          "kind": "acquire",
+          "item": "nails",
+          "qty": 30,
+          "method": "bank",
+          "comment": "Ten nails per bridge rung repair"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Hammer needed to repair the swamp bridge"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 10,
+          "method": "bank",
+          "comment": "Ten gold boat loan fee"
+        },
+        {
+          "kind": "acquire",
+          "item": "lobster",
+          "qty": 10,
+          "method": "bank",
+          "comment": "Food for Mort Myre and the level-97 Skeleton Hellhound"
+        },
+        {
+          "kind": "talk",
+          "npc": "Vanstrom Klause",
+          "npc_id": 1577,
+          "tile": [
+            3503,
+            3477,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Perhaps I could help you out here.",
+            "Why do they need help? Are they in trouble?",
+            "Yes, I'll do it!"
+          ],
+          "comment": "Accept Vanstrom Klause's request to deliver weapons to the Myreque"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Cross Mort Myre to Mort'ton and persuade Cyreg Paddlehorn to lend the boat",
+      "journal_markers": [
+        "the weapons i need to collect are",
+        "the boatman",
+        "won't take me"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3443,
+            3457,
+            0
+          ],
+          "radius": 3,
+          "comment": "Head south out of Canifis toward the Mort Myre gate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3430,
+            3380,
+            0
+          ],
+          "radius": 3,
+          "comment": "Second leg through the swamp ghast zone"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3424,
+            3301,
+            0
+          ],
+          "radius": 3,
+          "comment": "Third leg to the west edge of Mort'ton"
+        },
+        {
+          "kind": "talk",
+          "npc": "Cyreg Paddlehorn",
+          "npc_id": 1567,
+          "tile": [
+            3522,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello there, I have some weapons for you to give to the 'Myreque'."
+          ],
+          "comment": "Offer the weapons to the boatman"
+        },
+        {
+          "kind": "talk",
+          "npc": "Cyreg Paddlehorn",
+          "npc_id": 1567,
+          "tile": [
+            3522,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you tell me how to find the Myreque?",
+            "Well, I guess they'll just die without weapons.",
+            "Resourceful enough to get their own steel weapons?",
+            "If you don't tell me, their deaths are on your head!",
+            "What kind of a man are you to say that you don't care?"
+          ],
+          "comment": "Work through Cyreg's interrogation pages until he agrees to help"
+        },
+        {
+          "kind": "talk",
+          "npc": "Cyreg Paddlehorn",
+          "npc_id": 1567,
+          "tile": [
+            3522,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Will you still take me to the Myreque?",
+            "Give wooden planks to Cyreg."
+          ],
+          "comment": "Hand over three planks so Cyreg repairs the boat"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Pay for the boat loan and row to the Hollows in Mort Myre",
+      "journal_markers": [
+        "the boatman",
+        "but i can use his"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Boat",
+          "action": "Row",
+          "tile": [
+            3522,
+            3284,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll pay ten gold."
+          ],
+          "comment": "Pay Cyreg ten gold to borrow the boat"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "close_modal": true,
+          "comment": "Wait for the boat journey cutscene to the Hollows"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Repair the swamp bridge rungs and pass the guard Curpile Fyod",
+      "journal_markers": [
+        "i borrowed the",
+        "hollows",
+        "a guard named"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Dead Palm",
+          "action": "Climb",
+          "tile": [
+            3502,
+            3426,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb the palm to reach the broken rope bridge"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Repair",
+          "tile": [
+            3502,
+            3427,
+            0
+          ],
+          "radius": 2,
+          "comment": "Repair first bridge rung (1 plank, 10 nails, hammer)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Repair",
+          "tile": [
+            3502,
+            3428,
+            0
+          ],
+          "radius": 2,
+          "comment": "Repair second bridge rung"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Repair",
+          "tile": [
+            3502,
+            3429,
+            0
+          ],
+          "radius": 2,
+          "comment": "Repair third bridge rung"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Dead Palm",
+          "action": "Climb-down",
+          "tile": [
+            3502,
+            3431,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb down the far palm past the bridge"
+        },
+        {
+          "kind": "talk",
+          "npc": "Curpile Fyod",
+          "npc_id": 1568,
+          "tile": [
+            3508,
+            3440,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I've come to help the Myreque, I've brought weapons.",
+            "But I just want to help deliver these weapons.",
+            "Sounds fine to me...go ahead, shoot!"
+          ],
+          "comment": "Pass Curpile's weapon check and agree to his quiz"
+        },
+        {
+          "kind": "talk",
+          "npc": "Curpile Fyod",
+          "npc_id": 1568,
+          "tile": [
+            3508,
+            3440,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Ivan Strom",
+            "Sani Piliu",
+            "Veliaf Hurtz",
+            "Polmafi Ferdygris",
+            "Cyreg Paddlehorn",
+            "Drakan"
+          ],
+          "comment": "Answer Curpile's three random Myreque questions correctly"
+        },
+        {
+          "kind": "talk",
+          "npc": "Curpile Fyod",
+          "npc_id": 1568,
+          "tile": [
+            3508,
+            3440,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "What's the combination to the door?"
+          ],
+          "comment": "Ask Curpile to unlock the hideout door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3508,
+            3440,
+            0
+          ],
+          "radius": 4,
+          "comment": "Enter the freedom fighter entrance to the Myreque hideout"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Meet Veliaf Hurtz and introduce yourself to every member of the Myreque",
+      "journal_markers": [
+        "i entered an underground area",
+        "i met veliaf",
+        "i need to talk to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Veliaf Hurtz",
+          "npc_id": 1569,
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "comment": "Meet the Myreque leader Veliaf Hurtz"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sani Piliu",
+          "npc_id": 1570,
+          "tile": [
+            3508,
+            9837,
+            3
+          ],
+          "radius": 3,
+          "comment": "Introduce yourself to Sani Piliu"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold Evans",
+          "npc_id": 1571,
+          "tile": [
+            3504,
+            9837,
+            3
+          ],
+          "radius": 3,
+          "comment": "Introduce yourself to Harold Evans"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radigad Ponfit",
+          "npc_id": 1572,
+          "tile": [
+            3509,
+            9831,
+            3
+          ],
+          "radius": 3,
+          "comment": "Introduce yourself to Radigad Ponfit"
+        },
+        {
+          "kind": "talk",
+          "npc": "Polmafi Ferdygris",
+          "npc_id": 1573,
+          "tile": [
+            3514,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "comment": "Introduce yourself to Polmafi Ferdygris"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ivan Strom",
+          "npc_id": 1574,
+          "tile": [
+            3513,
+            9843,
+            3
+          ],
+          "radius": 3,
+          "comment": "Introduce yourself to Ivan Strom"
+        },
+        {
+          "kind": "talk",
+          "npc": "Veliaf Hurtz",
+          "npc_id": 1569,
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "comment": "Return to Veliaf after meeting everyone; the ambush cutscene begins"
+        },
+        {
+          "kind": "wait",
+          "ticks": 40,
+          "close_modal": true,
+          "comment": "Wait through the Vanstrom ambush cutscene"
+        }
+      ]
+    },
+    {
+      "stage": 80,
+      "comment": "Kill the summoned Skeleton Hellhound to save the Myreque",
+      "journal_markers": [
+        "hell hound",
+        "i have to try and kill the",
+        "i killed the hell hound"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 150,
+          "reserved_slots": 12,
+          "comment": "Equip best melee gear and food for the level-97 Skeleton Hellhound"
+        },
+        {
+          "kind": "combat",
+          "npc": "Skeleton Hellhound",
+          "npc_id": 1575,
+          "tile": [
+            3506,
+            9834,
+            3
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "comment": "Defeat Vanstrom's summoned Skeleton Hellhound"
+        },
+        {
+          "kind": "talk",
+          "npc": "Veliaf Hurtz",
+          "npc_id": 1569,
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "comment": "Speak with Veliaf after the ambush; he reveals the exit route"
+        }
+      ]
+    },
+    {
+      "stage": 90,
+      "comment": "Take the secret wall into the Hair of the Dog Inn basement and climb out into Canifis",
+      "journal_markers": [
+        "i talked to",
+        "through a",
+        "secret wall",
+        "i should try to find a way up to the",
+        "i climbed out of the"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Veliaf Hurtz",
+          "npc_id": 1569,
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 3,
+          "comment": "Ask Veliaf how to leave the hideout"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Search",
+          "tile": [
+            3506,
+            9838,
+            3
+          ],
+          "radius": 4,
+          "comment": "Find the secret wall Veliaf described into the inn basement"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3503,
+            3477,
+            0
+          ],
+          "radius": 6,
+          "comment": "Climb the ladder out of the inn basement into Canifis"
+        },
+        {
+          "kind": "talk",
+          "npc": "Vanstrom Klause",
+          "npc_id": 1577,
+          "tile": [
+            3503,
+            3477,
+            0
+          ],
+          "radius": 6,
+          "comment": "Confront the Stranger/Vanstrom back in the inn to finish the quest"
+        }
+      ]
+    }
+  ]
+}

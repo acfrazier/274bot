@@ -1,0 +1,1316 @@
+{
+  "id": "itwatchtower",
+  "display": "Watch Tower",
+  "varp": "itwatchtower",
+  "complete": 13,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "magic",
+      "level": 14
+    },
+    {
+      "skill": "mining",
+      "level": 40
+    },
+    {
+      "skill": "herblore",
+      "level": 14
+    },
+    {
+      "skill": "thieving",
+      "level": 15
+    },
+    {
+      "skill": "agility",
+      "level": 25
+    }
+  ],
+  "extra_coins": 110,
+  "must_keep": [
+    "toban_key",
+    "skavidmap",
+    "stolen_gold",
+    "ogretooth",
+    "relicpart1",
+    "relicpart2",
+    "relicpart3",
+    "ogrerelic",
+    "powering_crystal1",
+    "powering_crystal2",
+    "powering_crystal3",
+    "powering_crystal4",
+    "ogre_potion",
+    "magic_ogre_potion",
+    "watchtowerspell"
+  ],
+  "items": [
+    {
+      "item": "deathrune",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "dragon_bones",
+      "qty": 1
+    },
+    {
+      "item": "vial_water",
+      "qty": 1
+    },
+    {
+      "item": "jangerberries",
+      "qty": 1
+    },
+    {
+      "item": "guam_leaf",
+      "qty": 1
+    },
+    {
+      "item": "bat_bones",
+      "qty": 1
+    },
+    {
+      "item": "nightshade",
+      "qty": 1
+    },
+    {
+      "item": "coins",
+      "qty": 20
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start with the Watchtower wizard at the top of Yanille's Watchtower",
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2548,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "comment": "Stand below the Watchtower window in Yanille"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2299,
+          "name": "Window",
+          "action": "Climb",
+          "tile": [
+            2548,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb the wall (Agility 18) and squeeze through the Watchtower window"
+        },
+        {
+          "kind": "talk",
+          "npc": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "What's the matter?",
+            "Can I be of help?"
+          ],
+          "comment": "Accept the challenge of finding the lost crystals"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Search the bushes near the Watchtower for fingernails, then return to the wizard",
+      "journal_markers": [
+        "find evidence",
+        "fingernails"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bush",
+          "action": "Search",
+          "tile": [
+            2544,
+            3134,
+            0
+          ],
+          "radius": 4,
+          "until_item": "fingernails",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "fingernails"
+          },
+          "comment": "Search the fingernail bush for evidence"
+        },
+        {
+          "kind": "talk",
+          "npc": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "What do you suggest I do?",
+            "So what do I do?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Hand the fingernails to the wizard to begin the tribal ogre investigation"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "stage_max": 4,
+      "comment": "Deal with the tribal ogres: Og's gold, Toban's bones, Grew's tooth, then assemble the relic",
+      "journal_markers": [
+        "deal with the tribal ogres",
+        "Og wants me to",
+        "Toban wants the",
+        "Grew wants me to",
+        "north west guard wants"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Og",
+          "tile": [
+            2506,
+            3116,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek entrance to the city of ogres.",
+            "What can I do to help an ogre?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Ask Og for entrance to Gu'Tanoth; receive the Toban chest key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2499,
+            2989,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3010,
+              2590,
+              3040,
+              0
+            ]
+          },
+          "comment": "Enter Toban's tunnel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            2575,
+            3031,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "stolen_gold"
+          },
+          "comment": "Open Toban's chest with the key for Og's stolen gold"
+        },
+        {
+          "kind": "talk",
+          "npc": "Toban",
+          "tile": [
+            2576,
+            3027,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek entrance to the city of ogres.",
+            "I could do something for you"
+          ],
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Ask Toban for a task; he wants dragon bones"
+        },
+        {
+          "kind": "acquire",
+          "item": "dragon_bones",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "dragon_bones"
+          },
+          "comment": "Obtain dragon bones (green dragon drop) for Toban"
+        },
+        {
+          "kind": "talk",
+          "npc": "Toban",
+          "tile": [
+            2576,
+            3027,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Give Toban the dragon bones for relic part 3"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2575,
+            3029,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2560,
+              3010,
+              2590,
+              3040,
+              0
+            ]
+          },
+          "comment": "Leave Toban's chamber"
+        },
+        {
+          "kind": "talk",
+          "npc": "Og",
+          "tile": [
+            2506,
+            3116,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Return Og's stolen gold for relic part 1"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Rope swing",
+          "tile": [
+            2499,
+            3087,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2505,
+              3078,
+              2520,
+              3092,
+              0
+            ]
+          },
+          "comment": "Swing across the chasm to reach Grew"
+        },
+        {
+          "kind": "talk",
+          "npc": "Grew",
+          "tile": [
+            2513,
+            3084,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Don't eat me; I can help you."
+          ],
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Offer Grew help; he wants one of Gorad's teeth"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2499,
+            2989,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2565,
+              3010,
+              2590,
+              3035,
+              0
+            ]
+          },
+          "comment": "Return through Toban's tunnel to Gorad"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "comment": "Equip melee gear before fighting Gorad"
+        },
+        {
+          "kind": "combat",
+          "npc": "Gorad",
+          "npc_id": 856,
+          "tile": [
+            2577,
+            3021,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "ogretooth",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "ogretooth"
+          },
+          "comment": "Defeat Gorad and take his tooth"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2575,
+            3029,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2565,
+              3010,
+              2590,
+              3035,
+              0
+            ]
+          },
+          "comment": "Leave Gorad's chamber"
+        },
+        {
+          "kind": "talk",
+          "npc": "Grew",
+          "tile": [
+            2513,
+            3084,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Give Grew Gorad's tooth for relic part 2 and crystal 1"
+        },
+        {
+          "kind": "use",
+          "item": "relicpart1",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "relicpart1"
+          },
+          "comment": "Give relic part 1 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "relicpart2",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "relicpart2"
+          },
+          "comment": "Give relic part 2 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "relicpart3",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "relicpart3"
+          },
+          "comment": "Give relic part 3 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "ogrerelic",
+          "target_kind": "npc",
+          "target": "Ogre guard",
+          "tile": [
+            2505,
+            3062,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Show the assembled relic to the north-west guard for entry to Gu'Tanoth"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Counter",
+          "action": "Steal-From",
+          "tile": [
+            2506,
+            3023,
+            0
+          ],
+          "radius": 2,
+          "until_item": "rockcake",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "rockcake"
+          },
+          "comment": "Steal a rock cake from the ogre market counter (Thieving 15)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ogre guard",
+          "tile": [
+            2501,
+            3012,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "But I am a friend to ogres...",
+            "Like what?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 11
+          },
+          "comment": "Ask the battlements guard for a surprise gift"
+        },
+        {
+          "kind": "use",
+          "item": "rockcake",
+          "target_kind": "npc",
+          "target": "Ogre guard",
+          "tile": [
+            2501,
+            3012,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 11
+          },
+          "comment": "Give the rock cake to the battlements guard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rock",
+          "action": "Jump-From",
+          "tile": [
+            2530,
+            3026,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Okay, I'll pay it."
+          ],
+          "skip_if": {
+            "in_area": [
+              2525,
+              3025,
+              2540,
+              3035,
+              0
+            ]
+          },
+          "comment": "Pay 20 coins and jump the chasm (Agility 25) to the city guard"
+        },
+        {
+          "kind": "talk",
+          "npc": "City guard",
+          "tile": [
+            2541,
+            3029,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek passage into the skavid caves."
+          ],
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Receive the letter riddle from the city guard"
+        },
+        {
+          "kind": "use",
+          "item": "deathrune",
+          "target_kind": "npc",
+          "target": "City guard",
+          "tile": [
+            2541,
+            3029,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "skavidmap"
+          },
+          "comment": "Solve the riddle (DEATHRUNE) and receive the Skavid map"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Learn the Skavid language in the five caves, then enter the mad Skavid cave",
+      "journal_markers": [
+        "taught a few words of the skavid language",
+        "'Gor nod' - 'Nod'",
+        "'Gor cur' - 'Ar'",
+        "'Bidith tanath' - 'Cur'",
+        "'Cur bidith' - 'Ig'"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2553,
+            3033,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 16
+          },
+          "comment": "Enter Skavid cave 5 to learn the language"
+        },
+        {
+          "kind": "talk",
+          "npc": "Scared skavid",
+          "tile": [
+            2499,
+            9433,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Okay, okay, I'm not going to hurt you."
+          ],
+          "skip_if": {
+            "varp_bit_set": 12
+          },
+          "comment": "Learn the Skavid words from the scared Skavid"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2504,
+            9442,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2490,
+              9400,
+              2520,
+              9460,
+              0
+            ]
+          },
+          "comment": "Leave Skavid cave 5"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2560,
+            3022,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 16
+          },
+          "comment": "Enter Skavid cave 1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Skavid",
+          "tile": [
+            2503,
+            9415,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Nod."
+          ],
+          "skip_if": {
+            "varp_bit_set": 16
+          },
+          "comment": "Learn 'Nod'/'Tanath'"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2497,
+            9418,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2490,
+              9400,
+              2520,
+              9460,
+              0
+            ]
+          },
+          "comment": "Leave Skavid cave 1"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2522,
+            3068,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 13
+          },
+          "comment": "Enter Skavid cave 2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Skavid",
+          "tile": [
+            2530,
+            9465,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ig."
+          ],
+          "skip_if": {
+            "varp_bit_set": 13
+          },
+          "comment": "Learn 'Ig'"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2532,
+            9470,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2520,
+              9455,
+              2545,
+              9480,
+              0
+            ]
+          },
+          "comment": "Leave Skavid cave 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2539,
+            3052,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 15
+          },
+          "comment": "Enter Skavid cave 3"
+        },
+        {
+          "kind": "talk",
+          "npc": "Skavid",
+          "tile": [
+            2515,
+            9452,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 15
+          },
+          "comment": "Learn 'Ar'"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2518,
+            9456,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2505,
+              9440,
+              2530,
+              9470,
+              0
+            ]
+          },
+          "comment": "Leave Skavid cave 3"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2552,
+            3052,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 14
+          },
+          "comment": "Enter Skavid cave 4"
+        },
+        {
+          "kind": "talk",
+          "npc": "Skavid",
+          "tile": [
+            2500,
+            9451,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Cur."
+          ],
+          "skip_if": {
+            "varp_bit_set": 14
+          },
+          "comment": "Learn 'Cur'"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2497,
+            9451,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2490,
+              9440,
+              2510,
+              9470,
+              0
+            ]
+          },
+          "comment": "Leave Skavid cave 4"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2527,
+            3011,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2510,
+              9400,
+              2535,
+              9425,
+              0
+            ]
+          },
+          "comment": "Enter the mad Skavid cave 6 for crystal 2"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Collect crystal 2, return to the wizard, and learn how to enter the shamans' enclave",
+      "journal_markers": [
+        "other crystals are in the shamans' enclave"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Leave",
+          "tile": [
+            2522,
+            9411,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2510,
+              9400,
+              2535,
+              9425,
+              0
+            ]
+          },
+          "comment": "Leave the mad Skavid cave with crystal 2"
+        },
+        {
+          "kind": "talk",
+          "npc": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 9
+          },
+          "comment": "Report the crystals and ask how to enter the shamans' enclave"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Distract the enclave guard with nightshade and enter the shamans' enclave",
+      "journal_markers": [
+        "defeat the ogre shamans"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "nightshade",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "nightshade"
+          },
+          "comment": "Obtain cave nightshade"
+        },
+        {
+          "kind": "use",
+          "item": "nightshade",
+          "target_kind": "npc",
+          "target": "Enclave guard",
+          "tile": [
+            2507,
+            3036,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2560,
+              9420,
+              2600,
+              9460,
+              0
+            ]
+          },
+          "comment": "Feed nightshade to the enclave guard and slip into the shamans' enclave"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Brew the ogre potion and have it enchanted by the wizard",
+      "journal_markers": [
+        "make the potion",
+        "infused it into a magic ogre potion"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "vial_water",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jangervial"
+              },
+              {
+                "has_item": "guamjangervial"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Get a vial of water"
+        },
+        {
+          "kind": "acquire",
+          "item": "jangerberries",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jangervial"
+              },
+              {
+                "has_item": "guamjangervial"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Get jangerberries"
+        },
+        {
+          "kind": "acquire",
+          "item": "guam_leaf",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "guamjangervial"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Get a guam leaf"
+        },
+        {
+          "kind": "acquire",
+          "item": "bat_bones",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ground_bat_bones"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Get bat bones"
+        },
+        {
+          "kind": "use",
+          "item": "jangerberries",
+          "target_kind": "item",
+          "target": "vial_water",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "guamjangervial"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Mix jangerberries into the water vial"
+        },
+        {
+          "kind": "use",
+          "item": "guam_leaf",
+          "target_kind": "item",
+          "target": "jangervial",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "guamjangervial"
+              },
+              {
+                "has_item": "ogre_potion"
+              }
+            ]
+          },
+          "comment": "Add the guam leaf to the jangerberry vial"
+        },
+        {
+          "kind": "use",
+          "item": "bat_bones",
+          "target_kind": "item",
+          "target": "guamjangervial",
+          "skip_if": {
+            "has_item": "ogre_potion"
+          },
+          "comment": "Add ground bat bones to make the ogre potion (Herblore 14)"
+        },
+        {
+          "kind": "use",
+          "item": "ogre_potion",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "magic_ogre_potion"
+          },
+          "comment": "Have the wizard infuse the ogre potion into a magic ogre potion"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Destroy the six ogre shamans with the magic ogre potion and mine the Rock of Dalgroth",
+      "journal_markers": [
+        "kill",
+        "mine the Rock of Dalgroth"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 120,
+          "comment": "Equip magic gear and food for the shamans"
+        },
+        {
+          "kind": "use",
+          "item": "magic_ogre_potion",
+          "target_kind": "npc",
+          "target": "Ogre shaman",
+          "tile": [
+            2577,
+            9451,
+            0
+          ],
+          "radius": 8,
+          "repeat": 6,
+          "comment": "Use the magic ogre potion on six ogre shamans (Magic 14)"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "powering_crystal4"
+          },
+          "comment": "Ensure a pickaxe is held for the Rock of Dalgroth"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rock of Dalgroth",
+          "action": "Mine",
+          "tile": [
+            2582,
+            9437,
+            0
+          ],
+          "radius": 4,
+          "until_item": "powering_crystal4",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "powering_crystal4"
+          },
+          "comment": "Mine the Rock of Dalgroth for the final crystal (Mining 40)"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Return all crystals to the wizard, pull the lever, and read the spell scroll",
+      "journal_markers": [
+        "throw the lever",
+        "activate the shield",
+        "spell scroll"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "powering_crystal1",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "powering_crystal1"
+          },
+          "comment": "Return crystal 1 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "powering_crystal2",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "powering_crystal2"
+          },
+          "comment": "Return crystal 2 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "powering_crystal3",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "powering_crystal3"
+          },
+          "comment": "Return crystal 3 to the wizard"
+        },
+        {
+          "kind": "use",
+          "item": "powering_crystal4",
+          "target_kind": "npc",
+          "target": "Watchtower wizard",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "powering_crystal4"
+          },
+          "comment": "Return crystal 4 to the wizard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2544,
+            3112,
+            2
+          ],
+          "radius": 4,
+          "comment": "Pull the lever to activate the shield"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Spell scroll",
+          "action": "Read",
+          "comment": "Read the reward spell scroll"
+        }
+      ]
+    }
+  ]
+}

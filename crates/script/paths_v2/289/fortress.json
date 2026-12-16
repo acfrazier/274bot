@@ -1,0 +1,364 @@
+{
+  "id": "fortress",
+  "display": "Black Knight's Fortress",
+  "varp": "spy",
+  "complete": 4,
+  "members": false,
+  "min_qp": 12,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 234,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "bronze_med_helm",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "iron_chainbody",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "cabbage",
+      "qty": 1,
+      "method": "gather"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with Sir Amik Varze upstairs in Falador Castle (requires 12 quest points)",
+      "journal_markers": [],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Amik Varze",
+          "tile": [
+            2962,
+            3338,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek a quest!",
+            "I laugh in the face of danger!"
+          ],
+          "comment": "Sir Amik Varze sends you to investigate the Black Knight's Fortress on Ice Mountain"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "stage_max": 2,
+      "comment": "Buy the guard disguise, sneak into the fortress, and eavesdrop at the grill",
+      "journal_markers": [
+        "asked me to investigate the",
+        "I eavesdropped on a Witch and the Black Knight Captain"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "iron_chainbody",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "iron_chainbody"
+              },
+              {
+                "worn_item": "iron_chainbody"
+              }
+            ]
+          },
+          "comment": "Buy an iron chainbody from Wayne's Chains in Falador"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_med_helm",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_med_helm"
+              },
+              {
+                "worn_item": "bronze_med_helm"
+              }
+            ]
+          },
+          "comment": "Buy a medium bronze helmet from Peka in Barbarian Village"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cabbage",
+          "action": "Pick",
+          "tile": [
+            3050,
+            3503,
+            0
+          ],
+          "radius": 3,
+          "until_item": "cabbage",
+          "until_qty": 12,
+          "skip_if": {
+            "has_item": "cabbage",
+            "has_qty": 12
+          },
+          "comment": "Pick ordinary cabbages north of the fortress for food and for the sabotage"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "hat": "bronze_med_helm",
+            "torso": "iron_chainbody"
+          },
+          "food_hp": 60,
+          "comment": "Wear the guard disguise (medium bronze helm + iron chainbody) and equip combat gear"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3016,
+            3514,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the guard entrance door; the Fortress Guard accepts the disguise"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Push",
+          "tile": [
+            3016,
+            3517,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3016,
+              3516,
+              3017,
+              3518,
+              0
+            ]
+          },
+          "comment": "Push the ground floor wall to reveal the secret passage"
+        },
+        {
+          "kind": "combat",
+          "npc": "Black Knight",
+          "npc_id": 179,
+          "tile": [
+            3016,
+            3517,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 120,
+          "skip_if": {
+            "not_in_area": [
+              3010,
+              3500,
+              3035,
+              3520,
+              0
+            ]
+          },
+          "comment": "Clear any aggressive Black Knight guarding the entrance hall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3025,
+            3511,
+            1
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3024,
+              3510,
+              3026,
+              3512,
+              1
+            ]
+          },
+          "comment": "Open the grill room door on the first floor; Black Knights near the ladder aggro"
+        },
+        {
+          "kind": "combat",
+          "npc": "Black Knight",
+          "npc_id": 179,
+          "tile": [
+            3025,
+            3511,
+            1
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 120,
+          "skip_if": {
+            "not_in_area": [
+              3010,
+              3500,
+              3035,
+              3520,
+              0
+            ]
+          },
+          "comment": "Fight off the Black Knights alerted by the grill door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grill",
+          "action": "Listen-at",
+          "tile": [
+            3025,
+            3507,
+            0
+          ],
+          "radius": 2,
+          "comment": "Listen at the grill to the Witch, the Black Knight and Greldo about the specially grown Draynor Manor cabbage"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Enter the banquet hall, push the upper secret wall, and drop a cabbage into the cauldron",
+      "journal_markers": [
+        "I eavesdropped on a Witch and the Black Knight Captain",
+        "Now that I have sabotaged the witch's potion"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "cabbage"
+          },
+          "comment": "Ensure an ordinary cabbage is held for the sabotage"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3020,
+            3515,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "I don't care. I'm going in anyway."
+          ],
+          "skip_if": {
+            "in_area": [
+              3020,
+              3505,
+              3031,
+              3518,
+              0
+            ]
+          },
+          "comment": "Ignore the Fortress Guard's warning and enter the Black Knights' meeting room"
+        },
+        {
+          "kind": "combat",
+          "npc": "Black Knight",
+          "npc_id": 179,
+          "tile": [
+            3020,
+            3515,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 120,
+          "skip_if": {
+            "not_in_area": [
+              3010,
+              3500,
+              3035,
+              3520,
+              0
+            ]
+          },
+          "comment": "Fight off the Black Knights that aggro when you barge into the meeting"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Push",
+          "tile": [
+            3030,
+            3510,
+            1
+          ],
+          "radius": 2,
+          "comment": "Push the upper secret wall to reach the cauldron room"
+        },
+        {
+          "kind": "use",
+          "item": "cabbage",
+          "target_kind": "loc",
+          "target": "Hole",
+          "tile": [
+            3031,
+            3507,
+            1
+          ],
+          "radius": 2,
+          "comment": "Drop an ordinary cabbage down the hole into the witch's cauldron to ruin the invincibility potion"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Report back to Sir Amik Varze for the reward",
+      "journal_markers": [
+        "Now that I have sabotaged the witch's potion"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Amik Varze",
+          "tile": [
+            2962,
+            3338,
+            2
+          ],
+          "radius": 4,
+          "comment": "Report the sabotage to Sir Amik Varze and collect 2500 coins and 3 quest points"
+        }
+      ]
+    }
+  ]
+}

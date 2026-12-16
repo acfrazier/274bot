@@ -1,0 +1,677 @@
+{
+  "id": "biohazard",
+  "display": "Biohazard",
+  "varp": "biohazard",
+  "complete": 16,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "elena"
+  ],
+  "skills": [],
+  "extra_coins": 12,
+  "must_keep": [
+    "distillator",
+    "plaguesample",
+    "liquid_honey",
+    "sulphuric_broline",
+    "ethenea",
+    "touch_paper",
+    "mournerkeytw",
+    "doctor_gown",
+    "priest_gown",
+    "priest_robe",
+    "pigeons",
+    "birdfeed"
+  ],
+  "items": [
+    {
+      "item": "priest_gown",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "priest_robe",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Biohazard with Elena in East Ardougne",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Elena",
+          "tile": [
+            2592,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'll try to retrieve it for you."
+          ],
+          "comment": "Accept the quest from Elena"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Talk to Jerico about crossing the wall",
+      "journal_markers": [
+        "I need to talk to Jerico about getting over the wall"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Jerico",
+          "tile": [
+            2612,
+            3324,
+            0
+          ],
+          "radius": 4,
+          "comment": "Jerico arranges Omart and a rope ladder"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Take birdfeed and pigeons from Jerico's house, feed the watch tower",
+      "journal_markers": [
+        "Omart will be able to get me over the wall"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2611,
+            3326,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "birdfeed"
+          },
+          "comment": "Open Jerico's cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2611,
+            3326,
+            0
+          ],
+          "radius": 2,
+          "until_item": "birdfeed",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "birdfeed"
+          },
+          "comment": "Take birdfeed from the cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Pigeon cage",
+          "action": "Take",
+          "tile": [
+            2618,
+            3323,
+            0
+          ],
+          "radius": 4,
+          "until_item": "pigeons",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "pigeons"
+          },
+          "comment": "Pick up the messenger pigeon cage behind Jerico's house"
+        },
+        {
+          "kind": "use",
+          "item": "birdfeed",
+          "target_kind": "loc",
+          "target": "Watch tower",
+          "tile": [
+            2560,
+            3301,
+            0
+          ],
+          "radius": 4,
+          "comment": "Throw birdfeed onto the watch tower"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Release the pigeons near the watch tower",
+      "journal_markers": [
+        "I've chucked some birdfeed onto the watch tower"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2564,
+            3304,
+            0
+          ],
+          "radius": 1,
+          "comment": "Stand beside the watch tower"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Pigeon cage",
+          "action": "Open",
+          "comment": "Release the pigeons to distract the mourners"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Cross the wall with Omart",
+      "journal_markers": [
+        "The Watch Tower is now surrounded by flapping pigeons"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Omart",
+          "tile": [
+            2559,
+            3266,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, lets do it."
+          ],
+          "comment": "Climb the rope ladder into West Ardougne"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Poison the mourners' stew with rotten apples",
+      "journal_markers": [
+        "Somewhere in this city is Elena's distillator"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "rottenapples",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "rottenapples"
+          },
+          "comment": "Pick up rotten apples in West Ardougne"
+        },
+        {
+          "kind": "use",
+          "item": "rottenapples",
+          "target_kind": "loc",
+          "target": "Cauldron",
+          "tile": [
+            2543,
+            3332,
+            0
+          ],
+          "radius": 2,
+          "comment": "Drop rotten apples into the stew cauldron"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Get doctors' gown, sneak into Mourner HQ, kill the sick mourner, find the distillator",
+      "journal_markers": [
+        "I have rather unkindly poisoned the mourners"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2517,
+            3276,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "doctor_gown"
+          },
+          "comment": "Open the nurses' cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2517,
+            3276,
+            0
+          ],
+          "radius": 2,
+          "until_item": "doctor_gown",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "doctor_gown"
+          },
+          "comment": "Take the doctors' gown"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "torso": "doctor_gown"
+          },
+          "skip_if": {
+            "worn_item": "doctor_gown"
+          },
+          "comment": "Wear the doctors' gown to pass the Mourner HQ door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2551,
+            3320,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter the Mourner stew hall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2547,
+            3325,
+            1
+          ],
+          "radius": 2,
+          "comment": "Go upstairs to the sick room"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "comment": "Equip melee gear and food before the sick mourner"
+        },
+        {
+          "kind": "combat",
+          "npc": "Mourner",
+          "tile": [
+            2551,
+            3324,
+            1
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "mournerkeytw",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "mournerkeytw"
+          },
+          "comment": "Defeat the sick mourner for the HQ key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2551,
+            3326,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "distillator"
+          },
+          "comment": "Unlock the Mourner quarters gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2554,
+            3327,
+            1
+          ],
+          "radius": 2,
+          "until_item": "distillator",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "distillator"
+          },
+          "comment": "Find Elena's distillator in the crate"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Return through the wall and give the distillator back to Elena",
+      "journal_markers": [
+        "I managed to find Elena's distillator"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Kilron",
+          "tile": [
+            2556,
+            3266,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes I do."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2496,
+              3264,
+              2556,
+              3350,
+              0
+            ]
+          },
+          "comment": "Cross back out of West Ardougne with Kilron"
+        },
+        {
+          "kind": "talk",
+          "npc": "Elena",
+          "tile": [
+            2592,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return the distillator to Elena"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Collect reagents from Elena and touch paper from the Chemist in Rimmington",
+      "journal_markers": [
+        "Elena's asked me to take the following items to Guidor"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Elena",
+          "tile": [
+            2592,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm afraid I've lost some of the stuff that you gave me"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ethenea"
+              },
+              {
+                "has_item": "liquid_honey"
+              },
+              {
+                "has_item": "sulphuric_broline"
+              },
+              {
+                "has_item": "plaguesample"
+              }
+            ]
+          },
+          "comment": "Replace any lost reagents from Elena"
+        },
+        {
+          "kind": "talk",
+          "npc": "Chemist",
+          "tile": [
+            2934,
+            3210,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "It's ok, I'm Elena's friend.",
+            "I just need some touch paper for a guy called Guidor."
+          ],
+          "comment": "Get touch paper from the Chemist and learn about the errand boys"
+        }
+      ]
+    },
+    {
+      "stage": 12,
+      "comment": "Smuggle the three vials via the errand boys, buy and wear priest gear, consult Guidor",
+      "journal_markers": [
+        "The Varrock guards are out looking for someone carrying"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "DeVinci",
+          "tile": [
+            2933,
+            3219,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "You give him the vial of ethenea..."
+          ],
+          "skip_if": {
+            "lacks_item": "ethenea"
+          },
+          "comment": "Hand ethenea to DeVinci (correct vial)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Chancy",
+          "tile": [
+            2935,
+            3219,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "You give him the vial of liquid honey..."
+          ],
+          "skip_if": {
+            "lacks_item": "liquid_honey"
+          },
+          "comment": "Hand liquid honey to Chancy (correct vial)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Hops",
+          "tile": [
+            2931,
+            3219,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "You give him the vial of sulphuric broline..."
+          ],
+          "skip_if": {
+            "lacks_item": "sulphuric_broline"
+          },
+          "comment": "Hand sulphuric broline to Hops (correct vial)"
+        },
+        {
+          "kind": "acquire",
+          "item": "priest_gown",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "priest_gown"
+          },
+          "comment": "Buy a priest gown from the Varrock tailor"
+        },
+        {
+          "kind": "acquire",
+          "item": "priest_robe",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "priest_robe"
+          },
+          "comment": "Buy a priest robe from the Varrock tailor"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "torso": "priest_gown",
+            "legs": "priest_robe"
+          },
+          "comment": "Wear the full priest suit so Guidor's wife lets you in"
+        },
+        {
+          "kind": "talk",
+          "npc": "DeVinci",
+          "tile": [
+            3274,
+            3390,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "ethenea"
+          },
+          "comment": "Collect the ethenea back from DeVinci"
+        },
+        {
+          "kind": "talk",
+          "npc": "Chancy",
+          "tile": [
+            3270,
+            3391,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "liquid_honey"
+          },
+          "comment": "Collect the liquid honey back from Chancy"
+        },
+        {
+          "kind": "talk",
+          "npc": "Hops",
+          "tile": [
+            3268,
+            3389,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "sulphuric_broline"
+          },
+          "comment": "Collect the sulphuric broline back from Hops"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3282,
+            3382,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter Guidor's bedroom"
+        },
+        {
+          "kind": "talk",
+          "npc": "Guidor",
+          "tile": [
+            3285,
+            3381,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "I've come to ask your assistance in stopping a plague.",
+            "I've been sent by your old pupil Elena.",
+            "So what does that mean exactly?"
+          ],
+          "comment": "Guidor tests the sample and discovers there is no plague"
+        }
+      ]
+    },
+    {
+      "stage": 14,
+      "comment": "Report Guidor's findings to Elena",
+      "journal_markers": [
+        "Guidor's findings were very interesting"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Elena",
+          "tile": [
+            2592,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell Elena that the plague is fake"
+        }
+      ]
+    },
+    {
+      "stage": 15,
+      "comment": "Confront King Lathas in East Ardougne castle",
+      "journal_markers": [
+        "I need to confront the King of East Ardougne"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Lathas",
+          "tile": [
+            2578,
+            3293,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I don't understand"
+          ],
+          "comment": "King Lathas admits the plague was fake; quest complete"
+        }
+      ]
+    }
+  ]
+}

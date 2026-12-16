@@ -1,0 +1,119 @@
+{
+  "id": "doric",
+  "display": "Doric's Quest",
+  "varp": "doricquest",
+  "complete": 100,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "mining",
+      "level": 15
+    }
+  ],
+  "extra_coins": 0,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "clay",
+      "qty": 6
+    },
+    {
+      "item": "copper_ore",
+      "qty": 4
+    },
+    {
+      "item": "iron_ore",
+      "qty": 2
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept Doric's Quest at his smithy north of Falador",
+      "journal_markers": [
+        "I can start this quest by talking to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Doric",
+          "tile": [
+            2952,
+            3451,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "I wanted to use your anvils.",
+            "Yes, I will get you materials."
+          ],
+          "comment": "Start Doric's Quest with Doric"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Mine 6 clay, 4 copper ore and 2 iron ore, then hand them to Doric for 180 coins",
+      "journal_markers": [
+        "I need to collect some items and bring them to"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "comment": "Ensure a pickaxe is held for mining"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2980,
+            3240,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "clay",
+            "has_qty": 6
+          },
+          "comment": "Walk to the safe Rimmington mine (avoids Varrock SW mugger for level-3s)"
+        },
+        {
+          "kind": "acquire",
+          "item": "clay",
+          "qty": 6,
+          "comment": "Acquire 6 clay (bank or mine)"
+        },
+        {
+          "kind": "acquire",
+          "item": "copper_ore",
+          "qty": 4,
+          "comment": "Acquire 4 copper ore (bank or mine)"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_ore",
+          "qty": 2,
+          "comment": "Acquire 2 iron ore (bank or mine)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Doric",
+          "tile": [
+            2952,
+            3451,
+            0
+          ],
+          "radius": 2,
+          "comment": "Hand in 6 clay, 4 copper ore and 2 iron ore to Doric for 180 coins and quest completion"
+        }
+      ]
+    }
+  ]
+}

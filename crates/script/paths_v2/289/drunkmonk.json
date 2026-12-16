@@ -1,0 +1,368 @@
+{
+  "id": "drunkmonk",
+  "display": "Monk's Friend",
+  "varp": "drunkmonkquest",
+  "complete": 80,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 5,
+  "must_keep": [
+    "childs_blanket"
+  ],
+  "items": [
+    {
+      "item": "jug_empty",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "logs",
+      "qty": 1,
+      "method": "gather"
+    },
+    {
+      "item": "iron_axe",
+      "qty": 1,
+      "method": "bank"
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Monk's Friend with Brother Omad in the Ardougne monastery",
+      "journal_markers": [
+        "I can start this quest by speaking to Brother Omad"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Omad",
+          "tile": [
+            2604,
+            3209,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Why can't you sleep, what's wrong?",
+            "Can I help at all?"
+          ],
+          "comment": "Accept the quest from Brother Omad"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Find the ring of stones south of Ardougne, descend the ladder and recover the child's blanket",
+      "journal_markers": [
+        "secret cave",
+        "ring of stones"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2561,
+            3222,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "childs_blanket"
+              },
+              {
+                "in_area": [
+                  2558,
+                  9600,
+                  2576,
+                  9624,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Stand by the ring of stones so the blanket ladder appears"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "wildymirrorladdertop1",
+          "action": "Climb-down",
+          "tile": [
+            2561,
+            3222,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "childs_blanket"
+              },
+              {
+                "in_area": [
+                  2558,
+                  9600,
+                  2576,
+                  9624,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the mysterious ladder into the cellar cave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "childs_blanket",
+          "action": "Take",
+          "tile": [
+            2570,
+            9604,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "childs_blanket"
+          },
+          "comment": "Pick up the child's blanket beside the head thief"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "ladder_from_cellar",
+          "action": "Climb-up",
+          "tile": [
+            2561,
+            9622,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "childs_blanket"
+              },
+              {
+                "not_in_area": [
+                  2558,
+                  9600,
+                  2576,
+                  9624,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb back out of the cellar cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Brother Omad",
+          "tile": [
+            2604,
+            3209,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "lacks_item": "childs_blanket"
+          },
+          "comment": "Return the child's blanket to Brother Omad"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Ask Brother Omad about Brother Cedric",
+      "journal_markers": [
+        "I found the secret cave and gave back the blanket"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Omad",
+          "tile": [
+            2604,
+            3209,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Who's Brother Cedric?",
+            "Where should I look?"
+          ],
+          "comment": "Learn that Brother Cedric is missing in the forest"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Find Brother Cedric in the forest south of Ardougne",
+      "journal_markers": [
+        "I agreed to find Brother Cedric"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Cedric",
+          "tile": [
+            2614,
+            3259,
+            0
+          ],
+          "radius": 6,
+          "comment": "Speak with the drunk Brother Cedric in the forest"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Fetch a jug of water and give it to Brother Cedric",
+      "journal_markers": [
+        "I need to take him a jug of water"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "jug_empty",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jug_empty"
+              },
+              {
+                "has_item": "jug_water"
+              }
+            ]
+          },
+          "comment": "Buy an empty jug from the Khazard general store"
+        },
+        {
+          "kind": "use",
+          "item": "jug_empty",
+          "target_kind": "loc",
+          "target": "sink",
+          "tile": [
+            2610,
+            3195,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "has_item": "jug_water"
+          },
+          "comment": "Fill the jug at the Ardougne castle sink"
+        },
+        {
+          "kind": "talk",
+          "npc": "Brother Cedric",
+          "tile": [
+            2614,
+            3259,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "lacks_item": "jug_water"
+          },
+          "comment": "Give the jug of water to Brother Cedric"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Agree to help Cedric, chop a log and hand it over",
+      "journal_markers": [
+        "I sobered him up",
+        "he needs some wood for his cart"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Cedric",
+          "tile": [
+            2614,
+            3259,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, I'd be happy to!"
+          ],
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Offer to find wood for Cedric's cart"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_axe",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Ensure an axe is carried for woodcutting"
+        },
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Chop a normal tree near Cedric for one log"
+        },
+        {
+          "kind": "talk",
+          "npc": "Brother Cedric",
+          "tile": [
+            2614,
+            3259,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "lacks_item": "logs"
+          },
+          "comment": "Hand the logs to Brother Cedric to fix his cart"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Tell Brother Omad Cedric is on his way and join the monastery party",
+      "journal_markers": [
+        "he is on the way"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Omad",
+          "tile": [
+            2604,
+            3209,
+            0
+          ],
+          "radius": 5,
+          "comment": "Report Cedric's progress and start the party"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "close_modal": true,
+          "comment": "Let the monk party animation finish and the quest complete"
+        }
+      ]
+    }
+  ]
+}

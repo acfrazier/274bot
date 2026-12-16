@@ -1,0 +1,306 @@
+{
+  "id": "vampire",
+  "display": "Vampire Slayer",
+  "varp": "vampire",
+  "complete": 3,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 100,
+  "must_keep": [
+    "stake",
+    "hammer",
+    "garlic"
+  ],
+  "items": [
+    {
+      "item": "hammer",
+      "qty": 1
+    },
+    {
+      "item": "beer",
+      "qty": 1,
+      "method": "shop",
+      "optional": true
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest by talking to Morgan in Draynor Village",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Morgan",
+          "tile": [
+            3098,
+            3268,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Ok, I'm up for an adventure."
+          ],
+          "comment": "Accept Vampire Slayer from Morgan"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Take garlic from Morgan's upstairs cupboard, then seek Dr Harlow at the Jolly Boar Inn",
+      "journal_markers": [
+        "I need to speak to Dr Harlow"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "garlic",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Take garlic from the cupboard in Morgan's upstairs room"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3098,
+            3268,
+            1
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Go upstairs in Morgan's house"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Open the garlic cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "until_item": "garlic",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Search the cupboard for garlic"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3098,
+            3268,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3095,
+              3266,
+              3100,
+              3272,
+              1
+            ]
+          },
+          "comment": "Leave Morgan's upstairs room"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dr Harlow",
+          "tile": [
+            3277,
+            3492,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Morgan needs your help"
+          ],
+          "comment": "Tell Dr Harlow about the vampire attacks"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Buy beer for Harlow to get a stake, buy a hammer, then open Count Draynor's coffin and kill him",
+      "journal_markers": [
+        "I have spoken to Dr Harlow"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "garlic",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Ensure garlic is held to weaken the vampire"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            3277,
+            3488,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "I'll have a beer please."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "stake"
+              },
+              {
+                "has_item": "beer"
+              }
+            ]
+          },
+          "comment": "Buy a beer from the Jolly Boar Inn bartender"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dr Harlow",
+          "tile": [
+            3277,
+            3492,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Ok mate.",
+            "Morgan needs your help"
+          ],
+          "skip_if": {
+            "has_item": "stake"
+          },
+          "comment": "Give Dr Harlow the beer and receive a stake"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Buy a hammer from a general store to drive the stake in"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear and food for Count Draynor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3077,
+            9771,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              3073,
+              9764,
+              3083,
+              9781,
+              0
+            ]
+          },
+          "comment": "Enter Draynor Manor basement crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2614,
+          "name": "Coffin",
+          "action": "Open",
+          "tile": [
+            3077,
+            9775,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 0
+          },
+          "comment": "Open Count Draynor's coffin to summon him"
+        },
+        {
+          "kind": "combat",
+          "npc": "Count Draynor",
+          "npc_id": 757,
+          "tile": [
+            3077,
+            9771,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Fight Count Draynor; holding stake and hammer lets the content finish him"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Leave the crypt after completing the quest",
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3115,
+            3357,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3073,
+              9764,
+              3083,
+              9781,
+              0
+            ]
+          },
+          "comment": "Exit Draynor Manor basement"
+        }
+      ]
+    }
+  ]
+}

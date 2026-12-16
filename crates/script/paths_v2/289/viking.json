@@ -1,0 +1,528 @@
+{
+  "id": "viking",
+  "display": "The Fremennik Trials",
+  "varp": "viking",
+  "complete": 10,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [],
+  "items": [],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Ask Brundt the Chieftain in Rellekka to start the Fremennik Trials",
+      "journal_markers": [
+        "i spoke to brundt the fremennik chieftan"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brundt the Chieftain",
+          "npc_id": 1294,
+          "tile": [
+            2659,
+            3669,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you have any quests?",
+            "Yes, I am interested.",
+            "I want to become a Fremennik!"
+          ],
+          "comment": "Brundt explains the seven trials and starts the quest"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Peer the Seer's trial: accept, then solve the combination lock on his door",
+      "journal_markers": [
+        "the seer will vote for me if i can pass his trial"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Peer the Seer",
+          "npc_id": 1288,
+          "tile": [
+            2634,
+            3668,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "comment": "Accept Peer's riddle trial"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2632,
+            3667,
+            0
+          ],
+          "radius": 1,
+          "comment": "Approach the locked eastern door of the seer's house"
+        },
+        {
+          "kind": "custom",
+          "handler": "combination_lock",
+          "args": {
+            "lock": "combolockdoor",
+            "door": "viking_seers_door1",
+            "tile": [
+              2632,
+              3667,
+              0
+            ]
+          },
+          "comment": "Solve Peer's randomized four-dial combination lock on the seer's door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Peer the Seer",
+          "npc_id": 1288,
+          "tile": [
+            2634,
+            3668,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report back to Peer after passing his trial"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Swensen the Navigator's trial",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Swensen the Navigator",
+          "npc_id": 1283,
+          "tile": [
+            2646,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Swensen's navigation trial"
+        },
+        {
+          "kind": "talk",
+          "npc": "Swensen the Navigator",
+          "npc_id": 1283,
+          "tile": [
+            2646,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "comment": "Complete Swensen's trial"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Bjorn the reveller's drinking trial in the Longhall",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Bjorn",
+          "npc_id": 1284,
+          "tile": [
+            2655,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Bjorn's drinking trial"
+        },
+        {
+          "kind": "talk",
+          "npc": "Manni the Reveller",
+          "npc_id": 1286,
+          "tile": [
+            2660,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Speak to Manni about the drinking contest"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thora the Barkeep",
+          "npc_id": 1300,
+          "tile": [
+            2662,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Buy drinks from Thora for the contest"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bjorn",
+          "npc_id": 1284,
+          "tile": [
+            2655,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Finish Bjorn's drinking trial"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Sigli the Huntsman's trial: defeat the Draugen",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sigli the Huntsman",
+          "npc_id": 1281,
+          "tile": [
+            2660,
+            3653,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Sigli's hunting trial"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 8,
+          "comment": "Equip melee gear and food for the Draugen"
+        },
+        {
+          "kind": "combat",
+          "npc": "The Draugen",
+          "npc_id": 1279,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "comment": "Defeat the Draugen, which is immune to stab/slash/crush and magic/ranged"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sigli the Huntsman",
+          "npc_id": 1281,
+          "tile": [
+            2660,
+            3653,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report the Draugen's defeat to Sigli"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Thorvald the Warrior's combat trial",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Thorvald the Warrior",
+          "npc_id": 1289,
+          "tile": [
+            2666,
+            3693,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Thorvald's combat trial"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 8,
+          "comment": "Equip melee gear and food for Thorvald's challenge"
+        },
+        {
+          "kind": "combat",
+          "npc": "Koschei the deathless",
+          "npc_id": 1293,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "comment": "Fight the final Koschei form (255 hp, fast hits) in Thorvald's trial"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thorvald the Warrior",
+          "npc_id": 1289,
+          "tile": [
+            2666,
+            3693,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report back to Thorvald after the fight"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Olaf the Bard's music trial: gather ingredients and cook his stew",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Olaf the Bard",
+          "npc_id": 1269,
+          "tile": [
+            2673,
+            3683,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Olaf's bard trial"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lalli",
+          "npc_id": 1270,
+          "tile": [
+            2770,
+            3622,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Lalli the troll for stew ingredients"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Swaying tree",
+          "action": "Cut-branch",
+          "radius": 3,
+          "comment": "Cut a branch from the musical swaying tree"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Golden sheep",
+          "action": "Shear",
+          "radius": 3,
+          "comment": "Shear a golden sheep for wool"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lalli's Stew",
+          "action": "Add",
+          "radius": 3,
+          "comment": "Add ingredients to Lalli's cauldron stew"
+        },
+        {
+          "kind": "talk",
+          "npc": "Olaf the Bard",
+          "npc_id": 1269,
+          "tile": [
+            2673,
+            3683,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the stew to Olaf and finish his trial"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Sigmund the Merchant's gossip trial: gather rumours from Rellekka citizens",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sigmund The Merchant",
+          "npc_id": 1282,
+          "tile": [
+            2641,
+            3680,
+            0
+          ],
+          "radius": 4,
+          "comment": "Begin Sigmund's gossip trial"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sailor",
+          "radius": 4,
+          "comment": "Ask the Sailor for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Olaf the Bard",
+          "npc_id": 1269,
+          "tile": [
+            2673,
+            3683,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Olaf for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Yrsa",
+          "radius": 4,
+          "comment": "Ask Yrsa for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Brundt the Chieftain",
+          "npc_id": 1294,
+          "tile": [
+            2659,
+            3669,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Brundt for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sigli the Huntsman",
+          "npc_id": 1281,
+          "tile": [
+            2660,
+            3653,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Sigli for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Skulgrimen",
+          "radius": 4,
+          "comment": "Ask Skulgrimen for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fisherman",
+          "radius": 4,
+          "comment": "Ask the Fisherman for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Swensen the Navigator",
+          "npc_id": 1283,
+          "tile": [
+            2646,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Swensen for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Peer the Seer",
+          "npc_id": 1288,
+          "tile": [
+            2634,
+            3668,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Peer for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thorvald the Warrior",
+          "npc_id": 1289,
+          "tile": [
+            2666,
+            3693,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Thorvald for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Manni the Reveller",
+          "npc_id": 1286,
+          "tile": [
+            2660,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Manni for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thora the Barkeep",
+          "npc_id": 1300,
+          "tile": [
+            2662,
+            3673,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Thora for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Askeladden",
+          "npc_id": 1295,
+          "tile": [
+            2658,
+            3660,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Askeladden for a rumour"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sigmund The Merchant",
+          "npc_id": 1282,
+          "tile": [
+            2641,
+            3680,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return all rumours to Sigmund and finish his trial"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Return to Brundt the Chieftain with all seven votes to complete the trials",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brundt the Chieftain",
+          "npc_id": 1294,
+          "tile": [
+            2659,
+            3669,
+            0
+          ],
+          "radius": 4,
+          "comment": "Present the completed trials to Brundt and become a Fremennik"
+        }
+      ]
+    }
+  ]
+}

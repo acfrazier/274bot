@@ -1,0 +1,165 @@
+{
+  "id": "imp",
+  "display": "Imp Catcher",
+  "varp": "imp",
+  "complete": 2,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "red_bead",
+    "yellow_bead",
+    "black_bead",
+    "white_bead"
+  ],
+  "items": [
+    {
+      "item": "red_bead",
+      "qty": 1
+    },
+    {
+      "item": "yellow_bead",
+      "qty": 1
+    },
+    {
+      "item": "black_bead",
+      "qty": 1
+    },
+    {
+      "item": "white_bead",
+      "qty": 1
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 40,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept Imp Catcher from Wizard Mizgog in the Wizards' Tower",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Wizard Mizgog",
+          "tile": [
+            3103,
+            3163,
+            2
+          ],
+          "radius": 6,
+          "choices": [
+            "Give me a quest please.",
+            "Give me a quest!"
+          ],
+          "comment": "Start Imp Catcher with Wizard Mizgog"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Kill imps for the four coloured beads, then return them to Wizard Mizgog",
+      "journal_markers": [
+        "I have spoken to Wizard Mizgog.",
+        "I need to collect some items by killing Imps.",
+        "I have collected all the missing beads"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 40,
+          "comment": "Equip melee gear and food for the imps"
+        },
+        {
+          "kind": "combat",
+          "npc": "imp",
+          "tile": [
+            2632,
+            3222,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "loot": "red_bead",
+          "kill_count": 1,
+          "budget_ticks": 50,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "red_bead"
+              },
+              {
+                "lacks_item": "yellow_bead"
+              },
+              {
+                "lacks_item": "black_bead"
+              },
+              {
+                "lacks_item": "white_bead"
+              }
+            ]
+          },
+          "comment": "Kill imps near Lumbridge until all four beads drop"
+        },
+        {
+          "kind": "acquire",
+          "item": "red_bead",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "red_bead"
+          },
+          "comment": "Ensure red bead is held"
+        },
+        {
+          "kind": "acquire",
+          "item": "yellow_bead",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "yellow_bead"
+          },
+          "comment": "Ensure yellow bead is held"
+        },
+        {
+          "kind": "acquire",
+          "item": "black_bead",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "black_bead"
+          },
+          "comment": "Ensure black bead is held"
+        },
+        {
+          "kind": "acquire",
+          "item": "white_bead",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "white_bead"
+          },
+          "comment": "Ensure white bead is held"
+        },
+        {
+          "kind": "talk",
+          "npc": "Wizard Mizgog",
+          "tile": [
+            3103,
+            3163,
+            2
+          ],
+          "radius": 6,
+          "choices": [
+            "Give me a quest please.",
+            "Give me a quest!"
+          ],
+          "comment": "Hand the four beads to Wizard Mizgog to complete the quest"
+        }
+      ]
+    }
+  ]
+}

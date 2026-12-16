@@ -1,0 +1,510 @@
+{
+  "id": "arena",
+  "display": "Fight Arena",
+  "varp": "arenaquest",
+  "complete": 14,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 5,
+  "must_keep": [
+    "khazard_cellkeys",
+    "khali_brew",
+    "khazard_helmet",
+    "khazard_platemail"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 20
+    },
+    {
+      "item": "lobster",
+      "qty": 12
+    },
+    {
+      "item": "chaosrune",
+      "qty": 35
+    },
+    {
+      "item": "mindrune",
+      "qty": 80
+    },
+    {
+      "item": "airrune",
+      "qty": 280
+    },
+    {
+      "item": "firerune",
+      "qty": 400
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 150,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Fight Arena with Lady Servil north-west of Khazard Port",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Lady Servil",
+          "tile": [
+            2566,
+            3199,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can I help you?"
+          ],
+          "comment": "Accept the quest from Lady Servil"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Search the guard chest on the north-east edge of town for Khazard armour",
+      "journal_markers": [
+        "I should go to the Fight Arena"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "arena_guard_chest_shut",
+          "action": "Open",
+          "tile": [
+            2613,
+            3189,
+            0
+          ],
+          "radius": 3,
+          "comment": "Open the shut guard chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "arena_guard_chest_open",
+          "action": "Search",
+          "tile": [
+            2613,
+            3189,
+            0
+          ],
+          "radius": 3,
+          "comment": "Search the chest for the Khazard helmet and platemail"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Wear the Khazard disguise and enter the compound, then learn about Khali Brew",
+      "journal_markers": [
+        "I found some Khazard armour"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hat": "khazard_helmet",
+            "torso": "khazard_platemail"
+          },
+          "comment": "Wear the Khazard helmet and platemail as a guard disguise"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door1",
+          "action": "Open",
+          "tile": [
+            2585,
+            3141,
+            0
+          ],
+          "radius": 1,
+          "comment": "Enter Khazard's compound through the west door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Khazard Guard",
+          "npc_id": 254,
+          "tile": [
+            2615,
+            3141,
+            0
+          ],
+          "radius": 4,
+          "comment": "Talk to the bored guard who wants a decent drink"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Buy Khali Brew from the barman and ply the drunk guard for the cell keys",
+      "journal_markers": [
+        "One of the guards told me that he really likes Khali Brew"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hat": "khazard_helmet",
+            "torso": "khazard_platemail"
+          },
+          "skip_if": {
+            "worn_item": "khazard_platemail"
+          },
+          "comment": "Re-wear the guard disguise"
+        },
+        {
+          "kind": "talk",
+          "npc": "Khazard barman",
+          "tile": [
+            2566,
+            3140,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I'd like a Khali brew please."
+          ],
+          "skip_if": {
+            "has_item": "khali_brew"
+          },
+          "comment": "Buy a bottle of Khali Brew for 5 coins"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door1",
+          "action": "Open",
+          "tile": [
+            2585,
+            3141,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2585,
+              3139,
+              2619,
+              3151,
+              0
+            ]
+          },
+          "comment": "Re-enter the compound with the brew"
+        },
+        {
+          "kind": "talk",
+          "npc": "Khazard Guard",
+          "npc_id": 254,
+          "tile": [
+            2615,
+            3141,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you still fancy a drink?"
+          ],
+          "comment": "Give the guard the Khali Brew and take his cell keys"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Free Jeremy Servil with the cell keys",
+      "journal_markers": [
+        "Now I've got the keys"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "khazard_cellkeys",
+          "target_kind": "loc",
+          "target": "arena_jeremydoor",
+          "tile": [
+            2617,
+            3167,
+            0
+          ],
+          "radius": 4,
+          "comment": "Unlock Jeremy's cell door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Jeremy Servil",
+          "tile": [
+            2616,
+            3168,
+            0
+          ],
+          "radius": 4,
+          "comment": "Talk to Jeremy after freeing him"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Enter the arena pit, release the ogre from its cage and defeat it",
+      "journal_markers": [
+        "I need to protect Jeremy and his father"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door2",
+          "action": "Open",
+          "tile": [
+            2606,
+            3152,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2583,
+              3152,
+              2606,
+              3170,
+              0
+            ]
+          },
+          "comment": "Open the pit door into the Fight Arena"
+        },
+        {
+          "kind": "talk",
+          "npc": "Jeremy Servil",
+          "npc_id": 266,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 6,
+          "comment": "Ask Jeremy where his father is; this releases the Khazard Ogre from its cage"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 150,
+          "reserved_slots": 10,
+          "comment": "Prepare magic gear and food for the ogre"
+        },
+        {
+          "kind": "combat",
+          "npc": "Khazard Ogre",
+          "npc_id": 270,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 14,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 600,
+          "comment": "Defeat the Khazard Ogre before it kills Justin Servil"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Talk to Jeremy after the ogre; General Khazard sends the player to the cells",
+      "journal_markers": [
+        "I should talk to Jeremy in the Fight Arena"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Jeremy Servil",
+          "npc_id": 266,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 8,
+          "comment": "Talk to Jeremy; Khazard claims the Servils and jails the player"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Talk to Hengrad in the cell to be escorted to the arena, then fight the scorpion",
+      "journal_markers": [
+        "I'm going to have to fight in the Arena"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Hengrad",
+          "tile": [
+            2598,
+            3142,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2583,
+              3152,
+              2606,
+              3170,
+              0
+            ]
+          },
+          "comment": "Talk to Hengrad; the guard escorts the player into the arena and releases the scorpion"
+        },
+        {
+          "kind": "wait",
+          "ticks": 45,
+          "close_modal": true,
+          "comment": "Wait through the escort cutscene and the scorpion release message"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 150,
+          "reserved_slots": 10,
+          "comment": "Prepare magic gear and food for the scorpion"
+        },
+        {
+          "kind": "combat",
+          "npc": "Khazard Scorpion",
+          "npc_id": 271,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 14,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 600,
+          "comment": "Defeat the Khazard Scorpion"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Fight General Khazard's pet, Bouncer",
+      "journal_markers": [
+        "ordered me to fight his pet, Bouncer"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 180,
+          "reserved_slots": 10,
+          "comment": "Prepare magic gear and food for Bouncer (level 137)"
+        },
+        {
+          "kind": "combat",
+          "npc": "Bouncer",
+          "npc_id": 269,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 14,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 700,
+          "comment": "Defeat Bouncer"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Make General Khazard honour his promise and release the Servils",
+      "journal_markers": [
+        "General Khazard agreed to release the Servils"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Jeremy Servil",
+          "npc_id": 266,
+          "tile": [
+            2602,
+            3154,
+            0
+          ],
+          "radius": 8,
+          "comment": "Talk to Jeremy to force Khazard to release the Servils"
+        }
+      ]
+    },
+    {
+      "stage": 12,
+      "comment": "Escape the arena and report back to Lady Servil",
+      "journal_markers": [
+        "I should go and tell Lady Servil the good news"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "fightarena_door2",
+          "action": "Open",
+          "tile": [
+            2606,
+            3152,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2583,
+              3152,
+              2606,
+              3170,
+              0
+            ]
+          },
+          "comment": "Flee the pit through the north-west door before Khazard retaliates"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2566,
+            3199,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3193,
+              2572,
+              3205,
+              0
+            ]
+          },
+          "comment": "Leave the compound and head to Lady Servil"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lady Servil",
+          "tile": [
+            2566,
+            3199,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell Lady Servil her family is safe to complete the quest"
+        }
+      ]
+    }
+  ]
+}

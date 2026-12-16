@@ -1,0 +1,815 @@
+{
+  "id": "troll_love",
+  "display": "Troll Romance",
+  "varp": "troll_love",
+  "complete": 45,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "death",
+    "troll"
+  ],
+  "skills": [
+    {
+      "skill": "agility",
+      "level": 28
+    }
+  ],
+  "extra_coins": 11658,
+  "must_keep": [
+    "trollromance_toboggon",
+    "trollromance_toboggon_waxed",
+    "trollromance_wax",
+    "trollromance_rare_flower"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 12000
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "cake_tin",
+      "qty": 1
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1
+    },
+    {
+      "item": "swamp_tar",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "insect_repellent",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "maple_logs",
+      "qty": 1,
+      "method": "gather"
+    },
+    {
+      "item": "iron_bar",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 12
+    },
+    {
+      "item": "chaosrune",
+      "qty": 70
+    },
+    {
+      "item": "airrune",
+      "qty": 210
+    },
+    {
+      "item": "firerune",
+      "qty": 280
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 200,
+  "reserved_slots": 14,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Troll Romance by talking to the crying Ug in the Troll Stronghold",
+      "journal_markers": [
+        "I should speak to Aga"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "hat": "rune_full_helm",
+            "torso": "rune_chainbody",
+            "legs": "rune_platelegs"
+          },
+          "food_hp": 120,
+          "reserved_slots": 14,
+          "comment": "Wear armour for the Stronghold and the ice troll caves; keep both hands free for the sled"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 8,
+          "comment": "Split the long walk into Burthorpe first"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ug",
+          "tile": [
+            2827,
+            10064,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Awww, you poor troll. What seems to be the problem?",
+            "Don't worry now, I'll see what I can do."
+          ],
+          "comment": "Start the quest with Ug"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Ask Aga about Trollweiss",
+      "journal_markers": [
+        "I should ask someone about Trollweiss"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Aga",
+          "tile": [
+            2828,
+            10104,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "So... how's your... um... love life?",
+            "Errr... I've got to go."
+          ],
+          "comment": "Learn that Arrg promised Aga a Trollweiss"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Buy and wear climbing boots, then ask Tenzing about Trollweiss and sleds",
+      "journal_markers": [
+        "I should talk to Dunstan about the sled"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 12,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_climbingboots"
+              },
+              {
+                "worn_item": "death_climbingboots"
+              }
+            ]
+          },
+          "comment": "Sherpa charges 12 coins for climbing boots"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tenzing",
+          "tile": [
+            2820,
+            3556,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can I buy some Climbing boots?",
+            "OK, sounds good.",
+            "Nothing, thanks!"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_climbingboots"
+              },
+              {
+                "worn_item": "death_climbingboots"
+              }
+            ]
+          },
+          "comment": "Buy climbing boots from Tenzing"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "feet": "death_climbingboots"
+          },
+          "skip_if": {
+            "worn_item": "death_climbingboots"
+          },
+          "comment": "Wear the climbing boots"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tenzing",
+          "tile": [
+            2820,
+            3556,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you know where I can find Trollweiss?",
+            "What would I need to make such a sled?"
+          ],
+          "comment": "Tenzing explains Trollweiss and the sled requirement"
+        }
+      ]
+    },
+    {
+      "stage": 15,
+      "comment": "Ask Dunstan for a sled",
+      "journal_markers": [
+        "I need some yew or maple logs"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "tile": [
+            2919,
+            3574,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I need a sled!!",
+            "Yes."
+          ],
+          "comment": "Request a sled from Dunstan the smith"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Gather logs, iron bar and rope, then hand them to Dunstan",
+      "journal_markers": [
+        "I got some yew logs",
+        "Dunstan who made a sled"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "maple_logs",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "maple_logs"
+              },
+              {
+                "has_item": "yew_logs"
+              }
+            ]
+          },
+          "comment": "Chop a maple log (yew also accepted)"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_bar",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "iron_bar"
+          },
+          "comment": "Obtain an iron bar"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "rope"
+          },
+          "comment": "Buy rope from Ned or take it from the bank"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "tile": [
+            2919,
+            3574,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I need a sled!!",
+            "Yes."
+          ],
+          "comment": "Hand over the sled materials"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "tile": [
+            2919,
+            3574,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Where can I get wax from?",
+            "See you!"
+          ],
+          "comment": "Collect the finished sled and ask about wax"
+        }
+      ]
+    },
+    {
+      "stage": 22,
+      "comment": "Make sled wax from swamp tar, beeswax and a cake tin, then wax the sled",
+      "journal_markers": [
+        "I have made some sled wax and waxed the sled"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "swamp_tar",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "swamp_tar"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Take swamp tar in Lumbridge swamp"
+        },
+        {
+          "kind": "acquire",
+          "item": "cake_tin",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cake_tin"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Buy a cake tin from Arhein in Catherby"
+        },
+        {
+          "kind": "acquire",
+          "item": "insect_repellent",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "insect_repellent"
+              },
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Pick up insect repellent near Catherby"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_empty"
+              },
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Pick up an empty bucket near the beehive"
+        },
+        {
+          "kind": "use",
+          "item": "insect_repellent",
+          "target_kind": "loc",
+          "target": "Beehive",
+          "tile": [
+            2758,
+            3440,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Repel the bees at Merlin's beehive"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Beehive",
+          "tile": [
+            2758,
+            3440,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Collect beeswax into the bucket"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_wax",
+          "target_kind": "item",
+          "target": "swamp_tar",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "trollromance_wax"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Mix beeswax with swamp tar to make sled wax"
+        },
+        {
+          "kind": "use",
+          "item": "trollromance_wax",
+          "target_kind": "item",
+          "target": "trollromance_toboggon",
+          "comment": "Wax the sled"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Ride the sled down the piste and pick the Trollweiss",
+      "journal_markers": [
+        "I got the Trollweiss"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 160,
+          "reserved_slots": 14,
+          "comment": "Re-arm for the ice troll cave crossing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2820,
+            3743,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Enter the snow cave north of the Stronghold"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2772,
+            10232,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              10176,
+              2815,
+              10239,
+              0
+            ]
+          },
+          "comment": "Cross the ice troll cave to the crevasse"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crevasse",
+          "action": "Enter",
+          "tile": [
+            2772,
+            10233,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              10176,
+              2815,
+              10239,
+              0
+            ]
+          },
+          "comment": "Take the crevasse up to Trollweiss Mountain"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Sled",
+          "action": "Ride",
+          "skip_if": {
+            "worn_item": "trollromance_toboggon_waxed"
+          },
+          "comment": "Equip the waxed sled"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sled",
+          "action": "Slide",
+          "tile": [
+            2772,
+            3835,
+            0
+          ],
+          "radius": 5,
+          "comment": "First sled ride down the piste"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Sled",
+          "action": "Take",
+          "tile": [
+            2799,
+            3795,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "worn_item": "trollromance_toboggon_waxed"
+              },
+              {
+                "has_item": "trollromance_toboggon_waxed"
+              }
+            ]
+          },
+          "comment": "Recover the sled if the rare crash dropped it"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Sled",
+          "action": "Ride",
+          "skip_if": {
+            "worn_item": "trollromance_toboggon_waxed"
+          },
+          "comment": "Equip the recovered sled"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rare flowers",
+          "action": "Pick",
+          "tile": [
+            2775,
+            3782,
+            0
+          ],
+          "radius": 8,
+          "until_item": "trollromance_rare_flower",
+          "until_qty": 1,
+          "comment": "Pick the Trollweiss"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Ride the second slope, tunnel back and give the Trollweiss to Ug",
+      "journal_markers": [
+        "I have given the Trollweiss to Ug"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sled",
+          "action": "Slide",
+          "tile": [
+            2785,
+            3771,
+            0
+          ],
+          "radius": 5,
+          "comment": "Second sled ride down to the bottom of the mountain"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tunnel entrance",
+          "action": "Enter",
+          "tile": [
+            2795,
+            3717,
+            0
+          ],
+          "radius": 5,
+          "comment": "Enter the exit tunnel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tunnel entrance",
+          "action": "Enter",
+          "tile": [
+            2771,
+            10161,
+            0
+          ],
+          "radius": 5,
+          "comment": "Leave the exit tunnel back near Rellekka"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2827,
+            10064,
+            1
+          ],
+          "radius": 3,
+          "comment": "Walk back through the Stronghold to Ug"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ug",
+          "tile": [
+            2827,
+            10064,
+            1
+          ],
+          "radius": 4,
+          "comment": "Give the Trollweiss to Ug"
+        }
+      ]
+    },
+    {
+      "stage": 35,
+      "comment": "Challenge Arrg and defeat him",
+      "journal_markers": [
+        "I have defeated Arrg"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2828,
+            10093,
+            1
+          ],
+          "radius": 2,
+          "comment": "Cross to Arrg's chamber"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2827,
+            10096,
+            1
+          ],
+          "radius": 2,
+          "comment": "Stand clear of the hunting mountain troll before challenging"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "forbid_slots": [
+            "hat",
+            "torso",
+            "legs"
+          ],
+          "food_hp": 200,
+          "reserved_slots": 14,
+          "comment": "Remove magic-penalty armour and prepare for the duel"
+        },
+        {
+          "kind": "talk",
+          "npc": "Arrg",
+          "tile": [
+            2827,
+            10096,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I am here to kill you!",
+            "Ok."
+          ],
+          "comment": "Challenge Arrg to a fight outside the chamber"
+        },
+        {
+          "kind": "combat",
+          "npc": "Arrg",
+          "npc_id": 1556,
+          "tile": [
+            2824,
+            10096,
+            1
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "comment": "Defeat Arrg the level 113 troll"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Report Arrg's defeat to Ug and claim the reward",
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2827,
+            10064,
+            1
+          ],
+          "radius": 3,
+          "comment": "Return to Ug"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ug",
+          "tile": [
+            2827,
+            10064,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, he has been defeated."
+          ],
+          "comment": "Complete Troll Romance and receive the gems and XP"
+        }
+      ]
+    }
+  ]
+}

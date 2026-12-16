@@ -1,0 +1,879 @@
+{
+  "id": "misc",
+  "display": "Throne of Miscellania",
+  "varp": "misc_quest",
+  "complete": 100,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "hero",
+    "viking"
+  ],
+  "skills": [],
+  "extra_coins": 145,
+  "must_keep": [
+    "misc_awful_anthem",
+    "misc_good_anthem",
+    "misc_treaty",
+    "misc_giant_nib",
+    "misc_giant_pen"
+  ],
+  "items": [
+    {
+      "item": "gold_ring",
+      "qty": 1
+    },
+    {
+      "item": "shortbow",
+      "qty": 1
+    },
+    {
+      "item": "cake",
+      "qty": 1
+    },
+    {
+      "item": "logs",
+      "qty": 1
+    },
+    {
+      "item": "iron_bar",
+      "qty": 1
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Preflight supplies, sail to Miscellania, buy flowers, gain audience, offer regency to King Vargas",
+      "journal_markers": [
+        "I can start this quest by talking to"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "iron_bar",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "iron_bar"
+          },
+          "comment": "Smelt an iron bar for Derrik's giant nib"
+        },
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "logs"
+          },
+          "comment": "Chop a log for the giant pen body"
+        },
+        {
+          "kind": "acquire",
+          "item": "gold_ring",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "gold_ring"
+          },
+          "comment": "Engagement ring for the final courtship proposal"
+        },
+        {
+          "kind": "acquire",
+          "item": "shortbow",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "shortbow"
+          },
+          "comment": "Buy a shortbow gift for Princess Astrid"
+        },
+        {
+          "kind": "acquire",
+          "item": "cake",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "cake"
+          },
+          "comment": "Buy a cake gift for Prince Brand"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_pickaxe",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "bronze_pickaxe"
+          },
+          "comment": "Pickaxe for Miscellania coal mining approval"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sailor",
+          "tile": [
+            2629,
+            3693,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Let's go!"
+          ],
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Sail from Rellekka to Miscellania"
+        },
+        {
+          "kind": "acquire",
+          "item": "flowers_waterfall_quest_mixed",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "flowers_waterfall_quest_mixed"
+          },
+          "comment": "Buy a flower from the Miscellania flower girl for 15 coins"
+        },
+        {
+          "kind": "talk",
+          "npc": "Guard",
+          "tile": [
+            2505,
+            3856,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "skip_if": {
+            "in_area": [
+              2498,
+              3855,
+              2504,
+              3865,
+              1
+            ]
+          },
+          "comment": "Prove Heroes' Guild membership to gain audience with the King"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2503,
+            3859,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2498,
+              3855,
+              2504,
+              3865,
+              1
+            ]
+          },
+          "comment": "Enter the throne room through the opened Throne Room Door"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "If I may be so bold..."
+          ],
+          "comment": "Offer to become Regent of Miscellania"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Negotiate peace with Queen Sigrid of Etceteria",
+      "journal_markers": [
+        "I need to negotiate peace"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Queen Sigrid",
+          "tile": [
+            2612,
+            3877,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Discuss peace with Etceteria"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Report Queen Sigrid's terms to King Vargas",
+      "journal_markers": [
+        "She wants",
+        "sovereign nation"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "King Vargas demands a new Etceterian national anthem"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Tell Queen Sigrid about the anthem requirement",
+      "journal_markers": [
+        "King Vargas will recognise Etceteria if it changes its"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Queen Sigrid",
+          "tile": [
+            2612,
+            3877,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Queen Sigrid asks for a new anthem"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Ask Prince Brand to compose the anthem",
+      "journal_markers": [
+        "I need to find a",
+        "to compose the anthem"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "I need someone to compose a new anthem for Etceteria."
+          ],
+          "comment": "Prince Brand composes the awful anthem"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Recover anthem if lost, then have Advisor Ghrim correct it",
+      "journal_markers": [
+        "Maybe I should find someone to correct it"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "misc_awful_anthem"
+          },
+          "comment": "Get a replacement copy of the awful anthem"
+        },
+        {
+          "kind": "talk",
+          "npc": "Advisor Ghrim",
+          "tile": [
+            2499,
+            3857,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "How do I make peace with Etceteria?"
+          ],
+          "comment": "Ghrim corrects the anthem into the good anthem"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Show the corrected anthem to Queen Sigrid",
+      "journal_markers": [
+        "I should show the anthem to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "misc_awful_anthem"
+              },
+              {
+                "has_item": "misc_good_anthem"
+              }
+            ]
+          },
+          "comment": "Recover the awful anthem if lost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Advisor Ghrim",
+          "tile": [
+            2499,
+            3857,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "How do I make peace with Etceteria?"
+          ],
+          "skip_if": {
+            "has_item": "misc_good_anthem"
+          },
+          "comment": "Recover the corrected anthem if lost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Queen Sigrid",
+          "tile": [
+            2612,
+            3877,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Queen Sigrid accepts the anthem and gives the treaty"
+        }
+      ]
+    },
+    {
+      "stage": 70,
+      "comment": "Deliver the treaty to King Vargas",
+      "journal_markers": [
+        "I should show this to",
+        "King Vargas"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Queen Sigrid",
+          "tile": [
+            2612,
+            3877,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "misc_treaty"
+          },
+          "comment": "Recover the treaty if lost"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "King Vargas takes the treaty and needs a giant pen"
+        }
+      ]
+    },
+    {
+      "stage": 80,
+      "comment": "Have Derrik forge a giant nib and attach it to a log",
+      "journal_markers": [
+        "The King needs a",
+        "large pen"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Derrik",
+          "tile": [
+            2551,
+            3897,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I have a slightly strange request..."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "misc_giant_nib"
+              },
+              {
+                "has_item": "misc_giant_pen"
+              }
+            ]
+          },
+          "comment": "Derrik forges a giant pen nib from an iron bar"
+        },
+        {
+          "kind": "use",
+          "item": "logs",
+          "target_kind": "item",
+          "target": "misc_giant_nib",
+          "skip_if": {
+            "has_item": "misc_giant_pen"
+          },
+          "comment": "Use the nib on a log to make the giant pen"
+        }
+      ]
+    },
+    {
+      "stage": 90,
+      "comment": "King Vargas signs the treaty with the giant pen",
+      "journal_markers": [
+        "I gave the King the giant pen"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "King Vargas signs the treaty"
+        }
+      ]
+    },
+    {
+      "stage": 91,
+      "comment": "Court Princess Astrid (male player): dialogue, flowers, dance emote, bow, ring",
+      "journal_markers": [
+        "I need to get the Princess to agree to marry me"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Begin courtship with Princess Astrid"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Archery is a noble art!",
+            "Hahahaha!",
+            "He's been very helpful."
+          ],
+          "comment": "Answer Astrid's courtship questions correctly"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 1,
+          "comment": "Stand in the Astrid emote zone"
+        },
+        {
+          "kind": "widget",
+          "component_id": 166,
+          "comment": "Dance emote for Astrid stage 1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Continue Astrid's dance reply"
+        },
+        {
+          "kind": "use",
+          "item": "flowers_waterfall_quest_mixed",
+          "target_kind": "npc",
+          "target": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "flowers_waterfall_quest_mixed"
+          },
+          "comment": "Give Astrid flowers"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "I'm quite fond of it myself.",
+            "That sounds like a good idea.",
+            "What happened next?"
+          ],
+          "comment": "Answer Astrid's stage 2 questions"
+        },
+        {
+          "kind": "use",
+          "item": "shortbow",
+          "target_kind": "npc",
+          "target": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "shortbow"
+          },
+          "comment": "Give Astrid a bow"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "And what a great bard he makes!",
+            "I suppose you don't have much opportunity to.",
+            "It's a lovely little country."
+          ],
+          "comment": "Answer Astrid's stage 3 questions"
+        },
+        {
+          "kind": "widget",
+          "component_id": 11100,
+          "comment": "Blow Kiss emote for Astrid stage 3"
+        },
+        {
+          "kind": "talk",
+          "npc": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Continue Astrid's blow kiss reply"
+        },
+        {
+          "kind": "use",
+          "item": "gold_ring",
+          "target_kind": "npc",
+          "target": "Princess Astrid",
+          "tile": [
+            2502,
+            3868,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "comment": "Propose to Princess Astrid with a ring"
+        }
+      ]
+    },
+    {
+      "stage": 92,
+      "comment": "Court Prince Brand (female player): dialogue, flowers, cheer emote, cake, ring",
+      "journal_markers": [
+        "I need to get the Prince to agree to marry me"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Begin courtship with Prince Brand"
+        },
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Be still, my heart.",
+            "They don't understand your poetry as I do.",
+            "You will be the greatest bard!"
+          ],
+          "comment": "Answer Brand's stage 1 questions correctly"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 1,
+          "comment": "Stand in the Brand emote zone"
+        },
+        {
+          "kind": "widget",
+          "component_id": 171,
+          "comment": "Cheer emote for Brand stage 1"
+        },
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Continue Brand's cheer reply"
+        },
+        {
+          "kind": "use",
+          "item": "flowers_waterfall_quest_mixed",
+          "target_kind": "npc",
+          "target": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "flowers_waterfall_quest_mixed"
+          },
+          "comment": "Give Brand flowers"
+        },
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "A much nobler pursuit, to be sure.",
+            "How inspiring!",
+            "How poetic."
+          ],
+          "comment": "Answer Brand's stage 2 questions"
+        },
+        {
+          "kind": "use",
+          "item": "cake",
+          "target_kind": "npc",
+          "target": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "cake"
+          },
+          "comment": "Give Brand a cake"
+        },
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "That was lovely. I'm touched!",
+            "I wouldn't presume to have the skill...",
+            "I'm glad to hear it."
+          ],
+          "comment": "Answer Brand's stage 3 questions"
+        },
+        {
+          "kind": "widget",
+          "component_id": 11100,
+          "comment": "Blow Kiss emote for Brand stage 3"
+        },
+        {
+          "kind": "talk",
+          "npc": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Continue Brand's blow kiss reply"
+        },
+        {
+          "kind": "use",
+          "item": "gold_ring",
+          "target_kind": "npc",
+          "target": "Prince Brand",
+          "tile": [
+            2502,
+            3852,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "comment": "Propose to Prince Brand with a ring"
+        }
+      ]
+    },
+    {
+      "stage": 93,
+      "comment": "Gain population support by helping Miscellania subjects, then claim regency",
+      "journal_markers": [
+        "I need to get the support of the population"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Coal rock",
+          "action": "Mine",
+          "tile": [
+            2560,
+            3890,
+            0
+          ],
+          "radius": 4,
+          "until_item": "coal",
+          "until_qty": 5,
+          "comment": "Mine coal to raise approval"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tree",
+          "action": "Chop down",
+          "tile": [
+            2580,
+            3870,
+            0
+          ],
+          "radius": 4,
+          "until_item": "maple_logs",
+          "until_qty": 5,
+          "comment": "Chop maple logs to raise approval"
+        },
+        {
+          "kind": "talk",
+          "npc": "Advisor Ghrim",
+          "tile": [
+            2499,
+            3857,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "How do I gain the support of the population?"
+          ],
+          "comment": "Check approval rating with Ghrim"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Vargas",
+          "tile": [
+            2501,
+            3859,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "comment": "Claim the regency once married and supported"
+        }
+      ]
+    }
+  ]
+}

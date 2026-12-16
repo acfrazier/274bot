@@ -1,0 +1,1310 @@
+{
+  "id": "legends",
+  "display": "Legends Quest",
+  "varp": "legendsquest",
+  "complete": 75,
+  "members": true,
+  "min_qp": 107,
+  "prereqs": [
+    "crest",
+    "hero",
+    "zombiequeen",
+    "upass",
+    "waterfall"
+  ],
+  "skills": [
+    {
+      "skill": "magic",
+      "level": 56
+    },
+    {
+      "skill": "mining",
+      "level": 52
+    },
+    {
+      "skill": "agility",
+      "level": 50
+    },
+    {
+      "skill": "crafting",
+      "level": 50
+    },
+    {
+      "skill": "smithing",
+      "level": 50
+    },
+    {
+      "skill": "strength",
+      "level": 50
+    },
+    {
+      "skill": "thieving",
+      "level": 50
+    },
+    {
+      "skill": "woodcutting",
+      "level": 50
+    },
+    {
+      "skill": "herblore",
+      "level": 45
+    },
+    {
+      "skill": "prayer",
+      "level": 42
+    }
+  ],
+  "extra_coins": 120,
+  "must_keep": [
+    "thkaramjamap",
+    "thkaramjamapcomp",
+    "bullroarer",
+    "goldbowlpic",
+    "shamans_tome",
+    "book_of_binding",
+    "yommiseeds",
+    "yommiseeds_germ",
+    "thtotempole",
+    "thtotempolegift",
+    "deathdagger",
+    "deathdaggerdone",
+    "heartcrystal",
+    "heartcrystal_glow"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 400
+    },
+    {
+      "item": "rune_axe",
+      "qty": 1
+    },
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "papyrus",
+      "qty": 7,
+      "method": "shop"
+    },
+    {
+      "item": "charcoal",
+      "qty": 5,
+      "method": "shop"
+    },
+    {
+      "item": "gold_bar",
+      "qty": 1
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "lockpick",
+      "qty": 1
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "soulrune",
+      "qty": 1
+    },
+    {
+      "item": "mindrune",
+      "qty": 1
+    },
+    {
+      "item": "earthrune",
+      "qty": 1
+    },
+    {
+      "item": "lawrune",
+      "qty": 2
+    },
+    {
+      "item": "waterrune",
+      "qty": 1
+    },
+    {
+      "item": "cosmicrune",
+      "qty": 1
+    },
+    {
+      "item": "opal",
+      "qty": 1
+    },
+    {
+      "item": "jade",
+      "qty": 1
+    },
+    {
+      "item": "red_topaz",
+      "qty": 1
+    },
+    {
+      "item": "sapphire",
+      "qty": 1
+    },
+    {
+      "item": "diamond",
+      "qty": 1
+    },
+    {
+      "item": "ruby",
+      "qty": 1
+    },
+    {
+      "item": "emerald",
+      "qty": 1
+    },
+    {
+      "item": "vial_empty",
+      "qty": 3
+    },
+    {
+      "item": "vial_water",
+      "qty": 1
+    },
+    {
+      "item": "snake_weed",
+      "qty": 1
+    },
+    {
+      "item": "ardrigal",
+      "qty": 1
+    },
+    {
+      "item": "stafforb",
+      "qty": 1
+    },
+    {
+      "item": "mantaray",
+      "qty": 8
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 150,
+  "reserved_slots": 14,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Enter the Legends' Guild and accept the quest from Radimus Erkle",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Legends Guard",
+          "tile": [
+            2726,
+            3349,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "How do I get in here?",
+            "Can I go on the quest?",
+            "Yes, I'd like to talk to Grand Vizier Erkle."
+          ],
+          "comment": "Guard admits eligible players into the Legends' Guild"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes actually, what's involved?",
+            "Yes, it sounds great!"
+          ],
+          "comment": "Accept Legends Quest and receive Radimus notes"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2724,
+            3370,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "machette"
+          },
+          "comment": "Open the antique cupboard in the guild hall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open Cupboard",
+          "action": "Search",
+          "tile": [
+            2724,
+            3370,
+            0
+          ],
+          "radius": 2,
+          "until_item": "machette",
+          "skip_if": {
+            "has_item": "machette"
+          },
+          "comment": "Search the cupboard for a machete"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Sail to Karamja, buy mapping supplies, and map the three Kharazi jungle sections",
+      "journal_markers": [
+        "to get in to the kharazi jungle",
+        "i have mapped the kharazi jungle"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2680,
+            3275,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to Captain Barnaby at Port Sarim docks"
+        },
+        {
+          "kind": "talk",
+          "npc": "Captain Barnaby",
+          "tile": [
+            2680,
+            3275,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes please."
+          ],
+          "comment": "Pay 30 coins to sail to Brimhaven"
+        },
+        {
+          "kind": "acquire",
+          "item": "papyrus",
+          "qty": 7,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "thkaramjamapcomp"
+          },
+          "comment": "Buy papyrus from Jiminua in Brimhaven"
+        },
+        {
+          "kind": "acquire",
+          "item": "charcoal",
+          "qty": 5,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "thkaramjamapcomp"
+          },
+          "comment": "Buy charcoal from Jiminua in Brimhaven"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2764,
+            2944,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the Kharazi jungle edge"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the west Kharazi jungle mapping zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Radimus notes",
+          "action": "Complete",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "thkaramjamapcomp"
+          },
+          "comment": "Complete the west Kharazi jungle map section"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2852,
+            2920,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the middle Kharazi jungle mapping zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Radimus notes",
+          "action": "Complete",
+          "tile": [
+            2852,
+            2920,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "thkaramjamapcomp"
+          },
+          "comment": "Complete the middle Kharazi jungle map section"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2955,
+            2920,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the east Kharazi jungle mapping zone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Radimus notes",
+          "action": "Complete",
+          "tile": [
+            2955,
+            2920,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "thkaramjamapcomp"
+          },
+          "comment": "Complete the east Kharazi jungle map section"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Show the completed map to a Jungle Forester to receive a bull roarer",
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2764,
+            2944,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the Jungle Forester at the jungle edge"
+        },
+        {
+          "kind": "use",
+          "item": "thkaramjamapcomp",
+          "target_kind": "npc",
+          "target": "Jungle Forester",
+          "tile": [
+            2764,
+            2944,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, go ahead make a copy!"
+          ],
+          "comment": "Show the completed map to the Jungle Forester for a bull roarer"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Swing the bull roarer in the jungle to attract Gujuo and agree to rescue Ungadulu",
+      "journal_markers": [
+        "may attract a native",
+        "i agreed to help gujuo by releasing a shaman"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk into the west Kharazi jungle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bull roarer",
+          "action": "Swing",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 2,
+          "comment": "Swing the bull roarer until a native approaches"
+        },
+        {
+          "kind": "talk",
+          "npc": "Gujuo",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I was hoping to attract the attention of a native.",
+            "I want to develop friendly relations with your people.",
+            "Can you get your people together?",
+            "What can we do instead then?",
+            "How do we make the totem pole?",
+            "I will release Ungadulu..."
+          ],
+          "comment": "Agree to rescue the shaman Ungadulu"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Enter the shaman caves, find the entrance, and speak to Ungadulu",
+      "journal_markers": [
+        "i need to get some yommi tree seeds from ungadulu",
+        "ungadulu is acting weird"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to Ungadulu in the shaman caves"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ungadulu",
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 4,
+          "comment": "Speak to Ungadulu and receive Yommi tree seeds"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Return to Gujuo, obtain the bowl sketch, craft a gold bowl, and have it blessed",
+      "journal_markers": [
+        "acted strange",
+        "i have some sacred water"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gujuo",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 6,
+          "comment": "Report on Ungadulu and receive the gold bowl sketch"
+        },
+        {
+          "kind": "acquire",
+          "item": "gold_bar",
+          "qty": 1,
+          "comment": "Ensure a gold bar is held for the golden bowl"
+        },
+        {
+          "kind": "use",
+          "item": "gold_bar",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "goldbowl_empty"
+          },
+          "comment": "Craft a golden bowl at a furnace"
+        },
+        {
+          "kind": "use",
+          "item": "goldbowl_empty",
+          "target_kind": "npc",
+          "target": "Gujuo",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, I'd like to bless my gold bowl."
+          ],
+          "skip_if": {
+            "has_item": "goldbowlbless_empty"
+          },
+          "comment": "Have Gujuo bless the golden bowl"
+        },
+        {
+          "kind": "use",
+          "item": "goldbowlbless_empty",
+          "target_kind": "loc",
+          "target": "Sacred water",
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "goldbowlbless_pure"
+          },
+          "comment": "Fill the blessed golden bowl with sacred water"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Summon and defeat the fire Nezikchened using the Book of Binding",
+      "journal_markers": [
+        "a demon called nezikchened appeared",
+        "i used the book of binding to force the demon"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bookcase",
+          "action": "Search",
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 3,
+          "until_item": "book_of_binding",
+          "skip_if": {
+            "has_item": "book_of_binding"
+          },
+          "comment": "Search the shaman bookcase for the Book of Binding"
+        },
+        {
+          "kind": "use",
+          "item": "book_of_binding",
+          "target_kind": "npc",
+          "target": "Ungadulu",
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 4,
+          "comment": "Use the Book of Binding to force the possessing demon"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "comment": "Equip melee gear and food for the fire demon"
+        },
+        {
+          "kind": "combat",
+          "npc": "Nezikchened",
+          "npc_id": 934,
+          "tile": [
+            2792,
+            9327,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "comment": "Defeat the fire form of Nezikchened"
+        }
+      ]
+    },
+    {
+      "stage": 13,
+      "comment": "Germinate the Yommi seeds and plant them in fertile soil",
+      "journal_markers": [
+        "germinated",
+        "i can now try to grow a yommi tree"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "snake_weed",
+          "qty": 1,
+          "comment": "Gather snake weed for the germination mixture"
+        },
+        {
+          "kind": "use",
+          "item": "snake_weed",
+          "target_kind": "item",
+          "target": "vial_water",
+          "comment": "Mix snake weed with water"
+        },
+        {
+          "kind": "use",
+          "item": "yommiseeds",
+          "target_kind": "item",
+          "target": "snakeweed_sol",
+          "skip_if": {
+            "has_item": "yommiseeds_germ"
+          },
+          "comment": "Germinate the Yommi tree seeds"
+        },
+        {
+          "kind": "use",
+          "item": "yommiseeds_germ",
+          "target_kind": "loc",
+          "target": "Fertile Soil",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 4,
+          "comment": "Plant the germinated seeds in fertile soil"
+        }
+      ]
+    },
+    {
+      "stage": 15,
+      "comment": "Water pool dries up; talk to Gujuo about the source of pure water",
+      "journal_markers": [
+        "to get some more",
+        "caves might be the"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gujuo",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "The water pool has dried up and I need more water.",
+            "Where can I get more water for the Yommi tree?",
+            "Where is the source of the spring of pure water?",
+            "If I went in search of the source, could you help me?"
+          ],
+          "comment": "Learn where the source of the sacred water lies"
+        }
+      ]
+    },
+    {
+      "stage": 16,
+      "comment": "Enter the lower dungeon, solve the gem cavern, and reach the Viyeldi caves",
+      "journal_markers": [
+        "able to access the viyeldi",
+        "fixed chunks of crystal"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "lockpick",
+          "qty": 1,
+          "comment": "Ensure a lockpick is held for the ancient gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ancient Gate",
+          "action": "Open",
+          "tile": [
+            2770,
+            9300,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the ancient gate with a lockpick"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Carved rock",
+          "action": "Search",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Search the carved rock in the gem cavern"
+        },
+        {
+          "kind": "use",
+          "item": "opal",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the opal on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "jade",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the jade on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "red_topaz",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the topaz on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "sapphire",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the sapphire on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "diamond",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the diamond on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "ruby",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the ruby on the carved rock"
+        },
+        {
+          "kind": "use",
+          "item": "emerald",
+          "target_kind": "loc",
+          "target": "Carved rock",
+          "tile": [
+            2765,
+            9283,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the emerald on the carved rock"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Jagged wall",
+          "action": "Jump-over",
+          "tile": [
+            2789,
+            9295,
+            0
+          ],
+          "radius": 2,
+          "comment": "Jump over the jagged wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ancient Gate",
+          "action": "Open",
+          "tile": [
+            2810,
+            9314,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the strength trial gate"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 100,
+          "comment": "Equip gear for the death wings"
+        },
+        {
+          "kind": "combat",
+          "npc": "Death wing",
+          "npc_id": 79,
+          "tile": [
+            2800,
+            9300,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 180,
+          "comment": "Clear the death wings in the trial room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Marked wall",
+          "action": "Use",
+          "tile": [
+            2780,
+            9300,
+            0
+          ],
+          "radius": 2,
+          "comment": "Use the marked wall to open the way down"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Winch",
+          "action": "Operate",
+          "tile": [
+            2770,
+            9320,
+            0
+          ],
+          "radius": 2,
+          "comment": "Operate the winch to descend into the lower dungeon"
+        }
+      ]
+    },
+    {
+      "stage": 18,
+      "comment": "Smelt the heart crystal chunks and place the heart in the recess",
+      "journal_markers": [
+        "glowing dragon heart stone",
+        "fixed chunks of crystal"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Boulder",
+          "action": "Smash-to-bits",
+          "tile": [
+            2760,
+            9300,
+            0
+          ],
+          "radius": 2,
+          "comment": "Smash the boulder for crystal chunks"
+        },
+        {
+          "kind": "use",
+          "item": "heartcrystal_sectiona",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2760,
+            9300,
+            0
+          ],
+          "radius": 3,
+          "comment": "Smelt the chunk of crystal"
+        },
+        {
+          "kind": "use",
+          "item": "heartcrystal_sectionb",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2760,
+            9300,
+            0
+          ],
+          "radius": 3,
+          "comment": "Smelt the hunk of crystal"
+        },
+        {
+          "kind": "use",
+          "item": "heartcrystal_sectionc",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2760,
+            9300,
+            0
+          ],
+          "radius": 3,
+          "comment": "Smelt the lump of crystal"
+        },
+        {
+          "kind": "use",
+          "item": "heartcrystal",
+          "target_kind": "loc",
+          "target": "Recess",
+          "tile": [
+            2770,
+            9310,
+            0
+          ],
+          "radius": 2,
+          "comment": "Place the heart crystal in the recess"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Talk to Echned Zekin, accept the dagger task, and kill Viyeldi",
+      "journal_markers": [
+        "the spirit gave me a dagger and said i have to kill viyeldi",
+        "a strange spirit seems to be guarding"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Echned Zekin",
+          "tile": [
+            2770,
+            9310,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Er... me?",
+            "Yes, I need it for my quest.",
+            "What can I do about that?",
+            "I'll do what I must to get the water.",
+            "Ok, I'll do it."
+          ],
+          "comment": "Accept Echned Zekin's task and receive the black dagger"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2390,
+            4710,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to Viyeldi in the Viyeldi caves"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 100,
+          "comment": "Equip gear for Viyeldi"
+        },
+        {
+          "kind": "combat",
+          "npc": "Viyeldi",
+          "npc_id": 935,
+          "tile": [
+            2390,
+            4710,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 180,
+          "comment": "Slay Viyeldi with the black dagger"
+        },
+        {
+          "kind": "talk",
+          "npc": "Echned Zekin",
+          "tile": [
+            2770,
+            9310,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return the dagger to Echned Zekin"
+        }
+      ]
+    },
+    {
+      "stage": 22,
+      "comment": "Collect the sacred water from the source",
+      "journal_markers": [
+        "i found the source of the sacred water"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "goldbowlbless_empty",
+          "target_kind": "loc",
+          "target": "Sacred water",
+          "tile": [
+            2390,
+            4710,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "goldbowlbless_pure"
+          },
+          "comment": "Collect pure sacred water from the source"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Fell, trim, and carve the Yommi tree into a totem pole",
+      "journal_markers": [
+        "i've got a yommi tree totem pole"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Adult Yommi tree",
+          "action": "Chop-down",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 4,
+          "comment": "Chop down the adult Yommi tree with a rune axe"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Felled Yommi tree",
+          "action": "Chop-down",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 4,
+          "comment": "Trim the felled Yommi tree"
+        },
+        {
+          "kind": "use",
+          "item": "rune_axe",
+          "target_kind": "loc",
+          "target": "Trimmed Yommi",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 4,
+          "comment": "Carve the trimmed Yommi log into a totem pole"
+        }
+      ]
+    },
+    {
+      "stage": 32,
+      "comment": "Summon and defeat the final form of Nezikchened",
+      "journal_markers": [
+        "i have to defeat the demon",
+        "i fought them all and eventually defeated nezikchened"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 200,
+          "comment": "Equip best melee gear and food for the final demon"
+        },
+        {
+          "kind": "combat",
+          "npc": "Nezikchened",
+          "npc_id": 934,
+          "tile": [
+            2770,
+            9310,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Defeat the final form of Nezikchened"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Replace the evil totem pole with the good one",
+      "journal_markers": [
+        "replaced the evil totem with the good one"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "thtotempole",
+          "target_kind": "loc",
+          "target": "Totem Pole",
+          "tile": [
+            2770,
+            9310,
+            0
+          ],
+          "radius": 3,
+          "comment": "Replace the evil totem pole with the Yommi totem"
+        }
+      ]
+    },
+    {
+      "stage": 45,
+      "comment": "Receive the gilded totem from Gujuo",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gujuo",
+          "tile": [
+            2762,
+            2920,
+            0
+          ],
+          "radius": 6,
+          "comment": "Receive the gilded totem pole from Gujuo"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Return to Radimus Erkle inside the Legends' Guild",
+      "journal_markers": [
+        "asked me to join him inside the legends guild"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return to Radimus Erkle in the Legends' Guild"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report completion to Radimus Erkle"
+        }
+      ]
+    },
+    {
+      "stage": 55,
+      "comment": "Complete Radimus Erkle's four training sessions",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "First training session"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "Second training session"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "Third training session"
+        },
+        {
+          "kind": "talk",
+          "npc": "Radimus Erkle",
+          "tile": [
+            2724,
+            3368,
+            0
+          ],
+          "radius": 4,
+          "comment": "Fourth training session"
+        }
+      ]
+    }
+  ]
+}

@@ -419,3 +419,65 @@ fn live_v2_pilot_upass_grid() {
     .expect("Underground Pass custom upass_grid handler must cross floor grid cleanly");
     assert_eq!(receipt["family_receipt"]["grid_crossed"], json!(true));
 }
+
+#[test]
+#[ignore = "requires LIVE=1 and Engine Q (44694/1180)"]
+fn live_v2_wave1_queue_runemysteries_doric() {
+    if !require_live_env() {
+        return;
+    }
+    let mut scenario = scenario::quester_stage(
+        "qv2-w1-rm-doric",
+        "Rune Mysteries Quest",
+        "runemysteries",
+        0,
+        &[("coins", 10)],
+        WorldTile {
+            x: 3222,
+            z: 3218,
+            level: 0,
+        },
+    );
+    splice_pre_start_cheats(&mut scenario, vec!["setstat mining 15".into()]);
+    scenario.settings.deadline = Duration::from_secs(900);
+    let start_queue: quester_live::StartFamily = Box::new(|handle, account, _| {
+        handle.start_compiled(
+            account,
+            script::CompiledId("QuesterV2"),
+            serde_json::from_value(json!({
+                "quests": ["runemysteries", "doric"],
+                "allow_wilderness": false,
+                "allow_teleports": true,
+                "allow_bank_fetch": true
+            }))
+            .expect("valid v2 queue settings"),
+        )
+    });
+    let receipt = quester_live::run_family(
+        Cell {
+            quest: "runemysteries",
+            display: "Rune Mysteries Quest",
+            label: "v2-w1-rm-doric".into(),
+            scenario,
+            start_settings: serde_json::from_value(json!({"quests":["runemysteries","doric"]}))
+                .unwrap(),
+            mode: Mode::Clean,
+            observe_start: None,
+        },
+        start_queue,
+        Box::new(|snapshot, _status, _lifecycle| {
+            let rm_done = is_quest_complete(snapshot, "Rune Mysteries Quest");
+            let doric_done = is_quest_complete(snapshot, "Doric's Quest");
+            if rm_done && doric_done {
+                return Ok(Some(json!({
+                    "runemysteries": true,
+                    "doric": true,
+                })));
+            }
+            Ok(None)
+        }),
+    )
+    .expect("Wave 1 F2P 2-quest queue (Rune Mysteries -> Doric's Quest) must complete cleanly");
+    assert_eq!(receipt["family_receipt"]["runemysteries"], json!(true));
+    assert_eq!(receipt["family_receipt"]["doric"], json!(true));
+}

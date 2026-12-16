@@ -1,0 +1,849 @@
+{
+  "id": "druidspirit",
+  "display": "Nature Spirit",
+  "varp": "druidspirit",
+  "complete": 110,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "priest",
+    "priestperil"
+  ],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "amulet_of_ghostspeak",
+    "mirror",
+    "filliman_journal",
+    "bloom_spell",
+    "used_bloom_spell",
+    "mortmyremushroom",
+    "silver_sickle",
+    "silver_sickle_blessed",
+    "druid_pouch_empty",
+    "druid_pouch"
+  ],
+  "items": [
+    {
+      "item": "sickle_mould",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "silver_bar",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "lobster",
+      "qty": 6
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Nature Spirit with Drezel in the Mausoleum beneath Paterdomus",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Well, what is it, I may be able to help?",
+            "Yes, I'll go and look for him."
+          ],
+          "comment": "Accept the search for Filliman Tarlock from Drezel"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Get the amulet of ghostspeak, enter Mort Myre, cross the bridge and meet the spirit",
+      "journal_markers": [
+        "I need to look for Filliman Tarlock"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Father Urhney",
+          "tile": [
+            3235,
+            3153,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I've lost the amulet."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "amulet_of_ghostspeak"
+              },
+              {
+                "worn_item": "amulet_of_ghostspeak"
+              }
+            ]
+          },
+          "comment": "Recover the amulet of ghostspeak from Father Urhney"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "neck": "amulet_of_ghostspeak"
+          },
+          "skip_if": {
+            "worn_item": "amulet_of_ghostspeak"
+          },
+          "comment": "Wear the amulet of ghostspeak so the spirit can understand you"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3444,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              3392,
+              3270,
+              3519,
+              3457,
+              0
+            ]
+          },
+          "comment": "Open the Mort Myre gate by Ulizius"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bridge",
+          "action": "Jump",
+          "tile": [
+            3440,
+            3330,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3437,
+              3331,
+              3445,
+              3342,
+              0
+            ]
+          },
+          "comment": "Jump across to the grotto island (agility roll can hurt)"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 1,
+          "comment": "Approach the grotto entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 4,
+          "comment": "Enter the grotto to meet the spirit of Filliman Tarlock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "How long have you been a ghost?",
+            "Ok, thanks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Speak to the apparition while wearing the amulet of ghostspeak"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Find the mirror in the washing bowl and show it to Filliman",
+      "journal_markers": [
+        "I think I need to convince"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Washing bowl",
+          "action": "Take",
+          "tile": [
+            3437,
+            3337,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "mirror"
+          },
+          "comment": "Lift the washing bowl on the grotto island"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Mirror",
+          "action": "Take",
+          "tile": [
+            3437,
+            3337,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "mirror"
+          },
+          "comment": "Take the mirror out of the bowl"
+        },
+        {
+          "kind": "use",
+          "item": "mirror",
+          "target_kind": "npc",
+          "target": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 25
+          },
+          "comment": "Show Filliman his reflection to prove he is dead"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Search the grotto tree for Filliman's journal and hand it back",
+      "journal_markers": [
+        "Perhaps I should try to help Filliman to find his journal"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto tree",
+          "action": "Search",
+          "tile": [
+            3439,
+            3338,
+            0
+          ],
+          "radius": 5,
+          "until_item": "filliman_journal",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "filliman_journal"
+          },
+          "comment": "Search the grotto tree for Filliman's journal"
+        },
+        {
+          "kind": "use",
+          "item": "filliman_journal",
+          "target_kind": "npc",
+          "target": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 30
+          },
+          "comment": "Give the journal back to Filliman"
+        },
+        {
+          "kind": "talk",
+          "npc": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "How can I help?",
+            "Ok thanks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 35
+          },
+          "comment": "Offer to help Filliman become a nature spirit and receive the bloom spell"
+        }
+      ]
+    },
+    {
+      "stage": 35,
+      "comment": "Be blessed by Drezel at the temple",
+      "journal_markers": [
+        "I need to be blessed at the temple"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 4,
+          "continue_only": true,
+          "skip_if": {
+            "varp_bit_set": 40
+          },
+          "comment": "Ask Drezel to bless you so the bloom spell can be cast"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Cast the bloom spell in the swamp",
+      "journal_markers": [
+        "I've been blessed at the temple by Drezel"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 1,
+          "comment": "Stand beside the rotting log in Mort Myre"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Druidic spell",
+          "action": "Cast",
+          "skip_if": {
+            "varp_bit_set": 45
+          },
+          "comment": "Cast the bloom spell to make the swamp bloom"
+        }
+      ]
+    },
+    {
+      "stage": 45,
+      "comment": "Pick the Mort Myre fungi from the bloomed log",
+      "journal_markers": [
+        "I've cast the bloom spell in the swamp"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mortmyremushroom",
+          "until_qty": 1,
+          "skip_if": {
+            "varp_bit_set": 50
+          },
+          "comment": "Pick the Mort Myre fungi that grew from the bloom spell"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Place the three components on the stones and perform the ritual",
+      "journal_markers": [
+        "I collected a Mort Myre Fungi"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "mortmyremushroom",
+          "target_kind": "loc",
+          "target": "Stone",
+          "tile": [
+            3439,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 0
+          },
+          "comment": "Place the fungi on the nature stone"
+        },
+        {
+          "kind": "use",
+          "item": "used_bloom_spell",
+          "target_kind": "loc",
+          "target": "Stone",
+          "tile": [
+            3441,
+            3336,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Place the used spell scroll on the spirit stone"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 4,
+          "comment": "Enter the grotto to speak with Filliman"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3440,
+            3335,
+            0
+          ],
+          "radius": 0,
+          "comment": "Stand on the faith stone south of the spirit"
+        },
+        {
+          "kind": "talk",
+          "npc": "Filliman Tarlock",
+          "tile": [
+            3440,
+            3336,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I think I've solved the puzzle!",
+            "Ok, thanks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 60
+          },
+          "comment": "Tell Filliman the puzzle is solved so he can cast the transformation spell"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Enter the grotto and watch Filliman transform",
+      "journal_markers": [
+        "Filliman asked me to meet him in his grotto"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Enter",
+          "tile": [
+            3440,
+            3337,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              3430,
+              9720,
+              3455,
+              9750,
+              0
+            ]
+          },
+          "comment": "Enter Filliman's grotto"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Search",
+          "tile": [
+            3441,
+            9740,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "varp_bit_set": 70
+          },
+          "comment": "Search the grotto to trigger Filliman's transformation into a Nature Spirit"
+        },
+        {
+          "kind": "talk",
+          "npc": "Nature Spirit",
+          "tile": [
+            3441,
+            9740,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Where would I get a silver sickle?",
+            "Ok, thanks."
+          ],
+          "skip_if": {
+            "varp_bit_set": 70
+          },
+          "comment": "Speak with the newly transformed Nature Spirit"
+        }
+      ]
+    },
+    {
+      "stage": 70,
+      "comment": "Bring a silver sickle and have it blessed",
+      "journal_markers": [
+        "Filliman has turned into a nature spirit"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "silver_sickle",
+          "qty": 1,
+          "method": "craft",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silver_sickle"
+              },
+              {
+                "has_item": "silver_sickle_blessed"
+              }
+            ]
+          },
+          "comment": "Craft a silver sickle from the sickle mould and a silver bar"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Search",
+          "tile": [
+            3441,
+            9740,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "varp_bit_set": 75
+          },
+          "comment": "Hand the silver sickle to the Nature Spirit for blessing"
+        }
+      ]
+    },
+    {
+      "stage": 75,
+      "comment": "Leave the grotto and cast bloom with the blessed sickle",
+      "journal_markers": [
+        "Filliman has blessed the silver sickle for me"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Grotto",
+          "action": "Exit",
+          "tile": [
+            3442,
+            9733,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "not_in_area": [
+              3430,
+              9720,
+              3455,
+              9750,
+              0
+            ]
+          },
+          "comment": "Exit the grotto back into Mort Myre"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 1,
+          "comment": "Return to the rotting log"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "varp_bit_set": 80
+          },
+          "comment": "Cast bloom with the blessed silver sickle"
+        }
+      ]
+    },
+    {
+      "stage": 80,
+      "comment": "Collect three bloomed fungi from the swamp",
+      "journal_markers": [
+        "I cast the bloom spell in the swamp"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mortmyremushroom",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 1
+          },
+          "comment": "Pick the first bloomed fungi"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "comment": "Wait for the log to bloom again"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "mortmyremushroom",
+                "has_qty": 2
+              },
+              {
+                "has_item": "mortmyremushroom",
+                "has_qty": 3
+              }
+            ]
+          },
+          "comment": "Cast bloom again for the second fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mortmyremushroom",
+          "until_qty": 2,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 2
+          },
+          "comment": "Pick the second bloomed fungi"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "comment": "Wait for the log to bloom again"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Silver sickle(b)",
+          "action": "Cast Bloom",
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 3
+          },
+          "comment": "Cast bloom again for the third fungi"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungi on log",
+          "action": "Pick",
+          "tile": [
+            3443,
+            3352,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mortmyremushroom",
+          "until_qty": 3,
+          "skip_if": {
+            "has_item": "mortmyremushroom",
+            "has_qty": 3
+          },
+          "comment": "Pick the third bloomed fungi"
+        }
+      ]
+    },
+    {
+      "stage": 85,
+      "comment": "Fill the druid pouch with nature's bounty",
+      "journal_markers": [
+        "I collected some bloomed items from the swamp"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Druid pouch",
+          "action": "Fill",
+          "skip_if": {
+            "varp_bit_set": 90
+          },
+          "comment": "Fill the druid pouch with the three bloomed items to summon the ghasts"
+        }
+      ]
+    },
+    {
+      "stage": 90,
+      "comment": "Kill three ghasts in Mort Myre",
+      "journal_markers": [
+        "Filliman asked me to kill three ghasts"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 8,
+          "comment": "Equip melee gear and food for the ghast fight"
+        },
+        {
+          "kind": "combat",
+          "npc": "Ghast",
+          "npc_id": 1053,
+          "tile": [
+            3401,
+            3361,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 95
+          },
+          "comment": "Kill the first ghast bound by the druid pouch"
+        },
+        {
+          "kind": "combat",
+          "npc": "Ghast",
+          "npc_id": 1053,
+          "tile": [
+            3404,
+            3371,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 100
+          },
+          "comment": "Kill the second ghast"
+        },
+        {
+          "kind": "combat",
+          "npc": "Ghast",
+          "npc_id": 1053,
+          "tile": [
+            3406,
+            3354,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 105
+          },
+          "comment": "Kill the third ghast"
+        },
+        {
+          "kind": "talk",
+          "npc": "Nature Spirit",
+          "tile": [
+            3441,
+            9740,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, I've killed all three and their spirits have been released!",
+            "Ok thanks."
+          ],
+          "comment": "Report the three ghast kills to complete the quest"
+        }
+      ]
+    }
+  ]
+}

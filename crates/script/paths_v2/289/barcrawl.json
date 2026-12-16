@@ -1,0 +1,210 @@
+{
+  "id": "barcrawl",
+  "display": "Alfred Grimhand's Barcrawl",
+  "varp": "barcrawl",
+  "complete": 2,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "barcrawl_card"
+  ],
+  "items": [],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 40,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the barcrawl card from Alfred Grimhand in the Blue Moon Inn, Varrock",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Barbarian guard",
+          "tile": [
+            3219,
+            3396,
+            0
+          ],
+          "radius": 4,
+          "comment": "Start Alfred Grimhand's Barcrawl and receive the barcrawl card"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "stage_max": 4095,
+      "comment": "Collect a stamp at each of the ten bars of Gielinor, then return to Alfred Grimhand",
+      "journal_markers": [
+        "barcrawl card",
+        "stamp",
+        "too drunk"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "barcrawl_card",
+          "qty": 1,
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Ensure the barcrawl card is held before visiting bars"
+        },
+        {
+          "kind": "talk",
+          "npc": "Blurberry",
+          "tile": [
+            2445,
+            3487,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Get the Blurberry's Bar stamp in the Grand Tree"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            3020,
+            3268,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Get the Dead Man's Drop stamp in Port Sarim"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            2810,
+            3442,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Get the Dragon Inn stamp in Catherby"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            2605,
+            3315,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 7
+          },
+          "comment": "Get the Flying Horse Inn stamp in East Ardougne"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            2896,
+            3437,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 8
+          },
+          "comment": "Get the Forester's Arms stamp in Taverley"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            2965,
+            3369,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 9
+          },
+          "comment": "Get the Jolly Boar Inn stamp north of Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barmaid",
+          "tile": [
+            2855,
+            2975,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 10
+          },
+          "comment": "Get the Karamja Spirits Bar stamp in Shilo Village"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            2955,
+            3385,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 11
+          },
+          "comment": "Get the Rising Sun Inn stamp in Falador"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barman",
+          "tile": [
+            3030,
+            3245,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 12
+          },
+          "comment": "Get the Rusty Anchor Inn stamp in Port Sarim"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barbarian guard",
+          "tile": [
+            3219,
+            3396,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Return to Alfred Grimhand with the fully stamped card"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Barcrawl card",
+          "action": "Read",
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Read the completed barcrawl card to finish the quest"
+        }
+      ]
+    }
+  ]
+}

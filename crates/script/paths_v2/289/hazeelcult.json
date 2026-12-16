@@ -1,0 +1,605 @@
+{
+  "id": "hazeelcult",
+  "display": "Hazeel Cult",
+  "varp": "hazeelcultquest",
+  "complete": 9,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "carnillean_armour"
+  ],
+  "items": [],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the job from Sir Ceril Carnillean west of Ardougne Zoo",
+      "journal_markers": [
+        "i can start this quest by talking to sir ceril carnillean"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Ceril Carnillean",
+          "tile": [
+            2565,
+            3271,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "What's wrong?",
+            "Yes, of course, I'd be happy to help."
+          ],
+          "comment": "Start Hazeel Cult with Sir Ceril Carnillean"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Enter the forest cave south of the mansion and meet Clivet, then refuse the cult",
+      "journal_markers": [
+        "cult who were responsible live in a cave"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2585,
+            3233,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2560,
+                  9672,
+                  2576,
+                  9690,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Squeeze into the cult cave entrance"
+        },
+        {
+          "kind": "talk",
+          "npc": "Clivet",
+          "tile": [
+            2566,
+            9683,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What do you mean?",
+            "You're crazy, I'd never help you.",
+            "No. I won't do it."
+          ],
+          "comment": "Hear Clivet out and refuse to join the cult (good side)"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Resume path for varp 3: talk to Clivet again and refuse",
+      "journal_markers": [
+        "he told me a pack of lies about the carnilleans",
+        "obviously, i refused"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2585,
+            3233,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2560,
+                  9672,
+                  2576,
+                  9690,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter the cult cave if not already underground"
+        },
+        {
+          "kind": "talk",
+          "npc": "Clivet",
+          "tile": [
+            2566,
+            9683,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What do you mean?",
+            "You're crazy, I'd never help you.",
+            "No. I won't do it."
+          ],
+          "comment": "Decline Clivet's offer to join the cult"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Set all five sewer valves west to east, ride the raft to the hideout and kill Alomone for the armour",
+      "journal_markers": [
+        "after speaking to him, he jumped onto a raft",
+        "sewer system"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            2570,
+            9683,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2560,
+                  3200,
+                  2624,
+                  3296,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb out of the sewer cave to the surface valves"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer valve",
+          "action": "Turn-right",
+          "tile": [
+            2562,
+            3247,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Valve 1: turn right"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer valve",
+          "action": "Turn-right",
+          "tile": [
+            2572,
+            3263,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Valve 2: turn right"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer valve",
+          "action": "Turn-left",
+          "tile": [
+            2585,
+            3245,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Valve 3 is inverted: turn left"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer valve",
+          "action": "Turn-right",
+          "tile": [
+            2597,
+            3263,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Valve 4: turn right"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sewer valve",
+          "action": "Turn-right",
+          "tile": [
+            2609,
+            3243,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Valve 5: turn right"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2585,
+            3233,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2560,
+                  9672,
+                  2576,
+                  9690,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Return underground to the raft"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Raft",
+          "action": "Board",
+          "tile": [
+            2567,
+            9679,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Ride the entry raft to the cult hideout"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 8,
+          "comment": "Gear up for Alomone and the cultists"
+        },
+        {
+          "kind": "combat",
+          "npc": "Alomone",
+          "npc_id": 891,
+          "tile": [
+            2609,
+            9670,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "carnillean_armour",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "carnillean_armour"
+          },
+          "comment": "Kill the cult leader Alomone to recover the Carnillean armour"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Recover the armour if lost, ride back out and return it to Sir Ceril",
+      "journal_markers": [
+        "i managed to enter the hideout",
+        "retrieve the armour"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2585,
+            3233,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "carnillean_armour"
+              },
+              {
+                "in_area": [
+                  2560,
+                  9672,
+                  2576,
+                  9690,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter the cave if the armour is missing"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Raft",
+          "action": "Board",
+          "tile": [
+            2567,
+            9679,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "carnillean_armour"
+              },
+              {
+                "in_area": [
+                  2598,
+                  9660,
+                  2620,
+                  9702,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Ride back to the hideout for a fresh armour drop"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 8,
+          "skip_if": {
+            "has_item": "carnillean_armour"
+          },
+          "comment": "Gear up for the recovery kill"
+        },
+        {
+          "kind": "combat",
+          "npc": "Alomone",
+          "npc_id": 891,
+          "tile": [
+            2609,
+            9670,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "carnillean_armour",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "carnillean_armour"
+          },
+          "comment": "Recovery kill: Alomone drops the armour when no copy exists"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Raft",
+          "action": "Board",
+          "tile": [
+            2606,
+            9693,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "not_in_area": [
+              2598,
+              9660,
+              2620,
+              9702,
+              0
+            ]
+          },
+          "comment": "Ride the hideout raft back to the cave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            2570,
+            9683,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "in_area": [
+              2560,
+              3200,
+              2624,
+              3296,
+              0
+            ]
+          },
+          "comment": "Climb back to the surface"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ceril Carnillean",
+          "tile": [
+            2573,
+            3268,
+            1
+          ],
+          "radius": 6,
+          "skip_if": {
+            "lacks_item": "carnillean_armour"
+          },
+          "comment": "Hand the recovered armour to Sir Ceril upstairs"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Search Butler Jones' cupboard upstairs to expose his treachery",
+      "journal_markers": [
+        "i returned the armour",
+        "ceril didn't believe jones"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2573,
+            3267,
+            1
+          ],
+          "radius": 5,
+          "comment": "Open the shut cupboard in Jones' room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2573,
+            3267,
+            1
+          ],
+          "radius": 5,
+          "comment": "Search the open cupboard for evidence linking Jones to the cult"
+        }
+      ]
+    }
+  ]
+}

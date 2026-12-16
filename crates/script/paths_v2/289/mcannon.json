@@ -1,0 +1,620 @@
+{
+  "id": "mcannon",
+  "display": "Dwarf Cannon",
+  "varp": "mcannon",
+  "complete": 11,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "mcannonrailing1_obj",
+    "mcannonremains",
+    "mcannontoolkit",
+    "nulodions_notes",
+    "ammo_mould"
+  ],
+  "items": [],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Dwarf Cannon with the Dwarf Commander north-west of the Fishing Guild",
+      "journal_markers": [
+        "I can start this quest by speaking to the Commander of the Black Watch"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello.",
+            "Why, what's wrong?",
+            "Yeah, I'd love to help."
+          ],
+          "comment": "Accept the task of helping the Dwarven Black Guard"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Replace the six broken railings around the dwarven perimeter, then report back",
+      "journal_markers": [
+        "My first task is to fix the broken railings",
+        "I should report back to the Commander"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2556,
+            3475,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 1 (west side)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2558,
+            3472,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 2"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2557,
+            3464,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 3"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2559,
+            3462,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 4"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2564,
+            3460,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 5"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Railing",
+          "action": "Inspect",
+          "tile": [
+            2572,
+            3460,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Try to replace the railing."
+          ],
+          "skip_if": {
+            "lacks_item": "mcannonrailing1_obj"
+          },
+          "comment": "Replace broken railing 6"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello.",
+            "I'm getting there."
+          ],
+          "comment": "Report railings fixed; commander sends me to check the watchtower"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Climb the watchtower ladder, take the dwarf remains, and report to the Commander",
+      "journal_markers": [
+        "The Commander has asked me to check up on his guards",
+        "I went to the watchtower where I found some dwarf"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Dwarf remains",
+          "action": "Take",
+          "tile": [
+            2567,
+            3444,
+            2
+          ],
+          "radius": 5,
+          "skip_if": {
+            "has_item": "mcannonremains"
+          },
+          "comment": "Pick up Gilob's remains at the top of the watchtower"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello.",
+            "I may have some bad news for you commander."
+          ],
+          "comment": "Hand over the remains; commander asks me to find the goblin base"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Enter the goblin cave entrance near the Fishing Guild",
+      "journal_markers": [
+        "He sent me to find the Goblin base"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave Entrance",
+          "action": "Enter",
+          "tile": [
+            2622,
+            3392,
+            0
+          ],
+          "radius": 5,
+          "comment": "Enter the goblin cave to find the goblin base"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Search the crate in the goblin base to rescue the dwarf child, then send him home",
+      "journal_markers": [
+        "I found the Goblin's base",
+        "Next I need to find the Dwarf child"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2571,
+            9850,
+            0
+          ],
+          "radius": 5,
+          "comment": "Search the crate and untie the captured dwarf child"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dwarf youngster",
+          "npc_id": 207,
+          "tile": [
+            2571,
+            9850,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Are you okay?",
+            "That's right, you get going. I'll catch up."
+          ],
+          "comment": "Talk to the rescued child so he runs back to the camp"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Report the rescue to the Commander and receive the tool kit",
+      "journal_markers": [
+        "I have rescued the dwarf child"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello, has Lollk returned yet?",
+            "Ok, I'll see what I can do."
+          ],
+          "comment": "Confirm Lollk's return; commander gives tool kit to fix the cannon"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "stage_max": 7,
+      "comment": "Enter the cannon shed and repair the broken multicannon (pipe, barrel, axle, shaft)",
+      "journal_markers": [
+        "The Commander has asked me to fix the multicannon"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello.",
+            "It's not an easy job, but I'm getting there.",
+            "I'm afraid I lost the toolkit..."
+          ],
+          "skip_if": {
+            "has_item": "mcannontoolkit"
+          },
+          "comment": "Recover a replacement tool kit if it was lost"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2576,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2576,
+              3461,
+              2576,
+              3462,
+              0
+            ]
+          },
+          "comment": "Open the cannon shed door to reach the broken multicannon"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "None"
+          ],
+          "comment": "First inspect: acknowledges the toolkit and opens the repair menu"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Pipe"
+          ],
+          "comment": "Attempt to fix the damaged pipe"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Barrel"
+          ],
+          "comment": "Attempt to fix the damaged barrel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Axle"
+          ],
+          "comment": "Attempt to fix the damaged axle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "Shaft"
+          ],
+          "comment": "Attempt to fix the damaged shaft"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken MultiCannon",
+          "action": "Inspect",
+          "tile": [
+            2577,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "choices": [
+            "None"
+          ],
+          "comment": "Final inspect confirms the cannon is in working order"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Leave the shed and report the repaired cannon to the Commander",
+      "journal_markers": [
+        "I've fixed the broken multicannon"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2576,
+            3461,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2576,
+              3461,
+              2576,
+              3462,
+              0
+            ]
+          },
+          "comment": "Exit the cannon shed"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello again.",
+            "Well, I think I've done it, take a look...",
+            "Ok then, just for you!"
+          ],
+          "comment": "Commander inspects the cannon and sends me to Nulodion"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Find Nulodion the Cannon Engineer south of Ice Mountain and get the ammo mould and notes",
+      "journal_markers": [
+        "find Nulodion the Cannon Engineer"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3015,
+            3453,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              3008,
+              3449,
+              3014,
+              3454,
+              0
+            ]
+          },
+          "comment": "Open Nulodion's armoury door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Nulodion",
+          "npc_id": 209,
+          "tile": [
+            3011,
+            3453,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello there.",
+            "Thee Dwarf Commander sent me, he's having trouble with his cannon.",
+            "It fires a mould?"
+          ],
+          "comment": "Receive Nulodion's notes and the ammo mould"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Return to the Dwarf Commander and hand over the mould and notes",
+      "journal_markers": [
+        "He gave me an ammo mould and notes"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3015,
+            3453,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3008,
+              3449,
+              3014,
+              3454,
+              0
+            ]
+          },
+          "comment": "Leave Nulodion's armoury"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dwarf Commander",
+          "npc_id": 208,
+          "tile": [
+            2571,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hi.",
+            "Yes, I have spoken to him.",
+            "He gave me these to give you...",
+            "You could give me a cannon..."
+          ],
+          "comment": "Hand in the ammo mould and notes to complete the quest"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Quest complete: multicannon can now be bought from Nulodion",
+      "steps": [
+        {
+          "kind": "wait",
+          "ticks": 1,
+          "close_modal": true,
+          "comment": "Quest complete - nothing left to do"
+        }
+      ]
+    }
+  ]
+}

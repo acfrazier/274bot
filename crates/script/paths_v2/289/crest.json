@@ -1,0 +1,745 @@
+{
+  "id": "crest",
+  "display": "Family Crest",
+  "varp": "crestquest",
+  "complete": 11,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "mining",
+      "level": 40
+    },
+    {
+      "skill": "crafting",
+      "level": 40
+    },
+    {
+      "skill": "smithing",
+      "level": 40
+    },
+    {
+      "skill": "magic",
+      "level": 59
+    }
+  ],
+  "extra_coins": 2010,
+  "must_keep": [
+    "avan_crest",
+    "caleb_crest",
+    "johnathon_crest",
+    "family_crest",
+    "perfect_gold_bar",
+    "perfect_ruby_ring",
+    "perfect_ruby_necklace",
+    "steel_gauntlets"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 2100
+    },
+    {
+      "item": "ruby",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "ring_mould",
+      "qty": 1
+    },
+    {
+      "item": "necklace_mould",
+      "qty": 1
+    },
+    {
+      "item": "gold_bar",
+      "qty": 1
+    },
+    {
+      "item": "tuna",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "swordfish",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "bass",
+      "qty": 1
+    },
+    {
+      "item": "salmon",
+      "qty": 1
+    },
+    {
+      "item": "shrimp",
+      "qty": 1
+    },
+    {
+      "item": "1doseantipoison",
+      "qty": 1
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the quest from Dimintheis in East Varrock",
+      "journal_markers": [
+        "I can start this quest by speaking to Dimintheis"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dimintheis",
+          "npc_id": 664,
+          "tile": [
+            3279,
+            3404,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hi, I am a bold adventurer.",
+            "So where is this crest?",
+            "Ok, I will help you."
+          ],
+          "comment": "Start Family Crest with Dimintheis"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Travel to Catherby and speak to Caleb Fitzharmon",
+      "journal_markers": [
+        "I need to find his son Caleb"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Seaman Thresnor",
+          "tile": [
+            3026,
+            3217,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              3000,
+              2999,
+              3249,
+              0
+            ]
+          },
+          "comment": "Sail from Port Sarim to Musa Point (30 coins)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Customs officer",
+          "tile": [
+            2772,
+            3225,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can I journey on this ship?",
+            "Search away, I have nothing to hide.",
+            "Ok."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              3000,
+              2999,
+              3249,
+              0
+            ]
+          },
+          "comment": "Sail from Brimhaven to Ardougne (30 coins)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Caleb",
+          "npc_id": 666,
+          "tile": [
+            2819,
+            3451,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Are you Caleb Fitzharmon?",
+            "So can I have your bit?",
+            "Ok, I will get those."
+          ],
+          "comment": "Agree to gather the five cooked fish for Caleb"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Gather and hand over Swordfish, Bass, Tuna, Salmon and Shrimp",
+      "journal_markers": [
+        "Caleb will let me have his piece in return for"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "tuna",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "tuna"
+          },
+          "comment": "Buy tuna from Alphonse the waiter in Brimhaven"
+        },
+        {
+          "kind": "acquire",
+          "item": "swordfish",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "swordfish"
+          },
+          "comment": "Buy swordfish from Alphonse the waiter in Brimhaven"
+        },
+        {
+          "kind": "acquire",
+          "item": "bass",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "bass"
+          },
+          "comment": "Catch a bass with a big net"
+        },
+        {
+          "kind": "acquire",
+          "item": "salmon",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "salmon"
+          },
+          "comment": "Catch a salmon with a big net"
+        },
+        {
+          "kind": "acquire",
+          "item": "shrimp",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "shrimp"
+          },
+          "comment": "Catch a shrimp"
+        },
+        {
+          "kind": "talk",
+          "npc": "Caleb",
+          "npc_id": 666,
+          "tile": [
+            2819,
+            3451,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Got them all with me."
+          ],
+          "comment": "Trade the five cooked fish for Caleb's crest piece"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Ask Caleb where Avan is",
+      "journal_markers": [
+        "I have one crest piece"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Caleb",
+          "npc_id": 666,
+          "tile": [
+            2819,
+            3451,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Uh... what happened to the rest of it?"
+          ],
+          "comment": "Learn that Avan is on a treasure hunt in the desert"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Ask the Al-Kharid Gem Trader about Avan",
+      "journal_markers": [
+        "Caleb told me his brother Avan"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gem trader",
+          "tile": [
+            3288,
+            3212,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm in search of a man named Avan Fitzharmon."
+          ],
+          "comment": "Gem Trader points to a man in a yellow cape by the scorpions"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Find Avan by the gold rocks north of Al-Kharid",
+      "journal_markers": [
+        "The Al-Kharid Gem Trader told me that Avan"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Man",
+          "npc_id": 663,
+          "tile": [
+            3295,
+            3285,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for a man named Avan Fitzharmon."
+          ],
+          "comment": "Avan asks for a perfect gold ring and necklace with rubies"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Find Boot the dwarf in the Dwarven Mines",
+      "journal_markers": [
+        "I should find a dwarf named Boot"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Boot",
+          "npc_id": 665,
+          "tile": [
+            2965,
+            9811,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Hello. I'm in search of very high quality gold."
+          ],
+          "comment": "Boot says perfect gold lies underground east of Ardougne"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Mine perfect gold, solve the lever puzzle, smith perfect ruby ring and necklace",
+      "journal_markers": [
+        "Boot told me 'perfect gold' can be found underground"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "ruby",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ruby"
+              },
+              {
+                "has_item": "perfect_ruby_ring"
+              }
+            ]
+          },
+          "comment": "Buy a ruby from the Gem Merchant in East Ardougne"
+        },
+        {
+          "kind": "acquire",
+          "item": "perfect_gold_bar",
+          "qty": 1,
+          "method": "gather",
+          "allow_wilderness": true,
+          "skip_if": {
+            "has_item": "perfect_gold_bar"
+          },
+          "comment": "Mine perfect gold in the underground mine east of Ardougne"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            4215,
+            1482,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Pull the north room lever up"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            4215,
+            1488,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Pull the north lever up"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            4215,
+            1529,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Pull the south lever up"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            4215,
+            1500,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the mechanism door beyond the levers"
+        },
+        {
+          "kind": "use",
+          "item": "perfect_gold_bar",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            3226,
+            3255,
+            0
+          ],
+          "radius": 5,
+          "comment": "Use the furnace to smith the perfect gold bar"
+        },
+        {
+          "kind": "use",
+          "item": "ring_mould",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            3226,
+            3255,
+            0
+          ],
+          "radius": 5,
+          "comment": "Smith a perfect gold ring"
+        },
+        {
+          "kind": "use",
+          "item": "ruby",
+          "target_kind": "item",
+          "target": "perfect_ruby_ring",
+          "comment": "Add the ruby to the perfect gold ring"
+        },
+        {
+          "kind": "use",
+          "item": "necklace_mould",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            3226,
+            3255,
+            0
+          ],
+          "radius": 5,
+          "comment": "Smith a perfect gold necklace"
+        },
+        {
+          "kind": "use",
+          "item": "ruby",
+          "target_kind": "item",
+          "target": "perfect_ruby_necklace",
+          "comment": "Add the ruby to the perfect gold necklace"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Hand the perfect jewellery to Avan for his crest piece",
+      "journal_markers": [
+        "Avan will give me his crest piece if I can bring him a ruby"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Man",
+          "npc_id": 663,
+          "tile": [
+            3295,
+            3285,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have the ring and necklace right here."
+          ],
+          "comment": "Trade the perfect ruby ring and necklace for Avan's crest piece"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Cure Johnathon at the Jolly Boar Inn and learn about Chronozon",
+      "journal_markers": [
+        "I found Johnathon looking very ill at the Jolly Boar Inn"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Johnathon",
+          "npc_id": 668,
+          "tile": [
+            3279,
+            3503,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Greetings. Would you happen to be Johnathon Fitzharmon?"
+          ],
+          "comment": "Speak to the poisoned Johnathon upstairs in the Jolly Boar Inn"
+        },
+        {
+          "kind": "use",
+          "item": "1doseantipoison",
+          "target_kind": "npc",
+          "target": "Johnathon",
+          "tile": [
+            3279,
+            3503,
+            1
+          ],
+          "radius": 4,
+          "comment": "Feed Johnathon an antipoison potion to cure him"
+        },
+        {
+          "kind": "talk",
+          "npc": "Johnathon",
+          "npc_id": 668,
+          "tile": [
+            3279,
+            3503,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Where can I find Chronozon?",
+            "So is this Chronozon hard to defeat?",
+            "I will be on my way now."
+          ],
+          "comment": "Learn Chronozon's lair lies below the Air Obelisk in the Wilderness"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Defeat Chronozon with all four blast spells and loot his crest piece",
+      "journal_markers": [
+        "Johnathon lost his piece of the family crest to a demon"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Equip magic gear and food for the level 170 demon"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 6,
+          "comment": "Enter Chronozon's lair below the Air Obelisk in the Wilderness"
+        },
+        {
+          "kind": "widget",
+          "component_id": 0,
+          "target_kind": "npc",
+          "target": "Chronozon",
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 0
+          },
+          "comment": "Cast Wind Blast on Chronozon"
+        },
+        {
+          "kind": "widget",
+          "component_id": 0,
+          "target_kind": "npc",
+          "target": "Chronozon",
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Cast Water Blast on Chronozon"
+        },
+        {
+          "kind": "widget",
+          "component_id": 0,
+          "target_kind": "npc",
+          "target": "Chronozon",
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Cast Earth Blast on Chronozon"
+        },
+        {
+          "kind": "widget",
+          "component_id": 0,
+          "target_kind": "npc",
+          "target": "Chronozon",
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Cast Fire Blast on Chronozon"
+        },
+        {
+          "kind": "combat",
+          "npc": "Chronozon",
+          "npc_id": 667,
+          "tile": [
+            3087,
+            9937,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "johnathon_crest",
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "johnathon_crest"
+          },
+          "comment": "Finish Chronozon after all four blast spells have weakened him"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Combine the three crest pieces and return them to Dimintheis",
+      "journal_markers": [
+        "I took all three pieces of the crest back to Dimintheis"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "avan_crest",
+          "target_kind": "item",
+          "target": "caleb_crest",
+          "skip_if": {
+            "has_item": "family_crest"
+          },
+          "comment": "Combine Avan's and Caleb's crest fragments"
+        },
+        {
+          "kind": "use",
+          "item": "johnathon_crest",
+          "target_kind": "item",
+          "target": "family_crest",
+          "skip_if": {
+            "has_item": "family_crest"
+          },
+          "comment": "Combine Johnathon's fragment to restore the Family Crest"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dimintheis",
+          "npc_id": 664,
+          "tile": [
+            3279,
+            3404,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have retrieved your crest."
+          ],
+          "comment": "Hand the restored Family Crest to Dimintheis for the steel gauntlets"
+        }
+      ]
+    }
+  ]
+}

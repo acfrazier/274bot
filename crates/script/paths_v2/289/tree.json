@@ -1,0 +1,650 @@
+{
+  "id": "tree",
+  "display": "Tree Gnome Village",
+  "varp": "treequest",
+  "complete": 9,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "orb_of_protection",
+    "orbs_of_protection"
+  ],
+  "items": [
+    {
+      "item": "logs",
+      "qty": 6,
+      "method": "gather"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 150,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Squeeze through the loose railing into the Tree Gnome Village and speak to King Bolren",
+      "journal_markers": [
+        "I can start this quest"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2515,
+            3160,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Approach the loose railing from the maze side"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "treegnomelooserailing",
+          "action": "Squeeze-through",
+          "tile": [
+            2515,
+            3161,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Squeeze through the railing into the gnome village"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Bolren",
+          "tile": [
+            2542,
+            3169,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Can I help at all?",
+            "I would be glad to help."
+          ],
+          "comment": "Start Tree Gnome Village with King Bolren"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Speak to Commander Montai north of the maze",
+      "journal_markers": [
+        "Commander Montai"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Commander Montai",
+          "tile": [
+            2523,
+            3211,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Ok, I'll gather some wood."
+          ],
+          "comment": "Ask Montai how to help the gnomes"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Cut six logs and deliver them to Montai",
+      "journal_markers": [
+        "I need to bring Montai"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 6,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "logs",
+            "has_qty": 6
+          },
+          "comment": "Cut six normal logs for the gnome defences"
+        },
+        {
+          "kind": "talk",
+          "npc": "Commander Montai",
+          "tile": [
+            2523,
+            3211,
+            0
+          ],
+          "radius": 8,
+          "comment": "Hand the logs to Commander Montai"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Return to Montai for the ballista instructions",
+      "journal_markers": [
+        "I should speak to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Commander Montai",
+          "tile": [
+            2523,
+            3211,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'll try my best."
+          ],
+          "comment": "Get the ballista plan from Montai"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Find the three tracker gnomes and fire the ballista with coordinates 4, 3, 5",
+      "journal_markers": [
+        "I need to head into the"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gnome",
+          "npc_id": 481,
+          "tile": [
+            2502,
+            3261,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you know the coordinates of the Khazard stronghold?",
+            "Well done.",
+            "OK, take care."
+          ],
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Tracker 1 gives the height coordinate 4"
+        },
+        {
+          "kind": "talk",
+          "npc": "Gnome",
+          "npc_id": 482,
+          "tile": [
+            2524,
+            3257,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Are you OK?",
+            "Well done.",
+            "Hang in there."
+          ],
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Tracker 2 gives the y coordinate 5"
+        },
+        {
+          "kind": "talk",
+          "npc": "Gnome",
+          "npc_id": 483,
+          "tile": [
+            2496,
+            3235,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Are you OK?",
+            "What's wrong?",
+            "What do you mean?",
+            "Do you have the coordinate for the Khazard stronghold?",
+            "You're mad.",
+            "I'll pray for you little man."
+          ],
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Tracker 3 gives the x coordinate via his riddle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ballista",
+          "action": "Fire",
+          "tile": [
+            2508,
+            3210,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "0004",
+            "0003",
+            "0005"
+          ],
+          "comment": "Fire the ballista with height 4, x 3, y 5 to breach the stronghold wall"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Climb over the breached wall, up the ladder, and search the chest for the orb",
+      "journal_markers": [
+        "stronghold exposed"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crumbled wall",
+          "action": "Climb-over",
+          "tile": [
+            2509,
+            3253,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  2500,
+                  3254,
+                  2511,
+                  3263,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb over the rubble into the Khazard stronghold"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2503,
+            3252,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb the fort ladder to the upper floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Closed chest",
+          "action": "Open",
+          "tile": [
+            2506,
+            3259,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "orb_of_protection"
+          },
+          "comment": "Open the Khazard chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2506,
+            3259,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "orb_of_protection"
+          },
+          "comment": "Search the chest for the stolen orb of protection"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Return the first orb to King Bolren",
+      "journal_markers": [
+        "I should return the"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2503,
+            3252,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb back down from the fort upper floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crumbled wall",
+          "action": "Climb-over",
+          "tile": [
+            2509,
+            3253,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "in_area": [
+                  2500,
+                  3254,
+                  2511,
+                  3263,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb back over the breached wall"
+        },
+        {
+          "kind": "talk",
+          "npc": "Elkoy",
+          "tile": [
+            2504,
+            3191,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2514,
+                  3161,
+                  2550,
+                  3180,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2512,
+                  3156,
+                  2517,
+                  3160,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Ask Elkoy to escort back into the gnome village"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2515,
+            3160,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Approach the loose railing from the maze side"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "treegnomelooserailing",
+          "action": "Squeeze-through",
+          "tile": [
+            2515,
+            3161,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Squeeze through the railing into the gnome village"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Bolren",
+          "tile": [
+            2542,
+            3169,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I will find the warlord and bring back the orbs."
+          ],
+          "comment": "Return the orb to King Bolren"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Defeat the Khazard warlord and reclaim the two orbs",
+      "journal_markers": [
+        "I should retrieve the"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 150,
+          "reserved_slots": 10,
+          "skip_if": {
+            "has_item": "orbs_of_protection"
+          },
+          "comment": "Equip melee gear and food for the level 112 warlord"
+        },
+        {
+          "kind": "combat",
+          "npc": "Khazard warlord",
+          "npc_id": 477,
+          "tile": [
+            2457,
+            3302,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 600,
+          "skip_if": {
+            "has_item": "orbs_of_protection"
+          },
+          "comment": "Kill the Khazard warlord to recover the orbs of protection"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Return the orbs to King Bolren to complete the quest",
+      "journal_markers": [
+        "I should return them now to"
+      ],
+      "steps": [
+        {
+          "kind": "combat",
+          "npc": "Khazard warlord",
+          "npc_id": 477,
+          "tile": [
+            2457,
+            3302,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 600,
+          "skip_if": {
+            "has_item": "orbs_of_protection"
+          },
+          "comment": "Re-kill the warlord if the orbs were lost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Elkoy",
+          "tile": [
+            2504,
+            3191,
+            0
+          ],
+          "radius": 5,
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2514,
+                  3161,
+                  2550,
+                  3180,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2512,
+                  3156,
+                  2517,
+                  3160,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Ask Elkoy to escort back into the gnome village"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2515,
+            3160,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Approach the loose railing from the maze side"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "treegnomelooserailing",
+          "action": "Squeeze-through",
+          "tile": [
+            2515,
+            3161,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2514,
+              3161,
+              2550,
+              3180,
+              0
+            ]
+          },
+          "comment": "Squeeze through the railing into the gnome village"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Bolren",
+          "tile": [
+            2542,
+            3169,
+            0
+          ],
+          "radius": 8,
+          "comment": "Return the orbs to King Bolren and complete the quest"
+        },
+        {
+          "kind": "wait",
+          "ticks": 15,
+          "close_modal": true,
+          "comment": "Wait for the completion ceremony and quest complete screen"
+        }
+      ]
+    }
+  ]
+}

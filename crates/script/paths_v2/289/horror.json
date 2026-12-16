@@ -1,0 +1,891 @@
+{
+  "id": "horror",
+  "display": "Horror from the Deep",
+  "varp": "horrorquest",
+  "complete": 10,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "agility",
+      "level": 35
+    }
+  ],
+  "extra_coins": 6000,
+  "must_keep": [
+    "horror_key"
+  ],
+  "items": [
+    {
+      "item": "woodplank",
+      "qty": 2
+    },
+    {
+      "item": "nails",
+      "qty": 8
+    },
+    {
+      "item": "hammer",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1
+    },
+    {
+      "item": "seaweed",
+      "qty": 1
+    },
+    {
+      "item": "swamp_tar",
+      "qty": 1
+    },
+    {
+      "item": "firerune",
+      "qty": 170
+    },
+    {
+      "item": "waterrune",
+      "qty": 65
+    },
+    {
+      "item": "earthrune",
+      "qty": 65
+    },
+    {
+      "item": "airrune",
+      "qty": 260
+    },
+    {
+      "item": "mindrune",
+      "qty": 60
+    },
+    {
+      "item": "deathrune",
+      "qty": 70
+    },
+    {
+      "item": "bronze_sword",
+      "qty": 1
+    },
+    {
+      "item": "bronze_arrow",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 15
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 150,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with Larrissa in Rellekka",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Larrissa",
+          "tile": [
+            2508,
+            3635,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "With what?",
+            "But how can I help?",
+            "Okay, I'll help!",
+            "I'll see what I can do"
+          ],
+          "comment": "Larrissa is worried about her boyfriend Jossik at the lighthouse"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Gather lamp materials, get the lighthouse key from Gunnjorn, repair the broken bridge and enter the lighthouse",
+      "journal_markers": [
+        "larrissa is very worried about her boyfriend jossik",
+        "lighthouse lamp"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 2,
+          "comment": "Two planks for the two broken bridge halves"
+        },
+        {
+          "kind": "acquire",
+          "item": "nails",
+          "qty": 8,
+          "comment": "Four nails per bridge half"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "comment": "Hammer for the bridge repairs"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "comment": "Tinderbox to light the lighthouse lamp"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "comment": "Empty bucket for sand"
+        },
+        {
+          "kind": "acquire",
+          "item": "seaweed",
+          "qty": 1,
+          "method": "gather",
+          "comment": "Seaweed on the shore north-east of Rellekka for soda ash"
+        },
+        {
+          "kind": "use",
+          "item": "seaweed",
+          "target_kind": "loc",
+          "target": "range",
+          "tile": [
+            2817,
+            3444,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "soda_ash"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Cook seaweed into soda ash on the Catherby range"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "sandpit",
+          "tile": [
+            2816,
+            3341,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_sand"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Fill the bucket with sand at the Catherby sandpit"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_sand",
+          "target_kind": "loc",
+          "target": "furnace1",
+          "tile": [
+            2974,
+            3369,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "molten_glass"
+          },
+          "comment": "Smelt sand and soda ash into molten glass at the furnace"
+        },
+        {
+          "kind": "acquire",
+          "item": "swamp_tar",
+          "qty": 1,
+          "method": "ground",
+          "comment": "Swamp tar ground spawn in the Lumbridge swamp, lamp fuel"
+        },
+        {
+          "kind": "acquire",
+          "item": "firerune",
+          "qty": 170,
+          "method": "shop",
+          "comment": "Fire runes for the wall and Fire Blast"
+        },
+        {
+          "kind": "acquire",
+          "item": "waterrune",
+          "qty": 65,
+          "method": "shop",
+          "comment": "Water runes for the wall and Water Blast"
+        },
+        {
+          "kind": "acquire",
+          "item": "earthrune",
+          "qty": 65,
+          "method": "shop",
+          "comment": "Earth runes for the wall and Earth Blast"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 260,
+          "method": "shop",
+          "comment": "Air runes for the wall and Air Blast"
+        },
+        {
+          "kind": "acquire",
+          "item": "mindrune",
+          "qty": 60,
+          "method": "shop",
+          "comment": "Mind runes for Wind Strike"
+        },
+        {
+          "kind": "acquire",
+          "item": "deathrune",
+          "qty": 70,
+          "method": "shop",
+          "comment": "Death runes for Death Blast"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_sword",
+          "qty": 1,
+          "method": "shop",
+          "comment": "Sword offering for the secret wall"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_arrow",
+          "qty": 1,
+          "method": "shop",
+          "comment": "Arrow offering for the secret wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2545,
+            3569,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "horror_key"
+              },
+              {
+                "in_area": [
+                  2546,
+                  3556,
+                  2555,
+                  3573,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Enter the Barbarian Outpost through the gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "barbarian_obstacle_pipe",
+          "action": "Squeeze-through",
+          "tile": [
+            2552,
+            3559,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2528,
+              3542,
+              2553,
+              3559,
+              0
+            ]
+          },
+          "comment": "Squeeze through the obstacle pipe into the agility course (Agility 35)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Gunnjorn",
+          "tile": [
+            2540,
+            3548,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "horror_key"
+          },
+          "comment": "Gunnjorn gives the lighthouse key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "barbarian_obstacle_pipe",
+          "action": "Squeeze-through",
+          "tile": [
+            2552,
+            3559,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "horror_key"
+              },
+              {
+                "not_in_area": [
+                  2528,
+                  3542,
+                  2553,
+                  3559,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Squeeze back out of the agility course"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2545,
+            3569,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "horror_key"
+              },
+              {
+                "not_in_area": [
+                  2546,
+                  3556,
+                  2555,
+                  3573,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Leave the Barbarian Outpost"
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "horror_broken_bridge_left_spot",
+          "tile": [
+            2596,
+            3608,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "woodplank"
+          },
+          "comment": "Repair the west half of the broken bridge"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Broken bridge",
+          "action": "Cross",
+          "tile": [
+            2596,
+            3608,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2598,
+              3607,
+              2600,
+              3609,
+              0
+            ]
+          },
+          "comment": "Jump across the broken bridge to the east bank"
+        },
+        {
+          "kind": "use",
+          "item": "woodplank",
+          "target_kind": "loc",
+          "target": "horror_broken_bridge_right_spot",
+          "tile": [
+            2598,
+            3608,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "woodplank"
+          },
+          "comment": "Repair the east half of the broken bridge"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2595,
+            3608,
+            0
+          ],
+          "radius": 1,
+          "comment": "Return to the west landing of the bridge"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2509,
+            3636,
+            0
+          ],
+          "radius": 2,
+          "comment": "Walk to the lighthouse front door"
+        },
+        {
+          "kind": "use",
+          "item": "horror_key",
+          "target_kind": "loc",
+          "target": "horror_lighthouse_doorway",
+          "tile": [
+            2509,
+            3636,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "horror_key"
+          },
+          "comment": "Unlock the lighthouse front door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Doorway",
+          "action": "Walk-through",
+          "tile": [
+            2509,
+            3636,
+            0
+          ],
+          "radius": 4,
+          "comment": "Enter the lighthouse"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Climb to the lamp room and relight the lighthouse torch",
+      "journal_markers": [
+        "i have relit the lighthouse torch"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2442,
+            4600,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb the base spiral staircase"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-up",
+          "tile": [
+            2442,
+            4600,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Climb the middle spiral staircase to the lamp room"
+        },
+        {
+          "kind": "use",
+          "item": "swamp_tar",
+          "target_kind": "loc",
+          "target": "horror_lighthouse_cog_broken",
+          "tile": [
+            2443,
+            4599,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "swamp_tar"
+          },
+          "comment": "Pour swamp tar into the broken lighting mechanism"
+        },
+        {
+          "kind": "use",
+          "item": "molten_glass",
+          "target_kind": "loc",
+          "target": "horror_lighthouse_cog_broken",
+          "tile": [
+            2443,
+            4599,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "molten_glass"
+          },
+          "comment": "Fit the molten glass lens into the lighting mechanism"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "loc",
+          "target": "horror_lighthouse_cog_broken",
+          "tile": [
+            2443,
+            4599,
+            2
+          ],
+          "radius": 4,
+          "comment": "Light the lighthouse torch"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Descend, open the secret wall with the rune offerings, then fight the juvenile Dagannoth and the Dagannoth mother",
+      "journal_markers": [
+        "i must search this place",
+        "i must defeat these sea monsters"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-down",
+          "tile": [
+            2506,
+            3641,
+            2
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb down from the lamp room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Staircase",
+          "action": "Climb-down",
+          "tile": [
+            2442,
+            4600,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down the middle staircase"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Iron ladder",
+          "action": "Climb",
+          "tile": [
+            2445,
+            4604,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 1
+          },
+          "comment": "Climb the iron ladder down into the basement"
+        },
+        {
+          "kind": "use",
+          "item": "firerune",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "firerune"
+          },
+          "comment": "Place a fire rune in the strange wall"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "waterrune"
+          },
+          "comment": "Place a water rune in the strange wall"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "earthrune"
+          },
+          "comment": "Place an earth rune in the strange wall"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "airrune"
+          },
+          "comment": "Place an air rune in the strange wall"
+        },
+        {
+          "kind": "use",
+          "item": "bronze_sword",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "bronze_sword"
+          },
+          "comment": "Place the sword of the warrior in the strange wall"
+        },
+        {
+          "kind": "use",
+          "item": "bronze_arrow",
+          "target_kind": "loc",
+          "target": "horror_mid_right_door",
+          "tile": [
+            2515,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "lacks_item": "bronze_arrow"
+          },
+          "comment": "Place the arrow of the huntsman in the strange wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Strange wall",
+          "action": "Open",
+          "tile": [
+            2516,
+            4627,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Open the hinged strange wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Iron ladder",
+          "action": "Climb",
+          "tile": [
+            2515,
+            4630,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb down to the injured Jossik"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "forbid_slots": [
+            "lefthand",
+            "legs",
+            "torso",
+            "hat"
+          ],
+          "food_hp": 150,
+          "reserved_slots": 12,
+          "comment": "Strip magic-attack-penalty armour and ready food for the Dagannoths"
+        },
+        {
+          "kind": "talk",
+          "npc": "Jossik",
+          "npc_id": 1335,
+          "tile": [
+            2518,
+            4633,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "horror_casket"
+              },
+              {
+                "in_area": [
+                  2510,
+                  4632,
+                  2514,
+                  4636,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Talk to the injured Jossik to summon the juvenile Dagannoth"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2512,
+            4634,
+            0
+          ],
+          "radius": 0,
+          "comment": "Stand in the unreachable rock pocket for the fight"
+        },
+        {
+          "kind": "combat",
+          "npc": "Dagannoth",
+          "npc_id": 1347,
+          "tile": [
+            2512,
+            4634,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "horror_casket"
+          },
+          "comment": "Cast down the juvenile Dagannoth from the pocket"
+        },
+        {
+          "kind": "combat",
+          "npc": "Dagannoth mother",
+          "npc_id": 1351,
+          "tile": [
+            2512,
+            4634,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "loot": "horror_casket",
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "skip_if": {
+            "has_item": "horror_casket"
+          },
+          "comment": "Defeat the Dagannoth mother, which cycles through its elemental forms"
+        }
+      ]
+    }
+  ]
+}

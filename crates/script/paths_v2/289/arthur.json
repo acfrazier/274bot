@@ -1,0 +1,539 @@
+{
+  "id": "arthur",
+  "display": "Merlin's Crystal",
+  "varp": "arthur",
+  "complete": 7,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 15,
+  "must_keep": [
+    "excalibur",
+    "lit_black_candle",
+    "unlit_black_candle"
+  ],
+  "items": [
+    {
+      "item": "bread",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "insect_repellent",
+      "qty": 1,
+      "method": "ground"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Merlin's Crystal with King Arthur in Camelot Castle",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Arthur",
+          "tile": [
+            2764,
+            3515,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I want to become a Knight of the Round Table"
+          ],
+          "comment": "Ask King Arthur to make you a Knight of the Round Table"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ask Sir Gawain how Merlin was trapped",
+      "journal_markers": [
+        "other Knights",
+        "advice"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Gawain",
+          "tile": [
+            2763,
+            3506,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you know how Merlin got trapped?",
+            "Thank you for the information."
+          ],
+          "comment": "Gawain blames Morgan Le Faye's fortress"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Ask Sir Lancelot how to enter Morgan Le Faye's stronghold",
+      "journal_markers": [
+        "impenetrable fortress"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Lancelot",
+          "tile": [
+            2759,
+            3515,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Any ideas on how to get into Morgan Le Faye's stronghold?"
+          ],
+          "comment": "Lancelot reveals the sea delivery route"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Stow away in the Catherby candle crate, reach the keep, spare Sir Mordred, and leave",
+      "journal_markers": [
+        "delivery by sea"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Hide-in",
+          "tile": [
+            2801,
+            3442,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes."
+          ],
+          "skip_if": {
+            "in_area": [
+              2764,
+              3392,
+              2785,
+              3418,
+              2
+            ]
+          },
+          "comment": "Hide in the Catherby delivery crate to be shipped to Mordred's keep"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Gear up for Sir Mordred (level 39)"
+        },
+        {
+          "kind": "combat",
+          "npc": "Sir Mordred",
+          "npc_id": 247,
+          "tile": [
+            2769,
+            3403,
+            2
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "comment": "Defeat Sir Mordred so Morgan Le Faye appears"
+        },
+        {
+          "kind": "talk",
+          "npc": "Morgan Le Faye",
+          "continue_only": true,
+          "choices": [
+            "Tell me how to untrap Merlin and I might.",
+            "OK I will go do all that."
+          ],
+          "comment": "Spare Mordred and learn how to summon Thrantax"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2763,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2764,
+              3392,
+              2785,
+              3418,
+              2
+            ]
+          },
+          "comment": "Exit the keep through the inside-openable door"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Gather bat bones, wax and black candle, get Excalibur from the Lady of the Lake, read the Chaos Altar, and bind Thrantax",
+      "journal_markers": [
+        "to bind",
+        "to my will"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bread",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bread"
+              },
+              {
+                "has_item": "excalibur"
+              }
+            ]
+          },
+          "comment": "Buy a loaf of bread for the beggar test"
+        },
+        {
+          "kind": "combat",
+          "npc": "Bat",
+          "tile": [
+            2752,
+            3409,
+            0
+          ],
+          "radius": 12,
+          "neural": true,
+          "loot": "bat_bones",
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "skip_if": {
+            "has_item": "bat_bones"
+          },
+          "comment": "Kill bats for bat bones"
+        },
+        {
+          "kind": "acquire",
+          "item": "insect_repellent",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "insect_repellent"
+              },
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Pick up insect repellent in Catherby"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_empty"
+              },
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Pick up the empty bucket beside the beehives"
+        },
+        {
+          "kind": "use",
+          "item": "insect_repellent",
+          "target_kind": "loc",
+          "target": "Beehive",
+          "tile": [
+            2758,
+            3440,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Spray the Merlin beehive with insect repellent"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Beehive",
+          "tile": [
+            2758,
+            3440,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_wax"
+              },
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Collect beeswax into the bucket"
+        },
+        {
+          "kind": "talk",
+          "npc": "Arhein",
+          "tile": [
+            2803,
+            3430,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Have you got any black candles?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Ask the Catherby candle maker for a black candle"
+        },
+        {
+          "kind": "talk",
+          "npc": "Arhein",
+          "tile": [
+            2803,
+            3430,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unlit_black_candle"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Trade the bucket of wax for a black candle"
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tinderbox"
+              },
+              {
+                "has_item": "lit_black_candle"
+              }
+            ]
+          },
+          "comment": "Buy a tinderbox from Arhein's store"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "item",
+          "target": "unlit_black_candle",
+          "skip_if": {
+            "has_item": "lit_black_candle"
+          },
+          "comment": "Light the black candle"
+        },
+        {
+          "kind": "talk",
+          "npc": "The Lady of the Lake",
+          "tile": [
+            2924,
+            3405,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I seek the sword Excalibur."
+          ],
+          "skip_if": {
+            "has_item": "excalibur"
+          },
+          "comment": "Ask the Lady of the Lake for Excalibur"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            3016,
+            3246,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes certainly."
+          ],
+          "skip_if": {
+            "has_item": "excalibur"
+          },
+          "comment": "Open the Port Sarim jeweller's door to start the beggar test and receive Excalibur"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3239,
+            3608,
+            0
+          ],
+          "radius": 2,
+          "comment": "Walk to the Chaos Altar in the Wilderness"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Altar",
+          "action": "Check",
+          "tile": [
+            3239,
+            3608,
+            0
+          ],
+          "radius": 4,
+          "comment": "Read the inscription for the words of binding"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2780,
+            3515,
+            0
+          ],
+          "radius": 1,
+          "comment": "Stand on the magic symbol near Merlin's crystal"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Bat bones",
+          "action": "Drop",
+          "choices": [
+            "Snarthon Candtrick Termanto"
+          ],
+          "comment": "Drop bat bones holding the lit black candle and bind Thrantax"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Shatter Merlin's crystal with Excalibur",
+      "journal_markers": [
+        "I should free",
+        "excalibur"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "excalibur",
+          "target_kind": "loc",
+          "target": "Giant crystal",
+          "tile": [
+            2767,
+            3493,
+            2
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Use Excalibur on the crystal to free Merlin"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Report to King Arthur to complete the quest",
+      "journal_markers": [
+        "now that merlin is freed"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Arthur",
+          "tile": [
+            2764,
+            3515,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell King Arthur Merlin is freed and claim the reward"
+        }
+      ]
+    }
+  ]
+}

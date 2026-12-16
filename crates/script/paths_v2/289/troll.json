@@ -1,0 +1,433 @@
+{
+  "id": "troll",
+  "display": "Troll Stronghold",
+  "varp": "troll_quest",
+  "complete": 50,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "death"
+  ],
+  "skills": [
+    {
+      "skill": "agility",
+      "level": 15
+    },
+    {
+      "skill": "thieving",
+      "level": 30
+    }
+  ],
+  "extra_coins": 12,
+  "must_keep": [
+    "troll_key_prison",
+    "troll_key_godric",
+    "troll_key_eadgar"
+  ],
+  "items": [
+    {
+      "item": "shark",
+      "qty": 5
+    },
+    {
+      "item": "death_climbingboots",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with Denulth at the Imperial Guard Camp in Burthorpe",
+      "journal_markers": [
+        "I can start this quest by speaking to Denulth"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Denulth",
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "How goes your fight with the trolls?",
+            "Is there anything I can do to help?",
+            "I'll get Godric back!"
+          ],
+          "comment": "Accept the mission to rescue Godric from the Troll Stronghold"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Buy climbing boots from Tenzing, wear them, and cross the rocks to the Troll Arena",
+      "journal_markers": [
+        "I promised Denulth that I would rescue Godric",
+        "I got some climbing boots from Tenzing"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Tenzing",
+          "tile": [
+            2820,
+            3556,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Can I buy some Climbing boots?",
+            "OK, sounds good.",
+            "Nothing, thanks!"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_climbingboots"
+              },
+              {
+                "worn_item": "death_climbingboots"
+              }
+            ]
+          },
+          "comment": "Buy a pair of climbing boots from Tenzing for 12 coins"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "feet": "death_climbingboots"
+          },
+          "skip_if": {
+            "worn_item": "death_climbingboots"
+          },
+          "comment": "Wear the climbing boots - required to climb the rocks"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3618,
+            0
+          ],
+          "radius": 3,
+          "comment": "Head north-east out of Burthorpe to the Troll Arena rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2896,
+            3618,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb the agility rocks up to the Troll Arena"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2911,
+            3612,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk into the Troll Arena towards Dad"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Accept Dad's challenge and defeat the Troll Champion",
+      "journal_markers": [
+        "I have accepted the Troll Champion's challenge",
+        "I have defeated the Troll Champion"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Dad",
+          "tile": [
+            2911,
+            3612,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Why are you called Dad?",
+            "I accept your challenge!"
+          ],
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Accept the Troll Champion's challenge"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 8,
+          "comment": "Gear up for the level 101 Troll Champion"
+        },
+        {
+          "kind": "combat",
+          "npc": "Dad",
+          "npc_id": 1125,
+          "tile": [
+            2911,
+            3612,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Defeat Dad in the arena"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dad",
+          "tile": [
+            2911,
+            3612,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'll be going now."
+          ],
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Dad concedes the fight"
+        }
+      ]
+    },
+    {
+      "stage": 25,
+      "comment": "Leave the arena and enter the Troll Stronghold through the main door",
+      "journal_markers": [
+        "I have to find a way to get into the Troll Stronghold",
+        "I have found my way into the Troll Stronghold"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Arena Exit",
+          "action": "Open",
+          "tile": [
+            2911,
+            3600,
+            0
+          ],
+          "radius": 3,
+          "comment": "Open the arena exit gate now that Dad has been beaten"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3590,
+            0
+          ],
+          "radius": 4,
+          "comment": "Leave the arena and head for the stronghold entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stronghold",
+          "action": "Enter",
+          "tile": [
+            2893,
+            3585,
+            0
+          ],
+          "radius": 3,
+          "comment": "Enter the Troll Stronghold"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Find the prison key by pickpocketing the sleeping guards and unlock the prison door",
+      "journal_markers": [
+        "I have to find a way to get into the prison",
+        "I have the prison key",
+        "I have found my way into the prison"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2832,
+            10079,
+            0
+          ],
+          "radius": 4,
+          "comment": "Head down to the prison guard room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Twig",
+          "action": "Pickpocket",
+          "tile": [
+            2832,
+            10079,
+            0
+          ],
+          "radius": 3,
+          "until_item": "troll_key_godric",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "troll_key_godric"
+          },
+          "comment": "Pickpocket Twig for Godric's cell key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Berry",
+          "action": "Pickpocket",
+          "tile": [
+            2832,
+            10083,
+            0
+          ],
+          "radius": 3,
+          "until_item": "troll_key_eadgar",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "troll_key_eadgar"
+          },
+          "comment": "Pickpocket Berry for Mad Eadgar's cell key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Prison Door",
+          "action": "Unlock",
+          "tile": [
+            2832,
+            10075,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "varp_bit_set": 30
+          },
+          "comment": "Unlock the troll prison door with the prison key"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Free Godric and Mad Eadgar from their cells",
+      "journal_markers": [
+        "I have to rescue Godric",
+        "I've rescued Mad Eadgar",
+        "I've rescued Godric"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "troll_key_godric",
+          "target_kind": "loc",
+          "target": "Cell Door",
+          "tile": [
+            2827,
+            10077,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 40
+          },
+          "comment": "Unlock Godric's cell door"
+        },
+        {
+          "kind": "use",
+          "item": "troll_key_eadgar",
+          "target_kind": "loc",
+          "target": "Cell Door",
+          "tile": [
+            2829,
+            10083,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Unlock Mad Eadgar's cell door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Godric",
+          "tile": [
+            2827,
+            10077,
+            0
+          ],
+          "radius": 4,
+          "comment": "Godric thanks you and leaves the prison"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2829,
+            10083,
+            0
+          ],
+          "radius": 4,
+          "comment": "Mad Eadgar thanks you and heads home"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Return to Dunstan in Burthorpe to complete the quest",
+      "journal_markers": [
+        "I should return and tell Dunstan his son is safe",
+        "I talked to Dunstan and he gave me the Law Talisman"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 6,
+          "comment": "Return to the Imperial Guard Camp in Burthorpe"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 8,
+          "comment": "Tell Dunstan his son is safe and receive the Law Talisman"
+        }
+      ]
+    }
+  ]
+}

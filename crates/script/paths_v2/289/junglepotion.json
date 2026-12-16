@@ -1,0 +1,1096 @@
+{
+  "id": "junglepotion",
+  "display": "Jungle Potion",
+  "varp": "junglepotion",
+  "complete": 12,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "druid"
+  ],
+  "skills": [
+    {
+      "skill": "herblore",
+      "level": 3
+    }
+  ],
+  "extra_coins": 432,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "3doseantipoison",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "lobster",
+      "qty": 10
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 100,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Jungle Potion with Trufitus Shakaya in Tai Bwo Wannai",
+      "journal_markers": [
+        "I can start this quest by speaking to"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 100,
+          "reserved_slots": 8,
+          "comment": "Gear up for jungle travel: Karamja tribesmen and hobgoblins hit hard"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "It's a nice village, where is everyone?",
+            "Me? How can I help?",
+            "It sounds like just the challenge for me."
+          ],
+          "comment": "Accept the herb-collecting task from Trufitus Shakaya"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Buy antipoison, pick Snakeweed from the marshy jungle vine, identify and deliver it",
+      "journal_markers": [
+        "I need to pick some fresh Snakeweed"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "3doseantipoison",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "3doseantipoison"
+          },
+          "comment": "Buy Antipoison(3) from Jiminua's Jungle Store before entering the jungle"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2761,
+            3015,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_snake_weed"
+              },
+              {
+                "has_item": "snake_weed"
+              }
+            ]
+          },
+          "comment": "Head west into the jungle to the marshy jungle vine"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Marshy jungle vine",
+          "action": "Search",
+          "tile": [
+            2761,
+            3015,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_snake_weed"
+              },
+              {
+                "has_item": "snake_weed"
+              }
+            ]
+          },
+          "comment": "Search the vine for unidentified snake weed"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified snake weed",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "snake_weed"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Snake Weed to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Snakeweed picked but not yet delivered - re-pick, identify and hand in",
+      "journal_markers": [
+        "I need to give the Snake Weed"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2761,
+            3015,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_snake_weed"
+              },
+              {
+                "has_item": "snake_weed"
+              }
+            ]
+          },
+          "comment": "Return to the marshy jungle vine"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Marshy jungle vine",
+          "action": "Search",
+          "tile": [
+            2761,
+            3015,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_snake_weed"
+              },
+              {
+                "has_item": "snake_weed"
+              }
+            ]
+          },
+          "comment": "Search the vine for unidentified snake weed"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified snake weed",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "snake_weed"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Snake Weed to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Pick Ardrigal from the palm tree, identify and deliver",
+      "journal_markers": [
+        "I need to pick some fresh Ardrigal"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2869,
+            3115,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_ardrigal"
+              },
+              {
+                "has_item": "ardrigal"
+              }
+            ]
+          },
+          "comment": "Head east to the palm tree with plants at its stem"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Palm tree",
+          "action": "Search",
+          "tile": [
+            2869,
+            3115,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_ardrigal"
+              },
+              {
+                "has_item": "ardrigal"
+              }
+            ]
+          },
+          "comment": "Search the palm tree for unidentified ardrigal"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified ardrigal",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "ardrigal"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Ardrigal to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Ardrigal picked but not yet delivered - re-pick, identify and hand in",
+      "journal_markers": [
+        "I need to give the Ardrigal"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2869,
+            3115,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_ardrigal"
+              },
+              {
+                "has_item": "ardrigal"
+              }
+            ]
+          },
+          "comment": "Return to the palm tree"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Palm tree",
+          "action": "Search",
+          "tile": [
+            2869,
+            3115,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_ardrigal"
+              },
+              {
+                "has_item": "ardrigal"
+              }
+            ]
+          },
+          "comment": "Search the palm tree for unidentified ardrigal"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified ardrigal",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "ardrigal"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Ardrigal to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Pick Sito Foil from the scorched earth, identify and deliver",
+      "journal_markers": [
+        "I need to pick some fresh Sito Foil"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2785,
+            3068,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_sito_foil"
+              },
+              {
+                "has_item": "sito_foil"
+              }
+            ]
+          },
+          "comment": "Head to the scorched earth patch in the jungle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Scorched earth",
+          "action": "Search",
+          "tile": [
+            2785,
+            3068,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_sito_foil"
+              },
+              {
+                "has_item": "sito_foil"
+              }
+            ]
+          },
+          "comment": "Search the scorched earth for unidentified sito foil"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified sito foil",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "sito_foil"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Sito Foil to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Sito Foil picked but not yet delivered - re-pick, identify and hand in",
+      "journal_markers": [
+        "I need to give the Sito Foil"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2785,
+            3068,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_sito_foil"
+              },
+              {
+                "has_item": "sito_foil"
+              }
+            ]
+          },
+          "comment": "Return to the scorched earth patch"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Scorched earth",
+          "action": "Search",
+          "tile": [
+            2785,
+            3068,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_sito_foil"
+              },
+              {
+                "has_item": "sito_foil"
+              }
+            ]
+          },
+          "comment": "Search the scorched earth for unidentified sito foil"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified sito foil",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "sito_foil"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Sito Foil to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Pick Volencia Moss from the mossy rock, identify and deliver",
+      "journal_markers": [
+        "I need to pick some fresh Volencia Moss"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2851,
+            3034,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_volencia_moss"
+              },
+              {
+                "has_item": "volencia_moss"
+              }
+            ]
+          },
+          "comment": "Head south-east past the snakes to the mossy rock"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rock",
+          "action": "Search",
+          "tile": [
+            2851,
+            3034,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_volencia_moss"
+              },
+              {
+                "has_item": "volencia_moss"
+              }
+            ]
+          },
+          "comment": "Search the rock for unidentified volencia moss"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified volencia moss",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "volencia_moss"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Volencia Moss to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Volencia Moss picked but not yet delivered - re-pick, identify and hand in",
+      "journal_markers": [
+        "I need to give the Volencia Moss"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2851,
+            3034,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_volencia_moss"
+              },
+              {
+                "has_item": "volencia_moss"
+              }
+            ]
+          },
+          "comment": "Return to the mossy rock"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rock",
+          "action": "Search",
+          "tile": [
+            2851,
+            3034,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_volencia_moss"
+              },
+              {
+                "has_item": "volencia_moss"
+              }
+            ]
+          },
+          "comment": "Search the rock for unidentified volencia moss"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified volencia moss",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "volencia_moss"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Volencia Moss to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Enter the pothole caves, pick Rogues Purse from the fungus wall, climb out, identify and deliver",
+      "journal_markers": [
+        "I need to pick some fresh Rogues Purse"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2823,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Head to the rocks covering the cave pothole"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Search",
+          "tile": [
+            2823,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "Yes, I'll enter the cave."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Search the rocks and climb down into the caves"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2850,
+            9477,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "not_in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Cross the jogre cavern to the fungus covered wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungus covered Cavern wall",
+          "action": "Search",
+          "tile": [
+            2850,
+            9477,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              }
+            ]
+          },
+          "comment": "Search the fungus wall for unidentified rogues purse"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2830,
+            9521,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2820,
+              9472,
+              2865,
+              9540,
+              0
+            ]
+          },
+          "comment": "Return to the hand holds at the cave exit"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Hand holds",
+          "action": "Climb",
+          "tile": [
+            2830,
+            9521,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2820,
+              9472,
+              2865,
+              9540,
+              0
+            ]
+          },
+          "comment": "Climb back out of the caves"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified rogues purse",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "rogues_purse"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Rogue Purse to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Rogues Purse picked but not yet delivered - re-enter caves, re-pick, identify and hand in",
+      "journal_markers": [
+        "I need to give the Rogue Purse"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2823,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Head to the rocks covering the cave pothole"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Search",
+          "tile": [
+            2823,
+            3119,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "Yes, I'll enter the cave."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Search the rocks and climb down into the caves"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2850,
+            9477,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              },
+              {
+                "not_in_area": [
+                  2820,
+                  9472,
+                  2865,
+                  9540,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Cross the jogre cavern to the fungus covered wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fungus covered Cavern wall",
+          "action": "Search",
+          "tile": [
+            2850,
+            9477,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_rogues_purse"
+              },
+              {
+                "has_item": "rogues_purse"
+              }
+            ]
+          },
+          "comment": "Search the fungus wall for unidentified rogues purse"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2830,
+            9521,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2820,
+              9472,
+              2865,
+              9540,
+              0
+            ]
+          },
+          "comment": "Return to the hand holds at the cave exit"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Hand holds",
+          "action": "Climb",
+          "tile": [
+            2830,
+            9521,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2820,
+              9472,
+              2865,
+              9540,
+              0
+            ]
+          },
+          "comment": "Climb back out of the caves"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified rogues purse",
+          "action": "Identify",
+          "skip_if": {
+            "has_item": "rogues_purse"
+          },
+          "comment": "Identify the herb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Deliver the Rogue Purse to Trufitus"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "All five herbs delivered - let Trufitus commune with the gods and finish the quest",
+      "journal_markers": [
+        "Trufitus needs to commune with the gods"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Of course!"
+          ],
+          "comment": "Trufitus communes with the gods and completes the quest"
+        },
+        {
+          "kind": "wait",
+          "ticks": 10,
+          "close_modal": true,
+          "comment": "Wait for the quest complete screen"
+        }
+      ]
+    }
+  ]
+}

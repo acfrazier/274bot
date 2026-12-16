@@ -1,0 +1,663 @@
+{
+  "id": "itgronigen",
+  "display": "Observatory Quest",
+  "varp": "itgronigen",
+  "complete": 7,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "keep_key",
+    "lens_mould",
+    "lens"
+  ],
+  "items": [
+    {
+      "item": "woodplank",
+      "qty": 3,
+      "method": "ground"
+    },
+    {
+      "item": "bronze_bar",
+      "qty": 1,
+      "method": "craft"
+    },
+    {
+      "item": "molten_glass",
+      "qty": 1,
+      "method": "craft"
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "seaweed",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "copper_ore",
+      "qty": 1,
+      "method": "gather"
+    },
+    {
+      "item": "tin_ore",
+      "qty": 1,
+      "method": "gather"
+    }
+  ],
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the Observatory professor in the reception",
+      "journal_markers": [
+        "I can start this quest by talking to the professor"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'd like to have a look through that telescope.",
+            "Sounds interesting, what can I do for you?"
+          ],
+          "comment": "Professor asks for 3 planks, a bronze bar, molten glass and a lens mould"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Collect three wooden planks near the barbarian outpost and hand them in",
+      "journal_markers": [
+        "3 wooden planks"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 1
+          },
+          "comment": "Plank spawn west of the barbarian outpost"
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 2
+          },
+          "comment": "Second plank spawn"
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "woodplank",
+            "has_qty": 3
+          },
+          "comment": "Third plank spawn"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand over the three planks for the tripod"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Mine copper and tin, smelt a bronze bar, deliver it",
+      "journal_markers": [
+        "1 bronze bar"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "copper_ore",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "copper_ore"
+              },
+              {
+                "has_item": "bronze_bar"
+              }
+            ]
+          },
+          "comment": "Mine copper ore in the Al Kharid mine"
+        },
+        {
+          "kind": "acquire",
+          "item": "tin_ore",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tin_ore"
+              },
+              {
+                "has_item": "bronze_bar"
+              }
+            ]
+          },
+          "comment": "Mine tin ore in the Al Kharid mine"
+        },
+        {
+          "kind": "use",
+          "item": "copper_ore",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2974,
+            3369,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "bronze_bar"
+          },
+          "comment": "Smelt copper with tin into a bronze bar"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the bronze bar for the telescope tube"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Gather seaweed and sand, make soda ash, smelt molten glass, deliver it",
+      "journal_markers": [
+        "1 molten glass"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "seaweed",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "seaweed"
+              },
+              {
+                "has_item": "soda_ash"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Seaweed on the shore north-east of Rellekka"
+        },
+        {
+          "kind": "use",
+          "item": "seaweed",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            2817,
+            3444,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "soda_ash"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Burn seaweed into soda ash on the Catherby range"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_empty"
+              },
+              {
+                "has_item": "bucket_sand"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Empty bucket on the Catherby shore"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Sandpit",
+          "tile": [
+            2816,
+            3341,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_sand"
+              },
+              {
+                "has_item": "molten_glass"
+              }
+            ]
+          },
+          "comment": "Fill the bucket with sand"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_sand",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2974,
+            3369,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "molten_glass"
+          },
+          "comment": "Smelt sand with soda ash into molten glass"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the molten glass; professor realises the lens mould is missing"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Descend the dungeon, find the keep key, unlock the jail and search the sack for the lens mould",
+      "journal_markers": [
+        "1 lens mould"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2444,
+            3191,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2368,
+              9408,
+              2431,
+              9471,
+              0
+            ]
+          },
+          "comment": "Climb down the reception ladder into the Observatory dungeon"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2197,
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            2428,
+            9419,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keep_key"
+              },
+              {
+                "in_area": [
+                  2385,
+                  9451,
+                  2391,
+                  9457,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the chest that holds the keep key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2198,
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            2428,
+            9419,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "keep_key"
+              },
+              {
+                "in_area": [
+                  2385,
+                  9451,
+                  2391,
+                  9457,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Search the opened chest for the keep key"
+        },
+        {
+          "kind": "use",
+          "item": "keep_key",
+          "target_kind": "loc",
+          "target": "Keep gate",
+          "tile": [
+            2391,
+            9457,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2385,
+              9451,
+              2391,
+              9457,
+              0
+            ]
+          },
+          "comment": "Unlock the goblin keep gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2212,
+          "name": "Sack",
+          "action": "Search",
+          "tile": [
+            2389,
+            9454,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "lens_mould"
+          },
+          "comment": "Search the sack in the jail cell for the lens mould"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Keep gate",
+          "action": "Open",
+          "tile": [
+            2391,
+            9457,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2385,
+              9451,
+              2391,
+              9457,
+              0
+            ]
+          },
+          "comment": "Leave the jail through the now-unlocked gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2188,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2420,
+            9460,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2368,
+              9408,
+              2431,
+              9471,
+              0
+            ]
+          },
+          "comment": "Climb back up to the Observatory reception"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand over the lens mould; professor returns the molten glass"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Craft the lens from molten glass and the mould, then deliver it",
+      "journal_markers": [
+        "create the lens by using the molten glass with the mould"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "molten_glass",
+          "target_kind": "item",
+          "target": "lens_mould",
+          "skip_if": {
+            "has_item": "lens"
+          },
+          "comment": "Use molten glass on the lens mould to cast the lens"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 488,
+          "tile": [
+            2438,
+            3186,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the finished lens; professor goes ahead to the dome"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Travel through the dungeon to the dome and look through the repaired telescope",
+      "journal_markers": [
+        "the professor has gone ahead to the Observatory"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2444,
+            3191,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2368,
+                  9408,
+                  2431,
+                  9471,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2436,
+                  3153,
+                  2445,
+                  3170,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down into the dungeon again"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2189,
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2423,
+            9439,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2436,
+              3153,
+              2445,
+              3170,
+              0
+            ]
+          },
+          "comment": "Climb up into the Observatory dome"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2440,
+            3159,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the telescope"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Telescope",
+          "action": "Use",
+          "tile": [
+            2440,
+            3157,
+            0
+          ],
+          "radius": 2,
+          "comment": "Look through the repaired telescope"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2442,
+            3161,
+            0
+          ],
+          "radius": 0,
+          "comment": "Step away to close the telescope interface and trigger the constellation dialogue"
+        },
+        {
+          "kind": "talk",
+          "npc": "Observatory professor",
+          "npc_id": 490,
+          "tile": [
+            2439,
+            3160,
+            0
+          ],
+          "radius": 4,
+          "continue_only": true,
+          "choices": [
+            "I can see a constellation."
+          ],
+          "comment": "Receive the constellation reward and complete the quest"
+        }
+      ]
+    }
+  ]
+}

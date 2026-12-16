@@ -1,0 +1,328 @@
+{
+  "id": "totem",
+  "display": "Tribal Totem",
+  "varp": "totemquest",
+  "complete": 5,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "thieving",
+      "level": 21
+    }
+  ],
+  "extra_coins": 30,
+  "must_keep": [
+    "tribal_totem_label",
+    "tribal_totem"
+  ],
+  "items": [],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with Kangai Mau in the Shrimp & Parrot, Brimhaven",
+      "journal_markers": [
+        "I can start this quest by speaking to Kangai Mau"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Kangai Mau",
+          "tile": [
+            2791,
+            3182,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm in search of adventure!",
+            "Ok, I will get it back."
+          ],
+          "comment": "Accept the task of recovering the stolen tribal totem"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Peel the address label off the Handelmort crate at the R.P.D.T. depot and stick it on the teleport crate",
+      "journal_markers": [
+        "I need to get into Lord Handelmorts Mansion"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Investigate",
+          "tile": [
+            2649,
+            3271,
+            0
+          ],
+          "radius": 4,
+          "until_item": "tribal_totem_label",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "tribal_totem_label"
+          },
+          "comment": "Peel the 'To Lord Handelmort' address label off the horn crate"
+        },
+        {
+          "kind": "use",
+          "item": "tribal_totem_label",
+          "target_kind": "loc",
+          "target": "Crate",
+          "tile": [
+            2649,
+            3271,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Place the Handelmort label over the Wizards' Tower teleport crate"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Get the R.P.D.T. men to deliver the mislabelled crate",
+      "journal_markers": [
+        "I should get the R.P.D.T. men to deliver the crate now"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "RPDT employee",
+          "tile": [
+            2644,
+            3272,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "So, when are you going to deliver this crate?"
+          ],
+          "comment": "Prompt the R.P.D.T. delivery of the teleport block crate"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Ask Wizard Cromperty to teleport inside Handelmort Mansion",
+      "journal_markers": [
+        "I should get Wizard Cromperty to teleport me inside now"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Wizard Cromperty",
+          "tile": [
+            2681,
+            3325,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "So what have you invented?",
+            "Can I be teleported please?",
+            "Yes, that sounds good. Teleport me!"
+          ],
+          "comment": "Teleport into Lord Handelmort's mansion via the delivered crate"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Solve the security door combination, disarm the trap stairs, climb up, take the totem, and return to Kangai Mau",
+      "journal_markers": [
+        "I need to find the combination for the security door",
+        "I worked out the combination for the door",
+        "I should find the Tribal Totem and return it"
+      ],
+      "steps": [
+        {
+          "kind": "custom",
+          "handler": "combination_lock",
+          "args": {
+            "lock": "tribal_door2",
+            "door": "combodoor",
+            "tile": [
+              2635,
+              3323,
+              0
+            ]
+          },
+          "comment": "Set the four dials to J-T-R-T (10-20-17-19) to disable the mansion traps"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2635,
+            3323,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "not_in_area": [
+                  2627,
+                  3320,
+                  2633,
+                  3325,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the combination door from the hall side toward the stair room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Investigate",
+          "tile": [
+            2631,
+            3325,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "has_item": "tribal_totem"
+              }
+            ]
+          },
+          "comment": "Spot and disarm the trap in the stairs (requires 21 Thieving)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            2631,
+            3325,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "on_level": 1
+              },
+              {
+                "has_item": "tribal_totem"
+              }
+            ]
+          },
+          "comment": "Climb the disarmed stairs to the bedroom floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            2638,
+            3323,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "tribal_totem"
+          },
+          "comment": "Open the locked chest holding the tribal totem"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            2638,
+            3323,
+            1
+          ],
+          "radius": 4,
+          "until_item": "tribal_totem",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "tribal_totem"
+          },
+          "comment": "Take the tribal totem from the chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-down",
+          "tile": [
+            2631,
+            3322,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Climb back down to the mansion ground floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2631,
+            3325,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2627,
+              3320,
+              2633,
+              3325,
+              0
+            ]
+          },
+          "comment": "Open the combination door from the stair-room side to leave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Kangai Mau",
+          "tile": [
+            2791,
+            3182,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Ok, I will get it back."
+          ],
+          "comment": "Return the tribal totem to Kangai Mau for the reward"
+        }
+      ]
+    }
+  ]
+}

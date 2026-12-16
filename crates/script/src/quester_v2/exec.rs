@@ -2,6 +2,8 @@
 //! `acquire`, `equip`, `combat`, `walk`, `custom`).
 
 use super::combat::{CombatStepArgs, CombatStepPoll, CombatStepRunner};
+use super::custom_lock::ComboLockExec;
+use super::custom_mm::MmPuzzleExec;
 use super::custom_upass::UpassGridExec;
 use super::dialogue::DialogueDrive;
 use super::emit::PendingEmit;
@@ -55,6 +57,8 @@ pub enum StepExec {
     Widget(WidgetExec),
     Wait(WaitExec),
     UpassGrid(Box<UpassGridExec>),
+    ComboLock(Box<ComboLockExec>),
+    MmPuzzle(Box<MmPuzzleExec>),
 }
 
 /// Build an area-arrival [`WalkRequest`] for Quester v2 steps.
@@ -235,20 +239,32 @@ pub fn start_step(
         QuestStep::Combat { .. } => Ok(start_combat(step)),
         QuestStep::Widget { .. } => Ok(start_widget(step)),
         QuestStep::Wait { .. } => Ok(start_wait(step)),
-        QuestStep::Custom { handler, .. } => start_custom(handler, ctx),
+        QuestStep::Custom { handler, args, .. } => start_custom(handler, args, ctx),
     }
 }
 
-fn start_custom(handler: &str, ctx: StepCtx<'_>) -> Result<StepExec, ActionError> {
-    if handler == "upass_grid" {
-        return Ok(StepExec::UpassGrid(Box::new(UpassGridExec::new(
+fn start_custom(
+    handler: &str,
+    args: &serde_json::Value,
+    ctx: StepCtx<'_>,
+) -> Result<StepExec, ActionError> {
+    match handler {
+        "upass_grid" => Ok(StepExec::UpassGrid(Box::new(UpassGridExec::new(
             ctx.selected,
             ctx.walk_opts,
-        ))));
+        )))),
+        "combination_lock" => Ok(StepExec::ComboLock(Box::new(ComboLockExec::from_args(
+            args,
+            ctx.selected,
+        )?))),
+        "mm_puzzle" => Ok(StepExec::MmPuzzle(Box::new(MmPuzzleExec::from_args(
+            args,
+            ctx.selected,
+        )?))),
+        _ => Err(ActionError::Blocked(Arc::from(format!(
+            "custom handler `{handler}` is not yet bound in quester_v2"
+        )))),
     }
-    Err(ActionError::Blocked(Arc::from(format!(
-        "custom handler `{handler}` is not yet bound in quester_v2"
-    ))))
 }
 
 fn start_walk(
@@ -542,6 +558,8 @@ impl StepExec {
             }
             Self::Wait(exec) => exec.poll(tick.actions, &mut tick.cx),
             Self::UpassGrid(exec) => exec.poll(tick),
+            Self::ComboLock(exec) => exec.poll(tick, ctx.walk_opts),
+            Self::MmPuzzle(exec) => exec.poll(tick),
             _ => Ok(StepPoll::Done),
         }
     }

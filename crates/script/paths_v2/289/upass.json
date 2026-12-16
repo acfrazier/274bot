@@ -4,10 +4,18 @@
   "varp": "upass",
   "complete": 10,
   "members": true,
-  "prereqs": ["biohazard"],
+  "prereqs": [
+    "biohazard"
+  ],
   "skills": [
-    { "skill": "ranged", "level": 25 },
-    { "skill": "agility", "level": 25 }
+    {
+      "skill": "ranged",
+      "level": 25
+    },
+    {
+      "skill": "agility",
+      "level": 25
+    }
   ],
   "must_keep": [
     "rope",
@@ -21,15 +29,38 @@
     "klanks_gauntlets"
   ],
   "items": [
-    { "item": "rope", "qty": 1 },
-    { "item": "spade", "qty": 1 },
-    { "item": "tinderbox", "qty": 1 },
-    { "item": "woodplank", "qty": 1 },
-    { "item": "bucket_empty", "qty": 1 },
-    { "item": "shortbow", "qty": 1 },
-    { "item": "bronze_arrow", "qty": 20 }
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "spade",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
+    },
+    {
+      "item": "woodplank",
+      "qty": 1
+    },
+    {
+      "item": "bucket_empty",
+      "qty": 1
+    },
+    {
+      "item": "shortbow",
+      "qty": 1
+    },
+    {
+      "item": "bronze_arrow",
+      "qty": 20
+    }
   ],
-  "gear": { "style": "melee" },
+  "gear": {
+    "style": "melee"
+  },
   "food_hp": 140,
   "reserved_slots": 12,
   "sequences": [
@@ -37,16 +68,45 @@
       "stage": 0,
       "comment": "Speak to King Lathas in East Ardougne Castle to start Underground Pass",
       "steps": [
-        { "kind": "acquire", "item": "rope", "qty": 1 },
-        { "kind": "acquire", "item": "spade", "qty": 1 },
-        { "kind": "acquire", "item": "tinderbox", "qty": 1 },
-        { "kind": "acquire", "item": "woodplank", "qty": 1 },
-        { "kind": "acquire", "item": "bucket_empty", "qty": 1 },
-        { "kind": "equip", "style": "melee", "food_hp": 140, "reserved_slots": 12 },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "tinderbox",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 1
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 140,
+          "reserved_slots": 12
+        },
         {
           "kind": "talk",
           "npc": "King Lathas",
-          "tile": [2578, 3293, 1],
+          "tile": [
+            2578,
+            3293,
+            1
+          ],
           "radius": 4,
           "choices": [
             "I am. What's our plan?",
@@ -59,21 +119,34 @@
       "stage": 1,
       "stage_max": 2,
       "comment": "Speak to Koftik outside the cave entrance and cross the swamp & bridge",
-      "journal_markers": ["Koftik", "bridge"],
+      "journal_markers": [
+        "Koftik",
+        "bridge"
+      ],
       "steps": [
         {
           "kind": "talk",
           "npc": "Koftik",
-          "tile": [2436, 3315, 0],
+          "tile": [
+            2436,
+            3315,
+            0
+          ],
           "radius": 6,
-          "choices": ["I'll take my chances."]
+          "choices": [
+            "I'll take my chances."
+          ]
         },
         {
           "kind": "interact",
           "target_kind": "loc",
           "name": "Cave entrance",
           "action": "Enter",
-          "tile": [2434, 3315, 0],
+          "tile": [
+            2434,
+            3315,
+            0
+          ],
           "radius": 3
         }
       ]
@@ -82,12 +155,21 @@
       "stage": 3,
       "stage_max": 4,
       "comment": "Cross the Underground Pass floor grid puzzle via custom upass_grid handler",
-      "journal_markers": ["climb down a well", "Something is watching me"],
+      "journal_markers": [
+        "climb down a well",
+        "Something is watching me"
+      ],
       "steps": [
         {
           "kind": "custom",
           "handler": "upass_grid",
-          "args": { "arrival": [2466, 9677, 0] },
+          "args": {
+            "arrival": [
+              2466,
+              9677,
+              0
+            ]
+          },
           "comment": "Learn and cross the 3-column Underground Pass floor grid"
         }
       ]
@@ -96,20 +178,32 @@
       "stage": 5,
       "stage_max": 8,
       "comment": "Confront Iban's disciples, assemble Iban's doll, and destroy it in the well",
-      "journal_markers": ["Nilhoof", "doll", "Iban"],
+      "journal_markers": [
+        "Nilhoof",
+        "doll",
+        "Iban"
+      ],
       "steps": [
         {
           "kind": "talk",
           "npc": "Koftik",
-          "tile": [2364, 9715, 0],
+          "tile": [
+            2364,
+            9715,
+            0
+          ],
           "radius": 6,
           "choices": []
         },
         {
           "kind": "combat",
-          "npc": "Disciple of Iban",
+          "npc": "Iban disciple",
           "npc_id": 1002,
-          "tile": [2150, 4648, 1],
+          "tile": [
+            2150,
+            4648,
+            1
+          ],
           "radius": 8,
           "neural": true,
           "kill_count": 1,
@@ -120,7 +214,11 @@
           "item": "ibandoll",
           "target_kind": "loc",
           "target": "Well",
-          "tile": [2133, 4647, 1],
+          "tile": [
+            2133,
+            4647,
+            1
+          ],
           "radius": 4
         }
       ]
@@ -128,12 +226,18 @@
     {
       "stage": 9,
       "comment": "Return to King Lathas in East Ardougne Castle to complete Underground Pass",
-      "journal_markers": ["defeated Iban"],
+      "journal_markers": [
+        "defeated Iban"
+      ],
       "steps": [
         {
           "kind": "talk",
           "npc": "King Lathas",
-          "tile": [2578, 3293, 1],
+          "tile": [
+            2578,
+            3293,
+            1
+          ],
           "radius": 4,
           "choices": []
         }

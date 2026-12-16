@@ -1,0 +1,1068 @@
+{
+  "id": "zombiequeen",
+  "display": "Shilo Village",
+  "varp": "zombiequeen",
+  "complete": 15,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "junglepotion"
+  ],
+  "skills": [
+    {
+      "skill": "crafting",
+      "level": 20
+    },
+    {
+      "skill": "agility",
+      "level": 32
+    },
+    {
+      "skill": "smithing",
+      "level": 4
+    }
+  ],
+  "extra_coins": 12,
+  "must_keep": [
+    "mosol_wampum_belt",
+    "zqberviriusscroll",
+    "zqrashiliyiascroll",
+    "zqzadimusbones",
+    "zqboneshard",
+    "zqbonekey",
+    "zqbevsword",
+    "zqbonebeads",
+    "zqdeadbeads",
+    "zqcorpse",
+    "zqplaque",
+    "zqcrystal"
+  ],
+  "items": [
+    {
+      "item": "spade",
+      "qty": 1
+    },
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "chisel",
+      "qty": 1
+    },
+    {
+      "item": "hammer",
+      "qty": 1
+    },
+    {
+      "item": "unlit_candle",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
+    },
+    {
+      "item": "bronze_bar",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 100,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Get the Wampum belt from Mosol Rei and start the quest with Trufitus in Tai Bwo Wannai",
+      "journal_markers": [
+        "find the location of",
+        "Ah Za Rhoon"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Mosol Rei",
+          "tile": [
+            2883,
+            2951,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Yes, I'm sure and I'll take the Wampum belt to Trufitus.",
+            "I'll go to see the Shaman.",
+            "What can we do?",
+            "Rashiliyia? Who is she?",
+            "Why do I need to run?"
+          ],
+          "skip_if": {
+            "has_item": "mosol_wampum_belt"
+          },
+          "comment": "Mosol Rei gives the Wampum belt to take to Trufitus"
+        },
+        {
+          "kind": "talk",
+          "npc": "Trufitus",
+          "tile": [
+            2809,
+            3086,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Mosol gave me something to show you.",
+            "Mosol Rei said something about a legend?",
+            "Why was it called Ah Za Rhoon?",
+            "I am going to search for Ah Za Rhoon!",
+            "Yes, I will seriously look for Ah Za Rhoon"
+          ],
+          "comment": "Start Shilo Village with Trufitus the Shaman"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Buy bronze bar, smith craft wire, collect bones, and dig the mound at Ah Za Rhoon",
+      "journal_markers": [
+        "hit granite and discovered a dark fissure"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bronze_bar",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bronze_bar"
+              },
+              {
+                "has_item": "bronzecraftwire"
+              }
+            ]
+          },
+          "comment": "Buy a bronze bar from Jiminua's shop in Tai Bwo Wannai"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "skip_if": {
+            "has_qty": 3,
+            "lacks_item": "bones"
+          },
+          "comment": "Gear up for snake killing"
+        },
+        {
+          "kind": "combat",
+          "npc": "Snake",
+          "tile": [
+            2784,
+            3104,
+            0
+          ],
+          "radius": 20,
+          "neural": false,
+          "loot": "bones",
+          "kill_count": 3,
+          "budget_ticks": 500,
+          "skip_if": {
+            "has_qty": 3,
+            "lacks_item": "bones"
+          },
+          "comment": "Kill snakes near Tai Bwo Wannai for three bones"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronzecraftwire",
+          "qty": 1,
+          "method": "craft",
+          "skip_if": {
+            "has_item": "bronzecraftwire"
+          },
+          "comment": "Smith the bronze bar into bronze wire on the Tai Bwo Wannai anvil"
+        },
+        {
+          "kind": "use",
+          "item": "spade",
+          "target_kind": "loc",
+          "target": "Mound of earth",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Dig the mound of earth to reveal the fissure"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Light the fissure with a candle to see the drop",
+      "journal_markers": [
+        "perhaps this fissure could be the way in"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "lit_candle",
+          "target_kind": "loc",
+          "target": "Fissure",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Drop a lit candle into the fissure to reveal the drop"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Attach the rope to the fissure",
+      "journal_markers": [
+        "rope down this fissure"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Fissure",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "comment": "Secure the rope in the fissure"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Crawl through the roped fissure into Ah Za Rhoon",
+      "journal_markers": [
+        "the cavern system",
+        "identify"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fissure",
+          "action": "Search",
+          "tile": [
+            2921,
+            2999,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll give it a go!"
+          ],
+          "comment": "Climb into the fissure (32 agility)"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Explore Ah Za Rhoon: scrolls, Zadimus' corpse, bury him, then leave via the waterfall",
+      "journal_markers": [
+        "i've read the tattered scroll",
+        "i read the crumpled scroll",
+        "i've placed one bone"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2887,
+            9373,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Squeeze through the rubble into the lower cavern"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Loose rocks",
+          "action": "Search",
+          "tile": [
+            2885,
+            9317,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'm quite sure."
+          ],
+          "skip_if": {
+            "has_item": "zqberviriusscroll"
+          },
+          "comment": "Search the loose rocks for the tattered scroll"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Tattered scroll",
+          "action": "Read",
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Read the tattered scroll"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Old sacks",
+          "action": "Search",
+          "tile": [
+            2939,
+            9285,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "zqrashiliyiascroll"
+          },
+          "comment": "Search the old sacks for the crumpled scroll"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Crumpled scroll",
+          "action": "Read",
+          "choices": [
+            "Yes please."
+          ],
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Read the crumpled scroll"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ancient gallows",
+          "action": "Search",
+          "tile": [
+            2934,
+            9325,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I may find something else on the corpse."
+          ],
+          "skip_if": {
+            "has_item": "zqzadimusbones"
+          },
+          "comment": "Search the gallows for Zadimus' remains"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave in",
+          "action": "Search",
+          "tile": [
+            2886,
+            9283,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll wriggle through."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9280,
+              2943,
+              9343,
+              0
+            ]
+          },
+          "comment": "Return to the upper cavern"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Waterfall rocks",
+          "action": "Search",
+          "tile": [
+            2940,
+            9353,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll follow the path."
+          ],
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9344,
+              2943,
+              9407,
+              0
+            ]
+          },
+          "comment": "Climb out of Ah Za Rhoon via the waterfall rocks"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2796,
+            3088,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "zqboneshard"
+          },
+          "comment": "Walk to the Tai Bwo Wannai burial ground"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Zadimus corpse",
+          "action": "Bury",
+          "skip_if": {
+            "has_item": "zqboneshard"
+          },
+          "comment": "Bury Zadimus' remains to receive the bone shard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Climb the cairn island rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Well stacked rocks",
+          "action": "Search",
+          "tile": [
+            2762,
+            2990,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes Please, I can think of nothing nicer!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2752,
+              9344,
+              2815,
+              9407,
+              0
+            ]
+          },
+          "comment": "Crawl into the tomb of Bervirius"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tomb dolmen",
+          "action": "Search",
+          "tile": [
+            2766,
+            9364,
+            0
+          ],
+          "radius": 4,
+          "comment": "Search the dolmen for the pommel, crystal and notes"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Carve the ivory pommel into beads, string them, and reveal the hillside doors",
+      "journal_markers": [
+        "i've found a door in the jungle",
+        "bone"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "chisel",
+          "target_kind": "item",
+          "target": "zqbevsword",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "zqbonebeads"
+              },
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "Chisel the sword pommel into bone beads"
+        },
+        {
+          "kind": "use",
+          "item": "bronzecraftwire",
+          "target_kind": "item",
+          "target": "zqbonebeads",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "zqdeadbeads"
+              },
+              {
+                "worn_item": "zqdeadbeads"
+              }
+            ]
+          },
+          "comment": "String the bone beads into Beads of the Dead"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Climbing rocks",
+          "action": "Climb",
+          "tile": [
+            2765,
+            9376,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              9344,
+              2815,
+              9407,
+              0
+            ]
+          },
+          "comment": "Climb out of Bervirius' tomb"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Palm tree",
+          "action": "Search",
+          "tile": [
+            2916,
+            3092,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Search the palm trees to reveal the carved doors"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Carved doors",
+          "action": "Search",
+          "tile": [
+            2917,
+            3090,
+            0
+          ],
+          "radius": 4,
+          "comment": "Examine the bone lock on the hillside doors"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Carve the bone key and unlock the Rashiliyia tomb",
+      "journal_markers": [
+        "made a bone key",
+        "managed to get past the door"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "chisel",
+          "target_kind": "item",
+          "target": "zqboneshard",
+          "skip_if": {
+            "has_item": "zqbonekey"
+          },
+          "comment": "Carve the bone shard into a bone key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Palm tree",
+          "action": "Search",
+          "tile": [
+            2916,
+            3092,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Reveal the hillside doors again"
+        },
+        {
+          "kind": "use",
+          "item": "zqbonekey",
+          "target_kind": "loc",
+          "target": "Carved doors",
+          "tile": [
+            2917,
+            3090,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Unlock the hillside doors with the bone key"
+        }
+      ]
+    },
+    {
+      "stage": 11,
+      "comment": "Enter Rashiliyia's tomb wearing the beads and place three bones on the tomb doors",
+      "journal_markers": [
+        "placed three bones"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "neck": "zqdeadbeads"
+          },
+          "skip_if": {
+            "worn_item": "zqdeadbeads"
+          },
+          "comment": "Wear the Beads of the Dead to pass the ancient gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Palm tree",
+          "action": "Search",
+          "tile": [
+            2916,
+            3092,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Reveal the hillside doors for entry"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Carved doors",
+          "action": "Open",
+          "tile": [
+            2917,
+            3090,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Open the hillside tomb doors"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Hillside entrance",
+          "action": "Enter",
+          "tile": [
+            2917,
+            3090,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Enter Rashiliyia's tomb"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ancient metal gate",
+          "action": "Open",
+          "tile": [
+            2928,
+            9516,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9515,
+              0
+            ]
+          },
+          "comment": "Pass the ancient metal gate wearing the beads"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2928,
+            9513,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2880,
+              9472,
+              2943,
+              9511,
+              0
+            ]
+          },
+          "comment": "Climb down into the lower tomb chamber"
+        },
+        {
+          "kind": "use",
+          "item": "bones",
+          "target_kind": "loc",
+          "target": "Tomb doors",
+          "tile": [
+            2892,
+            9480,
+            0
+          ],
+          "radius": 4,
+          "repeat": 3,
+          "comment": "Place three bones on the tomb doors to summon Nazastarool"
+        }
+      ]
+    },
+    {
+      "stage": 12,
+      "comment": "Summon and defeat Nazastarool in three forms, then take Rashiliyia's remains",
+      "journal_markers": [
+        "i managed to slay the nazastarool",
+        "guardian too",
+        "after an epic battle, i defeated it",
+        "i have",
+        "rashiliyia's remains"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tomb dolmen",
+          "action": "Search",
+          "tile": [
+            2892,
+            9487,
+            0
+          ],
+          "radius": 4,
+          "comment": "Search the dolmen to summon Nazastarool"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 200,
+          "comment": "Gear up for the Nazastarool fight"
+        },
+        {
+          "kind": "combat",
+          "npc": "Nazastarool",
+          "tile": [
+            2893,
+            9486,
+            0
+          ],
+          "radius": 15,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "comment": "Defeat Nazastarool's zombie form"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "close_modal": true,
+          "comment": "Wait for the skeleton form to appear"
+        },
+        {
+          "kind": "combat",
+          "npc": "Nazastarool",
+          "tile": [
+            2893,
+            9486,
+            0
+          ],
+          "radius": 15,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "comment": "Defeat Nazastarool's skeleton form"
+        },
+        {
+          "kind": "wait",
+          "ticks": 8,
+          "close_modal": true,
+          "comment": "Wait for the ghost form to appear"
+        },
+        {
+          "kind": "combat",
+          "npc": "Nazastarool",
+          "tile": [
+            2893,
+            9486,
+            0
+          ],
+          "radius": 15,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "comment": "Defeat Nazastarool's ghost form"
+        },
+        {
+          "kind": "wait",
+          "ticks": 6,
+          "close_modal": true,
+          "comment": "Wait for the corpse to appear on the dolmen"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Rashiliya corpse",
+          "action": "Take",
+          "tile": [
+            2893,
+            9487,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "zqcorpse"
+          },
+          "comment": "Pick up Rashiliyia's remains"
+        }
+      ]
+    },
+    {
+      "stage": 14,
+      "comment": "Return through the tomb and lay Rashiliyia's remains to rest in Bervirius' tomb",
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2928,
+            9512,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9472,
+              2943,
+              9511,
+              0
+            ]
+          },
+          "comment": "Climb back up the Rashiliyia tomb rocks"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ancient metal gate",
+          "action": "Open",
+          "tile": [
+            2928,
+            9516,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9472,
+              2943,
+              9515,
+              0
+            ]
+          },
+          "comment": "Return through the ancient metal gate"
+        },
+        {
+          "kind": "use",
+          "item": "zqbonekey",
+          "target_kind": "loc",
+          "target": "Tomb exit",
+          "tile": [
+            2929,
+            9527,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "not_in_area": [
+              2880,
+              9472,
+              2943,
+              9535,
+              0
+            ]
+          },
+          "comment": "Unlock the tomb exit with the bone key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Climb the cairn island rocks back to the surface"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Well stacked rocks",
+          "action": "Search",
+          "tile": [
+            2762,
+            2990,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes Please, I can think of nothing nicer!"
+          ],
+          "skip_if": {
+            "in_area": [
+              2752,
+              9344,
+              2815,
+              9407,
+              0
+            ]
+          },
+          "comment": "Re-enter the tomb of Bervirius"
+        },
+        {
+          "kind": "use",
+          "item": "zqcorpse",
+          "target_kind": "loc",
+          "target": "Tomb dolmen",
+          "tile": [
+            2766,
+            9364,
+            0
+          ],
+          "radius": 4,
+          "comment": "Lay Rashiliyia's remains to rest on the dolmen"
+        }
+      ]
+    }
+  ]
+}

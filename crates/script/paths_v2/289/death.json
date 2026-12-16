@@ -1,0 +1,921 @@
+{
+  "id": "death",
+  "display": "Death Plateau",
+  "varp": "death_equiproom",
+  "complete": 80,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 2,
+  "must_keep": [
+    "death_entrancecert",
+    "death_secretwaymap",
+    "death_climbingboots",
+    "death_spikedboots",
+    "death_iou",
+    "death_combination"
+  ],
+  "items": [
+    {
+      "item": "bread",
+      "qty": 10
+    },
+    {
+      "item": "trout",
+      "qty": 10
+    },
+    {
+      "item": "iron_bar",
+      "qty": 1
+    },
+    {
+      "item": "asgarnian_ale",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "coins",
+      "qty": 300
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 14,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Death Plateau with Commander Denulth in Burthorpe castle",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Denulth",
+          "npc_id": 1060,
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you have any quests for me?",
+            "No but perhaps I could try and find one?"
+          ],
+          "comment": "Accept the search for another way up Death Plateau"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "stage_max": 9,
+      "comment": "Map track: Saba, Tenzing, Dunstan, certificate, spiked boots, supplies, secret way map, scout the path",
+      "journal_markers": [
+        "i have found another way up death plateau for denulth",
+        "saba says that there is a sherpa living nearby",
+        "tenzing will show me a secret way up death plateau",
+        "denulth gave me a certificate",
+        "i have given dunstan the certificate",
+        "i gave tenzing the ten loaves of bread",
+        "tenzing has given me a map of the secret way",
+        "i checked the secret way and it is safe"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave Entrance",
+          "action": "Enter",
+          "tile": [
+            2858,
+            3577,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2240,
+              4736,
+              2303,
+              4799,
+              0
+            ]
+          },
+          "comment": "Enter the hermit cave west of Burthorpe (scripted teleport)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Saba",
+          "npc_id": 1070,
+          "tile": [
+            2270,
+            4759,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you know of another way up Death Plateau?"
+          ],
+          "comment": "Saba points to the Sherpa living nearby"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave Exit",
+          "action": "Exit",
+          "tile": [
+            2269,
+            4752,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2240,
+              4736,
+              2303,
+              4799,
+              0
+            ]
+          },
+          "comment": "Leave the hermit cave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2823,
+            3555,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2818,
+              3553,
+              2822,
+              3557,
+              0
+            ]
+          },
+          "comment": "Knock on Tenzing's front door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tenzing",
+          "npc_id": 1071,
+          "tile": [
+            2820,
+            3556,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "OK, I'll get those for you."
+          ],
+          "comment": "Agree to fetch supplies for Tenzing and receive climbing boots"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "npc_id": 1082,
+          "tile": [
+            2919,
+            3574,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask the smith about spiked boots"
+        },
+        {
+          "kind": "talk",
+          "npc": "Denulth",
+          "npc_id": 1060,
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "death_entrancecert"
+          },
+          "comment": "Collect the Imperial Guard entrance certificate"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_bar",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_spikedboots"
+              },
+              {
+                "has_item": "iron_bar"
+              }
+            ]
+          },
+          "comment": "Dunstan needs an iron bar for the spiked boots"
+        },
+        {
+          "kind": "talk",
+          "npc": "Dunstan",
+          "npc_id": 1082,
+          "tile": [
+            2919,
+            3574,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "death_spikedboots"
+          },
+          "comment": "Hand over the certificate, iron bar and climbing boots for spiked boots"
+        },
+        {
+          "kind": "acquire",
+          "item": "bread",
+          "qty": 10,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "death_secretwaymap"
+          },
+          "comment": "Tenzing wants ten loaves of bread"
+        },
+        {
+          "kind": "acquire",
+          "item": "trout",
+          "qty": 10,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "death_secretwaymap"
+          },
+          "comment": "Tenzing wants ten cooked trout"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2823,
+            3555,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2818,
+                  3553,
+                  2822,
+                  3557,
+                  0
+                ]
+              },
+              {
+                "has_item": "death_secretwaymap"
+              }
+            ]
+          },
+          "comment": "Re-enter Tenzing's hut with the supplies"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tenzing",
+          "npc_id": 1071,
+          "tile": [
+            2820,
+            3556,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "death_secretwaymap"
+          },
+          "comment": "Deliver bread, trout and spiked boots for the secret way map"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2820,
+            3557,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  2818,
+                  3553,
+                  2822,
+                  3557,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2814,
+                  3558,
+                  2820,
+                  3562,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Use Tenzing's back door to reach the fenced garden"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stile",
+          "action": "Climb-over",
+          "tile": [
+            2817,
+            3561,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "not_in_area": [
+                  2814,
+                  3558,
+                  2820,
+                  3562,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2814,
+                  3564,
+                  2875,
+                  3612,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb the stile out of Tenzing's garden"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2865,
+            3609,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2864,
+              3608,
+              2871,
+              3615,
+              0
+            ]
+          },
+          "comment": "Scout the secret way up Death Plateau"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Report to Eohric that another way has been found",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Eohric",
+          "npc_id": 1080,
+          "tile": [
+            2902,
+            3565,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for the guard that was on last night."
+          ],
+          "comment": "Eohric says the equipment room guard is staying at the Toad and Chicken"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Knock on Harold's door and ask about last night",
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2906,
+            3544,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2905,
+              3536,
+              2906,
+              3542,
+              1
+            ]
+          },
+          "comment": "Knock on Harold's bedroom door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold",
+          "npc_id": 1078,
+          "tile": [
+            2905,
+            3539,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "You're the guard that was on duty last night?"
+          ],
+          "comment": "Harold refuses to talk about it"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Return to Eohric for advice",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Eohric",
+          "npc_id": 1080,
+          "tile": [
+            2902,
+            3565,
+            1
+          ],
+          "radius": 4,
+          "comment": "Eohric suggests buying the guard a drink"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Buy Asgarnian ale from Tostig and give it to Harold",
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "asgarnian_ale",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "asgarnian_ale"
+          },
+          "comment": "Buy an Asgarnian ale from Tostig at the Toad and Chicken"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2906,
+            3544,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2905,
+              3536,
+              2906,
+              3542,
+              1
+            ]
+          },
+          "comment": "Knock on Harold's bedroom door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold",
+          "npc_id": 1078,
+          "tile": [
+            2905,
+            3539,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Can I buy you a drink?"
+          ],
+          "comment": "Hand Harold the ale"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Optional Blurberry Special to make Harold very drunk, then gamble his purse away for an IOU",
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "premade_blurberry_special",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "premade_blurberry_special"
+              },
+              {
+                "has_item": "blurberry_special"
+              },
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Optional: buy a Blurberry Special at Blurberry Bar so Harold always loses the dice game"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2906,
+            3544,
+            1
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2905,
+              3536,
+              2906,
+              3542,
+              1
+            ]
+          },
+          "comment": "Knock on Harold's bedroom door"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold",
+          "npc_id": 1078,
+          "tile": [
+            2905,
+            3539,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Can I buy you a drink?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Give Harold the cocktail to make him very drunk"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold",
+          "npc_id": 1078,
+          "tile": [
+            2905,
+            3539,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Would you like to gamble?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Open the dice game with Harold"
+        },
+        {
+          "kind": "talk",
+          "continue_only": true,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Answer Harold's bet pages and continue to the dice interface"
+        },
+        {
+          "kind": "widget",
+          "component_id": 8421,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Press 'Roll Dice!' on the dice interface"
+        },
+        {
+          "kind": "widget",
+          "component_id": 8423,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Press Continue on the dice interface"
+        },
+        {
+          "kind": "talk",
+          "npc": "Harold",
+          "npc_id": 1078,
+          "tile": [
+            2905,
+            3539,
+            1
+          ],
+          "radius": 3,
+          "continue_only": true,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "death_iou"
+              },
+              {
+                "has_item": "death_combination"
+              }
+            ]
+          },
+          "comment": "Harold cannot pay his stake and writes an IOU"
+        }
+      ]
+    },
+    {
+      "stage": 55,
+      "comment": "Read the IOU to reveal the combination",
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Iou",
+          "action": "Read",
+          "skip_if": {
+            "has_item": "death_combination"
+          },
+          "comment": "Reading the IOU reveals the equipment room combination"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Place the five stone balls on the mechanism pedestals in the castle alcove",
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3563,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2893,
+              3561,
+              2896,
+              3566,
+              0
+            ]
+          },
+          "comment": "Move into the stone mechanism alcove"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_cannonball_blue",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "death_cannonball_blue"
+          },
+          "comment": "Pick up the blue stone ball"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3562,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_blue"
+          },
+          "comment": "Stand on the tile that faces only the blue pedestal"
+        },
+        {
+          "kind": "use",
+          "item": "death_cannonball_blue",
+          "target_kind": "loc",
+          "target": "Stone Mechanism",
+          "tile": [
+            2893,
+            3562,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_blue"
+          },
+          "comment": "Place the blue ball on its pedestal"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_cannonball_yellow",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "death_cannonball_yellow"
+          },
+          "comment": "Pick up the yellow stone ball"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2896,
+            3562,
+            0
+          ],
+          "radius": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_yellow"
+          },
+          "comment": "Stand on the tile that faces only the yellow pedestal"
+        },
+        {
+          "kind": "use",
+          "item": "death_cannonball_yellow",
+          "target_kind": "loc",
+          "target": "Stone Mechanism",
+          "tile": [
+            2896,
+            3562,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_yellow"
+          },
+          "comment": "Place the yellow ball on its pedestal"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_cannonball_red",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "death_cannonball_red"
+          },
+          "comment": "Pick up the red stone ball"
+        },
+        {
+          "kind": "use",
+          "item": "death_cannonball_red",
+          "target_kind": "loc",
+          "target": "Stone Mechanism",
+          "tile": [
+            2893,
+            3563,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_red"
+          },
+          "comment": "Place the red ball on its pedestal"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_cannonball_purple",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "death_cannonball_purple"
+          },
+          "comment": "Pick up the purple stone ball"
+        },
+        {
+          "kind": "use",
+          "item": "death_cannonball_purple",
+          "target_kind": "loc",
+          "target": "Stone Mechanism",
+          "tile": [
+            2896,
+            3563,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_purple"
+          },
+          "comment": "Place the purple ball on its pedestal"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_cannonball_green",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "has_item": "death_cannonball_green"
+          },
+          "comment": "Pick up the green stone ball"
+        },
+        {
+          "kind": "use",
+          "item": "death_cannonball_green",
+          "target_kind": "loc",
+          "target": "Stone Mechanism",
+          "tile": [
+            2896,
+            3564,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "lacks_item": "death_cannonball_green"
+          },
+          "comment": "Place the green ball on its pedestal"
+        }
+      ]
+    },
+    {
+      "stage": 70,
+      "comment": "Equipment room unlocked; report back to Denulth",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Denulth",
+          "npc_id": 1060,
+          "tile": [
+            2896,
+            3528,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell Denulth the equipment room is open"
+        }
+      ]
+    }
+  ]
+}

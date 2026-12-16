@@ -1,0 +1,896 @@
+{
+  "id": "scorpcatcher",
+  "display": "Scorpion Catcher",
+  "varp": "scorpcatcher",
+  "complete": 6,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "prayer",
+      "level": 31
+    }
+  ],
+  "extra_coins": 826,
+  "must_keep": [
+    "scorpioncageempty",
+    "scorpioncagea",
+    "scorpioncageab",
+    "scorpioncageac",
+    "scorpioncagebc",
+    "scorpioncagefull",
+    "jail_key",
+    "dusty_key",
+    "barcrawl_card"
+  ],
+  "items": [
+    {
+      "item": "bread",
+      "qty": 10,
+      "method": "shop"
+    },
+    {
+      "item": "coins",
+      "qty": 1000
+    },
+    {
+      "item": "3doseantipoison",
+      "qty": 1,
+      "method": "shop",
+      "optional": true
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Gear up and accept the quest from Thormac in the Sorcerer's Tower",
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Wear melee gear and carry food; route crosses White Wolf Mountain"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thormac",
+          "tile": [
+            2702,
+            3405,
+            3
+          ],
+          "radius": 8,
+          "choices": [
+            "What do you need assistance with?",
+            "What's in it for me?",
+            "Ok, I will do it then."
+          ],
+          "comment": "Start Scorpion Catcher and receive the empty scorpion cage"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ask a Seer in Seers' Village for the first scorpion location",
+      "journal_markers": [
+        "I need to go to the Seers' Village"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Seer",
+          "tile": [
+            2702,
+            3475,
+            0
+          ],
+          "radius": 10,
+          "choices": [
+            "I need to locate some scorpions."
+          ],
+          "comment": "First hint: secret room near spiders with two coffins"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Taverley dungeon: jailer key, Vellrak's dusty key, secret wall, catch scorpion A, second hint",
+      "journal_markers": [
+        "The first Kharid Scorpion is in a secret room",
+        "I'll need to talk to a Seer again once I've caught the first Kharid Scorpion"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bread",
+          "qty": 10,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bread",
+                "has_qty": 10
+              },
+              {
+                "has_item": "jail_key"
+              },
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Buy bread from the Baker to feed the Jailer"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jail_key"
+              },
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "The Jailer is combat 47 with 47 hitpoints"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jailer",
+          "tile": [
+            2933,
+            9693,
+            0
+          ],
+          "radius": 20,
+          "neural": true,
+          "loot": "jail_key",
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "jail_key"
+              },
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Kill the Jailer for the jail key"
+        },
+        {
+          "kind": "use",
+          "item": "jail_key",
+          "target_kind": "loc",
+          "target": "Jail door",
+          "tile": [
+            2931,
+            9690,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Unlock Vellrak's cell"
+        },
+        {
+          "kind": "talk",
+          "npc": "Velrak the explorer",
+          "tile": [
+            2931,
+            9685,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "So... do you know anywhere good to explore?",
+            "Yes please!"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "dusty_key"
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Receive the dusty key from Vellrak"
+        },
+        {
+          "kind": "use",
+          "item": "dusty_key",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2924,
+            9803,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2920,
+                  9800,
+                  2926,
+                  9806,
+                  0
+                ]
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Unlock the deep dungeon gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Search",
+          "tile": [
+            2875,
+            9799,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2874,
+                  9793,
+                  2880,
+                  9800,
+                  0
+                ]
+              },
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Search the wall to reveal the secret door"
+        },
+        {
+          "kind": "use",
+          "item": "scorpioncageempty",
+          "target_kind": "npc",
+          "target": "Kharid Scorpion",
+          "tile": [
+            2877,
+            9796,
+            0
+          ],
+          "radius": 6,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "scorpioncagea"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncageac"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Catch the first Kharid Scorpion with the empty cage"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wall",
+          "action": "Search",
+          "tile": [
+            2875,
+            9798,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2874,
+              9793,
+              2880,
+              9800,
+              0
+            ]
+          },
+          "comment": "Open the secret wall again to leave the scorpion room"
+        },
+        {
+          "kind": "talk",
+          "npc": "Seer",
+          "tile": [
+            2702,
+            3475,
+            0
+          ],
+          "radius": 10,
+          "choices": [
+            "I need to locate some scorpions."
+          ],
+          "comment": "Second hint: village of warriors in the east, merchant has it"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Barbarian Outpost via barcrawl, catch scorpion B, Monastery, catch scorpion C, return to Thormac",
+      "journal_markers": [
+        "The second Kharid Scorpion has been in a village of uncivilised-looking warriors",
+        "The third Kharid Scorpion is in some sort of upstairs room",
+        "I need to take the Kharid Scorpions to Thormac"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Barbarian guard",
+          "tile": [
+            2544,
+            3567,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I want to come through this gate.",
+            "Looks can be deceiving, I am in fact a barbarian."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Request Alfred Grimhand's Barcrawl card"
+        },
+        {
+          "kind": "use",
+          "item": "barcrawl_card",
+          "target_kind": "npc",
+          "target": "Bartender",
+          "tile": [
+            3045,
+            3257,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Rusty Anchor, Port Sarim"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barmaid",
+          "tile": [
+            2957,
+            3370,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl.",
+            "Hi, what ales are you serving?",
+            "I don't feel like any of those."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Rising Sun, Falador"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            3277,
+            3488,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhands Barcrawl.",
+            "Heard any good gossip?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Jolly Boar Inn, Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            3226,
+            3399,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl.",
+            "Do you know where I can get some good equipment?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Blue Moon Inn, Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            2690,
+            3493,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl.",
+            "I don't really want anything thanks."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Foresters' Arms, Seers' Village"
+        },
+        {
+          "kind": "talk",
+          "npc": "Blurberry",
+          "tile": [
+            2480,
+            3490,
+            1
+          ],
+          "radius": 8,
+          "choices": [
+            "No thanks, I prefer to stay this side of the bar."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at Blurberry's Bar, Grand Tree"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            2575,
+            3320,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl.",
+            "I'll not have anything then."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Flying Horse Inn, Ardougne"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            2556,
+            3078,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's Barcrawl.",
+            "I'll give it a miss I think."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at the Dragon Inn, Yanille"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            2797,
+            3155,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's barcrawl.",
+            "Nothing, thank you."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at Dead Man's Drop, Brimhaven"
+        },
+        {
+          "kind": "talk",
+          "npc": "Zambo",
+          "tile": [
+            2925,
+            3143,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "I'm doing Alfred Grimhand's barcrawl.",
+            "No, thank you."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Sign card at Karamja Spirits, Karamja"
+        },
+        {
+          "kind": "talk",
+          "npc": "Barbarian guard",
+          "tile": [
+            2544,
+            3567,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "barcrawl_card"
+              },
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Return the fully signed card to the outpost guard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2545,
+            3569,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              },
+              {
+                "in_area": [
+                  2546,
+                  3556,
+                  2560,
+                  3582,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the Barbarian Outpost gate"
+        },
+        {
+          "kind": "use",
+          "item": "scorpioncagea",
+          "target_kind": "npc",
+          "target": "Kharid Scorpion",
+          "tile": [
+            2552,
+            3570,
+            0
+          ],
+          "radius": 8,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "scorpioncageab"
+              },
+              {
+                "has_item": "scorpioncagefull"
+              }
+            ]
+          },
+          "comment": "Catch the second Kharid Scorpion in the outpost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Abbot Langley",
+          "tile": [
+            3058,
+            3484,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "How do I get further into the monastery?",
+            "Well can I join your order?",
+            "Can you heal me?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "scorpioncagefull"
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Join the Monastery order (Prayer 31) to climb the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3057,
+            3483,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "scorpioncagefull"
+              },
+              {
+                "on_level": 1
+              }
+            ]
+          },
+          "comment": "Climb to the upstairs room of the monastery"
+        },
+        {
+          "kind": "use",
+          "item": "scorpioncageab",
+          "target_kind": "npc",
+          "target": "Kharid Scorpion",
+          "tile": [
+            3058,
+            3488,
+            1
+          ],
+          "radius": 8,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "scorpioncagefull"
+          },
+          "comment": "Catch the third Kharid Scorpion upstairs"
+        },
+        {
+          "kind": "talk",
+          "npc": "Thormac",
+          "tile": [
+            2702,
+            3405,
+            3
+          ],
+          "radius": 8,
+          "comment": "Return all three Kharid Scorpions to Thormac to complete the quest"
+        }
+      ]
+    }
+  ]
+}

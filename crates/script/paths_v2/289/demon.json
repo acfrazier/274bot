@@ -1,0 +1,460 @@
+{
+  "id": "demon",
+  "display": "Demon Slayer",
+  "varp": "demonstart",
+  "complete": 30,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 25,
+  "must_keep": [
+    "silverlight_key_1",
+    "silverlight_key_2",
+    "silverlight_key_3",
+    "silverlight"
+  ],
+  "items": [
+    {
+      "item": "bucket_empty",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 80,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Demon Slayer with Gypsy Aris in Varrock main square",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Gypsy",
+          "tile": [
+            3203,
+            3424,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Okay, thanks. I'll do my best to stop the demon."
+          ],
+          "comment": "Pay 1 coin and accept the quest from Gypsy Aris"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ask Sir Prysin in Varrock Palace about Silverlight",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Prysin",
+          "tile": [
+            3204,
+            3473,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Gypsy Aris said I should come and talk to you.",
+            "I need to find Silverlight.",
+            "Well I'd better go key hunting."
+          ],
+          "comment": "Sir Prysin lists the three keys and starts the key hunt"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "stage_max": 28,
+      "comment": "Collect the three keys (Traiborn bones ritual, Captain Rovin, palace drain) then receive Silverlight",
+      "journal_markers": [
+        "Sir Prysin needs 3 keys",
+        "1st Key",
+        "2nd Key",
+        "3rd Key",
+        "all 3 keys"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "silverlight_key_1",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Placeholder: Traiborn key obtained via bone ritual below"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 12,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Equip melee gear for the goblin bone grind"
+        },
+        {
+          "kind": "combat",
+          "npc": "Goblin",
+          "tile": [
+            3147,
+            3231,
+            0
+          ],
+          "radius": 12,
+          "neural": false,
+          "loot": "bones",
+          "kill_count": 25,
+          "budget_ticks": 100,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Kill goblins east of Draynor jail for 25 bones"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3105,
+            3160,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Climb to the first floor of the Wizards' Tower"
+        },
+        {
+          "kind": "talk",
+          "npc": "Traiborn",
+          "tile": [
+            3112,
+            3162,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I need to get a key given to you by Sir Prysin.",
+            "I'll get the bones for you."
+          ],
+          "skip_if": {
+            "has_item": "silverlight_key_1"
+          },
+          "comment": "Hand bones to Traiborn for the 3rd key"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3204,
+            3497,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "silverlight_key_2"
+          },
+          "comment": "Climb the Varrock Palace NW tower stairs to Captain Rovin"
+        },
+        {
+          "kind": "talk",
+          "npc": "Captain Rovin",
+          "tile": [
+            3204,
+            3496,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes I know, but this is important.",
+            "There's a demon who wants to invade this city."
+          ],
+          "skip_if": {
+            "has_item": "silverlight_key_2"
+          },
+          "comment": "Receive the 2nd key from Captain Rovin"
+        },
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "has_item": "bucket_water"
+              }
+            ]
+          },
+          "comment": "Buy an empty bucket from the Varrock general store"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Sink",
+          "tile": [
+            3224,
+            3494,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "has_item": "bucket_water"
+              }
+            ]
+          },
+          "comment": "Fill the bucket at the palace kitchen sink"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_water",
+          "target_kind": "loc",
+          "target": "Drain",
+          "tile": [
+            3225,
+            3495,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "in_area": [
+                  3200,
+                  9856,
+                  3263,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pour water down the kitchen drain to dislodge the key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Open",
+          "tile": [
+            3237,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "in_area": [
+                  3200,
+                  9856,
+                  3263,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the manhole near the Varrock east wall"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Manhole",
+          "action": "Climb-down",
+          "tile": [
+            3237,
+            3458,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight_key_3"
+              },
+              {
+                "in_area": [
+                  3200,
+                  9856,
+                  3263,
+                  9919,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down into the Varrock sewers"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3225,
+            9897,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "silverlight_key_3"
+          },
+          "comment": "Walk to the dropped key in the sewer (avoid spiders/zombies)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Key",
+          "action": "Take",
+          "tile": [
+            3225,
+            9897,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "silverlight_key_3"
+          },
+          "comment": "Pick up the 1st key from the sewer floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3237,
+            9858,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              3200,
+              9856,
+              3263,
+              9919,
+              0
+            ]
+          },
+          "comment": "Climb back out of the sewers"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sir Prysin",
+          "tile": [
+            3204,
+            3473,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm still looking."
+          ],
+          "skip_if": {
+            "varp_bit_set": 29
+          },
+          "comment": "Hand all three keys to Sir Prysin to receive Silverlight"
+        }
+      ]
+    },
+    {
+      "stage": 29,
+      "comment": "Recover Silverlight if lost, equip it, and banish Delrith at the stone circle",
+      "journal_markers": [
+        "reclaimed the magical sword Silverlight",
+        "stone circle south of the city"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sir Prysin",
+          "tile": [
+            3204,
+            3473,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "No, I'm afraid I've lost Silverlight."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "silverlight"
+              },
+              {
+                "worn_item": "silverlight"
+              }
+            ]
+          },
+          "comment": "Get a replacement Silverlight from Sir Prysin if it was lost"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "silverlight"
+          },
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Wield Silverlight; Delrith can only be damaged with it equipped"
+        },
+        {
+          "kind": "combat",
+          "npc": "Delrith",
+          "npc_id": 879,
+          "tile": [
+            3229,
+            3372,
+            0
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "comment": "Weaken Delrith at the stone circle south of Varrock"
+        },
+        {
+          "kind": "wait",
+          "until_chat": "Now what was that incantation again?",
+          "close_modal": true,
+          "comment": "Wait for the incantation prompt after Delrith is weakened"
+        },
+        {
+          "kind": "talk",
+          "npc": "Weakened Delrith",
+          "tile": [
+            3229,
+            3369,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Carlem Aber Camerinthum Purchai Gabindo"
+          ],
+          "comment": "Speak the correct incantation taught by Gypsy Aris to banish Delrith"
+        }
+      ]
+    }
+  ]
+}

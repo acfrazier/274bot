@@ -1,0 +1,462 @@
+{
+  "id": "cog",
+  "display": "Clock Tower",
+  "varp": "cogquest",
+  "complete": 8,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "blackcog",
+    "redcog",
+    "bluecog",
+    "whitecog"
+  ],
+  "items": [
+    {
+      "item": "bucket_empty",
+      "qty": 1,
+      "method": "ground"
+    },
+    {
+      "item": "bread",
+      "qty": 5,
+      "method": "bank"
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept Clock Tower from Brother Kojo at the Clock Tower south of Ardougne",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Kojo",
+          "tile": [
+            2569,
+            3249,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "OK old monk, what can I do?"
+          ],
+          "comment": "Start Clock Tower with Brother Kojo"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "stage_max": 5,
+      "comment": "Retrieve the four coloured cogs from the cellar and place each on its matching spindle",
+      "journal_markers": [
+        "agreed to help him repair the clock",
+        "I have placed all four cogs successfully on the spindles"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_water"
+              },
+              {
+                "worn_item": "ice_gloves"
+              }
+            ]
+          },
+          "comment": "Pick up the empty bucket beside the Clock Tower well"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Well",
+          "tile": [
+            2612,
+            3254,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_water"
+              },
+              {
+                "worn_item": "ice_gloves"
+              }
+            ]
+          },
+          "comment": "Fill the bucket at the well to cool the red-hot black cog"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            2566,
+            3242,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2560,
+              9600,
+              2623,
+              9663,
+              0
+            ]
+          },
+          "comment": "Descend into the Clock Tower cellar"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2613,
+            9639,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "blackcog"
+          },
+          "comment": "Walk to the red-hot black cog"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_water",
+          "target_kind": "ground",
+          "target": "blackcog",
+          "tile": [
+            2613,
+            9639,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "blackcog"
+              },
+              {
+                "worn_item": "ice_gloves"
+              }
+            ]
+          },
+          "comment": "Pour water over the black cog to cool it"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "blackcog",
+          "action": "Take",
+          "tile": [
+            2613,
+            9639,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "blackcog"
+          },
+          "comment": "Take the cooled black cog"
+        },
+        {
+          "kind": "use",
+          "item": "blackcog",
+          "target_kind": "loc",
+          "target": "Clock spindle",
+          "target_id": 0,
+          "tile": [
+            2570,
+            9642,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Place the black cog on the black spindle in the cellar"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2583,
+            9613,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "redcog"
+          },
+          "comment": "Sneak past the level-53 ogres to the red cog"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "redcog",
+          "action": "Take",
+          "tile": [
+            2583,
+            9613,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "redcog"
+          },
+          "comment": "Take the red cog"
+        },
+        {
+          "kind": "use",
+          "item": "redcog",
+          "target_kind": "loc",
+          "target": "Clock spindle",
+          "target_id": 0,
+          "tile": [
+            2568,
+            3243,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Place the red cog on the red spindle on the ground floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Secret door",
+          "action": "Push",
+          "tile": [
+            2575,
+            9631,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2572,
+              9631,
+              2575,
+              9633,
+              0
+            ]
+          },
+          "comment": "Push the secret wall opening the blue cog pocket"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2574,
+            9633,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "bluecog"
+          },
+          "comment": "Walk into the blue cog pocket"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "bluecog",
+          "action": "Take",
+          "tile": [
+            2574,
+            9633,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "bluecog"
+          },
+          "comment": "Take the blue cog"
+        },
+        {
+          "kind": "use",
+          "item": "bluecog",
+          "target_kind": "loc",
+          "target": "Clock spindle",
+          "target_id": 0,
+          "tile": [
+            2569,
+            3240,
+            1
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Place the blue cog on the blue spindle on the first floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "rat_poison",
+          "action": "Take",
+          "tile": [
+            2564,
+            9662,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "rat_poison"
+          },
+          "comment": "Pick up the rat poison in the northern corridor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Lever",
+          "action": "Pull",
+          "tile": [
+            2591,
+            9661,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2575,
+              9654,
+              2578,
+              9657,
+              0
+            ]
+          },
+          "comment": "Pull the lever to open the rat pen gate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2586,
+            9654,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2575,
+              9654,
+              2578,
+              9657,
+              0
+            ]
+          },
+          "comment": "Walk to the rat food trough"
+        },
+        {
+          "kind": "use",
+          "item": "rat_poison",
+          "target_kind": "loc",
+          "target": "Food trough",
+          "tile": [
+            2586,
+            9654,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2575,
+              9654,
+              2578,
+              9657,
+              0
+            ]
+          },
+          "comment": "Poison the rats so the pen gate shakes loose"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Go-through",
+          "tile": [
+            2579,
+            9656,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2575,
+              9654,
+              2578,
+              9657,
+              0
+            ]
+          },
+          "comment": "Go through the loosened rat pen gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "whitecog",
+          "action": "Take",
+          "tile": [
+            2577,
+            9655,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "whitecog"
+          },
+          "comment": "Take the white cog from the rat pen"
+        },
+        {
+          "kind": "use",
+          "item": "whitecog",
+          "target_kind": "loc",
+          "target": "Clock spindle",
+          "target_id": 0,
+          "tile": [
+            2567,
+            3241,
+            2
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Place the white cog on the white spindle on the second floor"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Return to Brother Kojo to claim the Clock Tower reward",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Brother Kojo",
+          "tile": [
+            2569,
+            3249,
+            0
+          ],
+          "radius": 3,
+          "comment": "Report all four cogs placed and receive 500 coins"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1187 @@
+{
+  "id": "eadgar",
+  "display": "Eadgar's Ruse",
+  "varp": "eadgar_quest",
+  "complete": 110,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "death",
+    "troll",
+    "druid"
+  ],
+  "skills": [
+    {
+      "skill": "herblore",
+      "level": 31
+    },
+    {
+      "skill": "thieving",
+      "level": 30
+    }
+  ],
+  "extra_coins": 38,
+  "must_keep": [
+    "eadgar_drunk_parrot",
+    "eadgar_alco_chunks",
+    "eadgar_dirty_druid_robe",
+    "eadgar_troll_thistle",
+    "eadgar_dried_troll_thistle",
+    "eadgar_ground_troll_thistle",
+    "eadgar_ground_troll_thistle_potion",
+    "eadgar_fake_man",
+    "eadgar_troll_storeroom_key",
+    "eadgar_goutweed_herb"
+  ],
+  "items": [
+    {
+      "item": "death_climbingboots",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
+    },
+    {
+      "item": "logs",
+      "qty": 2
+    },
+    {
+      "item": "raw_chicken",
+      "qty": 5,
+      "method": "shop"
+    },
+    {
+      "item": "grain",
+      "qty": 10
+    },
+    {
+      "item": "vodka",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "pineapple",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "pestle_and_mortar",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "vial_empty",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "unidentified_ranarr",
+      "qty": 1
+    },
+    {
+      "item": "coins",
+      "qty": 100
+    },
+    {
+      "item": "lobster",
+      "qty": 5
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Preflight gear, buy climbing boots, then start the quest with Sanfew in Taverley",
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Wear melee gear for the troll crossings"
+        },
+        {
+          "kind": "acquire",
+          "item": "death_climbingboots",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "death_climbingboots"
+          },
+          "comment": "Buy Climbing boots from Tenzing for 12 coins"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "feet": "death_climbingboots"
+          },
+          "skip_if": {
+            "worn_item": "death_climbingboots"
+          },
+          "comment": "Wear the climbing boots to use the Trollheim climb"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sanfew",
+          "tile": [
+            2897,
+            3426,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Have you any more work for me",
+            "I'll do it."
+          ],
+          "comment": "Start Eadgar's Ruse with Sanfew"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ask Mad Eadgar about goutweed, then Burntmeat the Troll Cook, then return to Eadgar for the plan",
+      "journal_markers": [
+        "mad eadgar may",
+        "i should ask the troll cook",
+        "i need to get a tasty human"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the cave entrance below Trollheim"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave to reach Mad Eadgar"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "I need to find some goutweed."
+          ],
+          "skip_if": {
+            "varp_bit_set": 15
+          },
+          "comment": "Ask Mad Eadgar where goutweed comes from"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Exit the cave back to Trollheim"
+        },
+        {
+          "kind": "talk",
+          "npc": "Burntmeat",
+          "tile": [
+            2844,
+            10057,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm on a quest to find some goutweed.",
+            "Really? What is it?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 20
+          },
+          "comment": "Ask the Troll Cook about goutweed and accept his tasty-human request"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave again"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 30
+          },
+          "comment": "Report Burntmeat's demand and hear the parrot plan"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Buy vodka and pineapple, dice the pineapple, make alco-chunks and catch the parrot at Ardougne Zoo",
+      "journal_markers": [
+        "i need to bring eadgar a parrot"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "vodka",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vodka"
+              },
+              {
+                "has_item": "eadgar_alco_chunks"
+              },
+              {
+                "has_item": "eadgar_drunk_parrot"
+              }
+            ]
+          },
+          "comment": "Buy vodka from Heckel Funch in the Gnome Stronghold"
+        },
+        {
+          "kind": "acquire",
+          "item": "pineapple",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pineapple"
+              },
+              {
+                "has_item": "pineapple_chunks"
+              },
+              {
+                "has_item": "eadgar_alco_chunks"
+              },
+              {
+                "has_item": "eadgar_drunk_parrot"
+              }
+            ]
+          },
+          "comment": "Buy a pineapple from Heckel Funch"
+        },
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "pineapple",
+          "choices": [
+            "Dice"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pineapple_chunks"
+              },
+              {
+                "has_item": "eadgar_alco_chunks"
+              },
+              {
+                "has_item": "eadgar_drunk_parrot"
+              }
+            ]
+          },
+          "comment": "Dice the pineapple into chunks"
+        },
+        {
+          "kind": "talk",
+          "npc": "Parroty Pete",
+          "tile": [
+            2611,
+            3285,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "When did you add it?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 0
+          },
+          "comment": "Trigger Pete's vodka story so alco-chunks can be made"
+        },
+        {
+          "kind": "talk",
+          "npc": "Parroty Pete",
+          "tile": [
+            2611,
+            3285,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What do you feed them?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 11
+          },
+          "comment": "Learn that pineapple chunks are the parrots' favourite"
+        },
+        {
+          "kind": "use",
+          "item": "vodka",
+          "target_kind": "item",
+          "target": "pineapple_chunks",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_alco_chunks"
+              },
+              {
+                "has_item": "eadgar_drunk_parrot"
+              }
+            ]
+          },
+          "comment": "Soak the pineapple chunks in vodka to make alco-chunks"
+        },
+        {
+          "kind": "use",
+          "item": "eadgar_alco_chunks",
+          "target_kind": "loc",
+          "target": "Wall hatch",
+          "tile": [
+            2611,
+            3287,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "eadgar_drunk_parrot"
+          },
+          "comment": "Bait the aviary wall hatch and catch the drunk parrot"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Gather 10 sheaves of grain, show the parrot to Eadgar, then hide it under the torture rack",
+      "journal_markers": [
+        "i got the parrot eadgar wanted",
+        "i need to hide the parrot"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Wheat",
+          "action": "Pick",
+          "tile": [
+            2642,
+            3341,
+            0
+          ],
+          "radius": 12,
+          "until_item": "grain",
+          "until_qty": 10,
+          "skip_if": {
+            "has_item": "grain",
+            "has_qty": 10
+          },
+          "comment": "Pick 10 sheaves of grain in the Ardougne fields"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the Trollheim cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 50
+          },
+          "comment": "Hand over the parrot and hear the full scarecrow plan"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2828,
+            10096,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to the torture rack in the Troll prison"
+        },
+        {
+          "kind": "use",
+          "item": "eadgar_drunk_parrot",
+          "target_kind": "loc",
+          "target": "Rack",
+          "tile": [
+            2828,
+            10096,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 60
+          },
+          "comment": "Hide the parrot under the torture rack so it learns troll catchphrases"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Report the hidden parrot, get the dirty druid robe from Tegid, and deliver the scarecrow materials",
+      "journal_markers": [
+        "i should go and find out the rest",
+        "i still need to bring him"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 70
+          },
+          "comment": "Report the hidden parrot and list the scarecrow materials needed"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2913,
+            3417,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "eadgar_dirty_druid_robe"
+          },
+          "comment": "Walk to Tegid washing laundry in Taverley"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tegid",
+          "tile": [
+            2913,
+            3417,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Sanfew won't be happy..."
+          ],
+          "skip_if": {
+            "has_item": "eadgar_dirty_druid_robe"
+          },
+          "comment": "Borrow a dirty druid robe from Tegid"
+        },
+        {
+          "kind": "acquire",
+          "item": "pestle_and_mortar",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "pestle_and_mortar"
+          },
+          "comment": "Buy a pestle and mortar from Jatix"
+        },
+        {
+          "kind": "acquire",
+          "item": "vial_empty",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_empty"
+              },
+              {
+                "has_item": "vial_water"
+              },
+              {
+                "has_item": "ranarrvial"
+              }
+            ]
+          },
+          "comment": "Buy an empty vial from Jatix"
+        },
+        {
+          "kind": "use",
+          "item": "vial_empty",
+          "target_kind": "loc",
+          "target": "Fountain",
+          "tile": [
+            2891,
+            3438,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_water"
+              },
+              {
+                "has_item": "ranarrvial"
+              }
+            ]
+          },
+          "comment": "Fill the vial at the Taverley fountain"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified ranarr",
+          "action": "Identify",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ranarr_weed"
+              },
+              {
+                "has_item": "ranarrvial"
+              }
+            ]
+          },
+          "comment": "Identify the ranarr herb"
+        },
+        {
+          "kind": "use",
+          "item": "ranarr_weed",
+          "target_kind": "item",
+          "target": "vial_water",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ranarrvial"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle_potion"
+              }
+            ]
+          },
+          "comment": "Brew a potion of ranarr weed as the troll truth potion base"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 80
+          },
+          "comment": "Deliver logs, 5 raw chickens, 10 grain and the dirty robe"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Pick troll thistle, dry it on a fire, grind it, mix the troll truth potion and give it to Eadgar",
+      "journal_markers": [
+        "i need to make a troll truth potion"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Thistle",
+          "action": "Pick",
+          "tile": [
+            2891,
+            3676,
+            0
+          ],
+          "radius": 6,
+          "until_item": "eadgar_troll_thistle",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_dried_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle_potion"
+              }
+            ]
+          },
+          "comment": "Pick a Troll Thistle near Trollheim"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "loc",
+          "target": "Logs",
+          "tile": [
+            2891,
+            3676,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_dried_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle_potion"
+              }
+            ]
+          },
+          "comment": "Light a fire on the logs"
+        },
+        {
+          "kind": "use",
+          "item": "eadgar_troll_thistle",
+          "target_kind": "loc",
+          "target": "Fire",
+          "tile": [
+            2891,
+            3676,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_dried_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle_potion"
+              }
+            ]
+          },
+          "comment": "Dry the Troll Thistle on the fire"
+        },
+        {
+          "kind": "use",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "eadgar_dried_troll_thistle",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "eadgar_ground_troll_thistle"
+              },
+              {
+                "has_item": "eadgar_ground_troll_thistle_potion"
+              }
+            ]
+          },
+          "comment": "Grind the dried thistle into ground thistle"
+        },
+        {
+          "kind": "use",
+          "item": "eadgar_ground_troll_thistle",
+          "target_kind": "item",
+          "target": "ranarrvial",
+          "skip_if": {
+            "has_item": "eadgar_ground_troll_thistle_potion"
+          },
+          "comment": "Mix the ground thistle into the ranarr potion"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 85
+          },
+          "comment": "Hand over the troll truth potion"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Fetch the parrot back from the rack, receive the fake man, and give it to Burntmeat",
+      "journal_markers": [
+        "i need to fetch the parrot back",
+        "i should go tell eadgar",
+        "i should give the fake man"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2828,
+            10096,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to the torture rack in the Troll prison"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rack",
+          "action": "Search",
+          "tile": [
+            2828,
+            10096,
+            0
+          ],
+          "radius": 3,
+          "until_item": "eadgar_drunk_parrot",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "eadgar_drunk_parrot"
+          },
+          "comment": "Look under the rack and free the parrot"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2893,
+            3671,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the cave entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave entrance",
+          "action": "Enter",
+          "tile": [
+            2892,
+            3672,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 2
+          },
+          "comment": "Enter the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Eadgar",
+          "tile": [
+            2890,
+            10086,
+            2
+          ],
+          "radius": 4,
+          "choices": [
+            "No thanks, Eadgar."
+          ],
+          "skip_if": {
+            "varp_bit_set": 87
+          },
+          "comment": "Return the parrot and receive the fake man"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cave exit",
+          "action": "Exit",
+          "tile": [
+            2892,
+            10072,
+            2
+          ],
+          "radius": 3,
+          "skip_if": {
+            "on_level": 0
+          },
+          "comment": "Leave the cave"
+        },
+        {
+          "kind": "talk",
+          "npc": "Burntmeat",
+          "tile": [
+            2844,
+            10057,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "So, where can I get some goutweed?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 90
+          },
+          "comment": "Give the fake man to Burntmeat and learn where the goutweed is"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Search the kitchen drawers for the storeroom key, unlock the door, take goutweed and return to Sanfew",
+      "journal_markers": [
+        "i should get the key to the storeroom",
+        "i've unlocked the storeroom",
+        "i should sneak in and get some goutweed"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Kitchen drawers",
+          "action": "Search",
+          "tile": [
+            2844,
+            10057,
+            1
+          ],
+          "radius": 4,
+          "until_item": "eadgar_troll_storeroom_key",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "eadgar_troll_storeroom_key"
+          },
+          "comment": "Search the fake bottom of the kitchen drawers for the storeroom key"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2857,
+            10075,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to the troll storeroom door"
+        },
+        {
+          "kind": "use",
+          "item": "eadgar_troll_storeroom_key",
+          "target_kind": "loc",
+          "target": "Storeroom door",
+          "tile": [
+            2857,
+            10075,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 100
+          },
+          "comment": "Unlock the troll storeroom"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2857,
+            10075,
+            0
+          ],
+          "radius": 4,
+          "until_item": "eadgar_goutweed_herb",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "eadgar_goutweed_herb"
+          },
+          "comment": "Take goutweed from the storeroom crate while the guard is knocked out"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2897,
+            3426,
+            1
+          ],
+          "radius": 4,
+          "comment": "Return to Sanfew in Taverley"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sanfew",
+          "tile": [
+            2897,
+            3426,
+            1
+          ],
+          "radius": 3,
+          "comment": "Deliver the goutweed and finish Eadgar's Ruse"
+        }
+      ]
+    }
+  ]
+}

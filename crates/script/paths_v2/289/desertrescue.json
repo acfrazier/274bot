@@ -1,0 +1,965 @@
+{
+  "id": "desertrescue",
+  "display": "The Tourist Trap",
+  "varp": "desertrescue",
+  "complete": 30,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "fletching",
+      "level": 10
+    },
+    {
+      "skill": "smithing",
+      "level": 20
+    }
+  ],
+  "extra_coins": 100,
+  "must_keep": [
+    "metal_key",
+    "thbedobinkey",
+    "thcaptplans",
+    "thprotodarttip",
+    "thprotodart",
+    "tentipineapple",
+    "thminebarrel_empty",
+    "thanainabarrel",
+    "thgoodminekey",
+    "thcelldoorkey"
+  ],
+  "items": [
+    {
+      "item": "shantay_pass",
+      "qty": 4,
+      "method": "shop"
+    },
+    {
+      "item": "water_skin4",
+      "qty": 4,
+      "method": "shop"
+    },
+    {
+      "item": "desert_shirt",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "desert_robe",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "desert_boots",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "bronze_bar",
+      "qty": 4,
+      "method": "shop"
+    },
+    {
+      "item": "feather",
+      "qty": 50,
+      "method": "shop"
+    },
+    {
+      "item": "hammer",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "rune_scimitar",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 4
+    },
+    {
+      "item": "coins",
+      "qty": 1000
+    }
+  ],
+  "gear": {
+    "style": "melee",
+    "locked_slots": {
+      "righthand": "rune_scimitar"
+    },
+    "forbid_slots": [
+      "lefthand",
+      "torso",
+      "legs",
+      "feet"
+    ]
+  },
+  "food_hp": 80,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Buy desert supplies from Shantay, then accept the quest from Irena south of the pass",
+      "journal_markers": [
+        "I can start this quest by speaking to Irena"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "shantay_pass",
+          "qty": 4,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 3,
+            "has_item": "shantay_pass"
+          },
+          "comment": "Buy 4 Shantay passes from Shantay for desert crossings"
+        },
+        {
+          "kind": "acquire",
+          "item": "water_skin4",
+          "qty": 4,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "water_skin4",
+            "has_qty": 4
+          },
+          "comment": "Buy 4 waterskins for desert travel"
+        },
+        {
+          "kind": "acquire",
+          "item": "desert_shirt",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "desert_shirt"
+              },
+              {
+                "worn_item": "desert_shirt"
+              }
+            ]
+          },
+          "comment": "Buy desert shirt from Shantay"
+        },
+        {
+          "kind": "acquire",
+          "item": "desert_robe",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "desert_robe"
+              },
+              {
+                "worn_item": "desert_robe"
+              }
+            ]
+          },
+          "comment": "Buy desert robe from Shantay"
+        },
+        {
+          "kind": "acquire",
+          "item": "desert_boots",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "desert_boots"
+              },
+              {
+                "worn_item": "desert_boots"
+              }
+            ]
+          },
+          "comment": "Buy desert boots from Shantay"
+        },
+        {
+          "kind": "acquire",
+          "item": "bronze_bar",
+          "qty": 4,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "bronze_bar",
+            "has_qty": 4
+          },
+          "comment": "Buy 4 bronze bars for the experimental anvil (failed rolls waste bars)"
+        },
+        {
+          "kind": "acquire",
+          "item": "feather",
+          "qty": 50,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "feather",
+            "has_qty": 50
+          },
+          "comment": "Buy 50 feathers for dart tips (failed rolls waste 10 each)"
+        },
+        {
+          "kind": "acquire",
+          "item": "hammer",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "hammer"
+          },
+          "comment": "Buy a hammer; the experimental anvil refuses without one"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "locked_slots": {
+            "righthand": "rune_scimitar"
+          },
+          "forbid_slots": [
+            "lefthand",
+            "torso",
+            "legs",
+            "feet"
+          ],
+          "food_hp": 80,
+          "reserved_slots": 12,
+          "comment": "Wield rune scimitar and strip armour: camp guards jail anyone wearing armour or a non-pickaxe weapon"
+        },
+        {
+          "kind": "talk",
+          "npc": "Irena",
+          "tile": [
+            3303,
+            3113,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "What's the matter?",
+            "Is there a reward if I get her back?",
+            "Okay Irena, calm down. I'll get your daughter back for you."
+          ],
+          "comment": "Accept the quest from Irena at the Shantay Pass"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Cross the desert, taunt the Mercenary Captain into attacking and kill him for the metal key",
+      "journal_markers": [
+        "I need to head into the desert and search for Ana"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3270,
+            3029,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "metal_key"
+          },
+          "comment": "Walk across the desert to the Mercenary Captain"
+        },
+        {
+          "kind": "talk",
+          "npc": "Mercenary Captain",
+          "tile": [
+            3270,
+            3029,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Wow! A real captain!",
+            "I'd love to work for a tough guy like you!",
+            "Can't I do something for a strong Captain like you?",
+            "Sorry Sir, I don't think I can do that.",
+            "It's a funny captain who can't fight his own battles!"
+          ],
+          "skip_if": {
+            "has_item": "metal_key"
+          },
+          "comment": "Taunt the captain until he attacks (only chain that ends in combat)"
+        },
+        {
+          "kind": "combat",
+          "npc": "Mercenary Captain",
+          "tile": [
+            3270,
+            3029,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "metal_key",
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "skip_if": {
+            "has_item": "metal_key"
+          },
+          "comment": "Kill the Mercenary Captain; his death drops the metal key"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Unlock the mining camp gate with the metal key (only desert clothes worn)",
+      "journal_markers": [
+        "I believe that ana may be inside a desert mining camp"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "righthand",
+            "lefthand",
+            "torso",
+            "legs",
+            "feet"
+          ],
+          "comment": "Unequip weapon and armour before entering the camp"
+        },
+        {
+          "kind": "use",
+          "item": "metal_key",
+          "target_kind": "loc",
+          "target": "Gate",
+          "tile": [
+            3272,
+            3029,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              3274,
+              3011,
+              3306,
+              3043,
+              0
+            ]
+          },
+          "comment": "Unlock the camp gate from the desert side"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Inside the camp: trade desert clothes for slave clothes, then head into the mine",
+      "journal_markers": [
+        "I should look around this desert mining camp"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Male slave",
+          "tile": [
+            3266,
+            9457,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "slave_shirt"
+          },
+          "comment": "Trade the desert robes for the slaves' used clothes"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "torso": "slave_shirt",
+            "legs": "slave_robe",
+            "feet": "slave_boots"
+          },
+          "forbid_slots": [
+            "righthand",
+            "lefthand"
+          ],
+          "comment": "Wear the slave shirt, robe and boots so the guards accept you"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3301,
+            3036,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the mine doors at the east side of the camp"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mine doors",
+          "action": "Open",
+          "tile": [
+            3301,
+            3036,
+            0
+          ],
+          "radius": 3,
+          "comment": "Enter the mine and descend underground"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Find Ana in the deep mine hall and talk to her",
+      "journal_markers": [
+        "I think i should head into the mine and look for ana"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3300,
+            9462,
+            0
+          ],
+          "radius": 6,
+          "comment": "Head deeper into the mine to Ana's hall"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ana",
+          "tile": [
+            3300,
+            9462,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "No, I'm new here!",
+            "I want to try and get you out of here.",
+            "Have you got any suggestions?"
+          ],
+          "skip_if": {
+            "has_item": "thanainabarrel"
+          },
+          "comment": "Find Ana and agree to get her out"
+        }
+      ]
+    },
+    {
+      "stage": 17,
+      "comment": "Get an empty mining barrel and put Ana inside it",
+      "journal_markers": [
+        "I am sure ana is down here somewhere"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel",
+          "action": "Search",
+          "tile": [
+            3281,
+            9414,
+            0
+          ],
+          "radius": 3,
+          "until_item": "thminebarrel_empty",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thminebarrel_empty"
+              },
+              {
+                "has_item": "thanainabarrel"
+              }
+            ]
+          },
+          "comment": "Take an empty mining barrel near the mine cave"
+        },
+        {
+          "kind": "use",
+          "item": "thminebarrel_empty",
+          "target_kind": "npc",
+          "target": "Ana",
+          "tile": [
+            3300,
+            9462,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "has_item": "thanainabarrel"
+          },
+          "comment": "Squeeze Ana into the barrel despite her protests"
+        }
+      ]
+    },
+    {
+      "stage": 18,
+      "comment": "Carry Ana's barrel out of the mine and up to the surface",
+      "journal_markers": [
+        "I have to find some way of getting ana out of here"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3278,
+            9425,
+            0
+          ],
+          "radius": 3,
+          "comment": "Carry the barrel back to the mine exit"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mine doors",
+          "action": "Open",
+          "tile": [
+            3278,
+            9425,
+            0
+          ],
+          "radius": 3,
+          "comment": "Exit the mine back into the camp"
+        }
+      ]
+    },
+    {
+      "stage": 19,
+      "comment": "Surface rescue: winch the barrel up, onto the mine cart, bribe the driver and ride out",
+      "journal_markers": [
+        "I need to get ana (and her barrel) out of this mine camp"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Winch",
+          "action": "Use",
+          "tile": [
+            3280,
+            3017,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thanainabarrel"
+              },
+              {
+                "not_in_area": [
+                  3274,
+                  3011,
+                  3306,
+                  3043,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pull the winch to raise Ana's barrel to the surface"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel",
+          "action": "Search",
+          "tile": [
+            3278,
+            3017,
+            0
+          ],
+          "radius": 3,
+          "until_item": "thanainabarrel",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thanainabarrel"
+              },
+              {
+                "not_in_area": [
+                  3274,
+                  3011,
+                  3306,
+                  3043,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Pick up Ana's barrel from the upper lift platform"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3287,
+            3021,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              3274,
+              3011,
+              3306,
+              3043,
+              0
+            ]
+          },
+          "comment": "Approach the mine cart from the safe south strip"
+        },
+        {
+          "kind": "use",
+          "item": "thanainabarrel",
+          "target_kind": "loc",
+          "target": "Mine Cart",
+          "tile": [
+            3286,
+            3024,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "thanainabarrel"
+              },
+              {
+                "not_in_area": [
+                  3274,
+                  3011,
+                  3306,
+                  3043,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Load Ana's barrel onto the mine cart"
+        },
+        {
+          "kind": "talk",
+          "npc": "Mine cart driver",
+          "tile": [
+            3287,
+            3022,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Nice cart.",
+            "One wagon wheel says to the other, 'I'll see you around'.",
+            "'One good turn deserves another'",
+            "Fired... no, shot perhaps!",
+            "In for a penny in for a pound.",
+            "Well, you see, it's like this...",
+            "There's ten gold in it for you if you leave now - no questions asked.",
+            "A hundred it is!"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thanainabarrel"
+              },
+              {
+                "not_in_area": [
+                  3274,
+                  3011,
+                  3306,
+                  3043,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Bribe the mine cart driver 100 coins to take Ana out"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Mine Cart",
+          "action": "Search",
+          "tile": [
+            3286,
+            3024,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes, I'll get on."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thanainabarrel"
+              },
+              {
+                "not_in_area": [
+                  3274,
+                  3011,
+                  3306,
+                  3043,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Ride the mine cart out of the camp"
+        }
+      ]
+    },
+    {
+      "stage": 27,
+      "comment": "Free Ana outside the camp and claim the reward from Irena",
+      "journal_markers": [
+        "I should talk to irena at the shantay pass for my reward"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3258,
+            3029,
+            0
+          ],
+          "radius": 4,
+          "comment": "Walk to Ana west of the camp"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ana",
+          "tile": [
+            3258,
+            3029,
+            0
+          ],
+          "radius": 8,
+          "comment": "Talk to Ana outside the camp; she gives you a wrought iron key"
+        },
+        {
+          "kind": "talk",
+          "npc": "Irena",
+          "tile": [
+            3303,
+            3113,
+            0
+          ],
+          "radius": 6,
+          "comment": "Report to Irena at the Shantay Pass for the quest reward"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Side quest: get a Tenti pineapple for the mine guard",
+      "journal_markers": [
+        "I need to get the mine guard a 'tenti' pineapple somehow"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Al Shabim",
+          "tile": [
+            3171,
+            3025,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "I am looking for a pineapple.",
+            "Yes, I'm interested."
+          ],
+          "skip_if": {
+            "has_item": "tentipineapple"
+          },
+          "comment": "Agree to steal Siad's plans for Al Shabim in exchange for a Tenti pineapple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3290,
+            3036,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the mining camp and climb to Captain Siad's office"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bookcase",
+          "action": "Search",
+          "tile": [
+            3285,
+            3033,
+            1
+          ],
+          "radius": 4,
+          "comment": "Search the bookcase to unlock the sailing conversation"
+        },
+        {
+          "kind": "talk",
+          "npc": "Captain Siad",
+          "tile": [
+            3291,
+            3032,
+            1
+          ],
+          "radius": 6,
+          "choices": [
+            "I wanted to have a chat?",
+            "You seem to have a lot of books!",
+            "So, you're interested in sailing?",
+            "I could tell by the cut of your jib."
+          ],
+          "comment": "Distract Captain Siad with the sailing compliment"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            3292,
+            3034,
+            1
+          ],
+          "radius": 3,
+          "until_item": "thcaptplans",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "thcaptplans"
+          },
+          "comment": "Open Siad's chest with the Bedobin key and steal the technical plans"
+        },
+        {
+          "kind": "talk",
+          "npc": "Al Shabim",
+          "tile": [
+            3171,
+            3025,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes, I'm very interested."
+          ],
+          "skip_if": {
+            "has_item": "tentipineapple"
+          },
+          "comment": "Hand the plans to Al Shabim and receive the Tenti pineapple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3291,
+            9423,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return underground to the winch guard"
+        },
+        {
+          "kind": "use",
+          "item": "tentipineapple",
+          "target_kind": "npc",
+          "target": "Mercenary",
+          "tile": [
+            3291,
+            9423,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "lacks_item": "tentipineapple"
+          },
+          "comment": "Give the Tenti pineapple to the winch guard"
+        }
+      ]
+    },
+    {
+      "stage": 13,
+      "comment": "Side quest: make the prototype dart at the Bedabin experimental anvil",
+      "journal_markers": [
+        "If i make him a prototype of the new secret throwing weapon"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Bedabin Nomad Guard",
+          "tile": [
+            3170,
+            3045,
+            0
+          ],
+          "choices": [
+            "Al Shabim said I could enter, here are the plans!"
+          ],
+          "skip_if": {
+            "in_area": [
+              3167,
+              3046,
+              3172,
+              3049,
+              0
+            ]
+          },
+          "comment": "Show the plans to the Bedabin guard to enter the tent"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Experimental anvil",
+          "action": "Use",
+          "tile": [
+            3171,
+            3048,
+            0
+          ],
+          "radius": 3,
+          "until_item": "thprotodarttip",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "thprotodarttip"
+              },
+              {
+                "has_item": "thprotodart"
+              }
+            ]
+          },
+          "comment": "Smith the prototype dart tip on the experimental anvil (needs hammer, bronze bar)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Prototype dart tip",
+          "action": "Use",
+          "until_item": "thprotodart",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "thprotodart"
+          },
+          "comment": "Fletch the dart tip with feathers into a prototype dart"
+        },
+        {
+          "kind": "talk",
+          "npc": "Al Shabim",
+          "tile": [
+            3171,
+            3025,
+            0
+          ],
+          "radius": 6,
+          "comment": "Show Al Shabim the prototype dart to learn dart construction"
+        }
+      ]
+    }
+  ]
+}

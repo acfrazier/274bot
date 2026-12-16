@@ -1,0 +1,430 @@
+{
+  "id": "fishingcompo",
+  "display": "Fishing Contest",
+  "varp": "fishingcompo",
+  "complete": 5,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "fishing",
+      "level": 10
+    }
+  ],
+  "extra_coins": 10,
+  "must_keep": [
+    "fishing_competition_pass",
+    "hemenster_fishing_trophy"
+  ],
+  "items": [
+    {
+      "item": "fishing_rod",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "spade",
+      "qty": 1
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 40,
+  "reserved_slots": 6,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Grab garlic from the Draynor Manor cupboard, then start the quest with the Mountain Dwarf at White Wolf Mountain",
+      "journal_markers": [],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "garlic"
+              },
+              {
+                "not_in_area": [
+                  3090,
+                  3260,
+                  3102,
+                  3275,
+                  1
+                ]
+              }
+            ]
+          },
+          "comment": "Open the garlic cupboard in Draynor Manor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "until_item": "garlic",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Search the cupboard for garlic to scare the vampire"
+        },
+        {
+          "kind": "talk",
+          "npc": "Mountain Dwarf",
+          "npc_id": 232,
+          "tile": [
+            2820,
+            3487,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "what was down those stairs",
+            "Why not?",
+            "If you were my friend",
+            "let's be friends",
+            "how am I meant",
+            "Fortunately I'm alright"
+          ],
+          "comment": "Start Fishing Contest with the Mountain Dwarf"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Get gear, dig the red vine worm in McGrubor's Wood, enter the contest and pay Bonzo's 5gp fee",
+      "journal_markers": [
+        "they gave me a"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Mountain Dwarf",
+          "npc_id": 232,
+          "tile": [
+            2820,
+            3487,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I need another competition pass"
+          ],
+          "skip_if": {
+            "has_item": "fishing_competition_pass"
+          },
+          "comment": "Request a replacement Fishing Contest Pass"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Open the garlic cupboard if garlic was lost"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            3096,
+            3268,
+            1
+          ],
+          "radius": 4,
+          "until_item": "garlic",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "garlic"
+          },
+          "comment": "Search the cupboard for garlic"
+        },
+        {
+          "kind": "acquire",
+          "item": "spade",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "spade"
+              },
+              {
+                "has_item": "red_vine_worm"
+              }
+            ]
+          },
+          "comment": "Withdraw a spade to dig up the red vine"
+        },
+        {
+          "kind": "acquire",
+          "item": "coins",
+          "qty": 20,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "coins",
+            "has_qty": 20
+          },
+          "comment": "Withdraw coins for the 5gp entry fee and 5gp fishing rod"
+        },
+        {
+          "kind": "acquire",
+          "item": "fishing_rod",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "fishing_rod"
+          },
+          "comment": "Buy a fishing rod from Harry's Fishing Shop"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Loose railing",
+          "action": "Squeeze-through",
+          "tile": [
+            2662,
+            3500,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "red_vine_worm"
+          },
+          "comment": "Squeeze through the loose railing into McGrubor's Wood"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Red worm vine",
+          "action": "Check",
+          "tile": [
+            2631,
+            3498,
+            0
+          ],
+          "radius": 2,
+          "until_item": "red_vine_worm",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "red_vine_worm"
+          },
+          "comment": "Dig up the red vine worm with the spade"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Loose railing",
+          "action": "Squeeze-through",
+          "tile": [
+            2662,
+            3500,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2624,
+              3470,
+              2676,
+              3507,
+              0
+            ]
+          },
+          "comment": "Squeeze back out of McGrubor's Wood"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2642,
+            3441,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2627,
+              3425,
+              2642,
+              3448,
+              0
+            ]
+          },
+          "comment": "Open the fishing competition gate and show Morris the pass"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bonzo",
+          "npc_id": 225,
+          "tile": [
+            2641,
+            3439,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'll enter the competition please"
+          ],
+          "comment": "Pay Bonzo the 5gp entrance fee and get assigned a fishing spot"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Stash the garlic in the pipe to drive the Sinister Stranger off the willow tree spot",
+      "journal_markers": [
+        "next to the willow tree"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "garlic",
+          "target_kind": "loc",
+          "target": "Pipe",
+          "tile": [
+            2637,
+            3446,
+            0
+          ],
+          "radius": 5,
+          "comment": "Use garlic on the wall pipe to move the vampire away"
+        },
+        {
+          "kind": "wait",
+          "ticks": 4,
+          "close_modal": true,
+          "comment": "Wait for the spot change message beside the pipes"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Catch a giant carp at the pipe fishing spot and hand it to Bonzo for the trophy",
+      "journal_markers": [
+        "next to the pipes"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Fish",
+          "tile": [
+            2637,
+            3444,
+            0
+          ],
+          "radius": 4,
+          "until_item": "raw_giant_carp",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "raw_giant_carp"
+          },
+          "comment": "Fish with the red vine worm for a giant carp"
+        },
+        {
+          "kind": "talk",
+          "npc": "Bonzo",
+          "npc_id": 225,
+          "tile": [
+            2641,
+            3439,
+            0
+          ],
+          "radius": 4,
+          "comment": "Show Bonzo the giant carp to win the Fishing Trophy"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Leave the competition and return the trophy to the Mountain Dwarf",
+      "journal_markers": [
+        "i should take the"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Bonzo",
+          "npc_id": 225,
+          "tile": [
+            2641,
+            3439,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "hemenster_fishing_trophy"
+          },
+          "comment": "Collect a replacement trophy if it was lost"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2642,
+            3441,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2627,
+              3425,
+              2642,
+              3448,
+              0
+            ]
+          },
+          "comment": "Leave the fishing competition grounds"
+        },
+        {
+          "kind": "talk",
+          "npc": "Mountain Dwarf",
+          "npc_id": 232,
+          "tile": [
+            2820,
+            3487,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand the trophy to the Mountain Dwarf to complete the quest"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1344 @@
+{
+  "id": "itexam",
+  "display": "Digsite Quest",
+  "varp": "itexamlevel",
+  "complete": 9,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "thieving",
+      "level": 25
+    },
+    {
+      "skill": "agility",
+      "level": 10
+    },
+    {
+      "skill": "herblore",
+      "level": 10
+    }
+  ],
+  "extra_coins": 58,
+  "must_keep": [
+    "rock_sample1",
+    "rock_sample2",
+    "rock_sample3",
+    "digtalisman",
+    "digexpertscroll",
+    "digchestkey",
+    "unidentified_liquid",
+    "nitroglycerin",
+    "precharcoalmixture",
+    "postcharcoalmixture",
+    "digcompound",
+    "arcenia_root",
+    "zarosstonetablet"
+  ],
+  "items": [
+    {
+      "item": "coins",
+      "qty": 60
+    },
+    {
+      "item": "rope",
+      "qty": 2,
+      "method": "shop"
+    },
+    {
+      "item": "vial_empty",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "pestle_and_mortar",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "chisel",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "leather_gloves",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "leather_boots",
+      "qty": 1,
+      "method": "bank"
+    }
+  ],
+  "food_hp": 60,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Ask the Examiner at the Digsite education centre to sit an exam",
+      "journal_markers": [
+        "i should take the letter the examiner has given me"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Can I take an exam?"
+          ],
+          "skip_if": {
+            "has_item": "digplainletter"
+          },
+          "comment": "Examiner hands over the unstamped letter and starts the quest"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Get the letter stamped by the Curator in Varrock museum, then return to the Examiner",
+      "journal_markers": [
+        "i should take the letter the examiner has given me"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "digplainletter",
+          "target_kind": "npc",
+          "target": "Curator",
+          "tile": [
+            3255,
+            3445,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "recommendedletter"
+          },
+          "comment": "Curator stamps the letter of recommendation"
+        },
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "The study of gardening, planting and fruiting vegetation.",
+            "Magic users, miners and their escorts.",
+            "Heat-resistant clothing to be worn at all times."
+          ],
+          "comment": "Hand in the stamped letter and receive the trowel"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Collect the three rock samples (green, orange, purple) and pass the first exam",
+      "journal_markers": [
+        "i need to study for my first exam",
+        "the student in the green top",
+        "the student in the purple shirt",
+        "the student in the orange top"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "rock_sample1",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "rock_sample1"
+          },
+          "comment": "Withdraw a green rock sample if already banked"
+        },
+        {
+          "kind": "combat",
+          "npc": "Digsite workman",
+          "npc_id": 613,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 6,
+          "neural": false,
+          "loot": "rock_sample1",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "rock_sample1"
+          },
+          "comment": "Pickpocket a workman for the green rock sample (25 Thieving)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 615,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 3,
+          "comment": "Talk to the green-top student about the exams"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bush",
+          "action": "Search",
+          "tile": [
+            3357,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "rock_sample3",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "rock_sample3"
+          },
+          "comment": "Search the bush for the dropped purple rock sample"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Talk to the purple-shirt student about the exams"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 616,
+          "tile": [
+            3349,
+            3410,
+            0
+          ],
+          "radius": 3,
+          "comment": "Talk to the orange-top student about the exams"
+        },
+        {
+          "kind": "acquire",
+          "item": "cup_of_tea",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "has_item": "cup_of_tea"
+              }
+            ]
+          },
+          "comment": "Buy a cup of tea from the tea seller in Varrock"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Panning tray",
+          "action": "Take",
+          "tile": [
+            3369,
+            3378,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_empty",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_empty"
+              },
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pick up the empty panning tray by the panning point"
+        },
+        {
+          "kind": "talk",
+          "npc": "Panning guide",
+          "npc_id": 620,
+          "tile": [
+            3376,
+            3377,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "cup_of_tea"
+              }
+            ]
+          },
+          "comment": "Give the panning guide the tea"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tray_mud"
+              },
+              {
+                "has_item": "rock_sample2"
+              }
+            ]
+          },
+          "comment": "Pan at the panning point to fill the tray with mud"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "rock_sample2",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "rock_sample2"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the muddy tray for the orange rock sample"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 615,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 3,
+          "comment": "Hand the green sample to the green-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Hand the purple sample to the purple-shirt student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 616,
+          "tile": [
+            3349,
+            3410,
+            0
+          ],
+          "radius": 3,
+          "comment": "Hand the orange sample to the orange-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, I certainly am.",
+            "The study of the earth, its contents, and history.",
+            "All that have passed the appropriate Earth Sciences exam.",
+            "Gloves and boots to be worn at all times"
+          ],
+          "comment": "Pass the level 1 Earth Sciences exam"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Study with the students and pass the second exam",
+      "journal_markers": [
+        "i need to study for my second exam",
+        "i should talk to the examiner to take my second exam"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 615,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the green-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the purple-shirt student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 616,
+          "tile": [
+            3349,
+            3410,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the orange-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I am ready for the next exam.",
+            "Samples taken in rough form; kept only in sealed containers.",
+            "Finds must be carefully handled, and gloves worn.",
+            "Always handle with care; strike cleanly on its cleaving point."
+          ],
+          "comment": "Pass the level 2 Earth Sciences exam"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Study, obtain an opal for the purple student, and pass the third exam",
+      "journal_markers": [
+        "i need to study for my third exam",
+        "i should talk to the examiner to take my third exam",
+        "i need to bring her an opal"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 615,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the green-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 616,
+          "tile": [
+            3349,
+            3410,
+            0
+          ],
+          "radius": 3,
+          "comment": "Study with the orange-top student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Ask the purple-shirt student what she needs"
+        },
+        {
+          "kind": "acquire",
+          "item": "opal",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "opal"
+          },
+          "comment": "Withdraw a cut opal if already banked"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Panning point",
+          "action": "Look",
+          "tile": [
+            3376,
+            3372,
+            0
+          ],
+          "radius": 3,
+          "until_item": "tray_mud",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "opal"
+              },
+              {
+                "has_item": "uncut_opal"
+              },
+              {
+                "has_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Pan for an uncut opal"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Panning tray",
+          "action": "Search",
+          "until_item": "uncut_opal",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "opal"
+              },
+              {
+                "has_item": "uncut_opal"
+              },
+              {
+                "lacks_item": "tray_mud"
+              }
+            ]
+          },
+          "comment": "Search the tray for an uncut opal"
+        },
+        {
+          "kind": "use",
+          "item": "chisel",
+          "target_kind": "item",
+          "target": "uncut_opal",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "opal"
+              },
+              {
+                "lacks_item": "uncut_opal"
+              }
+            ]
+          },
+          "comment": "Cut the uncut opal into an opal"
+        },
+        {
+          "kind": "talk",
+          "npc": "Student",
+          "npc_id": 617,
+          "tile": [
+            3348,
+            3424,
+            0
+          ],
+          "radius": 3,
+          "comment": "Give the opal to the purple-shirt student"
+        },
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I am ready for the last exam",
+            "Samples cleaned, and carried only in specimen jars.",
+            "Brush carefully and slowly using short strokes.",
+            "Handle bones very carefully and keep them away from other samples."
+          ],
+          "comment": "Pass the level 3 Earth Sciences exam"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Find a talisman at a level 3 dig and show it to the Archaeological expert",
+      "journal_markers": [
+        "i need a find from the site to impress the archeological expert"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Examiner",
+          "npc_id": 618,
+          "tile": [
+            3360,
+            3343,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "trowel"
+              },
+              {
+                "has_item": "digtalisman"
+              },
+              {
+                "has_item": "digexpertscroll"
+              }
+            ]
+          },
+          "comment": "Recover a replacement trowel from the Examiner if lost"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Search",
+          "tile": [
+            3366,
+            3433,
+            0
+          ],
+          "radius": 3,
+          "until_item": "specimen_jar",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "specimen_jar"
+          },
+          "comment": "Search the sample sacks for a specimen jar"
+        },
+        {
+          "kind": "acquire",
+          "item": "specimen_brush",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "specimen_brush"
+          },
+          "comment": "Withdraw a specimen brush if already banked"
+        },
+        {
+          "kind": "combat",
+          "npc": "Digsite workman",
+          "npc_id": 613,
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 6,
+          "neural": false,
+          "loot": "specimen_brush",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "specimen_brush"
+          },
+          "comment": "Pickpocket a workman for a specimen brush (25 Thieving)"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hands": "leather_gloves",
+            "feet": "leather_boots"
+          },
+          "comment": "Wear leather gloves and boots required for level 3 digging"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3354,
+            3408,
+            0
+          ],
+          "radius": 1,
+          "comment": "Stand at the level 3 dig soil"
+        },
+        {
+          "kind": "use",
+          "item": "trowel",
+          "target_kind": "loc",
+          "target": "Soil",
+          "tile": [
+            3354,
+            3409,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "digtalisman"
+          },
+          "comment": "Dig at the level 3 site until the Talisman of Zaros is found (1 in 20)"
+        },
+        {
+          "kind": "use",
+          "item": "digtalisman",
+          "target_kind": "npc",
+          "target": "Archaeological expert",
+          "tile": [
+            3355,
+            3333,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "digexpertscroll"
+          },
+          "comment": "Show the talisman to the expert and receive the invitation letter"
+        },
+        {
+          "kind": "use",
+          "item": "digexpertscroll",
+          "target_kind": "npc",
+          "target": "Digsite workman",
+          "tile": [
+            3359,
+            3401,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "comment": "Hand the invitation letter to a workman to unlock the mineshafts"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Make the chemical compound and blast the blocked bricks in the shaft cave",
+      "journal_markers": [
+        "i need to investigate the dig shafts",
+        "i covered the rocks in the cave with an explosive compound"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "charcoal",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "charcoal"
+              },
+              {
+                "has_item": "ground_charcoal"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Withdraw charcoal if already banked"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Specimen tray",
+          "action": "Search",
+          "tile": [
+            3353,
+            3386,
+            0
+          ],
+          "radius": 3,
+          "until_item": "charcoal",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "charcoal"
+              },
+              {
+                "has_item": "ground_charcoal"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Search the specimen tray for charcoal (1 in 11)"
+        },
+        {
+          "kind": "use",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "charcoal",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ground_charcoal"
+              },
+              {
+                "has_item": "digcompound"
+              },
+              {
+                "lacks_item": "charcoal"
+              }
+            ]
+          },
+          "comment": "Grind the charcoal into ground charcoal"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Winch",
+          "tile": [
+            3370,
+            3428,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3348,
+                  9816,
+                  3358,
+                  9824,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3364,
+                  9826,
+                  3390,
+                  9853,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Tie rope to the private dig winch bucket"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Winch",
+          "action": "Operate",
+          "tile": [
+            3370,
+            3428,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3348,
+                  9816,
+                  3358,
+                  9824,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  3364,
+                  9826,
+                  3390,
+                  9853,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Climb down the private winch rope into the cave (10 Agility)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel",
+          "action": "Search",
+          "tile": [
+            3352,
+            9821,
+            0
+          ],
+          "radius": 3,
+          "comment": "Inspect the nitroglycerin barrel in the private cave"
+        },
+        {
+          "kind": "use",
+          "item": "trowel",
+          "target_kind": "loc",
+          "target": "Barrel",
+          "tile": [
+            3352,
+            9821,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Lever the barrel lid open with the trowel"
+        },
+        {
+          "kind": "use",
+          "item": "vial_empty",
+          "target_kind": "loc",
+          "target": "Barrel",
+          "tile": [
+            3352,
+            9821,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_liquid"
+              },
+              {
+                "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Fill the vial with nitroglycerin"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            3352,
+            9757,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_powder"
+              },
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Open the locked chest in the private cave for the chemical powder"
+        },
+        {
+          "kind": "use",
+          "item": "digchestkey",
+          "target_kind": "loc",
+          "target": "Chest",
+          "tile": [
+            3352,
+            9757,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_powder"
+              },
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Unlock the chest with the chest key"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            3352,
+            9757,
+            0
+          ],
+          "radius": 3,
+          "until_item": "unidentified_powder",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_powder"
+              },
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Take the ammonium nitrate powder from the chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Plant",
+          "action": "Pick",
+          "tile": [
+            3356,
+            9818,
+            0
+          ],
+          "radius": 3,
+          "until_item": "arcenia_root",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "arcenia_root"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Pick an Arcenia root growing in the private cave"
+        },
+        {
+          "kind": "use",
+          "item": "unidentified_liquid",
+          "target_kind": "npc",
+          "target": "Archaeological expert",
+          "tile": [
+            3355,
+            3333,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "nitroglycerin"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Have the expert identify the liquid as nitroglycerin"
+        },
+        {
+          "kind": "use",
+          "item": "unidentified_powder",
+          "target_kind": "npc",
+          "target": "Archaeological expert",
+          "tile": [
+            3355,
+            3333,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "ammonium_nitrate"
+              },
+              {
+                "has_item": "digcompound"
+              }
+            ]
+          },
+          "comment": "Have the expert identify the powder as ammonium nitrate"
+        },
+        {
+          "kind": "use",
+          "item": "ammonium_nitrate",
+          "target_kind": "item",
+          "target": "vial_empty",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "precharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              },
+              {
+                "lacks_item": "vial_empty"
+              }
+            ]
+          },
+          "comment": "Add ammonium nitrate to the vial"
+        },
+        {
+          "kind": "use",
+          "item": "nitroglycerin",
+          "target_kind": "item",
+          "target": "precharcoalmixture",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "postcharcoalmixture"
+              },
+              {
+                "has_item": "digcompound"
+              },
+              {
+                "lacks_item": "precharcoalmixture"
+              }
+            ]
+          },
+          "comment": "Add nitroglycerin to the mixture"
+        },
+        {
+          "kind": "use",
+          "item": "ground_charcoal",
+          "target_kind": "item",
+          "target": "postcharcoalmixture",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "digcompound"
+              },
+              {
+                "lacks_item": "postcharcoalmixture"
+              }
+            ]
+          },
+          "comment": "Add ground charcoal to the mixture"
+        },
+        {
+          "kind": "use",
+          "item": "arcenia_root",
+          "target_kind": "item",
+          "target": "postcharcoalmixture",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "digcompound"
+              },
+              {
+                "lacks_item": "postcharcoalmixture"
+              }
+            ]
+          },
+          "comment": "Add the Arcenia root to complete the chemical compound"
+        },
+        {
+          "kind": "use",
+          "item": "digcompound",
+          "target_kind": "loc",
+          "target": "Bricks",
+          "tile": [
+            3370,
+            9828,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 7
+          },
+          "comment": "Pour the compound over the blocked bricks in the shaft cave"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "loc",
+          "target": "Bricks",
+          "tile": [
+            3370,
+            9828,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 8
+          },
+          "comment": "Ignite the compound and run clear of the blast"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Enter the altar cave, take the stone tablet, and show it to the expert to finish",
+      "journal_markers": [
+        "i should look for an interesting find in the secret room"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Winch",
+          "tile": [
+            3370,
+            3428,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3363,
+                  9740,
+                  3390,
+                  9789,
+                  0
+                ]
+              },
+              {
+                "has_item": "zarosstonetablet"
+              }
+            ]
+          },
+          "comment": "Tie a second rope to the winch for the altar cave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Winch",
+          "action": "Operate",
+          "tile": [
+            3370,
+            3428,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  3363,
+                  9740,
+                  3390,
+                  9789,
+                  0
+                ]
+              },
+              {
+                "has_item": "zarosstonetablet"
+              }
+            ]
+          },
+          "comment": "Climb down into the post-blast altar cave"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stone tablet",
+          "action": "Take",
+          "tile": [
+            3370,
+            9764,
+            0
+          ],
+          "radius": 3,
+          "until_item": "zarosstonetablet",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "zarosstonetablet"
+          },
+          "comment": "Take the Zaros stone tablet from the altar"
+        },
+        {
+          "kind": "use",
+          "item": "zarosstonetablet",
+          "target_kind": "npc",
+          "target": "Archaeological expert",
+          "tile": [
+            3355,
+            3333,
+            0
+          ],
+          "radius": 3,
+          "repeat": 0,
+          "comment": "Show the stone tablet to the expert to complete the quest"
+        }
+      ]
+    }
+  ]
+}

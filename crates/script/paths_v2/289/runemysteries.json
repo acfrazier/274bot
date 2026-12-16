@@ -1,0 +1,128 @@
+{
+  "id": "runemysteries",
+  "display": "Rune Mysteries Quest",
+  "varp": "runemysteries",
+  "complete": 6,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "air_talisman",
+    "research_package",
+    "research_notes"
+  ],
+  "items": [],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Rune Mysteries with Duke Horacio upstairs in Lumbridge Castle",
+      "journal_markers": [
+        "I can start this quest by speaking to"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Duke Horacio",
+          "tile": [
+            3212,
+            3220,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Have you any quests for me?",
+            "Sure, no problem."
+          ],
+          "comment": "Accept the air talisman delivery from Duke Horacio"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "stage_max": 5,
+      "comment": "Deliver the air talisman to Sedridor, carry the research package to Aubury in Varrock, then return Aubury's notes to Sedridor",
+      "journal_markers": [
+        "I need to find the",
+        "I should take this",
+        "I should speak to",
+        "I should take the"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sedridor",
+          "tile": [
+            3103,
+            9571,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for the head wizard.",
+            "Ok, here you are.",
+            "Yes, certainly."
+          ],
+          "skip_if": {
+            "lacks_item": "air_talisman"
+          },
+          "comment": "Give the air talisman to the Head Wizard and receive the research package"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have been sent here with a package for you."
+          ],
+          "skip_if": {
+            "lacks_item": "research_package"
+          },
+          "comment": "Deliver the research package to Aubury in Varrock"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aubury",
+          "tile": [
+            3253,
+            3402,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I have been sent here with a package for you."
+          ],
+          "skip_if": {
+            "has_item": "research_notes"
+          },
+          "comment": "Talk to Aubury again to collect his research notes"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sedridor",
+          "tile": [
+            3103,
+            9571,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for the head wizard.",
+            "Ok, here you are.",
+            "Yes, certainly."
+          ],
+          "skip_if": {
+            "lacks_item": "research_notes"
+          },
+          "comment": "Return Aubury's research notes to Sedridor to complete the quest"
+        }
+      ]
+    }
+  ]
+}

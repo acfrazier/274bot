@@ -1,0 +1,298 @@
+{
+  "id": "priest",
+  "display": "The Restless Ghost",
+  "varp": "prieststart",
+  "complete": 5,
+  "complete_bit": null,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "amulet_of_ghostspeak",
+    "ghostskull"
+  ],
+  "items": [],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 40,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept The Restless Ghost from Father Aereck in the Lumbridge church",
+      "journal_markers": [
+        "I can start this quest by speaking to Father Aereck"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Father Aereck",
+          "tile": [
+            3244,
+            3206,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm looking for a quest!"
+          ],
+          "comment": "Start The Restless Ghost with Father Aereck"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Find Father Urhney in his shack in Lumbridge Swamp",
+      "journal_markers": [
+        "I should find Father Urhney"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Father Urhney",
+          "tile": [
+            3235,
+            3153,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Father Aereck sent me to talk to you.",
+            "He's got a ghost haunting his graveyard."
+          ],
+          "comment": "Ask Father Urhney about the ghost; he hands over an Amulet of Ghostspeak"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Wear the Ghostspeak amulet, open the crypt coffin and learn why the ghost cannot rest",
+      "journal_markers": [
+        "I found Father Urhney in the swamp",
+        "I should talk to the Ghost"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "amulet_of_ghostspeak",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "amulet_of_ghostspeak"
+              },
+              {
+                "worn_item": "amulet_of_ghostspeak"
+              }
+            ]
+          },
+          "comment": "Withdraw a Ghostspeak amulet from the bank"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "neck": "amulet_of_ghostspeak"
+          },
+          "skip_if": {
+            "worn_item": "amulet_of_ghostspeak"
+          },
+          "comment": "Wear the Ghostspeak amulet so the ghost can be understood"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 3,
+          "comment": "Approach the coffin in the Lumbridge graveyard crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Coffin",
+          "action": "Close",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 4,
+          "comment": "Close an already-open coffin so the ghost respawns"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Coffin",
+          "action": "Open",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 4,
+          "comment": "Open the coffin to spawn the Restless ghost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Restless ghost",
+          "tile": [
+            3249,
+            3194,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yep, now tell me what the problem is.",
+            "But have you any idea WHY you're doomed to be a ghost?",
+            "Yes, ok. Do you know WHY you're a ghost?",
+            "I've been told a certain task may need to be completed so you can rest in peace.",
+            "Do you know where this warlock might be now?",
+            "Ok. I will try and get the skull back for you, so you can rest in peace."
+          ],
+          "comment": "Learn that a warlock stole the ghost's skull"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Search the Wizards' Tower basement for the Ghost's Skull, guarded by a level 13 Skeleton",
+      "journal_markers": [
+        "I spoke to the ghost and he told me",
+        "I should go and search the Wizard's Tower"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 40,
+          "reserved_slots": 8,
+          "comment": "Equip melee gear and food for the Skeleton"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3120,
+            9567,
+            0
+          ],
+          "radius": 4,
+          "comment": "Go to the skull in the Wizards' Tower basement"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Skull",
+          "action": "Take",
+          "tile": [
+            3120,
+            9567,
+            0
+          ],
+          "radius": 4,
+          "until_item": "ghostskull",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "ghostskull"
+          },
+          "comment": "Take the Ghost's Skull; a Skeleton spawns to defend it"
+        },
+        {
+          "kind": "combat",
+          "npc": "Skeleton",
+          "npc_id": 459,
+          "tile": [
+            3120,
+            9567,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 160,
+          "comment": "Defeat the level 13 Skeleton guarding the skull"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Return the Skull to the ghost's coffin in the Lumbridge crypt",
+      "journal_markers": [
+        "I found the Ghost's Skull in the basement",
+        "I should take the Skull back to the Ghost"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "ghostskull",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "ghostskull"
+          },
+          "comment": "Withdraw the Skull from the bank if it was deposited"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Skull",
+          "action": "Take",
+          "tile": [
+            3120,
+            9567,
+            0
+          ],
+          "radius": 4,
+          "until_item": "ghostskull",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "ghostskull"
+          },
+          "comment": "Re-take the Skull from the tower basement if it was dropped"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 3,
+          "comment": "Return to the coffin in the Lumbridge graveyard crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Coffin",
+          "action": "Open",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 4,
+          "comment": "Open the coffin before placing the Skull inside"
+        },
+        {
+          "kind": "use",
+          "item": "ghostskull",
+          "target_kind": "loc",
+          "target": "Coffin",
+          "tile": [
+            3249,
+            3192,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Put the Skull in the coffin to complete the quest"
+        }
+      ]
+    }
+  ]
+}

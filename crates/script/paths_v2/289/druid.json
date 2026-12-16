@@ -1,0 +1,553 @@
+{
+  "id": "druid",
+  "display": "Druidic Ritual",
+  "varp": "druidquest",
+  "complete": 4,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "enchanted_beef",
+    "enchanted_rat_meat",
+    "enchanted_bear_meat",
+    "enchanted_chicken"
+  ],
+  "items": [
+    {
+      "item": "raw_beef",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "raw_chicken",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "raw_rat_meat",
+      "qty": 1,
+      "method": "bank"
+    },
+    {
+      "item": "raw_bear_meat",
+      "qty": 1,
+      "method": "bank"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 60,
+  "reserved_slots": 8,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Druidic Ritual with Kaqemeex at the Druids Circle north of Taverley",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Kaqemeex",
+          "tile": [
+            2924,
+            3486,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm in search of a quest.",
+            "Ok, I will try and help."
+          ],
+          "comment": "Accept Druidic Ritual from Kaqemeex"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Sanfew in Taverley village explains the ritual and the meats needed",
+      "journal_markers": [
+        "I should speak to Sanfew"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Sanfew",
+          "tile": [
+            2897,
+            3426,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "I've been sent to help purify the Varrock stone circle.",
+            "Ok, I'll do that then."
+          ],
+          "comment": "Learn the ritual requirements from Sanfew"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Gather raw bear, rat, chicken and beef, dip them in the Cauldron of Thunder in Taverley Dungeon, return to Sanfew",
+      "journal_markers": [
+        "Sanfew told me for the ritual"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 8,
+          "comment": "Equip melee gear and food for hunting the ritual animals"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_beef",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_beef"
+              },
+              {
+                "has_item": "enchanted_beef"
+              }
+            ]
+          },
+          "comment": "Take raw beef from bank if not already held"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_chicken",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_chicken"
+              },
+              {
+                "has_item": "enchanted_chicken"
+              }
+            ]
+          },
+          "comment": "Take raw chicken from bank if not already held"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_rat_meat",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_rat_meat"
+              },
+              {
+                "has_item": "enchanted_rat_meat"
+              }
+            ]
+          },
+          "comment": "Take raw rat meat from bank if not already held"
+        },
+        {
+          "kind": "acquire",
+          "item": "raw_bear_meat",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_bear_meat"
+              },
+              {
+                "has_item": "enchanted_bear_meat"
+              }
+            ]
+          },
+          "comment": "Take raw bear meat from bank if not already held"
+        },
+        {
+          "kind": "combat",
+          "npc": "Chicken",
+          "tile": [
+            3228,
+            3298,
+            0
+          ],
+          "radius": 8,
+          "neural": false,
+          "loot": "raw_chicken",
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_chicken"
+              },
+              {
+                "has_item": "enchanted_chicken"
+              }
+            ]
+          },
+          "comment": "Kill a chicken near Taverley for raw chicken"
+        },
+        {
+          "kind": "combat",
+          "npc": "Cow",
+          "tile": [
+            3243,
+            3295,
+            0
+          ],
+          "radius": 8,
+          "neural": false,
+          "loot": "raw_beef",
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_beef"
+              },
+              {
+                "has_item": "enchanted_beef"
+              }
+            ]
+          },
+          "comment": "Kill a cow near Taverley for raw beef"
+        },
+        {
+          "kind": "combat",
+          "npc": "Giant rat",
+          "tile": [
+            3206,
+            3175,
+            0
+          ],
+          "radius": 8,
+          "neural": false,
+          "loot": "raw_rat_meat",
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_rat_meat"
+              },
+              {
+                "has_item": "enchanted_rat_meat"
+              }
+            ]
+          },
+          "comment": "Kill a giant rat for raw rat meat"
+        },
+        {
+          "kind": "combat",
+          "npc": "Bear",
+          "tile": [
+            3159,
+            3233,
+            0
+          ],
+          "radius": 8,
+          "neural": false,
+          "loot": "raw_bear_meat",
+          "kill_count": 1,
+          "budget_ticks": 500,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "raw_bear_meat"
+              },
+              {
+                "has_item": "enchanted_bear_meat"
+              }
+            ]
+          },
+          "comment": "Kill a brown bear for raw bear meat"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2885,
+            3397,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "on_level": -1
+          },
+          "comment": "Walk to the Taverley Dungeon ladder entrance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-Down",
+          "tile": [
+            2885,
+            3397,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": 0,
+            "not_in_area": [
+              2875,
+              978,
+              2950,
+              986,
+              0
+            ]
+          },
+          "comment": "Climb down into Taverley Dungeon"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2888,
+            983,
+            0
+          ],
+          "radius": 1,
+          "comment": "Walk to the prison door, avoiding dungeon skeletons"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Prison door",
+          "action": "Open",
+          "tile": [
+            2888,
+            983,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "in_area": [
+              2890,
+              982,
+              2896,
+              983,
+              0
+            ]
+          },
+          "comment": "Open the prison door, waking the suits of armour"
+        },
+        {
+          "kind": "combat",
+          "npc": "Suit of armour",
+          "tile": [
+            2888,
+            983,
+            0
+          ],
+          "radius": 6,
+          "neural": true,
+          "kill_count": 2,
+          "budget_ticks": 500,
+          "skip_if": {
+            "in_area": [
+              2890,
+              982,
+              2896,
+              983,
+              0
+            ]
+          },
+          "comment": "Defeat the suits of armour guarding the cauldron room"
+        },
+        {
+          "kind": "use",
+          "item": "raw_bear_meat",
+          "target_kind": "loc",
+          "target": "Cauldron of Thunder",
+          "tile": [
+            2892,
+            983,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "enchanted_bear_meat"
+              },
+              {
+                "lacks_item": "raw_bear_meat"
+              }
+            ]
+          },
+          "comment": "Dip raw bear meat in the Cauldron of Thunder"
+        },
+        {
+          "kind": "use",
+          "item": "raw_rat_meat",
+          "target_kind": "loc",
+          "target": "Cauldron of Thunder",
+          "tile": [
+            2892,
+            983,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "enchanted_rat_meat"
+              },
+              {
+                "lacks_item": "raw_rat_meat"
+              }
+            ]
+          },
+          "comment": "Dip raw rat meat in the Cauldron of Thunder"
+        },
+        {
+          "kind": "use",
+          "item": "raw_chicken",
+          "target_kind": "loc",
+          "target": "Cauldron of Thunder",
+          "tile": [
+            2892,
+            983,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "enchanted_chicken"
+              },
+              {
+                "lacks_item": "raw_chicken"
+              }
+            ]
+          },
+          "comment": "Dip raw chicken in the Cauldron of Thunder"
+        },
+        {
+          "kind": "use",
+          "item": "raw_beef",
+          "target_kind": "loc",
+          "target": "Cauldron of Thunder",
+          "tile": [
+            2892,
+            983,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "enchanted_beef"
+              },
+              {
+                "lacks_item": "raw_beef"
+              }
+            ]
+          },
+          "comment": "Dip raw beef in the Cauldron of Thunder"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2884,
+            979,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "not_in_area": [
+              2875,
+              978,
+              2950,
+              986,
+              0
+            ]
+          },
+          "comment": "Walk back to the dungeon exit ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            2884,
+            979,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              2875,
+              978,
+              2950,
+              986,
+              0
+            ]
+          },
+          "comment": "Climb out of Taverley Dungeon"
+        },
+        {
+          "kind": "talk",
+          "npc": "Sanfew",
+          "tile": [
+            2897,
+            3426,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "varp_bit_set": 3
+              },
+              {
+                "any": [
+                  {
+                    "lacks_item": "enchanted_bear_meat"
+                  },
+                  {
+                    "lacks_item": "enchanted_rat_meat"
+                  },
+                  {
+                    "lacks_item": "enchanted_chicken"
+                  },
+                  {
+                    "lacks_item": "enchanted_beef"
+                  }
+                ]
+              }
+            ]
+          },
+          "comment": "Hand the enchanted meats to Sanfew"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Claim the Herblore reward from Kaqemeex",
+      "journal_markers": [
+        "claim my reward"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Kaqemeex",
+          "tile": [
+            2924,
+            3486,
+            0
+          ],
+          "radius": 4,
+          "comment": "Complete Druidic Ritual and learn Herblore fundamentals"
+        }
+      ]
+    }
+  ]
+}

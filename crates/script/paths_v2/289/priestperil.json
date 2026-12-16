@@ -1,0 +1,1131 @@
+{
+  "id": "priestperil",
+  "display": "Priest in Peril",
+  "varp": "priestperil",
+  "complete": 60,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "attack",
+      "level": 40
+    },
+    {
+      "skill": "defence",
+      "level": 40
+    }
+  ],
+  "extra_coins": 2,
+  "must_keep": [
+    "pipkey_gold",
+    "pipkey_iron",
+    "bucket_murkywater",
+    "bucket_blessedwater"
+  ],
+  "items": [
+    {
+      "item": "bucket_empty",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "blankrune",
+      "qty": 50
+    },
+    {
+      "item": "bronze_pickaxe",
+      "qty": 1
+    },
+    {
+      "item": "lobster",
+      "qty": 8
+    },
+    {
+      "item": "coins",
+      "qty": 100
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the quest from King Roald in Varrock Palace",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "King Roald",
+          "tile": [
+            3222,
+            3476,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Sure."
+          ],
+          "comment": "Start Priest in Peril with King Roald"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Knock at the locked temple door east of Varrock Palace and meet 'Drevil'",
+      "journal_markers": [
+        "investigate",
+        "what's happened to him"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3408,
+            3489,
+            0
+          ],
+          "radius": 1,
+          "comment": "Approach the west side of the temple's large door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Knock-at",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "Roald sent me to check on Drezel.",
+            "Sure."
+          ],
+          "comment": "Speak through the door and agree to kill the 'dog'"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Enter the mausoleum trapdoor and kill the Temple guardian",
+      "journal_markers": [
+        "has asked me to kill it"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Stand south of the mausoleum trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "on_level": -1
+          },
+          "comment": "Open the mausoleum trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Descend into the crypt"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear and food for the level 30 guardian"
+        },
+        {
+          "kind": "combat",
+          "npc": "Temple guardian",
+          "npc_id": 1047,
+          "tile": [
+            3405,
+            9902,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 300,
+          "comment": "Defeat the level 30 Temple guardian dog"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Climb out of the crypt and report to King Roald",
+      "journal_markers": [
+        "i should tell king roald"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9894,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "not_in_area": [
+              3398,
+              9878,
+              3445,
+              9912,
+              0
+            ]
+          },
+          "comment": "Open the first mausoleum gate"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Walk to the ladder out of the crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb back up to the mausoleum"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3409,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Leave the temple grounds"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Roald",
+          "tile": [
+            3222,
+            3476,
+            0
+          ],
+          "radius": 3,
+          "comment": "Tell King Roald the dog is dead; he is furious"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Return to the temple and find the real Drezel imprisoned upstairs",
+      "journal_markers": [
+        "i must return to the temple"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the temple's large door from the west"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter the temple now that the doors are unlocked"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the south spiral stairs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb to the temple's upper floor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3410,
+            3486,
+            1
+          ],
+          "radius": 2,
+          "comment": "Approach the ladder to the cell floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3410,
+            3486,
+            1
+          ],
+          "radius": 2,
+          "comment": "Climb up to the cell floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cell door",
+          "action": "Talk-through",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "choices": [
+            "Tell me anyway.",
+            "Yes."
+          ],
+          "comment": "Hear the real Drezel's story and accept the task"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Kill a level 30 Monk of Zamorak for the golden key, swap it for the iron key at a monument, free Drezel",
+      "journal_markers": [
+        "i need to find the key to his cell"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear for the Zamorakian monks"
+        },
+        {
+          "kind": "combat",
+          "npc": "Monk of Zamorak",
+          "npc_id": 1046,
+          "tile": [
+            3412,
+            3487,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "pipkey_gold",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pipkey_gold"
+              },
+              {
+                "has_item": "pipkey_iron"
+              }
+            ]
+          },
+          "comment": "Kill the level 30 monk that drops the golden cell key"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Return to the mausoleum trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Descend to the monuments"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9896,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the first gate into the monuments hall"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3428,
+          "tile": [
+            3428,
+            9890,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 3"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3416,
+          "tile": [
+            3416,
+            9890,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 1"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3423,
+          "tile": [
+            3423,
+            9895,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 2"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3423,
+          "tile": [
+            3423,
+            9884,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 4"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3427,
+          "tile": [
+            3427,
+            9894,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 5"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3427,
+          "tile": [
+            3427,
+            9885,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 6"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_gold",
+          "target_kind": "loc",
+          "target": "Monument",
+          "target_id": 3418,
+          "tile": [
+            3418,
+            9894,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "pipkey_iron"
+          },
+          "comment": "Try the golden key on monument 7"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9894,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the first gate on the way out"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Walk to the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb out of the crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3409,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Leave the temple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Re-enter through the large door"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter the temple"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb the south stairs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3410,
+            3486,
+            1
+          ],
+          "radius": 2,
+          "comment": "Climb to the cell floor"
+        },
+        {
+          "kind": "use",
+          "item": "pipkey_iron",
+          "target_kind": "loc",
+          "target": "Cell door",
+          "tile": [
+            3415,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Unlock Drezel's cell with the iron key"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Fetch Salve water, have Drezel bless it, and trap the vampire in its coffin",
+      "journal_markers": [
+        "but i still have to do something about that vampire"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "bucket_empty",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_murkywater"
+              },
+              {
+                "has_item": "bucket_blessedwater"
+              },
+              {
+                "has_item": "bucket_empty"
+              }
+            ]
+          },
+          "comment": "Buy an empty bucket from Varrock's general store"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Head to the mausoleum trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Descend to the monuments"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9896,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the first gate"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_empty",
+          "target_kind": "loc",
+          "target": "Well",
+          "tile": [
+            3423,
+            9890,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bucket_murkywater"
+              },
+              {
+                "has_item": "bucket_blessedwater"
+              }
+            ]
+          },
+          "comment": "Fill the bucket from the well drawing from the River Salve"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9894,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the first gate on the way out"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Walk to the ladder"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3405,
+            9906,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb out of the crypt"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3409,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Leave the temple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Approach the temple door again"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3407,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Enter the temple"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-up",
+          "tile": [
+            3416,
+            3484,
+            0
+          ],
+          "radius": 2,
+          "comment": "Climb the south stairs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-up",
+          "tile": [
+            3410,
+            3486,
+            1
+          ],
+          "radius": 2,
+          "comment": "Climb to the cell floor"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_murkywater",
+          "target_kind": "npc",
+          "target": "Drezel",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "bucket_blessedwater"
+          },
+          "comment": "Give Drezel the murky Salve water to bless"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "bucket_blessedwater"
+          },
+          "comment": "Open the cell door to reach Drezel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3416,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "comment": "Leave the cell with the blessed water"
+        },
+        {
+          "kind": "use",
+          "item": "bucket_blessedwater",
+          "target_kind": "loc",
+          "target": "Coffin",
+          "tile": [
+            3414,
+            3489,
+            2
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Pour the blessed water over the vampire's coffin"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3417,
+            3489,
+            2
+          ],
+          "radius": 3,
+          "comment": "Tell Drezel the vampire is trapped"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Meet Drezel down by the monuments",
+      "journal_markers": [
+        "i should speak to drezel again",
+        "i should head downstairs to the monument"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cell door",
+          "action": "Open",
+          "tile": [
+            3416,
+            3489,
+            2
+          ],
+          "radius": 2,
+          "comment": "Leave the cell"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3410,
+            3486,
+            2
+          ],
+          "radius": 2,
+          "comment": "Approach the ladder down"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Ladder",
+          "action": "Climb-down",
+          "tile": [
+            3410,
+            3486,
+            2
+          ],
+          "radius": 2,
+          "comment": "Climb down to the upper floor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3416,
+            3485,
+            1
+          ],
+          "radius": 2,
+          "comment": "Approach the south stairs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Stairs",
+          "action": "Climb-down",
+          "tile": [
+            3416,
+            3485,
+            1
+          ],
+          "radius": 2,
+          "comment": "Climb down to the temple ground floor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Large door",
+          "action": "Open",
+          "tile": [
+            3409,
+            3489,
+            0
+          ],
+          "radius": 2,
+          "comment": "Exit the temple"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Go to the mausoleum trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            3405,
+            3506,
+            0
+          ],
+          "radius": 2,
+          "comment": "Descend to the monuments"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3405,
+            9896,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the first gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            3430,
+            9897,
+            0
+          ],
+          "radius": 2,
+          "comment": "Open the second gate to Drezel's chamber"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "comment": "Speak with Drezel by the monuments; he needs rune essence"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Bring fifty rune essences to purify the Salve and complete the quest",
+      "journal_markers": [
+        "i need to bring drezel",
+        "fifty rune essences"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "blankrune",
+          "qty": 50,
+          "comment": "Gather or withdraw fifty rune essences"
+        },
+        {
+          "kind": "talk",
+          "npc": "Drezel",
+          "tile": [
+            3440,
+            9895,
+            0
+          ],
+          "radius": 3,
+          "comment": "Deliver the rune essences to Drezel and receive Wolfbane"
+        }
+      ]
+    }
+  ]
+}

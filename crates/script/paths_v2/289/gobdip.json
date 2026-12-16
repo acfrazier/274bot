@@ -1,0 +1,426 @@
+{
+  "id": "gobdip",
+  "display": "Goblin Diplomacy",
+  "varp": "goblinquest",
+  "complete": 6,
+  "complete_bit": null,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 100,
+  "must_keep": [],
+  "items": [
+    {
+      "item": "redberries",
+      "qty": 3,
+      "method": "auto"
+    },
+    {
+      "item": "onion",
+      "qty": 2,
+      "method": "auto"
+    },
+    {
+      "item": "woadleaf",
+      "qty": 2,
+      "method": "auto"
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the Rusty Anchor bartender in Port Sarim",
+      "journal_markers": [
+        "I can start this quest by talking to the Bartender in Port Sarim."
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Bartender",
+          "tile": [
+            3045,
+            3257,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Not very busy in here today, is it?"
+          ],
+          "comment": "Hear the goblin armour colour rumour and start Goblin Diplomacy"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Gather dye ingredients, make orange and blue dye, get 3 goblin mails, offer the generals a new colour",
+      "journal_markers": [
+        "I should investigate before it turns into a full blown war."
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "redberries",
+          "qty": 3,
+          "method": "auto",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "reddye"
+              },
+              {
+                "has_item": "orangedye"
+              },
+              {
+                "has_item": "goblin_armour_orange"
+              }
+            ]
+          },
+          "comment": "Redberries for red dye (redberry patch near Draynor)"
+        },
+        {
+          "kind": "acquire",
+          "item": "onion",
+          "qty": 2,
+          "method": "auto",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "reddye"
+              },
+              {
+                "has_item": "orangedye"
+              },
+              {
+                "has_item": "goblin_armour_orange"
+              }
+            ]
+          },
+          "comment": "Onions for red dye (onion patch in Port Sarim)"
+        },
+        {
+          "kind": "acquire",
+          "item": "woadleaf",
+          "qty": 2,
+          "method": "auto",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "bluedye"
+              },
+              {
+                "has_item": "goblin_armour_darkblue"
+              }
+            ]
+          },
+          "comment": "Woad leaves for blue dye (buy from Wyson the gardener)"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aggie",
+          "tile": [
+            3086,
+            3259,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you make dyes for me please?",
+            "What do you need to make red dye?",
+            "Okay, make me some red dye please."
+          ],
+          "skip_if": {
+            "has_item": "reddye"
+          },
+          "comment": "Have Aggie make red dye from redberry and onion"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aggie",
+          "tile": [
+            3086,
+            3259,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you make dyes for me please?",
+            "What do you need to make yellow dye?",
+            "Okay, make me some yellow dye please."
+          ],
+          "skip_if": {
+            "has_item": "yellowdye"
+          },
+          "comment": "Have Aggie make yellow dye"
+        },
+        {
+          "kind": "use",
+          "item": "reddye",
+          "target_kind": "item",
+          "target": "yellowdye",
+          "tile": [
+            3086,
+            3259,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "orangedye"
+          },
+          "comment": "Mix red dye with yellow dye into orange dye"
+        },
+        {
+          "kind": "talk",
+          "npc": "Aggie",
+          "tile": [
+            3086,
+            3259,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you make dyes for me please?",
+            "What do you need to make blue dye?",
+            "Okay, make me some blue dye please."
+          ],
+          "skip_if": {
+            "has_item": "bluedye"
+          },
+          "comment": "Have Aggie make blue dye from woad leaves"
+        },
+        {
+          "kind": "acquire",
+          "item": "goblin_armour",
+          "qty": 3,
+          "method": "auto",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "goblin_armour_orange",
+                "has_qty": 1
+              },
+              {
+                "has_item": "goblin_armour_darkblue",
+                "has_qty": 1
+              },
+              {
+                "has_item": "goblin_armour",
+                "has_qty": 1
+              }
+            ]
+          },
+          "comment": "Obtain three plain goblin mails (bank or Goblin Village goblin drops)"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 60,
+          "reserved_slots": 12,
+          "skip_if": {
+            "has_item": "goblin_armour",
+            "has_qty": 3
+          },
+          "comment": "Gear up only if goblin mails must be farmed from Goblin Village goblins"
+        },
+        {
+          "kind": "combat",
+          "npc": "Goblin",
+          "tile": [
+            2958,
+            3507,
+            0
+          ],
+          "radius": 18,
+          "neural": true,
+          "loot": "goblin_armour",
+          "kill_count": 3,
+          "budget_ticks": 240,
+          "skip_if": {
+            "has_item": "goblin_armour",
+            "has_qty": 3
+          },
+          "comment": "Kill Goblin Village goblins until three plain goblin mails drop"
+        },
+        {
+          "kind": "talk",
+          "npc": "General Wartface",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Do you want me to pick an armour colour for you?"
+          ],
+          "comment": "Offer the generals a new armour colour; they ask for orange"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Dye a goblin mail orange and hand it to the generals",
+      "journal_markers": [
+        "I should bring the goblins some Orange Goblin Armour."
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "goblin_armour",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "goblin_armour_orange"
+          },
+          "comment": "Ensure a plain goblin mail is held for dyeing"
+        },
+        {
+          "kind": "acquire",
+          "item": "orangedye",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "goblin_armour_orange"
+          },
+          "comment": "Ensure orange dye is held"
+        },
+        {
+          "kind": "use",
+          "item": "orangedye",
+          "target_kind": "item",
+          "target": "goblin_armour",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "goblin_armour_orange"
+          },
+          "comment": "Dye the goblin mail orange"
+        },
+        {
+          "kind": "talk",
+          "npc": "General Wartface",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand over the orange goblin mail; they reject it and ask for blue"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Dye a goblin mail dark blue and hand it to the generals",
+      "journal_markers": [
+        "They asked me to bring them some Blue Goblin Armour to try out instead."
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "goblin_armour",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "goblin_armour_darkblue"
+          },
+          "comment": "Ensure a plain goblin mail is held for dyeing"
+        },
+        {
+          "kind": "acquire",
+          "item": "bluedye",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "goblin_armour_darkblue"
+          },
+          "comment": "Ensure blue dye is held"
+        },
+        {
+          "kind": "use",
+          "item": "bluedye",
+          "target_kind": "item",
+          "target": "goblin_armour",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "goblin_armour_darkblue"
+          },
+          "comment": "Dye the goblin mail dark blue"
+        },
+        {
+          "kind": "talk",
+          "npc": "General Wartface",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "comment": "Hand over the blue goblin mail; they reject it and ask for brown"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Hand over the original brown goblin mail to finish the quest",
+      "journal_markers": [
+        "They asked me to bring them some of their original Brown Goblin Armour to try out instead."
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "goblin_armour",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Ensure a plain (brown) goblin mail is held"
+        },
+        {
+          "kind": "talk",
+          "npc": "General Wartface",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Give the brown goblin mail; the generals settle on brown and complete the quest"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Talk to General Wartface again to flush the completion queue",
+      "journal_markers": [
+        "I should see if they liked the Brown Goblin Armour."
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "General Wartface",
+          "tile": [
+            2957,
+            3511,
+            0
+          ],
+          "radius": 4,
+          "comment": "Trigger the completion queue for the gold bar and quest points"
+        }
+      ]
+    }
+  ]
+}

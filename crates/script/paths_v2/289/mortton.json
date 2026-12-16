@@ -1,0 +1,663 @@
+{
+  "id": "mortton",
+  "display": "Shades of Mortton",
+  "varp": "morttonquest",
+  "complete": 85,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [
+    {
+      "skill": "herblore",
+      "level": 15
+    }
+  ],
+  "extra_coins": 0,
+  "must_keep": [
+    "serum_book",
+    "mort_serum4",
+    "mort_serum3",
+    "mort_serum2",
+    "mort_serum1",
+    "mort_serum_perm4",
+    "mort_serum_perm3",
+    "mort_serum_perm2",
+    "mort_serum_perm1",
+    "shade_bones1",
+    "oliveoil4",
+    "oliveoil3",
+    "oliveoil2",
+    "oliveoil1",
+    "sacred_oil4",
+    "sacred_oil3",
+    "sacred_oil2",
+    "sacred_oil1",
+    "logs_pyre",
+    "oak_logs_pyre",
+    "limestonebrick"
+  ],
+  "items": [
+    {
+      "item": "vial_empty",
+      "qty": 2
+    },
+    {
+      "item": "tarromin",
+      "qty": 1
+    },
+    {
+      "item": "ashes",
+      "qty": 1
+    },
+    {
+      "item": "logs",
+      "qty": 1
+    },
+    {
+      "item": "tinderbox",
+      "qty": 1
+    },
+    {
+      "item": "chisel",
+      "qty": 1
+    },
+    {
+      "item": "limestone",
+      "qty": 5
+    },
+    {
+      "item": "woodplank",
+      "qty": 5
+    },
+    {
+      "item": "nails",
+      "qty": 5
+    },
+    {
+      "item": "oliveoil4",
+      "qty": 1
+    },
+    {
+      "item": "coins",
+      "qty": 200
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 80,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Find Herbi Flax's diary on the apothecary shelf and read to the last page",
+      "journal_markers": [],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "shades_experimentshelf",
+          "action": "Search",
+          "tile": [
+            3481,
+            3279,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "has_item": "serum_book"
+          },
+          "comment": "Take the diary from the apothecary shelf"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Diary",
+          "action": "Read",
+          "skip_if": {
+            "varp_bit_set": 5
+          },
+          "comment": "Flip through to the final page to start the quest"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Gather tarromin, water, ashes and brew Serum 207",
+      "journal_markers": [
+        "I made my way down through Mort Myre"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "shades_experimenttable",
+          "action": "Search",
+          "tile": [
+            3482,
+            3278,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "unidentified_tarromin"
+              },
+              {
+                "has_item": "tarromin"
+              },
+              {
+                "has_item": "tarrominvial"
+              }
+            ]
+          },
+          "comment": "Search the experiment table for unidentified herbs"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Unidentified tarromin",
+          "action": "Identify",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tarromin"
+              },
+              {
+                "has_item": "tarrominvial"
+              }
+            ]
+          },
+          "comment": "Identify the tarromin herb (Herblore 11)"
+        },
+        {
+          "kind": "use",
+          "item": "vial_empty",
+          "target_kind": "loc",
+          "target": "mortton_sink",
+          "tile": [
+            3495,
+            3288,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "vial_water"
+              },
+              {
+                "has_item": "tarrominvial"
+              }
+            ]
+          },
+          "comment": "Fill an empty vial at the town sink"
+        },
+        {
+          "kind": "use",
+          "item": "tarromin",
+          "target_kind": "item",
+          "target": "vial_water",
+          "skip_if": {
+            "has_item": "tarrominvial"
+          },
+          "comment": "Add tarromin to the water vial (Herblore 12)"
+        },
+        {
+          "kind": "acquire",
+          "item": "logs",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "logs"
+              },
+              {
+                "has_item": "ashes"
+              }
+            ]
+          },
+          "comment": "Chop a normal tree near Mort'ton for logs"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3483,
+            3284,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "ashes"
+          },
+          "comment": "Stand at the fire site in Mort'ton"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "item",
+          "target": "logs",
+          "skip_if": {
+            "has_item": "ashes"
+          },
+          "comment": "Burn the logs into ashes"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "ashes",
+          "action": "Take",
+          "tile": [
+            3483,
+            3284,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "ashes"
+          },
+          "comment": "Collect the ashes (fyrneght)"
+        },
+        {
+          "kind": "use",
+          "item": "ashes",
+          "target_kind": "item",
+          "target": "tarrominvial",
+          "skip_if": {
+            "has_item": "mort_serum3"
+          },
+          "comment": "Brew Serum 207 from tarromin, water and ashes"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Cure Razmire Keelgan and accept the five-shades task",
+      "journal_markers": [
+        "I made serum 207 from tarromin"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "mort_serum3",
+          "target_kind": "npc",
+          "target": "Afflicted(Razmire)",
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "comment": "Use Serum 207 on the afflicted Razmire"
+        },
+        {
+          "kind": "talk",
+          "npc": "Razmire Keelgan",
+          "npc_id": 1254,
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What are all these shadow creatures?",
+            "Yes, I'll dispatch those dark and evil creatures."
+          ],
+          "comment": "Ask about the shades and accept the kill task"
+        }
+      ]
+    },
+    {
+      "stage": 15,
+      "comment": "Kill five Loar Shadows in Mort'ton and collect their remains",
+      "journal_markers": [
+        "I have to kill five shades",
+        "I've killed one shade",
+        "I've killed two shades",
+        "I've killed three shades",
+        "I've killed four shades"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 10,
+          "comment": "Equip melee gear and food for the shades"
+        },
+        {
+          "kind": "combat",
+          "npc": "Loar Shadow",
+          "npc_id": 1240,
+          "tile": [
+            3483,
+            3295,
+            0
+          ],
+          "radius": 20,
+          "neural": true,
+          "loot": "shade_bones1",
+          "kill_count": 5,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "shade_bones1",
+            "has_qty": 5
+          },
+          "comment": "Slay five Loar Shadows around Mort'ton for their remains"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Return to Razmire with the shade remains",
+      "journal_markers": [
+        "I've killed all five shades"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 6,
+          "comment": "Approach Razmire's shop"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Razmire)",
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "mort_serum2"
+              },
+              {
+                "not_in_area": [
+                  3456,
+                  3264,
+                  3583,
+                  3391,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-cure Razmire if his serum effect expired"
+        },
+        {
+          "kind": "talk",
+          "npc": "Razmire Keelgan",
+          "npc_id": 1254,
+          "tile": [
+            3489,
+            3296,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "Ok, thanks."
+          ],
+          "comment": "Hand over two shade remains to Razmire"
+        }
+      ]
+    },
+    {
+      "stage": 45,
+      "comment": "Show the shade remains to Ulsquire Shauncy",
+      "journal_markers": [
+        "I should show the shade remains to Ulsquire"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 6,
+          "comment": "Approach Ulsquire's house"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum2",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum2"
+          },
+          "comment": "Cure Ulsquire if he is still afflicted"
+        },
+        {
+          "kind": "use",
+          "item": "mort_serum1",
+          "target_kind": "npc",
+          "target": "Afflicted(Ulsquire)",
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "skip_if": {
+            "lacks_item": "mort_serum1"
+          },
+          "comment": "Use the last dose on Ulsquire"
+        },
+        {
+          "kind": "talk",
+          "npc": "Ulsquire Shauncy",
+          "npc_id": 1252,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "comment": "Show Ulsquire the shade remains"
+        }
+      ]
+    },
+    {
+      "stage": 47,
+      "comment": "Ask Ulsquire about the Flamtaer temple",
+      "journal_markers": [
+        "maybe if I investigate around here"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Ulsquire Shauncy",
+          "npc_id": 1252,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What can you tell me about that temple?",
+            "Ok thanks"
+          ],
+          "comment": "Learn about rebuilding the temple"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Rebuild the Flamtaer temple with limestone bricks, planks and nails",
+      "journal_markers": [
+        "I've started rebuilding the temple"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "limestonebrick",
+          "qty": 5,
+          "method": "craft",
+          "comment": "Carve limestone into bricks with a chisel (Crafting 12)"
+        },
+        {
+          "kind": "acquire",
+          "item": "woodplank",
+          "qty": 5,
+          "method": "shop",
+          "comment": "Buy wooden planks from Razmire's building store"
+        },
+        {
+          "kind": "acquire",
+          "item": "nails",
+          "qty": 5,
+          "method": "shop",
+          "comment": "Buy nails from Razmire's building store"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            3502,
+            3318,
+            0
+          ],
+          "radius": 6,
+          "comment": "Go to the Flamtaer temple ruins north-east of Mort'ton"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "GAP: temple repair requires monitored wall repairs until the fire altar appears"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Light the altar and create sacred oil",
+      "journal_markers": [
+        "There must be some way to make use of the altar"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "oliveoil4",
+          "qty": 1,
+          "comment": "Bring a flask of olive oil (from afflicted rewards or bank)"
+        },
+        {
+          "kind": "use",
+          "item": "oliveoil4",
+          "target_kind": "loc",
+          "target": "templefire_altar_nofire",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Place the olive oil in the sacred flame to make sacred oil"
+        }
+      ]
+    },
+    {
+      "stage": 65,
+      "comment": "Make pyre logs and cremate a shade",
+      "journal_markers": [
+        "I used sacred oil on logs",
+        "I placed some pyre logs onto a funeral pyre"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "sacred_oil4",
+          "target_kind": "item",
+          "target": "logs",
+          "repeat": 0,
+          "skip_if": {
+            "has_item": "logs_pyre"
+          },
+          "comment": "Use sacred oil on logs to create pyre logs"
+        },
+        {
+          "kind": "use",
+          "item": "logs_pyre",
+          "target_kind": "loc",
+          "target": "funeral_pyre",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Place the pyre logs on the funeral pyre"
+        },
+        {
+          "kind": "use",
+          "item": "shade_bones1",
+          "target_kind": "loc",
+          "target": "funeral_pyre",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "comment": "Put the shade remains on the pyre"
+        },
+        {
+          "kind": "use",
+          "item": "tinderbox",
+          "target_kind": "loc",
+          "target": "funeral_pyre",
+          "tile": [
+            3506,
+            3316,
+            0
+          ],
+          "radius": 4,
+          "comment": "Light the pyre to lay the shade spirit to rest"
+        }
+      ]
+    },
+    {
+      "stage": 80,
+      "comment": "Tell Ulsquire the shade was laid to rest",
+      "journal_markers": [
+        "The shades spirit was released"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Ulsquire Shauncy",
+          "npc_id": 1252,
+          "tile": [
+            3496,
+            3289,
+            0
+          ],
+          "radius": 8,
+          "comment": "Report the completed cremation to Ulsquire"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+{
+  "id": "blackarmgang",
+  "display": "Shield of Arrav",
+  "varp": "phoenixgang",
+  "complete": 10,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 20,
+  "must_keep": [
+    "the_shield_of_arrav",
+    "intelligence_report",
+    "arravshield1",
+    "arravshield2",
+    "arravcertificate"
+  ],
+  "items": [
+    {
+      "item": "cabbage",
+      "qty": 10,
+      "method": "gather"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 80,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start Shield of Arrav with Reldo in the Varrock Palace library",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Reldo",
+          "tile": [
+            3209,
+            3495,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I'm in search of a quest."
+          ],
+          "comment": "Reldo points at a hidden quest in his library"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Find and read 'The Shield of Arrav' in the palace bookcase",
+      "journal_markers": [
+        "Reldo says there is a quest hidden"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bookcase",
+          "action": "Check",
+          "tile": [
+            3212,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "until_item": "the_shield_of_arrav",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "the_shield_of_arrav"
+          },
+          "comment": "Take the book from the palace bookcase"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Book",
+          "action": "Read",
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Read the book to learn about the Phoenix Gang"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Report back to Reldo about the shield",
+      "journal_markers": [
+        "I should ask Reldo in the Varrock palace library"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Reldo",
+          "tile": [
+            3209,
+            3495,
+            0
+          ],
+          "radius": 4,
+          "comment": "Reldo sends me to Baraek the fur trader"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Buy information about the Phoenix Gang from Baraek",
+      "journal_markers": [
+        "Reldo told me that the fur trader"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Baraek",
+          "tile": [
+            3218,
+            3435,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can you tell me where I can find the Phoenix Gang?",
+            "Okay. Have 20 gold coins."
+          ],
+          "comment": "Pay Baraek 20 coins for the VTAM Corporation address"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Join the Phoenix Gang by accepting Straven's mission",
+      "journal_markers": [
+        "I should find them and join"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Straven",
+          "tile": [
+            3246,
+            9780,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "I know who you are!",
+            "I'd like to offer you my services."
+          ],
+          "comment": "Straven demands Jonny the Beard's intelligence report"
+        }
+      ]
+    },
+    {
+      "stage": 8,
+      "comment": "Kill Jonny the Beard in the Blue Moon Inn, take the report, return to Straven",
+      "journal_markers": [
+        "join the gang in return for killing Jonny the Beard"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "cabbage",
+          "qty": 10,
+          "method": "gather",
+          "skip_if": {
+            "has_item": "cabbage",
+            "has_qty": 10
+          },
+          "comment": "Gather food for the Jonny the Beard fight"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear and food before entering the Blue Moon Inn"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jonny the Beard",
+          "tile": [
+            3223,
+            3395,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "intelligence_report",
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "has_item": "intelligence_report"
+          },
+          "comment": "Kill Jonny the Beard and loot the intelligence report"
+        },
+        {
+          "kind": "talk",
+          "npc": "Straven",
+          "tile": [
+            3246,
+            9780,
+            0
+          ],
+          "radius": 3,
+          "comment": "Hand the report to Straven and join the Phoenix Gang"
+        }
+      ]
+    },
+    {
+      "stage": 9,
+      "comment": "Search the Phoenix Gang chest, take both shield halves to the Curator, claim reward from King Roald. The second shield half (arravshield2) is found in the Black Arm Gang HQ cupboard, so a Fellow Adventurer must supply it before the Curator will issue certificates.",
+      "journal_markers": [
+        "allowed me to join the Phoenix Gang",
+        "I searched the Phoenix Gang Headquarters"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Open",
+          "tile": [
+            3235,
+            9761,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "arravshield1"
+          },
+          "comment": "Open the Phoenix Gang weapons store chest"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Chest",
+          "action": "Search",
+          "tile": [
+            3235,
+            9761,
+            0
+          ],
+          "radius": 2,
+          "until_item": "arravshield1",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "arravshield1"
+          },
+          "comment": "Take half of the Shield of Arrav from the chest"
+        },
+        {
+          "kind": "talk",
+          "npc": "Curator",
+          "tile": [
+            3255,
+            3445,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "arravcertificate"
+          },
+          "comment": "Present both shield halves to the Curator for a certificate"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Roald",
+          "tile": [
+            3222,
+            3476,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver the certificate to King Roald for 600 coins and quest completion"
+        }
+      ]
+    }
+  ]
+}

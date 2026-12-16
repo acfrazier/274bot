@@ -1,0 +1,802 @@
+{
+  "id": "ball",
+  "display": "Witch's House",
+  "varp": "ballquest",
+  "complete": 7,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 10,
+  "must_keep": [
+    "witches_doorkey",
+    "magnet",
+    "witches_shedkey",
+    "ball"
+  ],
+  "items": [
+    {
+      "item": "cheese",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "leather_gloves",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "lobster",
+      "qty": 15,
+      "method": "bank"
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest with the little boy north of Taverley",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Boy",
+          "tile": [
+            2928,
+            3456,
+            0
+          ],
+          "radius": 8,
+          "choices": [
+            "What's the matter?",
+            "Ok, I'll see what I can do."
+          ],
+          "comment": "Agree to retrieve the boy's ball from the witch's garden"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Buy cheese and leather gloves, get the front door key under the flower pot, enter the house and cellar, take the magnet",
+      "journal_markers": [
+        "find a way into the garden",
+        "found a magnet in a cupboard"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "cheese",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "cheese"
+          },
+          "comment": "Buy cheese from Wydin's General Store in Port Sarim to lure the mouse"
+        },
+        {
+          "kind": "acquire",
+          "item": "leather_gloves",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "leather_gloves"
+              },
+              {
+                "worn_item": "leather_gloves"
+              }
+            ]
+          },
+          "comment": "Buy leather gloves from Thessalia in Varrock to touch the electric gate safely"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Flower pot",
+          "action": "Look-under",
+          "tile": [
+            2900,
+            3474,
+            0
+          ],
+          "radius": 5,
+          "until_item": "witches_doorkey",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "witches_doorkey"
+          },
+          "comment": "Find the front door key hidden under the flower pot"
+        },
+        {
+          "kind": "use",
+          "item": "witches_doorkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2901,
+            3473,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2901,
+              3468,
+              2907,
+              3476,
+              0
+            ]
+          },
+          "comment": "Unlock the witch's front door"
+        },
+        {
+          "kind": "equip",
+          "locked_slots": {
+            "hands": "leather_gloves"
+          },
+          "skip_if": {
+            "worn_item": "leather_gloves"
+          },
+          "comment": "Wear leather gloves before touching the electric cellar gate"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2902,
+            9873,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "in_area": [
+              2898,
+              9870,
+              2902,
+              9877,
+              0
+            ]
+          },
+          "comment": "Open the electric gate into the west cellar room"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Open",
+          "tile": [
+            2898,
+            9873,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "has_item": "magnet"
+          },
+          "comment": "Open the cellar cupboard"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Cupboard",
+          "action": "Search",
+          "tile": [
+            2898,
+            9873,
+            0
+          ],
+          "radius": 6,
+          "until_item": "magnet",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "magnet"
+          },
+          "comment": "Take the magnet from the cupboard"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Leave the cellar, lure the mouse out with cheese and fit the magnet to its harness to unlock the back door",
+      "journal_markers": [
+        "worked out how to unlock the back door"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Gate",
+          "action": "Open",
+          "tile": [
+            2902,
+            9873,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "not_in_area": [
+              2898,
+              9870,
+              2902,
+              9877,
+              0
+            ]
+          },
+          "comment": "Exit the west cellar room through the electric gate"
+        },
+        {
+          "kind": "use",
+          "item": "cheese",
+          "target_kind": "loc",
+          "target": "Mouse hole",
+          "tile": [
+            2903,
+            3466,
+            0
+          ],
+          "radius": 5,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Put cheese by the mouse hole to lure the mouse out"
+        },
+        {
+          "kind": "use",
+          "item": "magnet",
+          "target_kind": "npc",
+          "target": "Mouse",
+          "tile": [
+            2903,
+            3466,
+            0
+          ],
+          "radius": 5,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Attach the magnet to the mouse's harness to unlock the back door"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Enter the garden, search the fountain for the shed key, open the shed, defeat the shapeshifter and return the ball",
+      "journal_markers": [
+        "now the shapeshifter is dead"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Equip melee gear and food for the four-form shapeshifter"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Flower pot",
+          "action": "Look-under",
+          "tile": [
+            2900,
+            3474,
+            0
+          ],
+          "radius": 5,
+          "until_item": "witches_doorkey",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "witches_doorkey"
+              },
+              {
+                "in_area": [
+                  2901,
+                  3468,
+                  2907,
+                  3476,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Recover the front door key if it was lost"
+        },
+        {
+          "kind": "use",
+          "item": "witches_doorkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2901,
+            3473,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2901,
+                  3468,
+                  2907,
+                  3476,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2901,
+                  3460,
+                  2933,
+                  3475,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Re-enter the witch's house"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2901,
+            3465,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "any": [
+              {
+                "in_area": [
+                  2901,
+                  3460,
+                  2933,
+                  3475,
+                  0
+                ]
+              },
+              {
+                "in_area": [
+                  2934,
+                  3459,
+                  2937,
+                  3467,
+                  0
+                ]
+              }
+            ]
+          },
+          "comment": "Open the back door into the garden"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2903,
+            3460,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2903,
+              3460,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Cross the first exposed stretch of the garden hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2907,
+            3460,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2907,
+              3460,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Continue along the north hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2915,
+            3460,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2915,
+              3460,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Continue along the north hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2923,
+            3460,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2923,
+              3460,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Continue along the north hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2931,
+            3460,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2931,
+              3460,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Reach the east corridor"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2933,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2928,
+              3466,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Head south down the east corridor"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2926,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2921,
+              3466,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Head west along the south hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2919,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2914,
+              3466,
+              2933,
+              3466,
+              0
+            ]
+          },
+          "comment": "Head west along the south hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2914,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2908,
+              3467,
+              2914,
+              3475,
+              0
+            ]
+          },
+          "comment": "Step into the fountain nook"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fountain",
+          "action": "Check",
+          "tile": [
+            2909,
+            3470,
+            0
+          ],
+          "radius": 3,
+          "until_item": "witches_shedkey",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "witches_shedkey"
+          },
+          "comment": "Search the secret compartment of the fountain for the shed key"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2914,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "comment": "Return to the south hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2921,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "comment": "Head east along the south hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2928,
+            3466,
+            0
+          ],
+          "radius": 1,
+          "comment": "Head east along the south hedge row"
+        },
+        {
+          "kind": "wait",
+          "ticks": 20,
+          "comment": "Wait for Nora T. Hagg to patrol away"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2933,
+            3463,
+            0
+          ],
+          "radius": 1,
+          "comment": "Approach the garden shed door"
+        },
+        {
+          "kind": "use",
+          "item": "witches_shedkey",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2934,
+            3463,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2934,
+              3459,
+              2937,
+              3467,
+              0
+            ]
+          },
+          "comment": "Unlock the garden shed door"
+        },
+        {
+          "kind": "combat",
+          "npc": "Witches experiment",
+          "npc_id": 897,
+          "tile": [
+            2935,
+            3463,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Defeat the first form of the shapeshifter"
+        },
+        {
+          "kind": "combat",
+          "npc": "Witches experiment second form",
+          "npc_id": 898,
+          "tile": [
+            2935,
+            3463,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Defeat the spider form of the shapeshifter"
+        },
+        {
+          "kind": "combat",
+          "npc": "Witches experiment third form",
+          "npc_id": 899,
+          "tile": [
+            2935,
+            3463,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 200,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Defeat the bear form of the shapeshifter"
+        },
+        {
+          "kind": "combat",
+          "npc": "Witches experiment fourth form",
+          "npc_id": 900,
+          "tile": [
+            2935,
+            3463,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "varp_bit_set": 6
+          },
+          "comment": "Defeat the wolf form of the shapeshifter"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Ball",
+          "action": "Pick-up",
+          "tile": [
+            2935,
+            3463,
+            0
+          ],
+          "radius": 4,
+          "until_item": "ball",
+          "until_qty": 1,
+          "skip_if": {
+            "has_item": "ball"
+          },
+          "comment": "Pick up the boy's ball in the shed"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2928,
+            3456,
+            0
+          ],
+          "radius": 4,
+          "comment": "Return to the little boy north of Taverley"
+        },
+        {
+          "kind": "talk",
+          "npc": "Boy",
+          "tile": [
+            2928,
+            3456,
+            0
+          ],
+          "radius": 8,
+          "comment": "Give the ball back to the boy to complete the quest"
+        }
+      ]
+    }
+  ]
+}

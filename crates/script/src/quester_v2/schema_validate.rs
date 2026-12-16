@@ -35,6 +35,8 @@ const VALID_SKILLS: &[&str] = &[
     "runecrafting",
 ];
 
+const VALID_CUSTOM_HANDLERS: &[&str] = &["upass_grid", "combination_lock", "mm_puzzle"];
+
 impl QuestDoc {
     /// Validate every item alias/name, worn slot ID, and skill name against `data`.
     pub fn validate(&self, data: &SelectedGameData) -> Result<(), Vec<String>> {
@@ -80,11 +82,19 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
     }
     match step {
         QuestStep::Acquire { item, .. } => check_item(data, item, ctx, errs),
-        QuestStep::Interact { until_item, .. } => {
-            if let Some(item) = until_item.as_deref() {
-                check_item(data, item, ctx, errs);
-            }
-        }
+        QuestStep::Interact {
+            target_kind,
+            name,
+            until_item,
+            ..
+        } => check_interact_step(
+            data,
+            *target_kind,
+            name.as_deref(),
+            until_item.as_deref(),
+            ctx,
+            errs,
+        ),
         QuestStep::Use {
             item,
             target_kind,
@@ -100,16 +110,43 @@ fn validate_step(data: &SelectedGameData, step: &QuestStep, ctx: &str, errs: &mu
             forbid_slots,
             ..
         } => check_slots(data, locked_slots, forbid_slots, ctx, errs),
-        QuestStep::Combat { loot, .. } => {
-            if let Some(item) = loot.as_deref() {
-                check_item(data, item, ctx, errs);
+        QuestStep::Combat { npc, loot, .. } => {
+            check_opt_npc(data, npc.as_deref(), ctx, errs);
+            check_opt_item(data, loot.as_deref(), ctx, errs);
+        }
+        QuestStep::Talk { npc, .. } => check_opt_npc(data, npc.as_deref(), ctx, errs),
+        QuestStep::Custom { handler, .. } => {
+            if !VALID_CUSTOM_HANDLERS.contains(&handler.as_str()) {
+                errs.push(format!("{ctx}: unknown custom handler `{handler}`"));
             }
         }
-        QuestStep::Talk { .. }
-        | QuestStep::Walk { .. }
-        | QuestStep::Widget { .. }
-        | QuestStep::Wait { .. }
-        | QuestStep::Custom { .. } => {}
+        QuestStep::Walk { .. } | QuestStep::Widget { .. } | QuestStep::Wait { .. } => {}
+    }
+}
+
+fn check_interact_step(
+    data: &SelectedGameData,
+    target_kind: TargetKind,
+    name: Option<&str>,
+    until_item: Option<&str>,
+    ctx: &str,
+    errs: &mut Vec<String>,
+) {
+    if target_kind == TargetKind::Npc {
+        check_opt_npc(data, name, ctx, errs);
+    }
+    check_opt_item(data, until_item, ctx, errs);
+}
+
+fn check_opt_item(data: &SelectedGameData, raw: Option<&str>, ctx: &str, errs: &mut Vec<String>) {
+    if let Some(item) = raw {
+        check_item(data, item, ctx, errs);
+    }
+}
+
+fn check_opt_npc(data: &SelectedGameData, raw: Option<&str>, ctx: &str, errs: &mut Vec<String>) {
+    if let Some(name) = raw {
+        check_npc(data, name, ctx, errs);
     }
 }
 
@@ -125,6 +162,34 @@ fn check_use_target(
         if let Some(t) = target {
             check_item(data, t, ctx, errs);
         }
+    } else if target_kind == TargetKind::Npc {
+        if let Some(t) = target {
+            check_npc(data, t, ctx, errs);
+        }
+    }
+}
+
+fn check_npc(data: &SelectedGameData, raw: &str, ctx: &str, errs: &mut Vec<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let Some(facts) = data.npc_names() else {
+        return;
+    };
+    let mut found = false;
+    for row in &facts.rows {
+        if row
+            .display
+            .as_deref()
+            .is_some_and(|d| d.eq_ignore_ascii_case(trimmed))
+        {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        errs.push(format!("{ctx}: unknown rev-289 NPC display name `{raw}`"));
     }
 }
 

@@ -1,0 +1,120 @@
+{
+  "id": "sheep",
+  "display": "Sheep Shearer",
+  "varp": "sheep",
+  "complete": 22,
+  "complete_bit": null,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "shears",
+    "wool",
+    "ball_of_wool"
+  ],
+  "items": [
+    {
+      "item": "shears",
+      "qty": 1
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the quest from Farmer Fred at his farm north-west of Lumbridge",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Fred the Farmer",
+          "tile": [
+            3189,
+            3273,
+            0
+          ],
+          "radius": 2,
+          "choices": [
+            "I'm looking for a quest.",
+            "Yes okay. I can do that."
+          ],
+          "comment": "Start Sheep Shearer with Farmer Fred"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Shear 20 sheep with shears, spin the wool into balls of wool, and deliver them to Farmer Fred",
+      "journal_markers": [
+        "I asked Farmer Fred, near Lumbridge, for a quest.",
+        "I need to collect"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "shears",
+          "qty": 1,
+          "method": "auto",
+          "skip_if": {
+            "has_item": "shears"
+          },
+          "comment": "Obtain shears (bank or Lumbridge General Store)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Sheep",
+          "action": "Shear",
+          "tile": [
+            3197,
+            3266,
+            0
+          ],
+          "radius": 8,
+          "until_item": "wool",
+          "until_qty": 20,
+          "skip_if": {
+            "has_item": "wool",
+            "has_qty": 20
+          },
+          "comment": "Shear unshorn sheep on Farmer Fred's farm until 20 wool are collected"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2644,
+          "name": "Spinning wheel",
+          "action": "Spin",
+          "tile": [
+            2982,
+            3315,
+            0
+          ],
+          "radius": 3,
+          "until_item": "ball_of_wool",
+          "until_qty": 20,
+          "skip_if": {
+            "has_item": "ball_of_wool",
+            "has_qty": 20
+          },
+          "comment": "Spin all collected wool into 20 balls of wool at the spinning wheel"
+        },
+        {
+          "kind": "talk",
+          "npc": "Fred the Farmer",
+          "tile": [
+            3189,
+            3273,
+            0
+          ],
+          "radius": 6,
+          "skip_if": {
+            "lacks_item": "ball_of_wool",
+            "has_qty": 20
+          },
+          "comment": "Hand the 20 balls of wool to Farmer Fred to complete the quest"
+        }
+      ]
+    }
+  ]
+}

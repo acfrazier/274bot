@@ -1,0 +1,659 @@
+{
+  "id": "mm",
+  "display": "Monkey Madness",
+  "varp": "mm_main",
+  "complete": 9,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "grandtree",
+    "tree"
+  ],
+  "skills": [
+    {
+      "skill": "prayer",
+      "level": 43
+    },
+    {
+      "skill": "ranged",
+      "level": 40
+    }
+  ],
+  "extra_coins": 3,
+  "must_keep": [
+    "mm_gnome_royal_seal",
+    "mm_narnode_orders",
+    "mm_normal_monkey_bones",
+    "mm_monkey_dentures",
+    "mm_monkey_amulet_mould",
+    "mm_enchanted_gold_bar",
+    "mm_amulet_of_monkey_speak_without_string",
+    "mm_amulet_of_monkey_speak",
+    "mm_monkey_talisman",
+    "mm_monkey_greegree_for_normal_monkey",
+    "mm_sigil"
+  ],
+  "items": [
+    {
+      "item": "gold_bar",
+      "qty": 1
+    },
+    {
+      "item": "yew_shortbow",
+      "qty": 1
+    },
+    {
+      "item": "rune_arrow",
+      "qty": 300
+    },
+    {
+      "item": "3doseantipoison",
+      "qty": 3
+    },
+    {
+      "item": "4doseprayerrestore",
+      "qty": 4
+    },
+    {
+      "item": "ring_of_dueling_8",
+      "qty": 1
+    },
+    {
+      "item": "ball_of_wool",
+      "qty": 1,
+      "method": "shop"
+    }
+  ],
+  "gear": {
+    "style": "ranged"
+  },
+  "food_hp": 120,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the mission from King Narnode Shareen in the Grand Tree",
+      "journal_markers": [
+        "i must take the orders to the new high tree"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "gold_bar",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "gold_bar"
+          },
+          "comment": "Gold bar required by Zooknock for the amulet mould"
+        },
+        {
+          "kind": "acquire",
+          "item": "ring_of_dueling_8",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "ring_of_dueling_8"
+          },
+          "comment": "Ring of duelling for return teleports"
+        },
+        {
+          "kind": "acquire",
+          "item": "3doseantipoison",
+          "qty": 3,
+          "skip_if": {
+            "has_item": "3doseantipoison"
+          },
+          "comment": "Antipoison for jungle spiders and scorpions"
+        },
+        {
+          "kind": "acquire",
+          "item": "4doseprayerrestore",
+          "qty": 4,
+          "skip_if": {
+            "has_item": "4doseprayerrestore"
+          },
+          "comment": "Prayer restore potions for the temple guards"
+        },
+        {
+          "kind": "acquire",
+          "item": "yew_shortbow",
+          "qty": 1,
+          "skip_if": {
+            "has_item": "yew_shortbow"
+          },
+          "comment": "Yew shortbow for the ninja monkeys"
+        },
+        {
+          "kind": "acquire",
+          "item": "rune_arrow",
+          "qty": 300,
+          "skip_if": {
+            "has_item": "rune_arrow",
+            "has_qty": 300
+          },
+          "comment": "Rune arrows for the ninja monkeys"
+        },
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "food_hp": 120,
+          "reserved_slots": 12,
+          "comment": "Ranged gear and food for the jungle"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Narnode Shareen",
+          "tile": [
+            2466,
+            3497,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "comment": "Accept the assignment and receive the gnome royal seal"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Show the seal to G.L.O. Caranock in the Ardougne shipyard, then report back",
+      "journal_markers": [
+        "i have agreed to investigate the karamjan",
+        "i should report back to king narnode"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fence gate",
+          "action": "Open",
+          "tile": [
+            2945,
+            3041,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "in_area": [
+              2945,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          },
+          "comment": "Enter the shipyard with the royal seal"
+        },
+        {
+          "kind": "talk",
+          "npc": "G.L.O. Caranock",
+          "tile": [
+            2956,
+            3025,
+            0
+          ],
+          "radius": 4,
+          "comment": "Show the seal and question Caranock about the Karamjan monkeys"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Fence gate",
+          "action": "Open",
+          "tile": [
+            2945,
+            3041,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "not_in_area": [
+              2945,
+              3008,
+              3007,
+              3071,
+              0
+            ]
+          },
+          "comment": "Leave the shipyard"
+        },
+        {
+          "kind": "combat",
+          "npc": "Monkey",
+          "tile": [
+            2923,
+            3027,
+            0
+          ],
+          "radius": 12,
+          "neural": false,
+          "loot": "mm_normal_monkey_bones",
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "skip_if": {
+            "has_item": "mm_normal_monkey_bones"
+          },
+          "comment": "Kill a normal monkey for the bones needed by Garkor"
+        },
+        {
+          "kind": "acquire",
+          "item": "ball_of_wool",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "has_item": "ball_of_wool"
+          },
+          "comment": "Buy ball of wool from Aemad in Ardougne for the amulet string"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Narnode Shareen",
+          "tile": [
+            2466,
+            3497,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report to Narnode and receive the orders for the 10th squad"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Deliver Narnode's orders to Daero in the Grand Tree basement",
+      "journal_markers": [
+        "i have given narnode's orders to daero"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Daero",
+          "tile": [
+            2484,
+            3486,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Talk about the journey...",
+            "Talk about the 10th squad...",
+            "Talk about Caranock...",
+            "Return to previous menu",
+            "Return to previous menu",
+            "Return to previous menu",
+            "Leave...",
+            "Who is it?",
+            "Yes"
+          ],
+          "comment": "Hand over the orders and accept the blindfold trip to the hangar"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Underground glider hangar: reinitialisation puzzle, then fly to Crash Island",
+      "journal_markers": [
+        "i have been taken to the underground military glider hangar",
+        "i cannot go on the mission until reinitialisation has been",
+        "i have completed reinitialisation",
+        "waydar and i landed our glider on a small island"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Daero",
+          "tile": [
+            2393,
+            9892,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "What is reinitialisation?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 0
+          },
+          "comment": "Ask Daero about reinitialisation"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Reinitialisation Panel",
+          "action": "Operate",
+          "tile": [
+            2393,
+            9892,
+            0
+          ],
+          "radius": 4,
+          "comment": "Start the hangar reinitialisation"
+        },
+        {
+          "kind": "custom",
+          "handler": "mm_puzzle",
+          "args": {
+            "pieces": "reinitialisation",
+            "arrival": [
+              2649,
+              4507,
+              0
+            ]
+          },
+          "comment": "Solve the reinitialisation panel puzzle"
+        },
+        {
+          "kind": "talk",
+          "npc": "Waydar",
+          "tile": [
+            2648,
+            4519,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Yes"
+          ],
+          "comment": "Board the glider and fly to Crash Island"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Crash Island: meet Lumdo, sail to Ape Atoll, gather items for Zooknock",
+      "journal_markers": [
+        "chapter 2:",
+        "i must see the squad mage",
+        "i am collecting items for zooknock"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Lumdo",
+          "tile": [
+            2891,
+            2724,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Lumdo to sail to Ape Atoll"
+        },
+        {
+          "kind": "walk",
+          "tile": [
+            2801,
+            2709,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk to the Ape Atoll landing site"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "3doseantipoison",
+          "action": "Drink",
+          "skip_if": {
+            "lacks_item": "3doseantipoison"
+          },
+          "comment": "Drink antipoison before crossing the jungle"
+        },
+        {
+          "kind": "talk",
+          "npc": "Zooknock",
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "radius": 4,
+          "comment": "Find Zooknock in the underground cave and hear the mission"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2762,
+            2764,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mm_monkey_dentures",
+          "skip_if": {
+            "has_item": "mm_monkey_dentures"
+          },
+          "comment": "Search the eastern warehouse crates for the dentures"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2762,
+            2764,
+            0
+          ],
+          "radius": 3,
+          "until_item": "mm_monkey_amulet_mould",
+          "skip_if": {
+            "has_item": "mm_monkey_amulet_mould"
+          },
+          "comment": "Search the eastern warehouse crates for the amulet mould"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Banana Tree",
+          "action": "Search",
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "radius": 6,
+          "until_item": "banana",
+          "until_qty": 5,
+          "skip_if": {
+            "has_item": "banana",
+            "has_qty": 5
+          },
+          "comment": "Gather 5 bananas for the monkey child"
+        },
+        {
+          "kind": "talk",
+          "npc": "Zooknock",
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "radius": 4,
+          "comment": "Give Zooknock the collected items"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Craft the amulet, make the greegree, gain the alliance and enter the temple",
+      "journal_markers": [
+        "i must disguise myself as a karamjan monkey",
+        "i must seek audience with awowogei",
+        "have shown the evidence to awowogei",
+        "i have been warned not to wear the sigil"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Zooknock",
+          "tile": [
+            2804,
+            9145,
+            0
+          ],
+          "radius": 4,
+          "comment": "Have Zooknock craft the amulet of monkey speak"
+        },
+        {
+          "kind": "talk",
+          "npc": "Garkor",
+          "tile": [
+            2805,
+            2762,
+            0
+          ],
+          "radius": 4,
+          "comment": "Speak to Garkor about joining the 10th squad"
+        },
+        {
+          "kind": "talk",
+          "npc": "Monkey Child",
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "Well I'll be a monkey's uncle!",
+            "How many bananas did Aunty want?"
+          ],
+          "comment": "Befriend the monkey child and hand over the bananas"
+        },
+        {
+          "kind": "talk",
+          "npc": "Monkey Child",
+          "tile": [
+            2743,
+            2795,
+            0
+          ],
+          "radius": 6,
+          "choices": [
+            "How are you today?"
+          ],
+          "skip_if": {
+            "has_item": "mm_monkey_talisman"
+          },
+          "comment": "Borrow the monkey talisman from the child"
+        },
+        {
+          "kind": "talk",
+          "npc": "Awowogei",
+          "tile": [
+            2802,
+            2762,
+            0
+          ],
+          "radius": 4,
+          "comment": "Show the evidence to Awowogei and gain the alliance"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Open",
+          "tile": [
+            2806,
+            2784,
+            0
+          ],
+          "radius": 3,
+          "comment": "Open the temple trapdoor"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Trapdoor",
+          "action": "Climb-down",
+          "tile": [
+            2806,
+            2784,
+            0
+          ],
+          "radius": 3,
+          "comment": "Climb down into the temple cavern"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Defeat the Jungle Demon in the temple cavern",
+      "journal_markers": [
+        "i must now report to king narnode"
+      ],
+      "steps": [
+        {
+          "kind": "equip",
+          "style": "ranged",
+          "food_hp": 150,
+          "reserved_slots": 12,
+          "comment": "Ranged gear and food for the Jungle Demon"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jungle Demon",
+          "tile": [
+            2720,
+            9180,
+            1
+          ],
+          "radius": 10,
+          "neural": true,
+          "kill_count": 1,
+          "budget_ticks": 400,
+          "comment": "Defeat the Greater Jungle Demon"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Return to King Narnode Shareen and claim the reward",
+      "journal_markers": [
+        "i have reported to king narnode",
+        "he gave me a huge stack of gold coins"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Lumdo",
+          "tile": [
+            2803,
+            2707,
+            0
+          ],
+          "radius": 4,
+          "comment": "Sail back to Crash Island"
+        },
+        {
+          "kind": "talk",
+          "npc": "Waydar",
+          "tile": [
+            2897,
+            2727,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I need to return to your kingdom."
+          ],
+          "comment": "Fly back to the gnome Stronghold"
+        },
+        {
+          "kind": "talk",
+          "npc": "King Narnode Shareen",
+          "tile": [
+            2466,
+            3497,
+            0
+          ],
+          "radius": 4,
+          "comment": "Report to Narnode and receive the quest reward"
+        }
+      ]
+    }
+  ]
+}

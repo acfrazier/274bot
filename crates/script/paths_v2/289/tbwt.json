@@ -1,0 +1,1306 @@
+{
+  "id": "tbwt",
+  "display": "Tai Bwo Wannai Trio",
+  "varp": "tbwt_main",
+  "complete": 6,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [
+    "junglepotion"
+  ],
+  "skills": [
+    {
+      "skill": "cooking",
+      "level": 30
+    },
+    {
+      "skill": "agility",
+      "level": 15
+    },
+    {
+      "skill": "fishing",
+      "level": 5
+    }
+  ],
+  "extra_coins": 418,
+  "must_keep": [
+    "tbwt_karambwan_vessel",
+    "tbwt_karambwan_vessel_loaded_with_karambwanji",
+    "tbwt_raw_karambwanji",
+    "tbwt_raw_karambwan",
+    "tbwt_poorly_cooked_karambwan",
+    "tbwt_poisonous_karambwan_paste",
+    "tbwt_iron_spear_kp",
+    "tbwt_jogre_bones",
+    "tbwt_burnt_jogre_bones",
+    "tbwt_raw_karambwanji_paste",
+    "tbwt_burnt_jogre_bones_in_raw_karambwanji_paste",
+    "tbwt_burnt_jogre_bones_marinated_in_karambwanji",
+    "tbwt_monkey_corpse",
+    "tbwt_monkey_skin",
+    "tbwt_seaweed_in_monkey_skin_sandwich",
+    "tbwt_sliced_banana",
+    "tbwt_sliced_banana_in_karamja_rum"
+  ],
+  "items": [
+    {
+      "item": "net",
+      "qty": 1
+    },
+    {
+      "item": "iron_spear",
+      "qty": 1
+    },
+    {
+      "item": "knife",
+      "qty": 1
+    },
+    {
+      "item": "pestle_and_mortar",
+      "qty": 1
+    },
+    {
+      "item": "banana",
+      "qty": 2
+    },
+    {
+      "item": "karamja_rum",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "seaweed",
+      "qty": 1
+    },
+    {
+      "item": "airrune",
+      "qty": 50,
+      "method": "shop"
+    },
+    {
+      "item": "mindrune",
+      "qty": 50,
+      "method": "shop"
+    },
+    {
+      "item": "4dose1agility",
+      "qty": 4
+    },
+    {
+      "item": "coins",
+      "qty": 500
+    }
+  ],
+  "gear": {
+    "style": "magic"
+  },
+  "food_hp": 80,
+  "reserved_slots": 12,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Deliver Trufitus's news to Timfraku, Chief of Tai Bwo Wannai",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Timfraku",
+          "npc_id": 1162,
+          "tile": [
+            2780,
+            3087,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes",
+            "So far??",
+            "Trufitus sent me.",
+            "I am a roving adventurer."
+          ],
+          "comment": "Start Tai Bwo Wannai Trio with Timfraku"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Meet the three sons: Tamayu (hunt), Tiadeche (karambwan), Lubufu (bait/apprentice)",
+      "journal_markers": [
+        "I need to find the three sons of",
+        "I have found the three sons of",
+        "I need to convince them to return to the village"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Tamayu",
+          "npc_id": 1167,
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes",
+            "When will you succeed?",
+            "Take me on your next hunt"
+          ],
+          "skip_if": {
+            "chat_contains": "He will only return to the village once he has slain"
+          },
+          "comment": "Meet Tamayu and volunteer to join his Shaikahan hunt"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tiadeche",
+          "npc_id": 1163,
+          "tile": [
+            2912,
+            3118,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Is there anything I can do to help?"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "He will only return to the village once he has caught a"
+              },
+              {
+                "chat_contains": "I must take a Karambwan vessel to Tinsay"
+              },
+              {
+                "chat_contains": "retrieved crafting instructions for Tiadeche"
+              }
+            ]
+          },
+          "comment": "Meet Tiadeche, the depressed fisherman"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lubufu",
+          "npc_id": 1171,
+          "tile": [
+            2770,
+            3169,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Talk about him...",
+            "What do you do?",
+            "I could help collect the bait.",
+            "You sound like you could do with the help."
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I need to give Lubufu 20 Karambwanji"
+              },
+              {
+                "chat_contains": "I have given Lubufu 20 Karambwanji"
+              },
+              {
+                "chat_contains": "I have accepted Lubufu's offer"
+              }
+            ]
+          },
+          "comment": "Meet Lubufu and offer to collect Karambwanji bait"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Net",
+          "tile": [
+            2791,
+            3019,
+            0
+          ],
+          "radius": 6,
+          "until_item": "tbwt_raw_karambwanji",
+          "until_qty": 10,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given Lubufu 20 Karambwanji"
+              },
+              {
+                "has_item": "tbwt_raw_karambwanji",
+                "has_qty": 10
+              }
+            ]
+          },
+          "comment": "Net 10 Karambwanji at the shoal south of Tai Bwo Wannai"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_raw_karambwanji",
+          "target_kind": "npc",
+          "target": "Lubufu",
+          "tile": [
+            2770,
+            3169,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given Lubufu 20 Karambwanji"
+              },
+              {
+                "lacks_item": "tbwt_raw_karambwanji"
+              }
+            ]
+          },
+          "comment": "Hand Lubufu the first 10 Karambwanji"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Net",
+          "tile": [
+            2791,
+            3019,
+            0
+          ],
+          "radius": 6,
+          "until_item": "tbwt_raw_karambwanji",
+          "until_qty": 10,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given Lubufu 20 Karambwanji"
+              },
+              {
+                "has_item": "tbwt_raw_karambwanji",
+                "has_qty": 10
+              }
+            ]
+          },
+          "comment": "Net the next 10 Karambwanji"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_raw_karambwanji",
+          "target_kind": "npc",
+          "target": "Lubufu",
+          "tile": [
+            2770,
+            3169,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given Lubufu 20 Karambwanji"
+              },
+              {
+                "lacks_item": "tbwt_raw_karambwanji"
+              }
+            ]
+          },
+          "comment": "Hand Lubufu the remaining Karambwanji"
+        },
+        {
+          "kind": "talk",
+          "npc": "Lubufu",
+          "npc_id": 1171,
+          "tile": [
+            2770,
+            3169,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "What is a Karambwan?",
+            "What do you do with your Karambwan?",
+            "What do you use to catch Karambwan?",
+            "What does Karambwan taste like?",
+            "Yes!"
+          ],
+          "skip_if": {
+            "chat_contains": "I have accepted Lubufu's offer"
+          },
+          "comment": "Ask Lubufu his questions until he offers apprenticeship, then accept"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Net",
+          "tile": [
+            2791,
+            3019,
+            0
+          ],
+          "radius": 6,
+          "until_item": "tbwt_raw_karambwanji",
+          "until_qty": 2,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_raw_karambwanji",
+                "has_qty": 2
+              },
+              {
+                "chat_contains": "I must take a Karambwan vessel to Tinsay"
+              },
+              {
+                "chat_contains": "retrieved crafting instructions for Tiadeche"
+              }
+            ]
+          },
+          "comment": "Catch 2 Karambwanji to bait Tiadeche's Karambwan vessel"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_raw_karambwanji",
+          "target_kind": "item",
+          "target": "tbwt_karambwan_vessel",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_karambwan_vessel_loaded_with_karambwanji"
+              },
+              {
+                "chat_contains": "I must take a Karambwan vessel to Tinsay"
+              },
+              {
+                "chat_contains": "retrieved crafting instructions for Tiadeche"
+              }
+            ]
+          },
+          "comment": "Load the Karambwan vessel with raw Karambwanji"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_karambwan_vessel_loaded_with_karambwanji",
+          "target_kind": "npc",
+          "target": "Tiadeche",
+          "tile": [
+            2912,
+            3118,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I must take a Karambwan vessel to Tinsay"
+              },
+              {
+                "chat_contains": "retrieved crafting instructions for Tiadeche"
+              }
+            ]
+          },
+          "comment": "Give Tiadeche the baited Karambwan vessel so he can catch a Karambwan"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Repair the tribal statue for Tinsay: banana in rum, seaweed sandwich, marinated burnt Jogre bones",
+      "journal_markers": [
+        "He requires banana in Karamja rum",
+        "He requires a seaweed in monkey skin sandwich",
+        "He requires burnt Jogre bones marinated in Karambwanji"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "banana",
+          "qty": 1,
+          "method": "gather",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_sliced_banana_in_karamja_rum"
+              },
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              }
+            ]
+          },
+          "comment": "Pick a banana from a Karamja banana tree"
+        },
+        {
+          "kind": "acquire",
+          "item": "karamja_rum",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_sliced_banana_in_karamja_rum"
+              },
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              }
+            ]
+          },
+          "comment": "Buy a bottle of Karamjan rum from the Brimhaven bartender"
+        },
+        {
+          "kind": "use",
+          "item": "knife",
+          "target_kind": "item",
+          "target": "banana",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_sliced_banana_in_karamja_rum"
+              },
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              }
+            ]
+          },
+          "comment": "Slice the banana"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_sliced_banana",
+          "target_kind": "item",
+          "target": "karamja_rum",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_sliced_banana_in_karamja_rum"
+              },
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              }
+            ]
+          },
+          "comment": "Add the banana slices to the Karamjan rum"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Climbing rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Climb the rocks west of the village to reach Tinsay"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tinsay",
+          "npc_id": 1165,
+          "tile": [
+            2764,
+            2976,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "He requires banana in Karamja rum"
+              },
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Meet Tinsay at the tribal statue"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_sliced_banana_in_karamja_rum",
+          "target_kind": "npc",
+          "target": "Tinsay",
+          "tile": [
+            2764,
+            2976,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given him sliced banana in Karamja rum"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Give Tinsay the banana in Karamja rum"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 50,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Buy air runes from Betty in Port Sarim for Wind Strike"
+        },
+        {
+          "kind": "acquire",
+          "item": "mindrune",
+          "qty": 50,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Buy mind runes from Betty in Port Sarim for Wind Strike"
+        },
+        {
+          "kind": "equip",
+          "style": "magic",
+          "food_hp": 60,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Equip magic gear for ranged monkey hunting"
+        },
+        {
+          "kind": "combat",
+          "npc": "Monkey",
+          "npc_id": 132,
+          "tile": [
+            2837,
+            3029,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "tbwt_monkey_corpse",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_monkey_corpse"
+              },
+              {
+                "has_item": "tbwt_monkey_skin"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Kill a monkey with ranged attacks for a monkey corpse"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_monkey_corpse",
+          "target_kind": "npc",
+          "target": "Tamayu",
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_monkey_skin"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Have Tamayu skin the monkey corpse"
+        },
+        {
+          "kind": "acquire",
+          "item": "seaweed",
+          "qty": 1,
+          "method": "ground",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Take seaweed from the ground spawn near the village"
+        },
+        {
+          "kind": "use",
+          "item": "seaweed",
+          "target_kind": "item",
+          "target": "tbwt_monkey_skin",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_seaweed_in_monkey_skin_sandwich"
+              },
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              }
+            ]
+          },
+          "comment": "Sandwich the seaweed into the monkey skin"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_seaweed_in_monkey_skin_sandwich",
+          "target_kind": "npc",
+          "target": "Tinsay",
+          "tile": [
+            2764,
+            2976,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have given him a seaweed in monkey skin sandwich"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Give Tinsay the seaweed in monkey skin sandwich"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 80,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_burnt_jogre_bones_marinated_in_karambwanji"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Equip melee gear for Jogres"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jogre",
+          "npc_id": 113,
+          "tile": [
+            2916,
+            3055,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "tbwt_jogre_bones",
+          "kill_count": 1,
+          "budget_ticks": 240,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_jogre_bones"
+              },
+              {
+                "has_item": "tbwt_burnt_jogre_bones"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Kill a level 48 Jogre for Jogre bones"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_jogre_bones",
+          "target_kind": "loc",
+          "target": "Furnace",
+          "tile": [
+            2856,
+            2966,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_burnt_jogre_bones"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Smelt the Jogre bones in the furnace into burnt Jogre bones"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Net",
+          "tile": [
+            2791,
+            3019,
+            0
+          ],
+          "radius": 6,
+          "until_item": "tbwt_raw_karambwanji",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_raw_karambwanji_paste"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Catch one more Karambwanji for the paste"
+        },
+        {
+          "kind": "use",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "tbwt_raw_karambwanji",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_raw_karambwanji_paste"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Grind the Karambwanji into raw Karambwanji paste"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_raw_karambwanji_paste",
+          "target_kind": "item",
+          "target": "tbwt_burnt_jogre_bones",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_burnt_jogre_bones_in_raw_karambwanji_paste"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Smother the burnt Jogre bones in raw Karambwanji paste"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_burnt_jogre_bones_in_raw_karambwanji_paste",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            2787,
+            3191,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_burnt_jogre_bones_marinated_in_karambwanji"
+              },
+              {
+                "chat_contains": "I have given him a burnt Jogre bones marinated in"
+              }
+            ]
+          },
+          "comment": "Marinate the bones on the Brimhaven range"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_burnt_jogre_bones_marinated_in_karambwanji",
+          "target_kind": "npc",
+          "target": "Tinsay",
+          "tile": [
+            2764,
+            2976,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "chat_contains": "I have given him a burnt Jogre bones marinated in"
+          },
+          "comment": "Give Tinsay the marinated burnt Jogre bones"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Climbing rocks",
+          "action": "Climb",
+          "tile": [
+            2792,
+            2979,
+            0
+          ],
+          "radius": 3,
+          "skip_if": {
+            "not_in_area": [
+              2752,
+              2960,
+              2791,
+              3007,
+              0
+            ]
+          },
+          "comment": "Climb back down from Tinsay's cairn"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Help Tamayu: agility potions, Karambwan poisoned spear, then the Shaikahan hunt",
+      "journal_markers": [
+        "He appears to be having difficulty in the hunt",
+        "I have increased his agility to match",
+        "I have give him a stronger and Karambwan poisoned spear",
+        "Tamayu has slain the Shaikahan"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "4dose1agility",
+          "qty": 4,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have increased his agility to match"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Bring four-dose agility potions for Tamayu"
+        },
+        {
+          "kind": "use",
+          "item": "4dose1agility",
+          "target_kind": "npc",
+          "target": "Tamayu",
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "repeat": 0,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have increased his agility to match"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Give Tamayu agility potion doses until his agility matches the Shaikahan's"
+        },
+        {
+          "kind": "acquire",
+          "item": "iron_spear",
+          "qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_iron_spear_kp"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Ensure an iron spear is held (Jogres also drop them)"
+        },
+        {
+          "kind": "combat",
+          "npc": "Jogre",
+          "npc_id": 113,
+          "tile": [
+            2916,
+            3055,
+            0
+          ],
+          "radius": 8,
+          "neural": true,
+          "loot": "iron_spear",
+          "kill_count": 33,
+          "budget_ticks": 900,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "iron_spear"
+              },
+              {
+                "has_item": "tbwt_iron_spear_kp"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Kill Jogres for an iron spear drop if none is held"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Net",
+          "tile": [
+            2791,
+            3019,
+            0
+          ],
+          "radius": 6,
+          "until_item": "tbwt_raw_karambwanji",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_poisonous_karambwan_paste"
+              },
+              {
+                "has_item": "tbwt_iron_spear_kp"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Catch Karambwanji for the poison paste"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "npc",
+          "name": "Fishing spot",
+          "action": "Fish",
+          "tile": [
+            2768,
+            3165,
+            0
+          ],
+          "radius": 4,
+          "until_item": "tbwt_raw_karambwan",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_poisonous_karambwan_paste"
+              },
+              {
+                "has_item": "tbwt_iron_spear_kp"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Fish a Karambwan from Lubufu's spot with the baited vessel"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_raw_karambwan",
+          "target_kind": "loc",
+          "target": "Range",
+          "tile": [
+            2787,
+            3191,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_poorly_cooked_karambwan"
+              },
+              {
+                "has_item": "tbwt_poisonous_karambwan_paste"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Cook the Karambwan on the range (yields poorly cooked karambwan)"
+        },
+        {
+          "kind": "use",
+          "item": "pestle_and_mortar",
+          "target_kind": "item",
+          "target": "tbwt_poorly_cooked_karambwan",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_poisonous_karambwan_paste"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Grind the poorly cooked Karambwan into poisonous Karambwan paste"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_poisonous_karambwan_paste",
+          "target_kind": "item",
+          "target": "iron_spear",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "tbwt_iron_spear_kp"
+              },
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Poison the iron spear with the Karambwan paste"
+        },
+        {
+          "kind": "use",
+          "item": "tbwt_iron_spear_kp",
+          "target_kind": "npc",
+          "target": "Tamayu",
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "I have give him a stronger and Karambwan poisoned spear"
+              },
+              {
+                "chat_contains": "Tamayu has slain the Shaikahan"
+              }
+            ]
+          },
+          "comment": "Hand Tamayu the Karambwan poisoned spear"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 200,
+          "skip_if": {
+            "chat_contains": "Tamayu has slain the Shaikahan"
+          },
+          "comment": "Equip best melee gear and food for the Shaikahan hunt"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tamayu",
+          "npc_id": 1167,
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Take me on your next hunt for the Shaikahan"
+          ],
+          "skip_if": {
+            "chat_contains": "Tamayu has slain the Shaikahan"
+          },
+          "comment": "Join Tamayu's hunt for the Shaikahan"
+        },
+        {
+          "kind": "wait",
+          "ticks": 30,
+          "close_modal": true,
+          "skip_if": {
+            "chat_contains": "Tamayu has slain the Shaikahan"
+          },
+          "comment": "Watch the Shaikahan hunt cutscene"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tamayu",
+          "npc_id": 1167,
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Take me on your next hunt for the Shaikahan"
+          ],
+          "skip_if": {
+            "chat_contains": "Tamayu has slain the Shaikahan"
+          },
+          "comment": "Confirm the hunt has concluded and Tamayu has slain the Shaikahan"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Convince all three brothers to return and report to Timfraku for the gold reward",
+      "journal_markers": [
+        "I have convinced them to return to the village",
+        "I must speak with Timfraku"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Tiadeche",
+          "npc_id": 1163,
+          "tile": [
+            2912,
+            3118,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "any": [
+              {
+                "chat_contains": "retrieved crafting instructions for Tiadeche"
+              },
+              {
+                "chat_contains": "I have convinced them to return to the village"
+              }
+            ]
+          },
+          "comment": "Collect Tiadeche's crafting instructions from Tinsay and send him home"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tamayu",
+          "npc_id": 1167,
+          "tile": [
+            2844,
+            3042,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "chat_contains": "Tamayu has slain the Shaikahan"
+          },
+          "comment": "Send Tamayu back to the village now that the Shaikahan is slain"
+        },
+        {
+          "kind": "talk",
+          "npc": "Tinsay",
+          "npc_id": 1165,
+          "tile": [
+            2764,
+            2976,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes"
+          ],
+          "skip_if": {
+            "chat_contains": "I have given him a burnt Jogre bones marinated in"
+          },
+          "comment": "Send Tinsay back to the village"
+        },
+        {
+          "kind": "talk",
+          "npc": "Timfraku",
+          "npc_id": 1162,
+          "tile": [
+            2780,
+            3087,
+            1
+          ],
+          "radius": 4,
+          "choices": [
+            "Yes",
+            "So far??"
+          ],
+          "comment": "Report all three sons returned and claim the gold reward"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1505 @@
+{
+  "id": "murder",
+  "display": "Murder Mystery",
+  "varp": "murderquest",
+  "complete": 2,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 5,
+  "must_keep": [
+    "murderweapon",
+    "murderweapondust",
+    "murderpaper",
+    "murderfingerprint1",
+    "murderfingerprint",
+    "murderthreadr",
+    "murderthreadg",
+    "murderthreadb",
+    "murderpot2",
+    "murdernecklace",
+    "murdernecklacedust",
+    "murdercup",
+    "murdercupdust",
+    "murderbottle",
+    "murderbottledust",
+    "murderbook",
+    "murderbookdust",
+    "murderneedle",
+    "murderneedledust",
+    "murderpot",
+    "murderpotdust"
+  ],
+  "items": [
+    {
+      "item": "pot_empty",
+      "qty": 1,
+      "method": "shop"
+    },
+    {
+      "item": "coins",
+      "qty": 10
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Accept the case from the Guard outside Sinclair Mansion",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Guard",
+          "npc_id": 812,
+          "tile": [
+            2739,
+            3577,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Sure, I'll help."
+          ],
+          "comment": "Start Murder Mystery with the Guard"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Examine the crime scene and grounds, gather evidence, and question everyone about the poison",
+      "journal_markers": [
+        "examine the crime scene very closely for evidence"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2666,
+          "name": "Smashed window",
+          "action": "Investigate",
+          "tile": [
+            2747,
+            3577,
+            0
+          ],
+          "radius": 3,
+          "until_item": "murderthreadg",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderthreadb"
+              }
+            ]
+          },
+          "comment": "Find the criminals' thread on the smashed study window"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "murderweapon",
+          "action": "Take",
+          "tile": [
+            2746,
+            3578,
+            0
+          ],
+          "radius": 4,
+          "until_item": "murderweapon",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderweapon"
+              },
+              {
+                "has_item": "murderweapondust"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Pick up the criminals' dagger at the crime scene"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "murderpot2",
+          "action": "Take",
+          "tile": [
+            2747,
+            3579,
+            0
+          ],
+          "radius": 4,
+          "until_item": "murderpot2",
+          "skip_if": {
+            "has_item": "murderpot2"
+          },
+          "comment": "Pick up the pungent pot at the crime scene"
+        },
+        {
+          "kind": "talk",
+          "npc": "Poison salesman",
+          "tile": [
+            2695,
+            3495,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Talk about the Murder Mystery Quest",
+            "Who did you sell Poison to at the house?"
+          ],
+          "comment": "Learn from the poison salesman who bought poison"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2650,
+          "name": "Sinclair family compost heap",
+          "action": "Investigate",
+          "tile": [
+            2730,
+            3572,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family beehive",
+          "action": "Investigate",
+          "tile": [
+            2730,
+            3559,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair mansion drain",
+          "action": "Investigate",
+          "tile": [
+            2736,
+            3573,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2653,
+          "name": "Spiders' nest",
+          "action": "Investigate",
+          "tile": [
+            2740,
+            3574,
+            1
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family fountain",
+          "action": "Investigate",
+          "tile": [
+            2747,
+            3563,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sinclair family crest",
+          "action": "Investigate",
+          "tile": [
+            2746,
+            3573,
+            0
+          ],
+          "radius": 3
+        },
+        {
+          "kind": "talk",
+          "npc": "Anna",
+          "npc_id": 814,
+          "tile": [
+            2734,
+            3575,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Bob",
+          "npc_id": 815,
+          "tile": [
+            2748,
+            3559,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Carol",
+          "npc_id": 816,
+          "tile": [
+            2734,
+            3581,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "David",
+          "npc_id": 817,
+          "tile": [
+            2739,
+            3581,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Elizabeth",
+          "npc_id": 818,
+          "tile": [
+            2746,
+            3581,
+            1
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        },
+        {
+          "kind": "talk",
+          "npc": "Frank",
+          "npc_id": 819,
+          "tile": [
+            2742,
+            3577,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Why'd you buy poison the other day?"
+          ]
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Dust the dagger and each suspect's silver item with flour, lift prints with flypaper, and compare them",
+      "journal_markers": [
+        "i have indisputable evidence of who the murderer must be"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "murderweapon",
+          "action": "Take",
+          "tile": [
+            2746,
+            3578,
+            0
+          ],
+          "radius": 4,
+          "until_item": "murderweapon",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderweapon"
+              },
+              {
+                "has_item": "murderweapondust"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Recover the dagger if it was dropped"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "id": 2666,
+          "name": "Smashed window",
+          "action": "Investigate",
+          "tile": [
+            2747,
+            3577,
+            0
+          ],
+          "radius": 3,
+          "until_item": "murderthreadg",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Recover the thread if it was dropped"
+        },
+        {
+          "kind": "acquire",
+          "item": "pot_empty",
+          "qty": 1,
+          "method": "shop",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pot_empty"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderweapondust"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Buy an empty pot from Arhein's store in Catherby"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderweapondust"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Fill the empty pot with flour from the kitchen barrel"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Take flypaper from the garden sacks"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murderweapon",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderweapondust"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Sprinkle flour on the criminals' dagger"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murderweapondust",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprint1"
+              }
+            ]
+          },
+          "comment": "Lift the murderer's print from the floured dagger"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Annas' barrel",
+          "action": "Search",
+          "tile": [
+            2733,
+            3575,
+            0
+          ],
+          "radius": 3,
+          "until_item": "murdernecklace",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murdernecklace"
+              },
+              {
+                "has_item": "murdernecklacedust"
+              },
+              {
+                "has_item": "murderfingerprinta"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search Anna's barrel for her silver necklace"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murdernecklacedust"
+              },
+              {
+                "has_item": "murderfingerprinta"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murdernecklace",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murdernecklacedust"
+              },
+              {
+                "has_item": "murderfingerprinta"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust Anna's necklace with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprinta"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murdernecklacedust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderfingerprinta"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift Anna's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprinta",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "lacks_item": "murderfingerprinta"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with Anna's"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Davids' barrel",
+          "action": "Search",
+          "tile": [
+            2733,
+            3578,
+            1
+          ],
+          "radius": 3,
+          "until_item": "murderbook",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderbook"
+              },
+              {
+                "has_item": "murderbookdust"
+              },
+              {
+                "has_item": "murderfingerprintd"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search David's barrel for his silver book"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderbookdust"
+              },
+              {
+                "has_item": "murderfingerprintd"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murderbook",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderbookdust"
+              },
+              {
+                "has_item": "murderfingerprintd"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust David's book with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprintd"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murderbookdust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "has_item": "murderfingerprintd"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift David's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprintd",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadg"
+              },
+              {
+                "lacks_item": "murderfingerprintd"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with David's"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bobs' barrel",
+          "action": "Search",
+          "tile": [
+            2733,
+            3578,
+            0
+          ],
+          "radius": 3,
+          "until_item": "murdercup",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murdercup"
+              },
+              {
+                "has_item": "murdercupdust"
+              },
+              {
+                "has_item": "murderfingerprintb"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search Bob's barrel for his silver cup"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murdercupdust"
+              },
+              {
+                "has_item": "murderfingerprintb"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murdercup",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murdercupdust"
+              },
+              {
+                "has_item": "murderfingerprintb"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust Bob's cup with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprintb"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murdercupdust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderfingerprintb"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift Bob's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprintb",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "lacks_item": "murderfingerprintb"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with Bob's"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Carols' barrel",
+          "action": "Search",
+          "tile": [
+            2733,
+            3581,
+            1
+          ],
+          "radius": 3,
+          "until_item": "murderbottle",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderbottle"
+              },
+              {
+                "has_item": "murderbottledust"
+              },
+              {
+                "has_item": "murderfingerprintc"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search Carol's barrel for her silver bottle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderbottledust"
+              },
+              {
+                "has_item": "murderfingerprintc"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murderbottle",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderbottledust"
+              },
+              {
+                "has_item": "murderfingerprintc"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust Carol's bottle with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprintc"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murderbottledust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "has_item": "murderfingerprintc"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift Carol's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprintc",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadr"
+              },
+              {
+                "lacks_item": "murderfingerprintc"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with Carol's"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Elizabeths' barrel",
+          "action": "Search",
+          "tile": [
+            2747,
+            3581,
+            1
+          ],
+          "radius": 3,
+          "until_item": "murderneedle",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderneedle"
+              },
+              {
+                "has_item": "murderneedledust"
+              },
+              {
+                "has_item": "murderfingerprinte"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search Elizabeth's barrel for her silver needle"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderneedledust"
+              },
+              {
+                "has_item": "murderfingerprinte"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murderneedle",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderneedledust"
+              },
+              {
+                "has_item": "murderfingerprinte"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust Elizabeth's needle with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprinte"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murderneedledust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderfingerprinte"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift Elizabeth's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprinte",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "lacks_item": "murderfingerprinte"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with Elizabeth's"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Franks' barrel",
+          "action": "Search",
+          "tile": [
+            2747,
+            3577,
+            1
+          ],
+          "radius": 3,
+          "until_item": "murderpot",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderpot"
+              },
+              {
+                "has_item": "murderpotdust"
+              },
+              {
+                "has_item": "murderfingerprintf"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Search Frank's barrel for his silver pot"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Barrel of flour",
+          "action": "Take From",
+          "tile": [
+            2735,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "until_item": "pot_flour",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "pot_flour"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderpotdust"
+              },
+              {
+                "has_item": "murderfingerprintf"
+              }
+            ]
+          },
+          "comment": "Refill the pot with flour"
+        },
+        {
+          "kind": "use",
+          "item": "pot_flour",
+          "target_kind": "item",
+          "target": "murderpot",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderpotdust"
+              },
+              {
+                "has_item": "murderfingerprintf"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Dust Frank's pot with flour"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Sacks",
+          "action": "Investigate",
+          "tile": [
+            2731,
+            3582,
+            0
+          ],
+          "radius": 3,
+          "choices": [
+            "Yes, it might be useful."
+          ],
+          "until_item": "murderpaper",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderpaper"
+              },
+              {
+                "has_item": "murderfingerprint"
+              },
+              {
+                "has_item": "murderfingerprintf"
+              }
+            ]
+          },
+          "comment": "Take a fresh flypaper"
+        },
+        {
+          "kind": "use",
+          "item": "murderpaper",
+          "target_kind": "item",
+          "target": "murderpotdust",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "has_item": "murderfingerprintf"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Lift Frank's fingerprint"
+        },
+        {
+          "kind": "use",
+          "item": "murderfingerprint1",
+          "target_kind": "item",
+          "target": "murderfingerprintf",
+          "skip_if": {
+            "any": [
+              {
+                "lacks_item": "murderthreadb"
+              },
+              {
+                "lacks_item": "murderfingerprintf"
+              },
+              {
+                "has_item": "murderfingerprint"
+              }
+            ]
+          },
+          "comment": "Compare the unknown print with Frank's"
+        },
+        {
+          "kind": "talk",
+          "npc": "Guard",
+          "npc_id": 812,
+          "tile": [
+            2739,
+            3577,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "I know who did it!"
+          ],
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Report the murderer to the Guard and complete the quest"
+        }
+      ]
+    }
+  ]
+}

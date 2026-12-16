@@ -1,0 +1,263 @@
+{
+  "id": "romeojuliet",
+  "display": "Romeo & Juliet",
+  "varp": "rjquest",
+  "complete": 100,
+  "members": false,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 0,
+  "must_keep": [
+    "julietmessage",
+    "cadavaberries",
+    "cadava"
+  ],
+  "items": [
+    {
+      "item": "cadavaberries",
+      "qty": 1
+    }
+  ],
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Start the quest by talking to Romeo in Varrock Square",
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Romeo",
+          "tile": [
+            3211,
+            3425,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Can I help find her for you?"
+          ],
+          "comment": "Agree to find Juliet for Romeo"
+        }
+      ]
+    },
+    {
+      "stage": 10,
+      "comment": "Find Juliet on the western edge of Varrock and receive her message",
+      "journal_markers": [
+        "I should go and speak to Juliet"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Juliet",
+          "tile": [
+            3158,
+            3425,
+            1
+          ],
+          "radius": 4,
+          "comment": "Tell Juliet about Romeo and receive her message"
+        }
+      ]
+    },
+    {
+      "stage": 20,
+      "comment": "Carry Juliet's message back to Romeo",
+      "journal_markers": [
+        "I should take the message from Juliet to Romeo"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "julietmessage",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "has_item": "julietmessage"
+          },
+          "comment": "Retrieve Juliet's message from the bank if it was lost"
+        },
+        {
+          "kind": "talk",
+          "npc": "Juliet",
+          "tile": [
+            3158,
+            3425,
+            1
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "julietmessage"
+          },
+          "comment": "Ask Juliet for a replacement message"
+        },
+        {
+          "kind": "talk",
+          "npc": "Romeo",
+          "tile": [
+            3211,
+            3425,
+            0
+          ],
+          "radius": 4,
+          "comment": "Deliver Juliet's message to Romeo"
+        }
+      ]
+    },
+    {
+      "stage": 30,
+      "comment": "Seek out Father Lawrence in Varrock church",
+      "journal_markers": [
+        "I should find Father Lawrence"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Father Lawrence",
+          "tile": [
+            3254,
+            3475,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask Father Lawrence how to help Romeo and Juliet"
+        }
+      ]
+    },
+    {
+      "stage": 40,
+      "comment": "Visit the Apothecary in east Varrock",
+      "journal_markers": [
+        "I need to find the Apothecary"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Apothecary",
+          "tile": [
+            3195,
+            3404,
+            0
+          ],
+          "radius": 4,
+          "comment": "Ask the Apothecary about the cadava potion"
+        }
+      ]
+    },
+    {
+      "stage": 50,
+      "comment": "Gather cadava berries, have the potion made, and deliver it to Juliet",
+      "journal_markers": [
+        "he told me to bring him some cadava berries",
+        "I should take these cadava berries to the Apothecary",
+        "I should take this cadava potion to Juliet"
+      ],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "cadava",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cadava"
+              },
+              {
+                "has_item": "cadavaberries"
+              }
+            ]
+          },
+          "comment": "Withdraw a cadava potion from the bank if one is already stored"
+        },
+        {
+          "kind": "acquire",
+          "item": "cadavaberries",
+          "qty": 1,
+          "method": "bank",
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cadavaberries"
+              },
+              {
+                "has_item": "cadava"
+              }
+            ]
+          },
+          "comment": "Withdraw cadava berries from the bank if stored"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "ground",
+          "name": "Cadava berries",
+          "action": "Take",
+          "tile": [
+            3272,
+            3369,
+            0
+          ],
+          "radius": 2,
+          "until_item": "cadavaberries",
+          "until_qty": 1,
+          "skip_if": {
+            "any": [
+              {
+                "has_item": "cadavaberries"
+              },
+              {
+                "has_item": "cadava"
+              }
+            ]
+          },
+          "comment": "Pick cadava berries from the Apothecary's berry patch"
+        },
+        {
+          "kind": "talk",
+          "npc": "Apothecary",
+          "tile": [
+            3195,
+            3404,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "cadava"
+          },
+          "comment": "Hand the cadava berries to the Apothecary for the potion"
+        },
+        {
+          "kind": "talk",
+          "npc": "Juliet",
+          "tile": [
+            3158,
+            3425,
+            1
+          ],
+          "radius": 4,
+          "comment": "Deliver the cadava potion to Juliet"
+        }
+      ]
+    },
+    {
+      "stage": 60,
+      "comment": "Return to Romeo with the plan",
+      "journal_markers": [
+        "I have to find Romeo and tell him what's happened"
+      ],
+      "steps": [
+        {
+          "kind": "talk",
+          "npc": "Romeo",
+          "tile": [
+            3211,
+            3425,
+            0
+          ],
+          "radius": 4,
+          "comment": "Tell Romeo the plan and complete the quest"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,880 @@
+{
+  "id": "waterfall",
+  "display": "Waterfall Quest",
+  "varp": "waterfall_quest",
+  "complete": 10,
+  "complete_bit": null,
+  "members": true,
+  "min_qp": 0,
+  "prereqs": [],
+  "skills": [],
+  "extra_coins": 72,
+  "must_keep": [
+    "baxtorian_book_waterfall_quest",
+    "golrie_key_waterfall_quest",
+    "glarials_pebble_waterfall_quest",
+    "glarials_amulet_waterfall_quest",
+    "glarials_urn_full_waterfall_quest",
+    "baxtorian_key_waterfall_quest"
+  ],
+  "items": [
+    {
+      "item": "rope",
+      "qty": 1
+    },
+    {
+      "item": "airrune",
+      "qty": 6,
+      "method": "shop"
+    },
+    {
+      "item": "earthrune",
+      "qty": 6,
+      "method": "shop"
+    },
+    {
+      "item": "waterrune",
+      "qty": 6,
+      "method": "shop"
+    },
+    {
+      "item": "lobster",
+      "qty": 12
+    }
+  ],
+  "gear": {
+    "style": "melee"
+  },
+  "food_hp": 120,
+  "reserved_slots": 10,
+  "sequences": [
+    {
+      "stage": 0,
+      "comment": "Buy pillar runes from Betty in Port Sarim, then accept the quest from Almera",
+      "journal_markers": [],
+      "steps": [
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 6,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 6,
+            "has_item": "airrune"
+          },
+          "comment": "Buy 6 air runes from Betty in Port Sarim"
+        },
+        {
+          "kind": "acquire",
+          "item": "earthrune",
+          "qty": 6,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 6,
+            "has_item": "earthrune"
+          },
+          "comment": "Buy 6 earth runes from Betty in Port Sarim"
+        },
+        {
+          "kind": "acquire",
+          "item": "waterrune",
+          "qty": 6,
+          "method": "shop",
+          "skip_if": {
+            "has_qty": 6,
+            "has_item": "waterrune"
+          },
+          "comment": "Buy 6 water runes from Betty in Port Sarim"
+        },
+        {
+          "kind": "talk",
+          "npc": "Almera",
+          "tile": [
+            2522,
+            3498,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "How can I help?",
+            "I could go and take a look for you if you like?"
+          ],
+          "skip_if": {
+            "varp_bit_set": 1
+          },
+          "comment": "Start Waterfall Quest with Almera near Baxtorian Falls"
+        }
+      ]
+    },
+    {
+      "stage": 1,
+      "comment": "Ride the log raft downstream and speak to Hudon on the island",
+      "journal_markers": [
+        "her son was missing",
+        "i offered to help find him"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Log raft",
+          "action": "Board",
+          "tile": [
+            2509,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2508,
+              3476,
+              2516,
+              3483,
+              0
+            ]
+          },
+          "comment": "Board the raft behind Almera's house and drift downstream"
+        },
+        {
+          "kind": "talk",
+          "npc": "Hudon",
+          "tile": [
+            2511,
+            3484,
+            0
+          ],
+          "radius": 4,
+          "choices": [
+            "Maybe I could help."
+          ],
+          "skip_if": {
+            "varp_bit_set": 2
+          },
+          "comment": "Speak to Hudon on the island to advance the quest"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "comment": "Swim to the rock to be washed downstream, then find and read the Book on Baxtorian",
+      "journal_markers": [
+        "i found hudon a short raft ride"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Rock",
+          "action": "Swim to",
+          "tile": [
+            2512,
+            3468,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "baxtorian_book_waterfall_quest"
+          },
+          "comment": "Swim to the rock; the current drowns you and washes you up riverside"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Bookcase",
+          "action": "Search",
+          "tile": [
+            2520,
+            3426,
+            1
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "baxtorian_book_waterfall_quest"
+          },
+          "comment": "Search the tourist office bookcase upstairs for the Book on Baxtorian"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "item",
+          "name": "Book on baxtorian",
+          "action": "Read",
+          "skip_if": {
+            "varp_bit_set": 3
+          },
+          "comment": "Read the book to learn about Glarial's pebble and her tomb"
+        }
+      ]
+    },
+    {
+      "stage": 3,
+      "comment": "Find Golrie's key, free Golrie, take the pebble, strip gear, and enter Glarial's tomb",
+      "journal_markers": [
+        "book also mentions",
+        "pebble"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2548,
+            9565,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "golrie_key_waterfall_quest"
+          },
+          "comment": "Search the crate in the gnome caves for Golrie's key"
+        },
+        {
+          "kind": "use",
+          "item": "golrie_key_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2515,
+            9575,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2509,
+              9576,
+              2519,
+              9584,
+              0
+            ]
+          },
+          "comment": "Unlock Golrie's cell gate with the key"
+        },
+        {
+          "kind": "talk",
+          "npc": "Golrie",
+          "tile": [
+            2515,
+            9581,
+            0
+          ],
+          "radius": 4,
+          "skip_if": {
+            "has_item": "glarials_pebble_waterfall_quest"
+          },
+          "comment": "Search Golrie's junk for Glarial's pebble"
+        },
+        {
+          "kind": "equip",
+          "forbid_slots": [
+            "head",
+            "back",
+            "front",
+            "weapon",
+            "body",
+            "shield",
+            "legs",
+            "hands",
+            "feet",
+            "ring",
+            "ammo"
+          ],
+          "min_free_slots": 27,
+          "comment": "Unequip all worn gear and bank everything except must_keep (Glarial's pebble) before entering Glarial's tomb"
+        },
+        {
+          "kind": "use",
+          "item": "glarials_pebble_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Tombstone of glarial",
+          "tile": [
+            2558,
+            3444,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 4
+          },
+          "comment": "Place the pebble in the tombstone indent to open Glarial's tomb"
+        }
+      ]
+    },
+    {
+      "stage": 4,
+      "comment": "Take Glarial's urn and amulet from the tomb, then re-enter Baxtorian Falls",
+      "journal_markers": [
+        "i have managed to enter the tomb of glarial"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Tomb of glarial",
+          "action": "Search",
+          "tile": [
+            2542,
+            9811,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "glarials_urn_full_waterfall_quest"
+          },
+          "comment": "Search the coffin for Glarial's urn of ashes"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Closed chest",
+          "action": "Open",
+          "tile": [
+            2530,
+            9844,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glarials_amulet_waterfall_quest"
+          },
+          "comment": "Open the chest in Glarial's tomb"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Open chest",
+          "action": "Search",
+          "tile": [
+            2530,
+            9844,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "has_item": "glarials_amulet_waterfall_quest"
+          },
+          "comment": "Search the chest for Glarial's amulet"
+        },
+        {
+          "kind": "acquire",
+          "item": "rope",
+          "qty": 1,
+          "method": "bank",
+          "comment": "Withdraw a rope for the waterfall crossing"
+        },
+        {
+          "kind": "acquire",
+          "item": "airrune",
+          "qty": 6,
+          "method": "bank",
+          "comment": "Withdraw 6 air runes for the pillar puzzle"
+        },
+        {
+          "kind": "acquire",
+          "item": "earthrune",
+          "qty": 6,
+          "method": "bank",
+          "comment": "Withdraw 6 earth runes for the pillar puzzle"
+        },
+        {
+          "kind": "acquire",
+          "item": "waterrune",
+          "qty": 6,
+          "method": "bank",
+          "comment": "Withdraw 6 water runes for the pillar puzzle"
+        },
+        {
+          "kind": "acquire",
+          "item": "lobster",
+          "qty": 12,
+          "method": "bank",
+          "comment": "Withdraw food for the level 84 giants inside Baxtorian Falls"
+        },
+        {
+          "kind": "equip",
+          "style": "melee",
+          "food_hp": 120,
+          "reserved_slots": 10,
+          "comment": "Equip melee gear and food before entering the waterfall dungeon"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Log raft",
+          "action": "Board",
+          "tile": [
+            2509,
+            3493,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2508,
+              3476,
+              2516,
+              3483,
+              0
+            ]
+          },
+          "comment": "Ride the raft back down to the island"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Rock",
+          "tile": [
+            2512,
+            3468,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2510,
+              3466,
+              2516,
+              3472,
+              0
+            ]
+          },
+          "comment": "Throw the rope to the rock and wade across"
+        },
+        {
+          "kind": "use",
+          "item": "rope",
+          "target_kind": "loc",
+          "target": "Tree",
+          "tile": [
+            2512,
+            3465,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "in_area": [
+              2509,
+              3460,
+              2515,
+              3466,
+              0
+            ]
+          },
+          "comment": "Tie the rope to the overhanging tree and climb down to the ledge"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Door",
+          "action": "Open",
+          "tile": [
+            2511,
+            3464,
+            0
+          ],
+          "radius": 1,
+          "skip_if": {
+            "in_area": [
+              2560,
+              9860,
+              2600,
+              9900,
+              0
+            ]
+          },
+          "comment": "Open the waterfall door while wearing/carrying Glarial's amulet"
+        }
+      ]
+    },
+    {
+      "stage": 5,
+      "comment": "Search the crate for the Baxtorian key and unlock the two doors to the puzzle room",
+      "journal_markers": [
+        "used it to enter",
+        "i should look around"
+      ],
+      "steps": [
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "Crate",
+          "action": "Search",
+          "tile": [
+            2589,
+            9888,
+            0
+          ],
+          "radius": 2,
+          "skip_if": {
+            "has_item": "baxtorian_key_waterfall_quest"
+          },
+          "comment": "Search the crate for the Baxtorian key"
+        },
+        {
+          "kind": "use",
+          "item": "baxtorian_key_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2568,
+            9893,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2565,
+              9894,
+              2570,
+              9901,
+              0
+            ]
+          },
+          "comment": "Unlock the first key door into the corridor"
+        },
+        {
+          "kind": "use",
+          "item": "baxtorian_key_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Door",
+          "tile": [
+            2566,
+            9901,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "skip_if": {
+            "in_area": [
+              2560,
+              9902,
+              2572,
+              9918,
+              0
+            ]
+          },
+          "comment": "Unlock the puzzle room door"
+        }
+      ]
+    },
+    {
+      "stage": 6,
+      "comment": "Place air/earth/water runes on all six pillars, then place the amulet on Glarial's statue",
+      "journal_markers": [
+        "i found a chalice",
+        "floating out of reach"
+      ],
+      "steps": [
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the south-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the south-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the south-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the north-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the north-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2562,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the north-west pillar"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the south-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the south-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9910,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the south-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9912,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "airrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Air rune on the north-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "earthrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Earth rune on the north-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "waterrune",
+          "target_kind": "loc",
+          "target": "Pillar",
+          "tile": [
+            2569,
+            9914,
+            0
+          ],
+          "radius": 1,
+          "repeat": 0,
+          "comment": "Water rune on the north-east pillar"
+        },
+        {
+          "kind": "use",
+          "item": "glarials_amulet_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Statue of Glarial",
+          "tile": [
+            2566,
+            9916,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "skip_if": {
+            "varp_bit_set": 8
+          },
+          "comment": "Place Glarial's amulet on the statue to raise the floor"
+        }
+      ]
+    },
+    {
+      "stage": 7,
+      "comment": "Pour Glarial's ashes into the chalice to claim Baxtorian's treasure",
+      "journal_markers": [
+        "worked out how to raise the floor",
+        "retrieve the treasure"
+      ],
+      "steps": [
+        {
+          "kind": "walk",
+          "tile": [
+            2604,
+            9908,
+            0
+          ],
+          "radius": 3,
+          "comment": "Walk into the raised room to the floating chalice"
+        },
+        {
+          "kind": "use",
+          "item": "glarials_urn_full_waterfall_quest",
+          "target_kind": "loc",
+          "target": "Chalice",
+          "tile": [
+            2604,
+            9908,
+            0
+          ],
+          "radius": 2,
+          "repeat": 0,
+          "comment": "Pour Glarial's ashes into the chalice and take the treasure"
+        }
+      ]
+    }
+  ]
+}
