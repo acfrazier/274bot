@@ -2,7 +2,7 @@
 //! evaluation: a thousand `has` calls cost no Rust allocation, so nothing rebuilds the ids or crosses into Rust per
 //! call. The controls and the measured tick differ only in how many `has` calls the tick makes.
 use api::test_support::CountingAllocator;
-use client::io::ClientRevision;
+use api::ClientRevision;
 use script_js::{LoadIsolate, LoadShape};
 
 #[path = "common/local_api_asset.rs"]

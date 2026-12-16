@@ -10,7 +10,7 @@
 //! generated `api::fishing_gear` / `api::gather_methods` statics when they are available, and the pure JS
 //! buy-plan family is checked against synthetic inputs; the expected values are never committed.
 
-use client::io::ClientRevision;
+use api::ClientRevision;
 use script_js::{LoadIsolate, LoadShape};
 use serde_json::Value;
 use std::collections::BTreeSet;

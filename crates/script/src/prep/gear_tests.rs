@@ -2,7 +2,7 @@ use super::*;
 use api::bank_memory::{BankMemory, ObservedAt};
 use api::obj_names::ItemDefView;
 use api::snapshot::{ItemActionFamily, ItemContainer, ItemView};
-use client::io::ClientRevision;
+use api::ClientRevision;
 
 struct StaticQuests<'a>(&'a [&'a str]);
 impl QuestProgress for StaticQuests<'_> {

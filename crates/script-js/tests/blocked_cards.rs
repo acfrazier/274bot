@@ -61,7 +61,7 @@ export default class T extends LoopingBot { async loop() {} }
         src.into(),
         LoadShape::CompatClass,
         vec![],
-        api::game_data::for_revision(client::io::ClientRevision::R289).unwrap(),
+        api::game_data::for_revision(api::ClientRevision::R289).unwrap(),
     )
     .expect("card loads");
     let v = iso.probe("globalThis.__probe").expect("probe");

@@ -127,7 +127,7 @@ fn validate(cards: Vec<PreparedCard>) -> Vec<(String, Result<(), String>)> {
 }
 
 fn game_data() -> Arc<api::game_data::SelectedGameData> {
-    api::game_data::for_revision(client::io::ClientRevision::R289).expect("selected game data")
+    api::game_data::for_revision(api::ClientRevision::R289).expect("selected game data")
 }
 
 fn verdict<'a>(rows: &'a [(String, Result<(), String>)], name: &str) -> &'a Result<(), String> {

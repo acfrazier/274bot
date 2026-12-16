@@ -6,7 +6,7 @@
 //! The adopted live case runs with `bankTeleport: 'Off'` and never reaches a spell.
 
 use api::game_data::SelectedGameData;
-use client::io::ClientRevision;
+use api::ClientRevision;
 use script::interact::InteractReq;
 use script::native::snapshot_source::{
     ItemRowInput, NativeFactsInput, QuestStatusInput, SnapshotInput, StatInput, TileInput,

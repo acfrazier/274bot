@@ -145,8 +145,8 @@ impl Frozen {
             .register_rs2b0t(&root)
             .expect("register frozen catalog");
         let cache = JsCache::new(scratch.join("siblings"));
-        let game = api::game_data::for_revision(client::io::ClientRevision::R289)
-            .expect("selected game data");
+        let game =
+            api::game_data::for_revision(api::ClientRevision::R289).expect("selected game data");
 
         let mut dimmed: Vec<String> = library
             .cards()
