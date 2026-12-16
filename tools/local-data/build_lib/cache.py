@@ -30,10 +30,9 @@ KEY_DIR_INPUTS = (
     "tools/local-data",
     "tools/game-data",
     "crates/nav-bake/src",
-    "crates/client-data/src",
+    "crates/client-adapter/src",
     "crates/api/src",
     "crates/api/build_support",
-    "crates/api-read/src",
     "crates/nav-planner/src",
     "crates/rs2vm/src",
     "crates/client/src",
@@ -41,9 +40,9 @@ KEY_DIR_INPUTS = (
 # Repo-relative files whose contents decide the cache key.
 KEY_FILE_INPUTS = (
     "crates/nav-bake/Cargo.toml",
+    "crates/client-adapter/Cargo.toml",
     "crates/api/Cargo.toml",
     "crates/api/build.rs",
-    "crates/api-read/Cargo.toml",
     "crates/nav-planner/Cargo.toml",
     "crates/nav-planner/build.rs",
     "crates/rs2vm/Cargo.toml",

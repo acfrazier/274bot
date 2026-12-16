@@ -212,15 +212,14 @@ CACHE_INPUT_DIRS = (
     "tools/local-data",
     "tools/game-data",
     "crates/nav-bake/src",
-    "crates/client-data/src",
-    "crates/api-read/src",
+    "crates/client-adapter/src",
     "crates/nav-planner/src",
     "crates/rs2vm/src",
 )
 CACHE_INPUT_FILES = (
     "crates/nav-bake/Cargo.toml",
+    "crates/client-adapter/Cargo.toml",
     "crates/api/Cargo.toml",
-    "crates/api-read/Cargo.toml",
     "crates/nav-planner/Cargo.toml",
     "crates/rs2vm/Cargo.toml",
     "Cargo.lock",

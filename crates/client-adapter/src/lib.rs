@@ -12,7 +12,7 @@
 pub mod convert;
 pub mod obj_names;
 
-pub use api::ClientRevision;
+pub use api::{CheatAdmission, CheatRefusal, CheatSend, ClientRevision, Transport};
 pub use client::config;
 pub use client::content_identity;
 pub use client::map_cache;
@@ -35,7 +35,7 @@ pub mod dash3d {
 pub mod graphics {
     pub use client::graphics::Pix8;
     #[cfg(feature = "live")]
-    pub use client::graphics::{Pix32, Pix3DDraw};
+    pub use client::graphics::{Pix32, Pix3DDraw, PixMap};
 }
 
 /// Archive and revision types (plus protocol/stream primitives under `live`).
@@ -45,8 +45,9 @@ pub mod io {
     pub use client::io::JagFile;
     #[cfg(feature = "live")]
     pub use client::io::{
-        cache_289, client_prot_289, client_stream, map_client_prot, ClientProt, ClientProt289,
-        ClientProt377, Isaac, Packet, PacketObserver, ServerProt, ServerProt289,
+        cache_289, client_prot_289, client_stream, map_client_prot, ondemand, ClientProt,
+        ClientProt289, ClientProt377, ClientStream, Isaac, OnDemand, Packet, PacketObserver,
+        ServerProt, ServerProt289,
     };
 }
 
@@ -76,8 +77,8 @@ pub use snapshot::SnapshotExt;
 
 #[cfg(feature = "live")]
 pub use client::{
-    active_pair, debug_enabled, login_rsa, profiling, render, render_debug_enabled, session, sound,
-    transport, unpack, util, ClientAdoptionError, ClientSessionConfig, ClientSessionProfile,
+    active_pair, core, debug_enabled, login_rsa, profiling, render, render_debug_enabled, session,
+    sound, transport, unpack, util, ClientAdoptionError, ClientSessionConfig, ClientSessionProfile,
     JAVA_LOGIN_RSAE, JAVA_LOGIN_RSAN, PROD_LOGIN_RSAE, PROD_LOGIN_RSAN,
 };
 
@@ -87,9 +88,11 @@ pub mod client_types {
     pub use client::client::client::{
         AssetFetchError, LocalAnimationUpdate, MainModalPacketState, SessionExitReason,
     };
+    #[cfg(feature = "scenario-observe")]
+    pub use client::client::DecodedDomainWatermark;
     pub use client::client::{
-        Client as RawClient, ClientConfig, GameShell, LoginError, LoginStage, LoginTransportError,
-        MiniMenuAction, APPLET_H, APPLET_W,
+        skill, Client as RawClient, ClientConfig, ClientGens, ClientNpc, ClientPlayer, GameShell,
+        LoginError, LoginStage, LoginTransportError, MiniMenuAction, Skill, APPLET_H, APPLET_W,
     };
 }
 
