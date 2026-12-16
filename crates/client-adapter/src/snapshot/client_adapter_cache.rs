@@ -75,6 +75,7 @@ fn publish_to(current: &mut Option<Weak<Cache>>, cache: &Arc<Cache>) {
 }
 
 pub(super) fn publish(cache: &Arc<Cache>) {
+    api::snapshot::register_item_icon_resolver(resolve_item_icon_pixels);
     #[cfg(feature = "test-support")]
     if with_test_cache(|current| publish_to(current, cache)).is_some() {
         return;
@@ -83,22 +84,32 @@ pub(super) fn publish(cache: &Arc<Cache>) {
     publish_to(&mut current, cache);
 }
 
-/// Shared immutable item pixels for a synchronous ClientAdapter read.
-#[doc(hidden)]
-pub struct ItemIconPixels(Arc<Pix32>);
+fn resolve_item_icon_pixels(id: i32) -> Option<api::snapshot::ItemIconPixels> {
+    client_adapter_cache().and_then(|cache| cache.item_icon_pixels(id))
+}
 
-impl ItemIconPixels {
-    pub fn width(&self) -> i32 {
+struct Pix32Backing(Arc<Pix32>);
+
+impl api::snapshot::ItemIconBacking for Pix32Backing {
+    fn width(&self) -> i32 {
         self.0.wi
     }
 
-    pub fn height(&self) -> i32 {
+    fn height(&self) -> i32 {
         self.0.hi
     }
 
-    pub fn data(&self) -> &[i32] {
+    fn data(&self) -> &[i32] {
         &self.0.data
     }
+}
+
+/// Shared immutable item pixels for a synchronous ClientAdapter read.
+#[doc(hidden)]
+pub type ItemIconPixels = api::snapshot::ItemIconPixels;
+
+fn wrap_icon(sprite: Arc<Pix32>) -> ItemIconPixels {
+    ItemIconPixels::new(Arc::new(Pix32Backing(sprite)))
 }
 
 /// The process-wide client cache used by native ClientAdapter readers.
@@ -114,7 +125,7 @@ impl ClientAdapterCache {
             return None;
         }
         if let Some(sprite) = cached_item_sprite(id) {
-            return Some(ItemIconPixels(sprite));
+            return Some(wrap_icon(sprite));
         }
 
         let mut pix3d = ITEM_ICON_PIX3D
@@ -126,7 +137,7 @@ impl ClientAdapterCache {
         }
         drop(pix3d);
 
-        cached_item_sprite(id).map(ItemIconPixels)
+        cached_item_sprite(id).map(wrap_icon)
     }
 }
 

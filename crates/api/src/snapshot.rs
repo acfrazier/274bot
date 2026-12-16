@@ -16,6 +16,11 @@ pub use native::{
 mod login_quest_colours;
 #[doc(hidden)]
 pub use login_quest_colours::LoginQuestColours;
+mod item_icons;
+#[doc(hidden)]
+pub use item_icons::{
+    item_icon_pixels, register_item_icon_resolver, ItemIconBacking, ItemIconPixels,
+};
 #[doc(hidden)]
 pub mod state;
 #[doc(hidden)]
