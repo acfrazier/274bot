@@ -336,7 +336,7 @@ impl AppWindow {
     where
         F: FnMut(&imgui::Ui, &mut Gpu) -> bool,
     {
-        let _profile_frame = client::profiling::UI_FRAME.start();
+        let _profile_frame = client_adapter::profiling::UI_FRAME.start();
         #[cfg(feature = "memory-profile")]
         let memory_profile_frame = frontend_core::bench::PanelFrameTimer::start();
         self.imgui

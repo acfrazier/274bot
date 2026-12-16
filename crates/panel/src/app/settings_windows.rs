@@ -395,7 +395,7 @@ fn apply_random_event_policy(
 /// The lamp dialogue's skill names from the client skill table, minus the
 /// unused slots.
 fn lamp_skill_presets() -> Vec<&'static str> {
-    client::client::Skill::names
+    api::Skill::names
         .iter()
         .copied()
         .filter(|n| !n.starts_with('-'))

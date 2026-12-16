@@ -12,8 +12,8 @@
 //! read-back fallback for consumers that still want CPU pixels.
 
 use crate::window::Gpu;
-use client::graphics::PixMap;
-use client::render::backend::{
+use client_adapter::graphics::PixMap;
+use client_adapter::render::backend::{
     ConsumerFrame, ConsumerRegistration, FrameOutput, ReadbackError, TextureHandle,
 };
 use dear_imgui_rs::TextureId;
@@ -295,12 +295,12 @@ impl GameView {
         if matches!(&self.bound, Bound::Client(held) if held == texture) {
             self.present_stats.bind_noop += 1;
             #[cfg(feature = "render-diagnostics")]
-            client::render::diagnostics::note_gpu_texture_held();
+            client_adapter::render::diagnostics::note_gpu_texture_held();
             return;
         }
         self.present_stats.bind_rereg += 1;
         #[cfg(feature = "render-diagnostics")]
-        client::render::diagnostics::note_gpu_texture_changed();
+        client_adapter::render::diagnostics::note_gpu_texture_changed();
         gpu.unregister_texture(self.tex_id);
         self.tex_id = gpu.register_texture(view);
         self.bound = Bound::Client(texture.clone());
@@ -366,7 +366,7 @@ impl GameView {
         let packed = &pixels[..n.min(pixels.len())];
         expand_rgba(packed, rgba);
         #[cfg(feature = "render-diagnostics")]
-        client::render::diagnostics::complete_cpu_upload(
+        client_adapter::render::diagnostics::complete_cpu_upload(
             packed,
             rgba,
             APPLET_W as i32,

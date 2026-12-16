@@ -29,7 +29,7 @@ const DEADLINE: Duration = Duration::from_secs(120);
 
 /// The active server's web origin: where its `/client` and `/bot` files live.
 pub struct Origin {
-    pub transport: client::Transport,
+    pub transport: api::Transport,
     pub host: String,
     pub port: u16,
 }
@@ -64,7 +64,7 @@ pub fn preload_or_fetch_sound_font_async(
                     "soundfont: none cached or fetchable; midi stays silent"
                 );
             }
-            client::sound::midi::preload_sound_font_async(&cache_dir);
+            client_adapter::sound::midi::preload_sound_font_async(&cache_dir);
         })
 }
 

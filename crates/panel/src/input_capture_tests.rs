@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use client::client::GameShell;
+use client_adapter::client_types::GameShell;
 use dear_imgui_rs::{Condition, Context, MouseButton, TextureId, WindowFlags};
 use frontend_core::surface::{InputEv, InputSender, SlotInput};
 use frontend_core::{GameInputEvent, MapDesk};

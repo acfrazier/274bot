@@ -36,6 +36,15 @@ pub const fn from_client_transport(transport: client::Transport) -> Transport {
     }
 }
 
+/// Convert an `api::CheatAdmission` into `client::CheatAdmission`.
+pub const fn to_client_cheat_admission(admission: CheatAdmission) -> client::CheatAdmission {
+    match admission {
+        CheatAdmission::Denied => client::CheatAdmission::Denied,
+        CheatAdmission::Remote(t) => client::CheatAdmission::Remote(to_client_transport(t)),
+        CheatAdmission::Granted => client::CheatAdmission::Granted,
+    }
+}
+
 /// Convert a `client::CheatAdmission` into `api::CheatAdmission`.
 pub const fn from_client_cheat_admission(admission: client::CheatAdmission) -> CheatAdmission {
     match admission {

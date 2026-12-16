@@ -119,8 +119,8 @@ fn live_inputs() -> Result<LiveInputs, String> {
 #[cfg(feature = "js")]
 fn prime_local_cache(cache: &Path) -> Result<(), String> {
     fs::create_dir_all(cache).map_err(|error| error.to_string())?;
-    let checksums = client::client::Client::get_jag_checksums_for(
-        client::Transport::Tcp,
+    let checksums = client_adapter::Client::get_jag_checksums_for(
+        api::Transport::Tcp,
         "127.0.0.1",
         LOCAL_ASSET_PORT,
     )
@@ -138,8 +138,8 @@ fn prime_local_cache(cache: &Path) -> Result<(), String> {
     .iter()
     .enumerate()
     {
-        client::client::Client::get_jag_file_for(
-            client::Transport::Tcp,
+        client_adapter::Client::get_jag_file_for(
+            api::Transport::Tcp,
             cache.to_str().ok_or("cache path is not UTF-8")?,
             "127.0.0.1",
             LOCAL_ASSET_PORT,

@@ -106,14 +106,14 @@ fn headed_frame<B: ratatui::backend::Backend>(
     if code.is_some() {
         return Ok(code);
     }
-    let _profile_frame = client::profiling::UI_FRAME.start();
+    let _profile_frame = client_adapter::profiling::UI_FRAME.start();
     let params_data = session.bound().and_then(|profile| profile.game_data());
     session.loadouts_opened(app);
     session.servers_opened(app);
     let started = Instant::now();
     terminal
         .draw(|frame| {
-            let _profile_draw = client::profiling::UI_DRAW.start();
+            let _profile_draw = client_adapter::profiling::UI_DRAW.start();
             app.draw(frame);
             app.draw_loadouts_overlay(frame, &session.loadouts);
             draw_servers_overlay(frame, app, session);

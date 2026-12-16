@@ -132,7 +132,7 @@ impl Session {
         let cache_dir = self.launcher.play_config().cache_dir();
         match soundfont::preload_or_fetch_sound_font_async(cache_dir, origin) {
             Ok(handle) => self.soundfont_fetch = Some(handle),
-            Err(_) => client::sound::midi::preload_sound_font_async(cache_dir),
+            Err(_) => client_adapter::sound::midi::preload_sound_font_async(cache_dir),
         }
     }
 }

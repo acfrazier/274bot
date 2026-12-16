@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use client::render::backend::ConsumerFrame;
+use client_adapter::render::backend::ConsumerFrame;
 use frontend_core::surface::FrameStamp;
 
 use super::capture::{

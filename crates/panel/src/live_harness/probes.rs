@@ -76,7 +76,7 @@ pub(super) fn live_stress_tick(
     }
     if n >= 50 {
         let rss = frontend_core::live::process_rss_kib();
-        let workers = client::io::OnDemand::live_workers_for(&live.host, live.port);
+        let workers = client_adapter::io::OnDemand::live_workers_for(&live.host, live.port);
         let tcp = frontend_core::live::count_tcp_to(&live.host, live.port);
         let tcp_s = tcp.map(|c| c.to_string()).unwrap_or_else(|| "?".into());
         println!("PASS: live {name} rss={rss} up={n}/50 ondemand={workers} tcp={tcp_s}");

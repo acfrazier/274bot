@@ -480,12 +480,6 @@ reason = "seed-calc offline tool reads api facts; dev enables api/test-support f
 
 [[allow]]
 from = "seed-calc"
-to = "client-adapter"
-kinds = ["normal"]
-reason = "seed-calc offline tool reads client facts through client-adapter."
-
-[[allow]]
-from = "seed-calc"
 to = "host-play"
 kinds = ["normal"]
 no_default_features_for = ["normal"]

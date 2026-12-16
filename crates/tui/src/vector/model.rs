@@ -13,10 +13,10 @@
 
 use std::path::Path;
 
-use client::config::{Cache, NpcType};
-use client::dash3d::Model;
-use client::io::JagFile;
-use client::unpack::SnapshotBoot;
+use client_adapter::config::{Cache, NpcType};
+use client_adapter::dash3d::Model;
+use client_adapter::io::JagFile;
+use client_adapter::unpack::SnapshotBoot;
 
 use super::phosphor::Beam;
 
@@ -230,7 +230,7 @@ impl Wireframe {
 pub fn boot_local_snapshot(cache_dir: &Path, unpack_dir: &Path) -> Result<usize, String> {
     let cache = path_utf8(cache_dir)?;
     let unpack = path_utf8(unpack_dir)?;
-    let boot = catch_cache_panic(|| client::unpack::boot_snapshot(cache, unpack, None, None))
+    let boot = catch_cache_panic(|| client_adapter::unpack::boot_snapshot(cache, unpack, None, None))
         .map_err(|()| "cache snapshot decoder failed on malformed input".to_string())?;
     match boot {
         SnapshotBoot::Ready {

@@ -113,16 +113,16 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn capture(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     directory: &std::path::Path,
     mut receipt: serde_json::Value,
 ) -> Result<PathBuf, String> {
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("expected real Client CPU framebuffer".into());
     };
     let rgba: Vec<u8> = pixels

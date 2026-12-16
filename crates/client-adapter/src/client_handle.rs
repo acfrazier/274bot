@@ -117,6 +117,12 @@ impl Client {
         from_client_cheat_admission(self.0.cheat_admission())
     }
 
+    /// Update host-owned cheat admission on this client.
+    pub fn set_cheat_admission(&mut self, admission: CheatAdmission) {
+        self.0
+            .set_cheat_admission(crate::convert::to_client_cheat_admission(admission));
+    }
+
     /// Send a `::` cheat command through the client's admission boundary.
     pub fn send_cheat(&mut self, cmd: &str) -> CheatSend {
         from_client_cheat_send(self.0.send_cheat(cmd))

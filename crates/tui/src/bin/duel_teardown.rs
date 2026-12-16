@@ -311,7 +311,7 @@ impl LiveDuelLogout {
         }
     }
 
-    fn capture_frame_trace(&mut self, client: &client::client::Client) {
+    fn capture_frame_trace(&mut self, client: &client_adapter::Client) {
         let Some((x, z, level)) = self.snapshot.tile() else {
             return;
         };
