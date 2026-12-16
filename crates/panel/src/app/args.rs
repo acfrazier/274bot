@@ -632,10 +632,6 @@ impl RunMode {
             RunMode::File(_) | RunMode::Smoke(_) | RunMode::Qualify { .. }
         )
     }
-    #[cfg(all(feature = "live-harness", not(feature = "scenario-luau")))]
-    pub(super) fn is_file(&self) -> bool {
-        false
-    }
 
     #[cfg(feature = "live-harness")]
     pub(super) fn prepare_fixture_name(&self) -> Option<&str> {

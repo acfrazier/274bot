@@ -234,7 +234,7 @@ impl ShotState {
         }
     }
 
-    #[cfg(feature = "render-diagnostics")]
+    #[cfg(all(feature = "render-diagnostics", feature = "live-harness"))]
     /// Clone the pending writer label only when its actual capacity fits the
     /// remaining budget.
     pub(crate) fn try_clone_pending_diagnostic_label(
@@ -449,7 +449,7 @@ fn total_metadata_bytes(counts: MetadataByteCounts) -> usize {
         .saturating_add(counts.output_directory)
 }
 
-#[cfg(feature = "render-diagnostics")]
+#[cfg(all(feature = "render-diagnostics", feature = "live-harness"))]
 fn diagnostic_label_clone(label: &str) -> Result<String, CaptureError> {
     let mut diagnostic_label = String::new();
     diagnostic_label
