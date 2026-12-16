@@ -1,8 +1,8 @@
 //! The clue machine's borrowed view of one observed Sherlock frame.
 
 use super::*;
+use crate::reach_rules::Target;
 use api::snapshot::{GameSnapshot, SnapshotView};
-use script::reach_rules::Target;
 use std::ops::ControlFlow;
 /// The observed frame as the clue machine's [`Pages`]: every row scan below
 /// borrows the snapshot's own rows and hands the machine borrowed views, so
@@ -289,7 +289,7 @@ impl Pages for SherlockPages<'_> {
         }
     }
 
-    fn observe_chat_death(&self, _latch: &mut script::native::death::DeathLatch) -> bool {
+    fn observe_chat_death(&self, _latch: &mut crate::native::death::DeathLatch) -> bool {
         false
     }
 }

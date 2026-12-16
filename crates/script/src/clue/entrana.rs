@@ -616,7 +616,7 @@ impl ClueRuntime {
     /// clue is a page→verb machine, not BankOpen's `Cx` action-poll context;
     /// nesting it would transfer token ownership into that scheduler.
     /// Sherlock instead posts the reach capability's stand facts for the
-    /// booth (`script::reach_rules::Target::stand_facts`), and this follows them.
+    /// booth (`crate::reach_rules::Target::stand_facts`), and this follows them.
     ///
     /// Native pages walk their proved stand directly; compatibility pages
     /// send one nearest-bank route. Each changed stand is walked once. Shared
@@ -639,12 +639,12 @@ impl ClueRuntime {
             bank.opened = false;
             bank.open_issued = false;
             bank.approach_dest = None;
-            self.clock.arm(script::bank::WALK_BOUND_MS);
+            self.clock.arm(crate::bank::WALK_BOUND_MS);
         }
         let booth = pages.nearest_booth();
         if !bank.started {
             bank.started = true;
-            self.clock.arm(script::bank::WALK_BOUND_MS);
+            self.clock.arm(crate::bank::WALK_BOUND_MS);
             if !booth.as_ref().is_some_and(|booth| booth.approach_present) {
                 return Some(walk_nearest_bank_verb(self.token));
             }
@@ -675,7 +675,7 @@ impl ClueRuntime {
             if let Some(approach) = booth.approach {
                 if approach.can_operate {
                     bank.open_issued = true;
-                    self.clock.arm(script::bank::BANK_READY_MS);
+                    self.clock.arm(crate::bank::BANK_READY_MS);
                     return Some(open_booth_verb(booth, self.token));
                 }
                 if let Some(dest) = approach.dest {
@@ -688,7 +688,7 @@ impl ClueRuntime {
             None
         } else if booth_arrival(booth, pages) == Arrival::Arrived {
             bank.open_issued = true;
-            self.clock.arm(script::bank::BANK_READY_MS);
+            self.clock.arm(crate::bank::BANK_READY_MS);
             Some(open_booth_verb(booth, self.token))
         } else {
             None

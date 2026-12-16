@@ -35,6 +35,7 @@ mod dispatch;
 pub mod entrana;
 pub mod puzzle;
 pub mod scene;
+pub mod session;
 pub mod sherlock;
 pub mod shop;
 pub mod talk;
@@ -53,23 +54,24 @@ use state::*;
 pub use combat::{Delegation, Outcome};
 pub use entrana::BANK_APPROACH_FAILED;
 pub use scene::{trail_coord_tile, Pages, Tile};
+pub use session::{identify_held_clue, ClueSession, NativeStep, NativeStepInput};
 pub use verbs::verb_req;
 
+use crate::interact::InteractReq;
 use acquire::*;
 use puzzle::*;
 use scene::*;
-use script::interact::InteractReq;
 use talk::*;
 
 use crate::clue_logic::{identify_step, NONE_HELD};
 use crate::clue_pack::SHARK_ID;
 use crate::food_policy::food_forms_for;
-use crate::hunt::{Freeze, InstantTaskClock};
+use crate::sliding_puzzle::{self, Board, PuzzleRow};
+use crate::task_clock::{Freeze, InstantTaskClock};
 use api::game_data::{
     SelectedGameData, TalkKeyKeeper, TalkKeyKeyRow, TalkKeyTalkRow, TrailMembershipRow,
     TrioGiverRow,
 };
-use script::sliding_puzzle::{self, Board, PuzzleRow};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -217,7 +219,7 @@ struct ClueRuntime {
     generation: u64,
     /// Compatibility's cursor over the decoded chat ring; Sherlock supplies its
     /// own typed authority.
-    death: Option<script::native::death::DeathLatch>,
+    death: Option<crate::native::death::DeathLatch>,
     /// The membership row this phase belongs to; a different held row re-arms
     /// the gate.
     step_id: i32,
@@ -329,7 +331,7 @@ impl ClueRuntime {
     /// Seed compatibility's cursor from the current decoded chat ring so an
     /// old death line cannot end this new clue session.
     fn baseline_compat_death(&mut self, pages: &dyn Pages) {
-        self.death = Some(script::native::death::DeathLatch::default());
+        self.death = Some(crate::native::death::DeathLatch::default());
         self.observe_compat_death(pages);
     }
 
@@ -715,3 +717,7 @@ thread_local! {
     /// Frozen `teleportsEnabled`; true until `setTeleports` says otherwise.
     static TRAIL_TELEPORTS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
+
+#[cfg(test)]
+#[path = "clue_tests.rs"]
+mod clue_tests;

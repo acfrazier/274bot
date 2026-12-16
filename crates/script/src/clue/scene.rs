@@ -40,7 +40,7 @@ pub(super) const SQUARE: i32 = 64;
 /// Planes `0..=3`.
 pub(super) const LEVELS: i32 = 4;
 
-pub use crate::hunt::scene::{network_tile, Tile};
+pub use crate::tile::{network_tile, Tile};
 
 /// Chebyshev distance, widened: `max(|dx|, |dz|)` over the whole `i32` range
 /// so a decoded tile and a posted tile can never overflow the subtraction.
@@ -520,7 +520,7 @@ pub trait Pages {
     /// the shared latch core. Only the compatibility isolate has a chat
     /// ring here; a native caller supplies its own typed death authority
     /// and never runs this scan.
-    fn observe_chat_death(&self, latch: &mut script::native::death::DeathLatch) -> bool;
+    fn observe_chat_death(&self, latch: &mut crate::native::death::DeathLatch) -> bool;
 }
 
 /// What this call's posted `here` says about the decoded tile.

@@ -7,19 +7,15 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_macros))]
 
 pub mod bank;
-pub mod clue;
-pub mod clue_facts;
-pub mod clue_logic;
-pub mod clue_pack;
 pub mod compat;
 pub mod content;
 pub mod economy;
-pub mod food_policy;
 pub mod hunt;
-pub mod keep_list;
 pub mod task;
 pub mod trade_screen;
 pub mod travel;
+
+pub use script::{clue, clue_facts, clue_logic, clue_pack, food_policy, keep_list};
 
 pub mod acquire;
 pub mod boost_potions;
@@ -96,7 +92,7 @@ pub use library::rs2b0t_registry::{
     settings_schema_from_source, try_settings_schema_from_source,
 };
 
-/// Install the canonical clue card into the native registry.
+/// Retained for caller compatibility; Sherlock is registered directly in `script::registry`.
 pub fn install_cards() -> Result<(), script::registry::CardInstallError> {
-    script::registry::install_cards(&crate::clue::sherlock::CARDS)
+    Ok(())
 }

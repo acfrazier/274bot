@@ -1,8 +1,8 @@
 //! The Sherlock card's settings, prepared configuration and script creation.
 
 use super::*;
-use script::card::SettingDef;
-use script::native::{PrepareContext, RetainedMemory, SettingsBag, StartError};
+use crate::card::SettingDef;
+use crate::native::{PrepareContext, RetainedMemory, SettingsBag, StartError};
 use std::sync::LazyLock;
 
 #[derive(serde::Deserialize)]
@@ -118,7 +118,7 @@ pub(super) fn create(
         revision: config.revision(),
         dirty: true,
         hygiene_pending: false,
-        death: script::native::death::DeathLatch::from_watermark(retained.death_seq()),
+        death: crate::native::death::DeathLatch::from_watermark(retained.death_seq()),
         death_pending: retained.death_pending(),
         tables,
         ..Default::default()

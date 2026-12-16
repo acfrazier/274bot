@@ -25,42 +25,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// A world tile, in the pages' own coordinates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Tile {
-    pub x: i32,
-    pub z: i32,
-    pub level: i32,
-}
-
-impl Tile {
-    pub fn new(x: i32, z: i32, level: i32) -> Self {
-        Self { x, z, level }
-    }
-
-    pub fn equals(self, other: Tile) -> bool {
-        self.x == other.x && self.z == other.z && self.level == other.level
-    }
-
-    /// The same tile as a host world tile.
-    pub fn world(self) -> api::snapshot::WorldTile {
-        api::snapshot::WorldTile {
-            x: self.x,
-            z: self.z,
-            level: self.level,
-        }
-    }
-}
-
-/// Decode an actor's posted south-west path head, never its rendered tile.
-/// A non-positive size means the network position was not posted.
-pub fn network_tile(nx: i32, nz: i32, level: i32, size: i32) -> Option<Tile> {
-    (size > 0).then_some(Tile {
-        x: nx,
-        z: nz,
-        level,
-    })
-}
+pub use script::tile::{network_tile, Tile};
 
 /// Chebyshev distance between two native path-head tiles, with other levels
 /// infinitely far. Public rendered positions and cached distances are separate.

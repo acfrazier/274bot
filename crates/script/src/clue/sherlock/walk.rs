@@ -2,8 +2,8 @@
 //! and recovery.
 
 use super::*;
+use crate::native::{ledger::AfterHold, WalkAttempt, WalkRecoveryFrame};
 use api::snapshot::WorldTile;
-use script::native::{ledger::AfterHold, WalkAttempt, WalkRecoveryFrame};
 
 /// The historical ten active minutes, in 600 ms game ticks. This only bounds
 /// fresh-plan admission; each Walk owns its independent progress deadline.
@@ -76,7 +76,7 @@ impl ClueWalk {
         attempt: WalkAttempt,
     ) -> Poll<Result<(), ScriptFailure>> {
         let (target, radius, loc_id) = self.target;
-        let request = script::reach::walk_request(target, radius, loc_id, tick.cx.evidence());
+        let request = crate::reach::walk_request(target, radius, loc_id, tick.cx.evidence());
         match tick.actions.begin::<Walk>(request, &mut tick.cx) {
             Ok(handle) => {
                 self.recovery
@@ -97,23 +97,4 @@ impl ClueWalk {
             .finish()
             .map(|end| end.map(drop).map_err(clue_walk_recovery_failure))
     }
-}
-pub(super) fn clue_walk_target(step: &Value) -> Option<(WorldTile, u16, Option<i32>)> {
-    if step.get("kind").and_then(Value::as_str) != Some("walk-near") {
-        return None;
-    }
-    let radius = u16::try_from(i32::try_from(step.get("radius")?.as_i64()?).ok()?).ok()?;
-    let loc_id = match step.get("loc_id") {
-        Some(value) => Some(i32::try_from(value.as_i64()?).ok()?),
-        None => None,
-    };
-    Some((
-        WorldTile {
-            x: i32::try_from(step.get("x")?.as_i64()?).ok()?,
-            z: i32::try_from(step.get("z")?.as_i64()?).ok()?,
-            level: i32::try_from(step.get("level")?.as_i64()?).ok()?,
-        },
-        radius,
-        loc_id,
-    ))
 }

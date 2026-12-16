@@ -21,6 +21,7 @@ static CARDS: &[CompiledCard] = &[
     crate::gatherer::CARD,
     crate::grinch::CARD,
     crate::quester_v2::CARD,
+    crate::clue::sherlock::CARD,
 ];
 
 const INTERNAL_CARDS: &[CompiledCard] = &[walkto::CARD];

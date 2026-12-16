@@ -20,6 +20,10 @@ pub mod canvas;
 pub mod card;
 pub mod cast;
 pub mod channel;
+pub mod clue;
+pub mod clue_facts;
+pub mod clue_logic;
+pub mod clue_pack;
 pub mod combat;
 mod combat_session;
 pub mod ctx;
@@ -29,6 +33,7 @@ pub mod dialogue;
 pub mod duel_arena;
 pub mod escape_runes;
 
+pub mod food_policy;
 /// Route-measured poison-clock ticks for food sizing.
 pub mod food_route;
 /// Shield of Arrav gang evidence resolution.
@@ -45,6 +50,7 @@ pub mod identity;
 pub mod interact;
 
 pub mod isolated_env;
+pub mod keep_list;
 
 pub mod loadouts_store;
 pub mod local_state;
@@ -84,7 +90,9 @@ pub mod slot;
 pub mod surface;
 /// Pure condition derivation and survival arithmetic.
 pub mod survival;
+pub mod task_clock;
 pub mod team;
+pub mod tile;
 pub mod watchdog;
 pub mod work_admission;
 

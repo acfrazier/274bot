@@ -64,11 +64,7 @@ mod pages;
 mod walk;
 use {config::*, failures::*, pages::SherlockPages, walk::*};
 
-use api::{
-    selected::RunKey,
-    snapshot::{ActorKind, ActorTargetView},
-};
-use script::{
+use crate::{
     combat::{
         begin_clear_owned_prayers, ClearPrayers, Combat, CombatRequest, CombatTables, Hygiene,
         RaisedPrayers,
@@ -81,20 +77,16 @@ use script::{
     paint::{host_control_buttons, ScriptPaint},
     registry::CompiledId,
 };
-use std::{sync::Arc, task::Poll};
-
-static CLUE_LIFECYCLE: script::native::CardLifecycle = script::native::CardLifecycle {
-    on_stop,
-    on_reset,
-    on_resume,
-    on_pause,
-    on_hold,
+use api::{
+    selected::RunKey,
+    snapshot::{ActorKind, ActorTargetView},
 };
+use std::{sync::Arc, task::Poll};
 
 /// The canonical compiled card for the clue machine.
 pub const CARD: CompiledCard = CompiledCard {
     id: CompiledId("Sherlock"),
-    native_kind: script::native::request::NativeKind::Clue,
+    native_kind: crate::native::request::NativeKind::Clue,
     name: "Sherlock",
     description: "Rust-native clue trail solver — waits for a clue and solves it.",
     category: "Treasure Trails",
@@ -104,31 +96,17 @@ pub const CARD: CompiledCard = CompiledCard {
     per_account_settings: &[],
     prepare,
     create,
-    lifecycle: Some(&CLUE_LIFECYCLE),
+    lifecycle: None,
 };
 
 /// The canonical slice installed by hosts that include the clue card.
 pub static CARDS: [CompiledCard; 1] = [CARD];
 
-/// The `generation` every call posts. The machine captures it at `begin` and
-/// requires the same value back on every `next`; the compiled session is
-/// aborted on its own pump instead ([`script::slot::SlotScript`]), so the stamp
-/// repeats the wrapper's own literal rather than carrying a session identity
-/// of its own.
-const GENERATION: u64 = 0;
-
 /// The machine's own terminal kind for a finished collect and the one end this
 /// card counts locally — the string the `end` predicate reads.
 const DONE: &str = "done";
 
-/// How many machine calls one tick may make before it waits for the next one.
-/// The machine answers a gate question, a log line and a status line at most
-/// once each before it waits, yields or enqueues, and a finished collect's own
-/// exit is exactly four handoffs — the pack-full warning, the `clue solved`
-/// status, the live-token `grind-ready` continue and the `done` behind it — so
-/// four is every callback path; the bound is what keeps a changed machine from
-/// parking the pump thread on one observed frame.
-const CALLBACK_HANDOFFS: usize = 4;
+const MAX_STEP_HANDOFFS: usize = 4;
 
 /// One live native machine. Never both Combat and ClearPrayers.
 enum Fight {
@@ -139,6 +117,8 @@ enum Fight {
 /// The compiled solve-clue card.
 #[derive(Default)]
 pub struct Sherlock {
+    /// Owned clue session for this slot; never shared across slots or threads.
+    session: ClueSession,
     /// The live session token; `None` while there is no session to continue.
     token: Option<u64>,
     /// Clue steps this card finished, advanced by the machine's terminal
@@ -150,7 +130,7 @@ pub struct Sherlock {
     dirty: bool,
     /// Sequence-aware chat death observation. The slot retains its watermark
     /// across watchdog recreation so a death in the gap is still observed.
-    death: script::native::death::DeathLatch,
+    death: crate::native::death::DeathLatch,
     /// A latched death waiting for the interaction sink to become available.
     death_pending: bool,
     fight: Option<Fight>,
@@ -200,20 +180,27 @@ impl Script for Sherlock {
     }
 
     fn interrupt(&mut self, event: Interrupt) {
-        if matches!(event, Interrupt::Pause) {
-            if let Some(Fight::Combat(handle)) = self.fight.as_ref() {
-                self.hygiene_owned = handle.prayer_cleanup();
+        match event {
+            Interrupt::Pause => {
+                self.session.pause();
+                if let Some(Fight::Combat(handle)) = self.fight.as_ref() {
+                    self.hygiene_owned = handle.prayer_cleanup();
+                }
+                if let Some(id) = self.combat_id.take() {
+                    self.outcome = Some(Outcome::cancelled(id));
+                } else if let Some((id, _)) = self.pending.take() {
+                    self.outcome = Some(Outcome::cancelled(id));
+                }
+                self.fight = None;
+                if let Some(walk) = self.clue_walk.as_mut() {
+                    walk.suspend();
+                }
+                self.hygiene_pending = !self.hygiene_owned.is_empty();
             }
-            if let Some(id) = self.combat_id.take() {
-                self.outcome = Some(Outcome::cancelled(id));
-            } else if let Some((id, _)) = self.pending.take() {
-                self.outcome = Some(Outcome::cancelled(id));
-            }
-            self.fight = None;
-            if let Some(walk) = self.clue_walk.as_mut() {
-                walk.suspend();
-            }
-            self.hygiene_pending = !self.hygiene_owned.is_empty();
+            Interrupt::Resume => self.session.resume(),
+            Interrupt::Hold(held) => self.session.set_hold(held),
+            Interrupt::SessionEnded => self.session.reset(),
+            Interrupt::SessionReady => {}
         }
     }
 
@@ -357,7 +344,7 @@ impl Sherlock {
                         Arc::clone(&request),
                         Arc::clone(tables),
                         tick.pvp_globals
-                            .unwrap_or_else(script::native::PvpGlobals::fail_closed),
+                            .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
                     ),
                     &mut tick.cx,
                 ) {
@@ -412,7 +399,7 @@ impl Sherlock {
 
     /// A finished fight: its prayers are either cleared or owed a hygiene pass,
     /// and its outcome is kept for the run's answer.
-    fn settle_combat(&mut self, result: Result<script::combat::CombatReport, ActionError>) {
+    fn settle_combat(&mut self, result: Result<crate::combat::CombatReport, ActionError>) {
         let id = self.combat_id.take().unwrap_or(0);
         self.fight = None;
         if result.is_err() {
@@ -431,7 +418,7 @@ impl Sherlock {
     /// and a fight that was pre-empted or stale is simply dropped.
     fn settle_clear_prayers(
         &mut self,
-        result: Result<script::combat::PrayerSweepReport, ActionError>,
+        result: Result<crate::combat::PrayerSweepReport, ActionError>,
     ) {
         match result {
             Ok(report) => {
@@ -528,7 +515,7 @@ impl Sherlock {
                     value: StatusValue::Integer(i64::from(self.solved)),
                 },
             ]),
-            survival: script::survival::SurvivalReport::default(),
+            survival: crate::survival::SurvivalReport::default(),
             failure: None,
         });
         output.paint(Arc::new(ScriptPaint {
@@ -540,8 +527,7 @@ impl Sherlock {
         }));
     }
 
-    /// One pump iteration: the `begin` call while there is no live session,
-    /// then one `execute()` iteration over it.
+    /// One pump iteration: begin a clue session when idle, then step it natively.
     fn pump(
         &mut self,
         tick: &mut NativeTick<'_>,
@@ -553,12 +539,7 @@ impl Sherlock {
         let token = match self.token {
             Some(token) => token,
             None => {
-                let begin = dispatch(
-                    selected,
-                    &json!({ "op": "begin", "generation": GENERATION }),
-                    pages,
-                );
-                let Some(started) = answered_token(&begin) else {
+                let Some(started) = self.session.begin_native(selected, pages) else {
                     return;
                 };
                 self.token = Some(started);
@@ -566,13 +547,7 @@ impl Sherlock {
             }
         };
         let combat = self.outcome.take();
-        let page = json!({
-            "op": "next",
-            "token": token,
-            "generation": GENERATION,
-            "combat_driver": true,
-        });
-        self.iterate(tick, pages, page, sink, death_observed, combat);
+        self.iterate(tick, pages, token, sink, death_observed, combat);
         if self.block_user_input {
             self.block_user_input = false;
             self.blocked = Some(ScriptFailure {
@@ -586,32 +561,27 @@ impl Sherlock {
         &mut self,
         tick: &mut NativeTick<'_>,
         pages: &SherlockPages<'_>,
-        mut page: Value,
+        token: u64,
         sink: &mut Vec<InteractReq>,
         death_observed: bool,
         combat: Option<Outcome>,
     ) {
         let selected = pages.selected;
         let mut resume = false;
-        for _ in 0..CALLBACK_HANDOFFS {
-            let Some(fields) = page.as_object_mut() else {
-                return;
-            };
-            if resume {
-                fields.insert("resume".into(), Value::Bool(true));
-            } else {
-                fields.remove("resume");
-            }
-            let answer = next_native(
+        for _ in 0..MAX_STEP_HANDOFFS {
+            let step = self.session.step_native(
                 selected,
-                &page,
                 pages,
-                death_observed,
-                tick.cx.evidence().tick,
-                combat.as_ref(),
+                NativeStepInput {
+                    token,
+                    resume,
+                    death_observed,
+                    observed_tick: tick.cx.evidence().tick,
+                    combat: combat.as_ref(),
+                },
             );
             resume = false;
-            match self.answer_turn(tick, sink, &answer) {
+            match self.answer_turn(tick, sink, step) {
                 Turn::Resume => resume = true,
                 Turn::Continue => {}
                 Turn::Stop => return,
@@ -619,11 +589,7 @@ impl Sherlock {
         }
     }
 
-    fn begin_combat(&mut self, tick: &mut NativeTick<'_>, answer: &Value) {
-        let Some(d) = Delegation::parse(answer) else {
-            self.end("clue-combat-verb");
-            return;
-        };
+    fn begin_combat(&mut self, tick: &mut NativeTick<'_>, d: Delegation) {
         let Some(tables) = self.tables.as_ref() else {
             self.outcome = Some(Outcome::failed(d.id()));
             return;
@@ -633,7 +599,7 @@ impl Sherlock {
                 Arc::new(d.request()),
                 Arc::clone(tables),
                 tick.pvp_globals
-                    .unwrap_or_else(script::native::PvpGlobals::fail_closed),
+                    .unwrap_or_else(crate::native::PvpGlobals::fail_closed),
             ),
             &mut tick.cx,
         ) {
@@ -667,14 +633,11 @@ impl Sherlock {
     }
 
     /// Own the same clue goal through its initial walk and one fresh plan.
-    fn begin_clue_walk(&mut self, tick: &mut NativeTick<'_>, answer: &Value) {
-        let Some(target) = clue_walk_target(answer) else {
-            self.blocked = Some(ScriptFailure {
-                code: Arc::from("clue-walk-invalid"),
-                message: Arc::from("clue walk target is malformed"),
-            });
-            return;
-        };
+    fn begin_clue_walk(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        target: (api::snapshot::WorldTile, u16, Option<i32>),
+    ) {
         self.clue_walk = Some(ClueWalk {
             target,
             handle: None,
@@ -690,7 +653,7 @@ impl Sherlock {
     /// Abort action authorities after the chat latch confirms death. The clue
     /// machine receives the terminal signal separately so this cannot be
     /// mistaken for a combat result or a solved clue.
-    fn cancel_for_death(&mut self, actions: &mut script::native::NativeActions) {
+    fn cancel_for_death(&mut self, actions: &mut crate::native::NativeActions) {
         if let Some(fight) = self.fight.take() {
             match fight {
                 Fight::Combat(handle) => actions.cancel(handle),
@@ -734,27 +697,5 @@ fn wire_target(target: Option<ActorTargetView>) -> (i32, i32) {
             target.index as i32,
         ),
         None => (0, -1),
-    }
-}
-
-/// The token a `begin` answer started, when it started one.
-fn answered_token(answer: &Value) -> Option<u64> {
-    (answer.get("kind").and_then(Value::as_str) == Some("token"))
-        .then(|| answer.get("token").and_then(Value::as_u64))
-        .flatten()
-}
-
-/// Map one machine verb onto this slot's interact queue: the same variants the
-/// isolate forwards for the same verbs, one explicit arm per kind.
-///
-/// The compatibility path maps ordinary `walk-near` verbs to radius walks.
-/// A loc-backed `walk-near` is native-only: native Sherlock starts the shared
-/// `Walk` action with the explicit loc identity, while `verb_req` rejects that
-/// enriched step rather than silently dropping the approach target. Other
-/// loc, npc and obj verbs keep the identity the machine posted beside them, so
-/// the host matches that row and refuses a stale one.
-fn enqueue(sink: &mut Vec<InteractReq>, _kind: &str, step: &Value) {
-    if let Some(req) = verb_req(step) {
-        sink.push(req);
     }
 }

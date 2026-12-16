@@ -23,7 +23,7 @@ pub(super) fn puzzle_box<'a>(
 
 /// One family pass's posted puzzle board: the posted component, size and
 /// session generation, and the small owned piece buffer the landed
-/// `script::sliding_puzzle` oracles take, converted at most once per pass
+/// `crate::sliding_puzzle` oracles take, converted at most once per pass
 /// straight from the borrowed scan.
 pub(super) struct PostedBoard {
     pub(super) component_id: i32,

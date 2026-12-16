@@ -2,12 +2,12 @@
 //! the shared combat driver through one delegation each.
 
 use super::*;
-use api::WorldTile;
-use script::combat::{
+use crate::combat::{
     AbortReason, Allowances, CombatEnd, CombatReport, CombatRequest, Fallback, IntruderPolicy,
     Pick, PrayerMode, PrepReadiness, Style, StyleKits, SwitchPolicy, Tactic, Target, Unprotected,
 };
-use script::native::ActionError;
+use crate::native::ActionError;
+use api::WorldTile;
 use std::sync::Arc;
 
 /// The selected key-keeper step an identified membership row owns: the

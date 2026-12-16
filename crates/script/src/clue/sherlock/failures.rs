@@ -1,7 +1,7 @@
 //! Maps the Sherlock walk and prayer-hygiene outcomes onto script failures.
 
 use super::*;
-use script::native::{WalkEnd, WalkReceipt, WalkRecoveryFailure};
+use crate::native::{WalkEnd, WalkReceipt, WalkRecoveryFailure};
 
 pub(super) fn clue_walk_recovery_failure(failure: WalkRecoveryFailure) -> ScriptFailure {
     match failure {
