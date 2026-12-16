@@ -1144,8 +1144,8 @@ globs = [
   "crates/host-play/tests/update_server_public_live.rs",
 ]
 cells = [
-  "host.cache-cold-fill-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_LIVE_REVISION=289 BOT_CACHE_LIVE_ROOT=${LIVE_EVIDENCE_DIR:?}/cold-cache BOT_CACHE_LIVE_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test cache_live -- --ignored --exact cache_live --nocapture --test-threads=1",
-  "host.login-key-live|LIVE=1 WORLD_HTTP_PORT=1080 ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test cache_live -- --ignored --exact login_key_live --nocapture --test-threads=1",
+  "host.cache-cold-fill-live|LIVE=1 BOT_LIVE_NAME_PREFIX=${BOT_LIVE_NAME_PREFIX:?} BOT_CPU=1 BOT_NAV_BUILD=skip BOT_CACHE_LIVE_REVISION=289 BOT_CACHE_LIVE_ROOT=${LIVE_EVIDENCE_DIR:?}/cold-cache BOT_CACHE_LIVE_ENGINE_DIR=${ENGINE_A_DIR:?} WORLD_GAME_PORT=44594 WORLD_HTTP_PORT=1080 WORLD_NAV_PACK=${NAV_PACK_289:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness --test cache_live -- --ignored --exact cache_live --nocapture --test-threads=1",
+  "host.login-key-live|LIVE=1 WORLD_HTTP_PORT=1080 ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --features live-harness --test cache_live -- --ignored --exact login_key_live --nocapture --test-threads=1",
   "host.public-update-w1-live|LIVE=1 LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test update_server_public_live -- --ignored --exact public_update_w1 --nocapture --test-threads=1",
   "host.public-update-w2-live|LIVE=1 LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test update_server_public_live -- --ignored --exact public_update_w2 --nocapture --test-threads=1",
   "host.public-update-w3-live|LIVE=1 LIVE_EVIDENCE_DIR=${LIVE_EVIDENCE_DIR:?} ${ISOHOME:?} nice -n 10 cargo test --locked -p host-play --test update_server_public_live -- --ignored --exact public_update_w3 --nocapture --test-threads=1",

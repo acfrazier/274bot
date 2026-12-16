@@ -67,7 +67,7 @@ const PANEL_SETTING_EVENTS_CAP: usize = 256;
 
 /// Refusal for a card only the JS runtime can run: the core's own text
 /// (`SurfaceError::NoFactory(SurfaceKind::Js)`), so both refuse identically.
-#[cfg(not(feature = "js"))]
+#[cfg(all(feature = "live-harness", not(feature = "js")))]
 const JS_SURFACE_REFUSAL: &str = "no surface factory for Js";
 
 /// Scatter / mainland hop only on a cold world, not after a `lostCon`
