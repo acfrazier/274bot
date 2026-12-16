@@ -7,11 +7,11 @@
 //! so a packet check spanning it fails instead of passing on partial history.
 
 use api::identity::SessionKey;
-use api::scenario_observe::{
+use client_adapter::scenario_observe::{
     AppliedEvent, DecodedDomainEvent, DecodedDomainSelection, InventoryForm, InventoryScope,
     ScenarioObserveAdapter,
 };
-use client::client::Client;
+use client_adapter::Client;
 use scenario::file_journal::{FileJournal, PacketInventoryForm, PacketKinds, PacketRecord};
 
 /// Events drained per owner poll; the client queue holds the same bound.
@@ -42,7 +42,7 @@ impl PacketProvider {
                 selection = selection.stat_skill(skill as i32);
             }
         }
-        if let Some(worn) = api::snapshot::tab_inv_component(client, 4) {
+        if let Some(worn) = client_adapter::snapshot::tab_inv_component(client, 4) {
             selection = selection.inventory_component(worn);
         }
         for varp in varps {

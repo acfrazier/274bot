@@ -6,9 +6,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use api::snapshot::WorldTile;
-use client::client::Client;
-use client::config::{Cache, IfType, IfTypeMut};
-use client::io::{ClientRevision, JagFile};
+use client_adapter::config::{Cache, IfType, IfTypeMut};
+use client_adapter::io::JagFile;
+use client_adapter::Client;
+use client_adapter::ClientRevision;
 use nav_planner::world::NavWorld;
 
 use super::super::{progress, scatter, ServerProfile};
@@ -67,7 +68,7 @@ fn prepare_navigation_families(
     data.prepare_quests(worker)?;
     let _ = data.prepare_recipes(worker);
     let _ = data.prepare_gathering(worker);
-    if data.revision() == client::io::ClientRevision::R289.as_i32() {
+    if data.revision() == client_adapter::io::ClientRevision::R289.as_i32() {
         data.prepare_prereq_steps(worker)?;
     }
     Ok(())
@@ -210,8 +211,10 @@ impl SharedClientTemplate {
             Arc::clone(&tables.ifaces_mut),
         )?;
         client.set_cheat_admission(match self.profile.profile_class() {
-            crate::ProfileClass::Local => client::CheatAdmission::Granted,
-            crate::ProfileClass::Remote => client::CheatAdmission::Remote(self.profile.transport()),
+            crate::ProfileClass::Local => client_adapter::CheatAdmission::Granted,
+            crate::ProfileClass::Remote => {
+                client_adapter::CheatAdmission::Remote(self.profile.transport())
+            }
         });
         Ok(client)
     }
@@ -282,10 +285,10 @@ fn load_377_tables(
     let cache_path = cache_dir
         .to_str()
         .ok_or("revision 377 cache directory is not valid UTF-8")?;
-    let mut loaded = client::config::runtime_377::load_cache_377(cache_path, lowmem)
+    let mut loaded = client_adapter::config::runtime_377::load_cache_377(cache_path, lowmem)
         .map_err(|error| format!("revision 377 config/interface archives: {error}"))?;
     require_template_tables(&loaded.cache, &loaded.ifaces, cache_dir)?;
-    loaded.cache.revision_377 = Some(Box::new(client::config::CacheRevision377 {
+    loaded.cache.revision_377 = Some(Box::new(client_adapter::config::CacheRevision377 {
         config: loaded.cache_fields_377,
         interfaces: loaded.interface_fields_377,
     }));

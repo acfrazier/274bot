@@ -8,8 +8,9 @@ use api::snapshot::{
     ActorView, GameSnapshot, LocalPlayerView, PlayerView, SceneView, StatView, WorldStateView,
     WorldTile,
 };
-use client::client::{Client, ClientConfig};
-use client::config::Cache;
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::Cache;
+use client_adapter::Client;
 use script::combat::CombatTables;
 
 use crate::friendly::{FriendlySet, FriendlyTargetConfig};

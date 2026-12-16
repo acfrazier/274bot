@@ -63,12 +63,13 @@ fn save_receipt(label: &str, receipt: &serde_json::Value) {
 /// Render the same arrival state without creating a native window. PPM keeps
 /// the live harness dependency-free; evidence collection can losslessly
 /// convert this actual CPU framebuffer to PNG.
-fn save_arrival_frame(label: &str, client: &mut client::client::Client) {
+fn save_arrival_frame(label: &str, client: &mut client_adapter::Client) {
     let Some(dir) = std::env::var_os("LIVE_EVIDENCE_DIR") else {
         return;
     };
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client) else {
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    else {
         panic!("CPU arrival capture returned a GPU frame");
     };
     let mut ppm = format!("P6\n{} {}\n255\n", pixels.width, pixels.height).into_bytes();
@@ -130,13 +131,13 @@ fn selected() -> (Arc<ServerProfile>, Arc<SharedClientTemplate>) {
     (profile, template)
 }
 
-fn pump_once(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn pump_once(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     client.mainloop();
     host::publish_snapshot(snapshot, client, pump.drain_client(client));
 }
 
 fn wait_for(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     timeout: Duration,
@@ -155,7 +156,7 @@ fn wait_for(
 }
 
 fn tele_to(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     tile: WorldTile,
@@ -171,7 +172,7 @@ fn tele_to(
     );
 }
 
-fn give_coins(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn give_coins(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     assert!(interact::cheat(client, "give coins 200").is_sent());
     wait_for(
         client,
@@ -184,7 +185,7 @@ fn give_coins(client: &mut client::client::Client, snapshot: &mut GameSnapshot, 
 }
 
 fn follow_boat(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     world: &NavWorld,

@@ -2,7 +2,7 @@
 use super::super::{script_slot, ScriptSlot, ScriptWall};
 use api::snapshot::GameSnapshot;
 #[cfg(feature = "js")]
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::WorldState;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -208,7 +208,7 @@ fn npc_box_input(
     index: i32,
 ) -> Option<script::native::snapshot_source::NpcBoxInput> {
     let slot = usize::try_from(index).ok()?;
-    client::render::npc_overlay_box(client, slot)
+    client_adapter::render::npc_overlay_box(client, slot)
         .map(|points| script::native::snapshot_source::NpcBoxInput { index, points })
 }
 

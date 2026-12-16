@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate, SlotArm};
 use script::native::NativePhase;
@@ -273,7 +273,7 @@ impl SlotRunner {
             }
             PrepPhase::Relog => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable in prep".into());
                 }
                 self.login_arm.arm_explicit_login();

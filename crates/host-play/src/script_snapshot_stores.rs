@@ -497,7 +497,7 @@ pub(super) fn build_ground_items<'a>(
 #[cfg(any(feature = "js", feature = "luau"))]
 static PRAYER_VARP_GAME_DATA: LazyLock<Arc<api::game_data::SelectedGameData>> =
     LazyLock::new(|| {
-        api::game_data::for_revision(client::io::ClientRevision::R289)
+        api::game_data::for_revision(client_adapter::io::ClientRevision::R289)
             .unwrap_or_else(|error| panic!("selected R289 game data unavailable: {error}"))
     });
 

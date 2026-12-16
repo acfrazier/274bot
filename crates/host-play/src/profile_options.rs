@@ -8,10 +8,12 @@ pub enum ProfileClass {
 }
 
 pub fn profile_class<'a>(
-    transport: client::Transport,
+    transport: client_adapter::Transport,
     game_hosts: impl IntoIterator<Item = &'a str>,
 ) -> ProfileClass {
-    if transport == client::Transport::Tcp && game_hosts.into_iter().all(crate::is_loopback_host) {
+    if transport == client_adapter::Transport::Tcp
+        && game_hosts.into_iter().all(crate::is_loopback_host)
+    {
         ProfileClass::Local
     } else {
         ProfileClass::Remote
@@ -239,7 +241,9 @@ impl ProfileEnvironment {
             std::env::var(name).ok().filter(|s| !s.is_empty())
         }
         Self {
-            home: client::operator_home().ok().map(PathBuf::from),
+            home: client_adapter::transport::operator_home()
+                .ok()
+                .map(PathBuf::from),
             working_dir: std::env::current_dir().ok(),
             profile: value("BOT_SERVER_PROFILE"),
             revision: value("BOT_REVISION"),

@@ -191,7 +191,7 @@ impl ProfileSelection {
         observer: &ProfileProgressObserver,
         resource_root: Option<&Path>,
         runtime: bool,
-        fill_error: &mut Option<client::unpack::RuntimeCacheError>,
+        fill_error: &mut Option<client_adapter::unpack::RuntimeCacheError>,
     ) -> Result<Arc<ServerProfile>, String> {
         let runtime_cache = if runtime {
             observer.report(ProfileProgress::steps(
@@ -199,12 +199,13 @@ impl ProfileSelection {
                 0,
                 1,
             ));
-            let prepared = client::unpack::prepare_runtime_cache(&runtime_cache_request(self))
-                .map_err(|error| {
-                    let message = error.to_string();
-                    *fill_error = Some(error);
-                    message
-                })?;
+            let prepared =
+                client_adapter::unpack::prepare_runtime_cache(&runtime_cache_request(self))
+                    .map_err(|error| {
+                        let message = error.to_string();
+                        *fill_error = Some(error);
+                        message
+                    })?;
             observer.report(ProfileProgress::steps(
                 ProfileProgressStage::PreparingCache,
                 1,
@@ -257,10 +258,12 @@ impl ProfileSelection {
     }
 }
 
-fn runtime_cache_request(selection: &ProfileSelection) -> client::unpack::RuntimeCacheRequest<'_> {
-    client::unpack::RuntimeCacheRequest {
-        revision: selection.revision(),
-        transport: selection.transport(),
+fn runtime_cache_request(
+    selection: &ProfileSelection,
+) -> client_adapter::unpack::RuntimeCacheRequest<'_> {
+    client_adapter::unpack::RuntimeCacheRequest {
+        revision: client_adapter::convert::to_client_revision(selection.revision()),
+        transport: client_adapter::convert::to_client_transport(selection.transport()),
         jag_source: &selection.cache_dir,
         snapshot_root: &selection.unpack_dir,
         asset_host: &selection.asset_host,

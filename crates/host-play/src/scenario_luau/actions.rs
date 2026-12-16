@@ -1,7 +1,7 @@
 //! Open File roots for normal non-walk actions and their closure (LD2 §5.1).
 
 use api::snapshot::{GameSnapshot, ItemView, NpcView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use script::interact::InteractReq;
 use serde_json::{json, Value};
 

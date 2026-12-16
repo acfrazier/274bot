@@ -5,9 +5,9 @@ use super::burst_types::{
 };
 use super::teller_script::count_item;
 use super::teller_types::LAW_RUNE_ID;
-use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -81,7 +81,7 @@ fn advance_login_prep(
             if now.duration_since(guest.last_action) >= Duration::from_secs(2) =>
         {
             let ifaces = Arc::clone(&client.ifaces);
-            if interact::logout(client, &ifaces) {
+            if client_adapter::logout(client, &ifaces) {
                 guest.offline_seen = false;
                 guest.phase = BankPickBurstPrep::WaitRelog;
                 guest.last_action = now;

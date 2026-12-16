@@ -235,10 +235,10 @@ fn clue_outcome(
         .or_else(|| trail_completion_chat(snapshot).then_some("trail_completed"))
 }
 
-fn send_cheats(client: &mut client::client::Client, commands: &[&str]) -> bool {
+fn send_cheats(client: &mut client_adapter::Client, commands: &[&str]) -> bool {
     commands
         .iter()
-        .all(|cmd| api::interact::cheat(client, cmd) == client::CheatSend::Sent)
+        .all(|cmd| api::interact::cheat(client, cmd) == client_adapter::CheatSend::Sent)
 }
 
 fn reseed_after_relog(fixture: &mut scenario::Scenario) {

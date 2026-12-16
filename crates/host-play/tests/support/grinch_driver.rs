@@ -13,8 +13,8 @@ use api::hostlog::{Record, Sink};
 use api::interact::{self, ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::named_banks::{BankDefinition, NamedBank};
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
-use client::util::jstring::JString;
+use client_adapter::util::jstring::JString;
+use client_adapter::Client;
 use host::{self, Pump};
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
 use nav_planner::router::{find_with, FindOptions, Leg};
@@ -4320,7 +4320,7 @@ fn validate_take_receive(take: &TakeDispatch, receive: &TakeReceiveEvent) -> Res
 }
 
 fn one_obj3_packet(opcodes: &[u8]) -> bool {
-    let opcode = client::io::ClientProt289::OPOBJ3.id as u8;
+    let opcode = client_adapter::io::ClientProt289::OPOBJ3.id as u8;
     opcodes.iter().filter(|&&value| value == opcode).count() == 1
 }
 
@@ -4330,7 +4330,7 @@ fn build_wire_takes(
     case: Case,
     cycles: &[ServerCycle],
 ) -> Result<Vec<WireTake>, String> {
-    let opcode = client::io::ClientProt289::OPOBJ3.id as u8;
+    let opcode = client_adapter::io::ClientProt289::OPOBJ3.id as u8;
     let mut takes = Vec::new();
     let mut used_packets = HashSet::new();
     for interaction in &logs.interacts {
@@ -9375,7 +9375,7 @@ mod tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+        let data = api::game_data::for_revision(client_adapter::io::ClientRevision::R289).unwrap();
         let mut actor = ActorState::new(
             ActorRole::Competitor,
             "receiver".into(),
@@ -9402,35 +9402,36 @@ mod tests {
             drop_sequence: 0,
             competitor_sequence: 0,
         };
-        let mut cache = client::config::Cache::default();
+        let mut cache = client_adapter::config::Cache::default();
         let item_id = usize::try_from(PUMPKIN_ID).unwrap();
         cache
             .objs
-            .resize_with(item_id + 1, client::config::ObjType::default);
-        cache.objs[item_id] = client::config::ObjType {
+            .resize_with(item_id + 1, client_adapter::config::ObjType::default);
+        cache.objs[item_id] = client_adapter::config::ObjType {
             id: PUMPKIN_ID,
             name: "Pumpkin".into(),
             op: [None, None, Some("Take".into()), None, None],
             ..Default::default()
         };
         let mut client = Client::new_with_revision(
-            client::client::ClientConfig {
+            client_adapter::client_types::ClientConfig {
                 host: "127.0.0.1".into(),
                 port: 1,
                 cache_dir: String::new(),
                 members: true,
                 lowmem: true,
             },
-            client::io::ClientRevision::R289,
+            client_adapter::io::ClientRevision::R289,
         );
         client.cache = Arc::new(cache);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         client.stream = Some(
-            client::io::ClientStream::connect(&address.ip().to_string(), address.port()).unwrap(),
+            client_adapter::io::ClientStream::connect(&address.ip().to_string(), address.port())
+                .unwrap(),
         );
         let (_peer, _) = listener.accept().unwrap();
-        let mut player = client::dash3d::ClientPlayer::at(5, 5);
+        let mut player = client_adapter::dash3d::ClientPlayer::at(5, 5);
         player.name = Some("Receiver".into());
         player.ready = true;
         client.local_player = Some(player);
@@ -9438,11 +9439,14 @@ mod tests {
         client.map_build_base_z = ANCHOR.z - 5;
         client.ingame = true;
         client.scene_state = 2;
-        client.out.random = Some(client::io::Isaac::new(&[1, 2, 3, 4]));
-        let mut player_info = client::io::Packet::new(vec![0, 0]);
+        client.out.random = Some(client_adapter::io::Isaac::new(&[1, 2, 3, 4]));
+        let mut player_info = client_adapter::io::Packet::new(vec![0, 0]);
         player_info.set_frame_end(2);
         client.psize = 2;
-        client.handle_packet(client::io::ServerProt289::PLAYER_INFO, &mut player_info);
+        client.handle_packet(
+            client_adapter::io::ServerProt289::PLAYER_INFO,
+            &mut player_info,
+        );
         assert!(client.ingame);
         assert_eq!(client.gens.player_info, 1);
         runtime.on_frame(&mut client, "receiver", true, &data);
@@ -9451,10 +9455,13 @@ mod tests {
         assert!(runtime.actors[0].raw_frames[0].ground.rows.is_empty());
         let item_bytes = u16::try_from(PUMPKIN_ID).unwrap().to_be_bytes();
         let mut object_add =
-            client::io::Packet::new(vec![0x55, item_bytes[0], item_bytes[1], 0, 1]);
+            client_adapter::io::Packet::new(vec![0x55, item_bytes[0], item_bytes[1], 0, 1]);
         object_add.set_frame_end(5);
         client.psize = 5;
-        client.handle_packet(client::io::ServerProt289::ZONE_OBJ_ADD, &mut object_add);
+        client.handle_packet(
+            client_adapter::io::ServerProt289::ZONE_OBJ_ADD,
+            &mut object_add,
+        );
         assert!(client.ingame);
         runtime.on_frame(&mut client, "receiver", false, &data);
         assert_eq!(runtime.error, None);
@@ -9494,7 +9501,7 @@ mod tests {
         if !api::test_support::game_data_available() {
             return;
         }
-        let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+        let data = api::game_data::for_revision(client_adapter::io::ClientRevision::R289).unwrap();
         for role in [ActorRole::Main, ActorRole::Competitor] {
             let mut actor = ActorState::new(role, "receiver".into(), Vec::new(), false, Vec::new());
             actor.prep = PrepStage::Relog;
@@ -9517,7 +9524,7 @@ mod tests {
                 competitor_sequence: 0,
             };
             let mut client = host::prepare_client(
-                client::client::ClientConfig {
+                client_adapter::client_types::ClientConfig {
                     host: "127.0.0.1".into(),
                     port: 1,
                     cache_dir: String::new(),
@@ -9525,17 +9532,17 @@ mod tests {
                     lowmem: true,
                 },
                 1,
-                Arc::new(client::config::Cache::default()),
+                Arc::new(client_adapter::config::Cache::default()),
                 Arc::new(Vec::new()),
                 Vec::new(),
             );
-            let mut player = client::dash3d::ClientPlayer::at(1, 1);
+            let mut player = client_adapter::dash3d::ClientPlayer::at(1, 1);
             player.name = Some("Receiver".into());
             player.ready = true;
             client.local_player = Some(player);
             client.ingame = true;
             client.scene_state = 2;
-            client.bump_gens(client::io::ServerProt::PLAYER_INFO);
+            client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
             runtime.on_frame(&mut client, "receiver", true, &data);
             assert_eq!(runtime.error, None);
             assert_eq!(runtime.actors[0].raw_frames.len(), 1);
@@ -9546,7 +9553,7 @@ mod tests {
             assert_eq!(frame.observation_sequence, 1);
             assert_eq!(runtime.observation_sequence, 1);
             assert!(matches!(runtime.actors[0].prep, PrepStage::Relog));
-            client.bump_gens(client::io::ServerProt::PLAYER_INFO);
+            client.bump_gens(client_adapter::io::ServerProt::PLAYER_INFO);
             runtime.on_frame(&mut client, "receiver", true, &data);
             assert_eq!(runtime.actors[0].raw_frames.len(), 2);
             assert_eq!(

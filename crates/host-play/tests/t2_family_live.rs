@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, ProfileOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -125,7 +126,7 @@ fn seed_frame(client: &mut Client, held: bool, seed: &GatherSeed, shared: &Mutex
                     if scenario::tutorial::tutorial_confirmed(&snapshot, 0) =>
                 {
                     let ifaces = Arc::clone(&client.ifaces);
-                    if !interact::logout(client, &ifaces) {
+                    if !client_adapter::logout(client, &ifaces) {
                         return Err("logout interface unavailable during seed preparation".into());
                     }
                     prep.phase = Some(PrepPhase::WaitLogout);

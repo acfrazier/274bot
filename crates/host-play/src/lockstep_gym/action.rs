@@ -9,7 +9,7 @@ use api::interact::{ActionSpec, Driver, Interactions, OpTarget, SendResult};
 use api::prot::Send as ProtSend;
 use api::snapshot::{GameSnapshot, WorldTile};
 use api::spell_requirements::RIGHT_HAND_SLOT;
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::world::NavWorld;
 use script::combat::schedule::{reached, InputEffect, OpKind, Schedule};
 use script::combat::tables::{FoodFact, PrayerRole, StyleMask};

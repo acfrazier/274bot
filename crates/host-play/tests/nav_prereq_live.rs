@@ -21,7 +21,8 @@ use api::prereq_knowledge::{Fact, FactSource};
 use api::quest_progress::EvidenceStamp;
 use api::selected::{ClientRevision, FactKey, InclusiveRange, RunKey};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::admission::RiskInput;
 use host_play::walk_map::{ActionKind, MapContext, MapModel, WalkActionOutcome};
 use host_play::{self, ProfileOptions, SharedClientTemplate, WalkArms, WalkGlobals};
@@ -477,7 +478,7 @@ fn make_fixture_with_seed_commands(
                         if scenario::tutorial::tutorial_confirmed(&snapshot, *baseline) =>
                     {
                         let ifaces = Arc::clone(&client.ifaces);
-                        if !interact::logout(client, &ifaces) {
+                        if !client_adapter::logout(client, &ifaces) {
                             return Err(
                                 "logout interface unavailable during seed preparation".into()
                             );

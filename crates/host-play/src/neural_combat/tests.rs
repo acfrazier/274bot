@@ -12,9 +12,10 @@ use api::snapshot::{
     LocalPlayerView, NpcView, PlayerView, ProjectileView, SceneView, SideTabView, StatView,
     VarpView, WorldStateView, WorldTile,
 };
-use client::client::{Client, ClientConfig};
-use client::config::Cache;
-use client::io::Isaac;
+use client_adapter::client_types::ClientConfig;
+use client_adapter::config::Cache;
+use client_adapter::io::Isaac;
+use client_adapter::Client;
 use script::combat::CombatTables;
 use script::team::{MemberState, TeamHub, TeamOp};
 

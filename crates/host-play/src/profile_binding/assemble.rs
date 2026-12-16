@@ -14,7 +14,7 @@ pub(super) fn bind_with_cache(
     observer: &ProfileProgressObserver,
     resource_root: Option<&Path>,
     runtime: bool,
-    runtime_cache: Option<Arc<client::unpack::PreparedRuntimeCache>>,
+    runtime_cache: Option<Arc<client_adapter::unpack::PreparedRuntimeCache>>,
 ) -> Result<Arc<ServerProfile>, String> {
     let cache_dir = runtime_cache
         .as_ref()
@@ -81,7 +81,7 @@ pub(super) fn bind_with_cache(
 
 /// What a bind assembled, handed to [`server_profile`].
 struct ProfileParts {
-    runtime_cache: Option<Arc<client::unpack::PreparedRuntimeCache>>,
+    runtime_cache: Option<Arc<client_adapter::unpack::PreparedRuntimeCache>>,
     cache: CacheAvailability,
     client: Arc<ClientSessionProfile>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
@@ -134,20 +134,20 @@ fn login_key(selection: &ProfileSelection) -> Result<(String, String), String> {
             selection
                 .rsa_exponent
                 .clone()
-                .unwrap_or_else(|| client::JAVA_LOGIN_RSAE.into()),
+                .unwrap_or_else(|| client_adapter::JAVA_LOGIN_RSAE.into()),
         ))
     } else if selection.rsa_exponent.is_some() {
         Err("LOGIN_RSAE requires LOGIN_RSAN on an explicit server profile".into())
     } else {
         match &selection.profile.login_key {
             LoginKey::Named(_) => Ok((
-                client::PROD_LOGIN_RSAN.into(),
-                client::PROD_LOGIN_RSAE.into(),
+                client_adapter::PROD_LOGIN_RSAN.into(),
+                client_adapter::PROD_LOGIN_RSAE.into(),
             )),
             LoginKey::Inline { modulus, exponent } => Ok((modulus.clone(), exponent.clone())),
             LoginKey::EngineDir { .. } => {
                 let pem = selection.engine_dir.join("data/config/private.pem");
-                client::login_rsa::rsa_from_pkcs1_pem_file(&pem).map_err(|error| {
+                client_adapter::login_rsa::rsa_from_pkcs1_pem_file(&pem).map_err(|error| {
                     format!(
                         "profile RSA {}: {error}; configure the selected profile or LOGIN_RSAN/E",
                         pem.display()
@@ -183,7 +183,7 @@ fn nav_pack_paths(
 }
 
 fn cache_availability(
-    runtime_cache: Option<&client::unpack::PreparedRuntimeCache>,
+    runtime_cache: Option<&client_adapter::unpack::PreparedRuntimeCache>,
     preparation: Option<CachePreparation>,
 ) -> CacheAvailability {
     if let Some(p) = runtime_cache {
@@ -206,7 +206,7 @@ fn cache_availability(
 /// The client session binding: the frozen connection and resource config.
 fn client_session(
     selection: &ProfileSelection,
-    runtime_cache: Option<&client::unpack::PreparedRuntimeCache>,
+    runtime_cache: Option<&client_adapter::unpack::PreparedRuntimeCache>,
     crcs: [i32; 9],
     cache_id: String,
     (rsa_modulus, rsa_exponent): (String, String),
@@ -214,8 +214,8 @@ fn client_session(
     let cache_dir = runtime_cache.map_or(selection.cache_dir.as_path(), |p| p.jag_dir.as_path());
     let unpack_dir = runtime_cache.map_or(selection.unpack_dir.as_path(), |p| p.unpack_root());
     Ok(Arc::new(ClientSessionProfile::new(ClientSessionConfig {
-        revision: selection.revision(),
-        transport: selection.transport(),
+        revision: client_adapter::convert::to_client_revision(selection.revision()),
+        transport: client_adapter::convert::to_client_transport(selection.transport()),
         game_host: selection.game_host.clone(),
         game_port: selection.game_port,
         asset_host: selection.asset_host.clone(),

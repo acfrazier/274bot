@@ -162,7 +162,7 @@ impl Run {
         mark_process_start();
         clear_frame_delivery();
         let choices = PrepareChoices::read(&config, frontend)?;
-        client::profiling::enable();
+        client_adapter::profiling::enable();
         let names = crate::mint_live_names(config.n);
         let diagnostics = start_diagnostics(&names);
         let pass = crate::live_vault_passphrase();

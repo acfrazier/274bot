@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::admission::{self, Admission, RiskInput};
 use host_play::{ProfileOptions, SharedClientTemplate, WalkGlobals};
 use nav_planner::router::FindOptions;
@@ -90,10 +91,10 @@ fn mainland_relog_runner() -> ScenarioRunner {
 fn capture(client: &mut Client, directory: &Path, label: &str, receipt: &Value) -> PathBuf {
     let was_draw = client.draw;
     client.set_draw(true);
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let output = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = output else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
         panic!("BOT_CPU=1 must produce the real client CPU framebuffer");
     };
     let rgba: Vec<u8> = pixels

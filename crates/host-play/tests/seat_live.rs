@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use api::interact::{self, Interactions};
 use api::snapshot::{GameSnapshot, QuestListStatus, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use script::native::{ScriptStatus, StatusValue};
 use serde_json::{json, Map, Value};
@@ -55,7 +56,7 @@ fn cheat(client: &mut Client, command: &str) -> Result<(), String> {
 
 fn logout(client: &mut Client) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if interact::logout(client, &ifaces) {
+    if client_adapter::logout(client, &ifaces) {
         Ok(())
     } else {
         Err("fixture logout unavailable".into())

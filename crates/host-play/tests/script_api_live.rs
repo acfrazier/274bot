@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use api::interact::{self, Interactions};
 use api::snapshot::{ChatLineView, GameSnapshot, QuestListStatus, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions, SlotArm,
 };
@@ -370,7 +371,7 @@ fn pre_relog_tutorial_step(
 /// slot with auto-login would also reconnect by itself.
 fn logout_then_login(client: &mut Client, arm: &SlotArm) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if interact::logout(client, &ifaces) {
+    if client_adapter::logout(client, &ifaces) {
         arm.arm_explicit_login();
         Ok(())
     } else {
@@ -2924,9 +2925,8 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             requests += 1;
         }
     }
-    let revision = client::io::ClientRevision::R289;
-    let drop_opcode =
-        client::io::map_client_prot(revision, client::io::ClientProt::OPHELD5).id as u8;
+    let revision = client_adapter::io::ClientRevision::R289;
+    let drop_opcode = api::prot::map_client_prot(revision, api::prot::ClientProt::OPHELD5).id as u8;
     let drop_batches = packets
         .iter()
         .filter(|(_, rows)| rows.contains(&drop_opcode))
@@ -3024,9 +3024,9 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             json!({"trace":trace,"accepted_requests":requests,"packet_ticks":packets});
     } else if cell == "script_api_compat_journal_twice" {
         let button =
-            client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::IF_BUTTON).id as u8;
         let close =
-            client::io::map_client_prot(revision, client::io::ClientProt::CLOSE_MODAL).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::CLOSE_MODAL).id as u8;
         let transactions = packets
             .values()
             .flatten()
@@ -3055,9 +3055,9 @@ fn run_captured(cell: &str, receipt_name: &str, body: fn()) {
             "packet_ticks":packets,"component_1164_requests":presses});
     } else {
         let button =
-            client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::IF_BUTTON).id as u8;
         let close =
-            client::io::map_client_prot(revision, client::io::ClientProt::CLOSE_MODAL).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::CLOSE_MODAL).id as u8;
         assert_eq!(
             packets
                 .values()

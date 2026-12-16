@@ -3,7 +3,7 @@ use super::*;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::config::Cache;
+use client_adapter::config::Cache;
 use nav_planner::router::FindOptions;
 use nav_planner::zones::ZoneExempt;
 use std::sync::Arc;
@@ -687,7 +687,7 @@ pub(super) fn dispatch_puzzle_move(
         action_family: api::snapshot::ItemActionFamily::Held,
         slot: row.slot,
         count: row.count,
-        actions: api::snapshot::cache_held_ops(cache, id),
+        actions: client_adapter::snapshot::cache_held_ops(cache, id),
         component_id: row.component_id,
     };
     let target = OpTarget::Item(&view);

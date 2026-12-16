@@ -37,7 +37,7 @@ use crate::script_runtime::route_inspect::capture::add_bytes;
 use api::identity::WorkIdentity;
 use api::obj_names::ObjNames;
 use api::work::{InputRevision, WorkTicket};
-use client::config::Cache;
+use client_adapter::config::Cache;
 use script::work_admission::cancellation::WorkCancellation;
 use script::work_admission::WorkService;
 use std::sync::Arc;

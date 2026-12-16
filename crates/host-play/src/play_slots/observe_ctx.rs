@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::ScriptRunPolicy;
 
 use crate::play_login::observe_client_session_exit;
@@ -384,7 +384,8 @@ impl<'a> SlotObserveCtx<'a> {
                     completion_state,
                     run_policy,
                 );
-                c.set_journal_paint_hidden(c.ingame && completion.journal_paint_hidden);
+                let ingame = c.ingame;
+                c.set_journal_paint_hidden(ingame && completion.journal_paint_hidden);
             }
         }
     }
@@ -496,7 +497,8 @@ pub(super) fn dispatch_frame_tail(
     run_policy: &mut ScriptRunPolicy,
     tail: FrameTail,
 ) -> bool {
-    c.set_journal_paint_hidden(c.ingame && tail.journal_paint_hidden);
+    let ingame = c.ingame;
+    c.set_journal_paint_hidden(ingame && tail.journal_paint_hidden);
     ctx.dispatch_wires_and_nav(
         c,
         nav_snapshot,
@@ -544,6 +546,8 @@ fn record_proof_wires(
     feature = "scenario-luau",
     any(feature = "live-harness", feature = "test-support")
 ))]
-fn watermark_identifiers(at: client::client::DecodedDomainWatermark) -> (u64, u64, u64) {
+fn watermark_identifiers(
+    at: client_adapter::client_types::DecodedDomainWatermark,
+) -> (u64, u64, u64) {
     (at.client_session, at.source_serial, at.application_serial)
 }

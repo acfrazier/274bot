@@ -1,4 +1,4 @@
-//! Lockstep Lost City 289 RL-Gym bridge over persistent headless [`client::client::Client`] slots
+//! Lockstep Lost City 289 RL-Gym bridge over persistent headless [`client_adapter::Client`] slots
 //! and [`api::snapshot::GameSnapshot`].
 //!
 //! Coordinates a co-located Unix-socket lockstep control loop (`LOCKSTEP_SOCK`) with exact

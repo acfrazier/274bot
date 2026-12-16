@@ -11,8 +11,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
-use client::render::Renderer;
+use client_adapter::render::Renderer;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, ProfileOptions, SharedClientTemplate,
 };
@@ -223,7 +224,10 @@ fn render_ready_frame(client: &mut Client, prep: &mut SeedPrep) -> Result<(), St
         client.set_draw(true);
         let frame = renderer.mainredraw(client);
         client.set_draw(was_draw);
-        matches!(frame, client::render::backend::FrameOutput::PixMap(_))
+        matches!(
+            frame,
+            client_adapter::render::backend::FrameOutput::PixMap(_)
+        )
     });
     if !is_cpu_frame {
         return Err("ClientAdapter live scene render did not produce a CPU PixMap".into());
@@ -313,7 +317,7 @@ fn seed_frame(client: &mut Client, held: bool, shared: &Mutex<SeedPrep>) {
                 if scenario::tutorial::tutorial_confirmed(&snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err(
                         "logout interface unavailable during ClientAdapter seed preparation".into(),
                     );

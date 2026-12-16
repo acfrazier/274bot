@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use client::io::ClientRevision;
+use client_adapter::ClientRevision;
 use host_play::walk_map::{Catalogue, Search};
 use nav_planner::map::formats::ShippedCatalogue;
 use nav_planner::world::NavWorld;

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate};
 use nav_executor::{TravelEvent, TravelOptions, TravelOutcome, Traveller};
@@ -33,8 +33,9 @@ fn save_arrival_frame(client: &mut Client) -> PathBuf {
     let evidence_dir =
         PathBuf::from(std::env::var_os("NAV_GANGPLANK_EVIDENCE_DIR").expect("evidence directory"));
     std::fs::create_dir_all(&evidence_dir).expect("create gangplank evidence directory");
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client) else {
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    else {
         panic!("CPU arrival capture returned a GPU frame");
     };
     let mut ppm = format!("P6\n{} {}\n255\n", pixels.width, pixels.height).into_bytes();
@@ -127,7 +128,7 @@ fn live_mage_arena_webs_cellar_and_gundai_arrive() {
             .any(|line| line.text.contains("get tutorial: 1000"))
     });
     let ifaces = Arc::clone(&client.ifaces);
-    assert!(interact::logout(&mut client, &ifaces));
+    assert!(client_adapter::logout(&mut client, &ifaces));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
     assert!(interact::login(&mut client, &name, &name, false));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {

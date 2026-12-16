@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::{Pump, SlotInput};
 use serde_json::Value;
 
@@ -132,7 +132,7 @@ pub(crate) fn initialize_logged_in_slots(
     for (idx, (mut client, cfg)) in clients.into_iter().zip(slot_configs.iter()).enumerate() {
         let slot_input = SlotInput::new();
         let wire_observer = observer::bind_lockstep_observer(&mut client, &slot_input);
-        let start_gens = client.session_start_gens();
+        let start_gens = client.api_session_start_gens();
         let mut pump = Pump::from_gens(start_gens);
         let mut snapshot = GameSnapshot::new();
         let fallback_slot = login_reply
@@ -284,7 +284,7 @@ fn sync_relogged_slots(
         let slot = &mut slots[idx];
         let fallback_srv = new_srv.get(pos).copied().unwrap_or(slot.server_slot);
         slot.wire_observer = observer::bind_lockstep_observer(&mut slot.client, &slot.slot_input);
-        let start_gens = slot.client.session_start_gens();
+        let start_gens = slot.client.api_session_start_gens();
         slot.pump = Pump::from_gens(start_gens);
         slot.snapshot = GameSnapshot::new();
         let target_bytes = reply

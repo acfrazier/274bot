@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use client::unpack::{prepare_counters, snapshot_state, PrepareCounters, SnapshotState};
+use client_adapter::unpack::{prepare_counters, snapshot_state, PrepareCounters, SnapshotState};
 use host_play::progress::ProfileProgressObserver;
 use host_play::{ProfileOptions, ProfilePlayOptions};
 
@@ -151,7 +151,7 @@ fn cache_live() {
         Ok(SnapshotState::Ready(_))
     );
     let statuses = play.statuses();
-    let workers = client::io::ondemand::OnDemand::live_workers_for(
+    let workers = client_adapter::io::ondemand::OnDemand::live_workers_for(
         profile.client().game_host(),
         profile.client().game_port(),
     );
@@ -251,12 +251,12 @@ fn login_key_live() {
     }
     let port = host_play::live_ports::env_port("WORLD_HTTP_PORT", 1080);
     assert_eq!(
-        client::client::Client::fetch_login_modulus_checked(
-            client::Transport::Tcp,
+        client_adapter::Client::fetch_login_modulus_checked(
+            client_adapter::Transport::Tcp,
             "127.0.0.1",
             port
         ),
-        Err(client::client::client::AssetFetchError::Checksum)
+        Err(client_adapter::client_types::AssetFetchError::Checksum)
     );
     println!("PASS: login_key_live: Engine A's client.js has no usable login modulus");
 }

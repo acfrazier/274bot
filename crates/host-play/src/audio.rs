@@ -2,7 +2,7 @@
 //! focused slot while its applied client mode is highmem. A queued memory
 //! setting never affects the speaker. The gate is generic so the
 //! open/close decision is unit-testable without a real audio device; the
-//! panel instantiates it with `client::sound::output::AudioOut`.
+//! panel instantiates it with `client_adapter::sound::output::AudioOut`.
 
 use std::sync::Mutex;
 

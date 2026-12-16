@@ -8,7 +8,8 @@ use super::leg_types::{
 };
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use nav_planner::bank_fetch::{plan_bank_fetch, BankStep};
 use nav_planner::pack::BankAccess;
 use nav_planner::router::{FindOptions, Leg, MissingReq, Route};
@@ -61,7 +62,7 @@ fn drive_login(client: &mut Client, g: &mut Live, now: Instant) {
         }
         Phase::Relog if now.duration_since(g.last_cheat) > Duration::from_secs(2) => {
             let ifaces = Arc::clone(&client.ifaces);
-            if !interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 g.phase = Phase::Fail("logout iface missing".into());
                 return;
             }

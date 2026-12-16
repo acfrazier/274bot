@@ -3,7 +3,7 @@ use std::sync::Arc;
 use api::host_log;
 use api::hostlog::{Category, Level};
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::{Pump, ScriptRunPolicy};
 
 use crate::play_login::{should_handshake, RelogParkReason};
@@ -395,7 +395,7 @@ impl<'a> SlotFrameRunner<'a> {
             let latest_sequence = drain
                 .gens
                 .player_info
-                .wrapping_sub(c.session_start_gens().player_info);
+                .wrapping_sub(c.api_session_start_gens().player_info);
             crate::work_oracle_profile::receive_range(
                 self.ctx.username,
                 latest_sequence,

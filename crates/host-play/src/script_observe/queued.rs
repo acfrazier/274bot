@@ -340,7 +340,7 @@ pub(super) fn dispatch_queued_cheats(
             Some(cmd) => (cmd.to_string(), false),
             None => (queued, true),
         };
-        if api::interact::cheat(driver, &cmd) == client::CheatSend::Sent {
+        if api::interact::cheat(driver, &cmd) == client_adapter::CheatSend::Sent {
             #[cfg(test)]
             if let Some(snapshot) = snapshot.read() {
                 crate::combat_proof::record_other_request(

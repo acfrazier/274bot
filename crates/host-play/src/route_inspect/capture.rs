@@ -3,7 +3,7 @@
 use api::bank_memory::Origin;
 use api::obj_names::ObjNames;
 use api::snapshot::WorldTile;
-use client::config::Cache;
+use client_adapter::config::Cache;
 use nav_planner::router::{AvoidRect, FindOptions};
 use nav_planner::world::NavWorld;
 use nav_planner::world_state::WorldState;

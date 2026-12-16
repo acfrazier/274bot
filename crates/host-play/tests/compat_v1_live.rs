@@ -13,7 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions,
     SharedClientTemplate,
@@ -108,7 +109,7 @@ impl FrameState {
         if self.next_logout {
             self.next_logout = false;
             let ifaces = Arc::clone(&client.ifaces);
-            if !interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("Engine L refused the generated account logout".into());
             }
             return;

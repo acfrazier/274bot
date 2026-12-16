@@ -8,8 +8,8 @@ pub fn native_click_within(trace: &TickEngineTrace, origin: u32, budget: u32) ->
         packet.request_id.is_none()
             && packet.game_tick.wrapping_sub(origin) <= budget
             && [
-                client::io::ClientProt289::OPLOC1.id as u8,
-                client::io::ClientProt289::OPNPC1.id as u8,
+                client_adapter::io::ClientProt289::OPLOC1.id as u8,
+                client_adapter::io::ClientProt289::OPNPC1.id as u8,
             ]
             .contains(&packet.opcode)
     })

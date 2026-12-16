@@ -24,6 +24,7 @@ use vault::{Profile, ProfileSettings};
 
 use super::bank_core_live::{check_prerequisites, frame, live_profile, Cell, Prep};
 use super::SharedClientTemplate;
+use client_adapter::SnapshotExt;
 
 const REQUEST: &str = "GATHERER-RECOVERY";
 const CATHERBY_AREA: &str = "site (2855,3423,0) r32";

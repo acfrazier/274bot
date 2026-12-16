@@ -46,9 +46,9 @@ fn script_runtime_settings_identity(
     let account =
         AccountKey::try_new(profile, account).map_err(|_| ReadError::ScriptSettingsIdentity)?;
     let revision = match revision {
-        274 => client::io::ClientRevision::R274,
-        289 => client::io::ClientRevision::R289,
-        377 => client::io::ClientRevision::R377,
+        274 => client_adapter::io::ClientRevision::R274,
+        289 => client_adapter::io::ClientRevision::R289,
+        377 => client_adapter::io::ClientRevision::R377,
         _ => return Err(ReadError::ScriptSettingsScope),
     };
     let scope =

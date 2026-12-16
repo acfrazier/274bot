@@ -6,7 +6,7 @@ pub(super) struct SampleReads {
     metrics: Vec<serde_json::Value>,
     v8_live: u64,
     v8_sampled: u64,
-    gpu: client::profiling::GpuBytes,
+    gpu: client_adapter::profiling::GpuBytes,
 }
 
 impl SampleReads {
@@ -18,7 +18,7 @@ impl SampleReads {
             .iter()
             .filter(|m| m["v8_live"] == 1 && m["v8_heap_samples"].as_u64().unwrap_or(0) > 0)
             .count() as u64;
-        let gpu = client::profiling::gpu_bytes();
+        let gpu = client_adapter::profiling::gpu_bytes();
         Self {
             allocs,
             metrics,
@@ -255,16 +255,16 @@ impl Run {
 fn render_diagnostics_fields(value: &mut serde_json::Value) {
     value["render_service"] = serde_json::json!({
         "mode": "standalone",
-        "client_test_controls_compiled": client::render::backend::render_test_hooks_compiled(),
-        "drawing_instrumentation_compiled": client::render::backend::draw_memory_profile_compiled(),
+        "client_test_controls_compiled": client_adapter::render::backend::render_test_hooks_compiled(),
+        "drawing_instrumentation_compiled": client_adapter::render::backend::draw_memory_profile_compiled(),
     });
-    let readback = client::render::backend::readback::readback_stats();
+    let readback = client_adapter::render::backend::readback::readback_stats();
     value["render_readback"] = serde_json::json!({
         "submitted": readback.submitted(),
         "completed": readback.completed(),
         "max_submit_to_completion_ns": readback.max_submit_to_completion().as_nanos(),
         "maxima_scope": "process lifetime; successful readbacks only",
-        "diagnostic_static_bytes": client::render::backend::readback::diagnostic_storage_bytes(),
+        "diagnostic_static_bytes": client_adapter::render::backend::readback::diagnostic_storage_bytes(),
     });
 }
 
@@ -302,15 +302,15 @@ fn v8_sample_fields(value: &mut serde_json::Value, reads: &SampleReads) {
 /// Client and UI counters, the UI frame interval, and the startup fields.
 fn counter_sample_fields(value: &mut serde_json::Value, started: Instant) {
     for (key, counter) in [
-        ("client_tick", &client::profiling::CLIENT_TICK),
-        ("ui_draw", &client::profiling::UI_DRAW),
+        ("client_tick", &client_adapter::profiling::CLIENT_TICK),
+        ("ui_draw", &client_adapter::profiling::UI_DRAW),
     ] {
         let (count, total, max) = counter.read();
         value[format!("{key}_count")] = count.into();
         value[format!("{key}_total_ns")] = total.into();
         value[format!("{key}_max_ns")] = max.into();
     }
-    let (ui_frame_count, ui_frame_total_ns, _) = client::profiling::UI_FRAME.read();
+    let (ui_frame_count, ui_frame_total_ns, _) = client_adapter::profiling::UI_FRAME.read();
     value["ui_frame_count"] = ui_frame_count.into();
     value["ui_frame_total_ns"] = ui_frame_total_ns.into();
     value["ui_frame_max_ns"] = take_panel_frame_interval_max_ns().into();

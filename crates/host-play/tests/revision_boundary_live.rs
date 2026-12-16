@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact::{self, ActionSpec, Interactions, OpTarget, SendResult};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate};
 use serde_json::{json, Value};
@@ -91,7 +91,7 @@ fn login_scene(
 
 fn logout(client: &mut Client, snapshot: &mut GameSnapshot, pump: &mut Pump) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if !interact::logout(client, &ifaces) {
+    if !client_adapter::logout(client, &ifaces) {
         return Err("logout: selected cache has no logout control".into());
     }
     wait_for(

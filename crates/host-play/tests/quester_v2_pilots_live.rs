@@ -804,7 +804,7 @@ fn build_sweep_seed_plan(
     } else {
         0
     };
-    if let Ok(data) = api::game_data::for_revision(client::io::ClientRevision::R289) {
+    if let Ok(data) = api::game_data::for_revision(client_adapter::io::ClientRevision::R289) {
         let stats = build_sweep_stats(doc);
         let spec = doc.to_preflight_spec(&data);
         let mut bank_refs: Vec<(&str, i32)> =
@@ -884,7 +884,7 @@ fn build_sweep_seed_plan(
 
 #[test]
 fn sweep_preflight_passes_for_every_bundled_quest() {
-    let Ok(data) = api::game_data::for_revision(client::io::ClientRevision::R289) else {
+    let Ok(data) = api::game_data::for_revision(client_adapter::io::ClientRevision::R289) else {
         return;
     };
     let mut failures = Vec::new();

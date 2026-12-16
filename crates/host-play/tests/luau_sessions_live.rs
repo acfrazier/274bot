@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use api::interact;
 use api::snapshot::{ChatLineView, GameSnapshot, QuestListStatus, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{
     mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions, SlotArm,
 };
@@ -117,7 +118,7 @@ fn pre_relog_step(
 
 fn logout_then_login(client: &mut Client, arm: &SlotArm) -> Result<(), String> {
     let ifaces = Arc::clone(&client.ifaces);
-    if !interact::logout(client, &ifaces) {
+    if !client_adapter::logout(client, &ifaces) {
         return Err("logout interface unavailable".into());
     }
     arm.arm_explicit_login();

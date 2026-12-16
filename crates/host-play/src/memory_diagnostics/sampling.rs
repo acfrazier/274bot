@@ -11,7 +11,7 @@ struct FrameObservation {
     budget_ticks: u32,
 }
 
-pub(crate) fn gatherer_frame(c: &client::client::Client, name: &str, run_state: Option<RunState>) {
+pub(crate) fn gatherer_frame(c: &client_adapter::Client, name: &str, run_state: Option<RunState>) {
     if !GATHERER_ENABLED.load(Ordering::Relaxed) {
         return;
     }
@@ -84,7 +84,7 @@ fn record_frame(bot: &mut GathererBot, observation: &FrameObservation) {
 fn record_sampled(
     bot: &mut GathererBot,
     observation: &FrameObservation,
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     run_state: Option<RunState>,
     sampled: SampledPosition,
     geometry: Option<&Result<Arc<GathererGeometry>, String>>,
@@ -112,7 +112,7 @@ fn record_sampled(
 /// anchor, world and catalog are all known.
 fn ensure_geometry(
     fleet: &mut GathererFleet,
-    c: &client::client::Client,
+    c: &client_adapter::Client,
     anchor: Option<WorldTile>,
     combat: Option<i32>,
 ) {

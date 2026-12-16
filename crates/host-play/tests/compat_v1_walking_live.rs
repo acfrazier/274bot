@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use serde_json::{json, Value};

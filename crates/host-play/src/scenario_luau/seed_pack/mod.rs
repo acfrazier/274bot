@@ -12,9 +12,11 @@ mod validate;
 use std::{collections::BTreeMap, path::Path};
 
 use api::game_data::SelectedGameData;
-use api::scenario_observe::{AppliedEvent, DecodedDomainSelection, ScenarioObserveWatermark};
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::scenario_observe::{
+    AppliedEvent, DecodedDomainSelection, ScenarioObserveWatermark,
+};
+use client_adapter::Client;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use toml_edit::TableLike;

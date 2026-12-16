@@ -87,7 +87,7 @@ pub(super) fn operator_identity(domain: LocalStateDomain) -> DomainIdentity {
     DomainIdentity::new(
         domain,
         AccountKey::try_new("operator", "operator").expect("a fixed login identity"),
-        ContentScope::try_new(client::io::ClientRevision::R289, "operator")
+        ContentScope::try_new(client_adapter::io::ClientRevision::R289, "operator")
             .expect("a fixed content identity"),
     )
 }

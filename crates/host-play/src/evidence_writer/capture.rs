@@ -4,7 +4,7 @@
 //! the returned [`super::EvidenceOutcome`].
 
 use super::{sync_file, EvidenceJob, EvidenceOutcome, EvidenceRequest, PngColor, WriterInner};
-use client::render::backend::ReadbackPermit;
+use client_adapter::render::backend::ReadbackPermit;
 use std::sync::Arc;
 use std::time::Instant;
 

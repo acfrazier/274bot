@@ -9,7 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
@@ -155,7 +156,7 @@ impl Fixture {
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = Prep::WaitLogout;

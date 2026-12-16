@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use client::render::memory_case::Census;
+use client_adapter::render::memory_case::Census;
 use host::draw_memory_case::{self, Control, Observation};
 use host::{FrameBuf, SlotInput};
 use host_play::memory::{native_allocator_sample, rust_allocator_counts, CountingAllocator};
@@ -213,7 +213,7 @@ fn sample(
         "the supported native allocator sampler failed"
     );
     let statuses = statuses(play, heads);
-    let gpu = client::profiling::gpu_bytes();
+    let gpu = client_adapter::profiling::gpu_bytes();
     let rows: Vec<_> = heads
         .iter()
         .zip(&statuses)
@@ -435,7 +435,7 @@ fn t44_cpu_draw_memory_ab() {
     )
     .expect("write header");
     file.flush().expect("flush header");
-    client::profiling::enable();
+    client_adapter::profiling::enable();
     let options = ProfileOptions {
         profile: Some("local-289".into()),
         revision: Some("289".into()),

@@ -318,7 +318,7 @@ impl PageRow {
 }
 
 impl LiveObserver {
-    fn observe(&mut self, client: &client::client::Client) {
+    fn observe(&mut self, client: &client_adapter::Client) {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         if self.level_up.page().is_some() {
@@ -336,7 +336,7 @@ impl LiveObserver {
     }
 
     /// Advance the level-up seed by at most one cheat for this frame.
-    fn step_level_up(&mut self, client: &mut client::client::Client) {
+    fn step_level_up(&mut self, client: &mut client_adapter::Client) {
         let tick = self.snapshot.tick();
         match self.level_up {
             LevelUpSeed::Armed => {
@@ -345,7 +345,8 @@ impl LiveObserver {
                 else {
                     return;
                 };
-                let accepted = interact::cheat(client, LEVEL_UP_PAGE) == client::CheatSend::Sent;
+                let accepted =
+                    interact::cheat(client, LEVEL_UP_PAGE) == client_adapter::CheatSend::Sent;
                 self.level_up = LevelUpSeed::PageSent {
                     page: SentAction { tick, accepted },
                     flag_distance,
@@ -355,7 +356,8 @@ impl LiveObserver {
                 page,
                 flag_distance,
             } if page.accepted && self.snapshot.modals().chat != -1 => {
-                let accepted = interact::cheat(client, LEVEL_UP_DRAIN) == client::CheatSend::Sent;
+                let accepted =
+                    interact::cheat(client, LEVEL_UP_DRAIN) == client_adapter::CheatSend::Sent;
                 self.level_up = LevelUpSeed::Drained {
                     page,
                     flag_distance,
@@ -667,7 +669,8 @@ fn start_cell(
                 live.arrived_tick.get_or_insert(tick);
             }
             if let Some(LiveAction::Poison) = live.action.take() {
-                let accepted = interact::cheat(client, "~poison 27") == client::CheatSend::Sent;
+                let accepted =
+                    interact::cheat(client, "~poison 27") == client_adapter::CheatSend::Sent;
                 let tick = live.snapshot.tick();
                 live.sent = Some(SentAction { tick, accepted });
             }

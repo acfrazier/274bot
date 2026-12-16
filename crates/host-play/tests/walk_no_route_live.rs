@@ -13,6 +13,7 @@ use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::snapshot::{GameSnapshot, WorldTile};
+use client_adapter::SnapshotExt;
 use host_play::{ProfileOptions, SharedClientTemplate};
 use script::native::walk::Walk;
 use script::native::{

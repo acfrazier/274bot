@@ -6,10 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use client::client::ClientConfig;
-use client::io::{ClientRevision, Packet};
-use client::session::{ClientSessionConfig, ClientSessionProfile};
-use client::Transport;
+use client_adapter::client_types::ClientConfig;
+use client_adapter::io::Packet;
+use client_adapter::session::{ClientSessionConfig, ClientSessionProfile};
+use client_adapter::ClientRevision;
+use client_adapter::Transport;
 use nav_planner::world::NavWorld;
 
 use crate::cache::CacheAvailability;
@@ -136,7 +137,7 @@ pub struct ServerProfile {
     class: ProfileClass,
     client: Arc<ClientSessionProfile>,
     cache: CacheAvailability,
-    runtime_cache: Option<Arc<client::unpack::PreparedRuntimeCache>>,
+    runtime_cache: Option<Arc<client_adapter::unpack::PreparedRuntimeCache>>,
     game_data: Option<Arc<api::game_data::SelectedGameData>>,
     game_data_status: GameDataStatus,
     nav_pack: PathBuf,
@@ -206,7 +207,7 @@ impl ServerProfile {
     pub fn game_data_status(&self) -> &GameDataStatus {
         &self.game_data_status
     }
-    pub fn prepared_cache(&self) -> Option<&Arc<client::unpack::PreparedRuntimeCache>> {
+    pub fn prepared_cache(&self) -> Option<&Arc<client_adapter::unpack::PreparedRuntimeCache>> {
         self.runtime_cache.as_ref()
     }
     /// Prepared-snapshot availability for the selected cache version: cold

@@ -1,6 +1,6 @@
 use super::super::{NavBot, ProfileOptions, SlotStatus, WalkArm};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::MiniMenuAction;
+use client_adapter::client_types::MiniMenuAction;
 use nav_planner::bank_fetch::BankStep;
 use nav_planner::world::NavWorld;
 use std::collections::HashMap;

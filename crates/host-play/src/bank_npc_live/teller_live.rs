@@ -10,7 +10,8 @@ use super::teller_types::{
 };
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -154,12 +155,12 @@ pub(crate) struct TellerFrame {
 
 pub(crate) fn render_teller_frame(client: &mut Client) -> Result<TellerFrame, String> {
     let render_start = Instant::now();
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
     let was_draw = client.draw;
     client.set_draw(true);
     let frame = renderer.mainredraw(client);
     client.set_draw(was_draw);
-    let client::render::backend::FrameOutput::PixMap(pixels) = frame else {
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = frame else {
         return Err("real Client render did not return a CPU PixMap".into());
     };
     let render_ms = render_start.elapsed().as_secs_f64() * 1000.0;
@@ -360,7 +361,7 @@ fn advance_login(
         }
         TellerPrep::Logout if now.duration_since(live.last_action) >= Duration::from_secs(2) => {
             let ifaces = Arc::clone(&client.ifaces);
-            if interact::logout(client, &ifaces) {
+            if client_adapter::logout(client, &ifaces) {
                 live.offline_seen = false;
                 live.phase = TellerPrep::WaitRelog;
                 live.last_action = now;

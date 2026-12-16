@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use api::snapshot::GameSnapshot;
 use api::tick_health::TickHealthReceipt;
-use client::client::{Client, ClientConfig};
+use client_adapter::client_types::ClientConfig;
+use client_adapter::Client;
 use vault::{Profile, ProfileSettings};
 
 #[derive(Default)]

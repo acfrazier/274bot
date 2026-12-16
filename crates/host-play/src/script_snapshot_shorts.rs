@@ -490,8 +490,9 @@ fn build_snapshot_rows<'a>(
         scalars,
         my_name: local.and_then(|lp| lp.player.actor.name.as_deref()),
         in_combat: local.is_some_and(|lp| lp.player.actor.in_combat),
-        attacked_by_player: local
-            .is_some_and(|lp| api::snapshot::attacked_by_player(lp.player.actor.face_entity)),
+        attacked_by_player: local.is_some_and(|lp| {
+            client_adapter::snapshot::attacked_by_player(lp.player.actor.face_entity)
+        }),
         self_target_kind: {
             actor_target_wire(local.and_then(|lp| lp.player.actor.target.as_ref())).0
         },

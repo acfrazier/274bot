@@ -67,7 +67,7 @@ struct SlotLive {
 }
 
 impl SlotLive {
-    fn publish(&mut self, client: &client::client::Client) -> Observation {
+    fn publish(&mut self, client: &client_adapter::Client) -> Observation {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         Observation::from_snapshot(&self.snapshot, self.kind)
@@ -169,7 +169,7 @@ impl SlotLive {
         Ok(())
     }
 
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let observation = self.publish(client);
         self.latest = Some(observation.clone());
         if self.started {
@@ -189,7 +189,7 @@ impl SlotLive {
 
     fn advance_prep(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         observation: &Observation,
         hold: bool,
     ) -> Result<(), String> {
@@ -228,7 +228,7 @@ impl SlotLive {
                     })
                 );
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout iface missing (side icons still tutorial-locked?)".into());
                 }
                 self.last_action = now;
@@ -444,7 +444,7 @@ fn mint_profile(account: &str, password: &str, offset: u32) -> Result<Profile, S
 }
 
 fn new_slot(kind: SlotKind, account: String, card: &PreparedCard) -> Result<SlotLive, String> {
-    let expected_player = client::util::jstring::JString::to_screen_name(&account);
+    let expected_player = client_adapter::util::jstring::JString::to_screen_name(&account);
     let settings = slot_settings(&card.schema, kind);
     if settings
         == slot_settings(

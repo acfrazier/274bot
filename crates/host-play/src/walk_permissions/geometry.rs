@@ -79,7 +79,7 @@ impl LocAccessGeometry {
 
     pub(crate) fn candidate_at(self, tile: api::WorldTile, flags: i32) -> Option<api::WorldTile> {
         let approach = self.approach?;
-        if flags & client::dash3d::CollisionFlag::SQ_BLOCKED != 0
+        if flags & client_adapter::dash3d::CollisionFlag::SQ_BLOCKED != 0
             || !approach.can_operate(self.target, tile, flags)
         {
             return None;
@@ -320,7 +320,7 @@ fn selection_candidate<F: Fn(api::WorldTile) -> Option<i32>>(
         let flags = window
             .collision_index(index, scene.height)
             .and_then(|index| scene.collision_flags.get(index).copied())
-            .unwrap_or(client::dash3d::CollisionFlag::SQ_BLOCKED);
+            .unwrap_or(client_adapter::dash3d::CollisionFlag::SQ_BLOCKED);
         return geometry.candidate_at(tile, flags);
     }
     let tile = scan.radius_geometry.candidate_at(index)?;

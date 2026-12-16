@@ -32,6 +32,7 @@
 //! ```
 use super::pvp::{duel_step, wait_mutual_visibility, DuelDrive};
 use super::*;
+use client_adapter::SnapshotExt;
 use script::combat::frame::Frame;
 use script::combat::style::melee;
 use script::combat::{
@@ -477,7 +478,7 @@ struct PartnerState {
 }
 
 fn partner_step(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     shared: &Arc<Mutex<Shared>>,
     state: &mut PartnerState,
     protect_varp: i32,
@@ -679,7 +680,7 @@ fn live_pvp_switch_t2_t3_t4_in_a_pen() {
     let credentials = mint_live_entries(&names);
     let (holder, fighter) = (names[0].clone(), names[1].clone());
     let screen = |name: &str| {
-        client::util::JString::to_screen_name(name)
+        client_adapter::util::JString::to_screen_name(name)
             .as_str()
             .to_owned()
     };

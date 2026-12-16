@@ -67,8 +67,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::interact::{self, ActionSpec, Interactions, OpTarget, SendResult};
 use api::query::SceneQuery;
 use api::snapshot::{GameSnapshot, SceneView, WorldTile};
-use client::client::Client;
-use client::io::ClientRevision;
+use api::ClientRevision;
+use client_adapter::Client;
 use host::Pump;
 use host_play::profile::{NavAvailability, ProfileEnvironment};
 use host_play::{ProfileClass, ProfileOptions, ServerProfile, SharedClientTemplate};
@@ -246,7 +246,7 @@ fn load_bound_377() -> Result<Bound377, String> {
         .ok_or("bound 377 profile has no loaded navigation world")?;
     if profile.revision() != ClientRevision::R377
         || profile.profile_class() != ProfileClass::Local
-        || profile.client().revision() != ClientRevision::R377
+        || profile.client().revision() != client_adapter::io::RawClientRevision::R377
         || profile.client().game_host() != GAME_HOST
         || profile.client().game_port() != game_port
         || profile.client().asset_host() != GAME_HOST
@@ -1098,9 +1098,10 @@ fn hans_transient_absence_and_unreachable_tile_do_not_end_the_approach() {
     snapshot.seed_npcs(npcs);
     let mut blocked = scene.clone();
     for z in 0..blocked.height {
-        blocked.collision_flags[(blocked.height + z) as usize] = client::dash3d::CollisionFlag::W_E;
+        blocked.collision_flags[(blocked.height + z) as usize] =
+            client_adapter::dash3d::CollisionFlag::W_E;
         blocked.collision_flags[(2 * blocked.height + z) as usize] =
-            client::dash3d::CollisionFlag::W_W;
+            client_adapter::dash3d::CollisionFlag::W_W;
     }
     snapshot.seed_scene(blocked);
     snapshot.seed_tick(1);
@@ -1270,8 +1271,10 @@ fn talk_target_selection_rejects_a_nearer_npc_behind_a_closed_wall() {
     let mut snapshot = talk_target_snapshot([(1, 49, 58), (2, 58, 51)]);
     let mut scene = snapshot.scene().clone();
     for z in 0..scene.height {
-        scene.collision_flags[(scene.height + z) as usize] = client::dash3d::CollisionFlag::W_E;
-        scene.collision_flags[(2 * scene.height + z) as usize] = client::dash3d::CollisionFlag::W_W;
+        scene.collision_flags[(scene.height + z) as usize] =
+            client_adapter::dash3d::CollisionFlag::W_E;
+        scene.collision_flags[(2 * scene.height + z) as usize] =
+            client_adapter::dash3d::CollisionFlag::W_W;
     }
     snapshot.seed_scene(scene);
     let choice = nearest_talk_npc(&snapshot, 1).expect("farther reachable Talk target");
@@ -1330,7 +1333,7 @@ fn direct_step_uses_loaded_collision_instead_of_the_npc_offset() {
     let target = direct_step_toward(&scene, from, to).unwrap();
     assert_eq!(target, WorldTile { z: 3219, ..from });
     assert!(SceneQuery::new(&scene, Some(from)).can_step(from, target));
-    scene.collision_flags[west] = client::dash3d::CollisionFlag::W_E;
+    scene.collision_flags[west] = client_adapter::dash3d::CollisionFlag::W_E;
     assert!(SceneQuery::new(&scene, Some(from)).walkable(WorldTile { x: 3219, ..from }));
     assert_eq!(direct_step_toward(&scene, from, to).unwrap(), target);
 

@@ -491,7 +491,7 @@ fn validate_start_baseline(
         .player
         .as_deref()
         .ok_or_else(|| Waiting("Start baseline has no local player".into()))?;
-    let expected = client::util::jstring::JString::to_screen_name(account);
+    let expected = client_adapter::util::jstring::JString::to_screen_name(account);
     if !player.eq_ignore_ascii_case(&expected) {
         return Err(Refused(format!(
             "Start baseline player {player:?} is not fresh account {account:?}"

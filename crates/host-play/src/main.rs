@@ -106,7 +106,7 @@ fn main() -> ExitCode {
 
 /// Opens the state root and the state service, then waits for the server roster.
 fn open_state() -> Result<(StateRoot, Arc<LocalStateService>, ServerRoster), ExitCode> {
-    let home = match client::operator_home() {
+    let home = match client_adapter::transport::operator_home() {
         Ok(home) => home,
         Err(error) => {
             eprintln!("host-play: cannot resolve saved-data root: {error}");

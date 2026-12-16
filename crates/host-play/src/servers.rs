@@ -15,7 +15,7 @@ pub enum LaunchTransport {
     Wss,
 }
 
-impl From<LaunchTransport> for client::Transport {
+impl From<LaunchTransport> for client_adapter::Transport {
     fn from(value: LaunchTransport) -> Self {
         match value {
             LaunchTransport::Tcp => Self::Tcp,
@@ -94,7 +94,7 @@ pub struct LaunchProfile {
 }
 
 impl LaunchProfile {
-    pub fn client_transport(&self) -> client::Transport {
+    pub fn client_transport(&self) -> client_adapter::Transport {
         self.transport.into()
     }
 

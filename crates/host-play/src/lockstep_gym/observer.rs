@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use api::snapshot::GameSnapshot;
-use client::client::client::SessionExitReason;
-use client::client::Client;
-use client::dash3d::client_entity::ClientEntity;
-use client::io::PacketObserver;
+use client_adapter::client_types::SessionExitReason;
+use client_adapter::dash3d::client_entity::ClientEntity;
+use client_adapter::io::PacketObserver;
+use client_adapter::Client;
 use host::{Pump, SlotInput};
 
 pub use super::action::{queue_no_timeout, refresh_watchdog_timestamps};
@@ -116,12 +116,13 @@ pub fn flush_outbound_wire(
     if pos == 0 {
         return Ok(0);
     }
-    let stream = client
+    let raw = client.as_raw_mut();
+    let stream = raw
         .stream
         .as_mut()
         .ok_or_else(|| LockstepGymError::Packet("client TCP stream is disconnected".to_owned()))?;
-    stream.write(client.out.data(), pos)?;
-    client.out.pos = 0;
+    stream.write(raw.out.data(), pos)?;
+    raw.out.pos = 0;
     refresh_watchdog_timestamps(client);
     Ok(byte_len)
 }

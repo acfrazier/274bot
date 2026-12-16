@@ -11,7 +11,7 @@ use api::hostlog::{Category, Level};
 use api::local_state::StoreVersion;
 use api::random::FightToken;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::world::NavWorld;
 use script::combat::CombatTables;
 use script::native::ActionError;

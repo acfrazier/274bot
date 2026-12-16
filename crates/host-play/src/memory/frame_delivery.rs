@@ -278,7 +278,7 @@ pub(crate) fn frame_dispatch_end(name: &str, delivered: bool) {
     }
 }
 
-pub(super) fn observe_frame_bank(c: &client::client::Client, name: &str) {
+pub(super) fn observe_frame_bank(c: &client_adapter::Client, name: &str) {
     if !FRAME_DELIVERY_ACTIVE.load(Relaxed) {
         return;
     }
@@ -312,13 +312,13 @@ pub(super) fn observe_frame_bank(c: &client::client::Client, name: &str) {
     }
 }
 
-pub(super) fn accountleveler_bank_state(c: &client::client::Client) -> (usize, bool) {
-    fn find_withdraw_grid(c: &client::client::Client, id: i32) -> Option<i32> {
+pub(super) fn accountleveler_bank_state(c: &client_adapter::Client) -> (usize, bool) {
+    fn find_withdraw_grid(c: &client_adapter::Client, id: i32) -> Option<i32> {
         if id < 0 {
             return None;
         }
         let component = c.if_(id as usize)?;
-        if component.r#type == client::config::if_type::ComponentType::TYPE_INV
+        if component.r#type == client_adapter::config::if_type::ComponentType::TYPE_INV
             && component
                 .iop
                 .first()

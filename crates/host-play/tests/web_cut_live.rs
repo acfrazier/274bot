@@ -78,13 +78,13 @@ fn selected() -> (Arc<ServerProfile>, Arc<SharedClientTemplate>) {
     (profile, template)
 }
 
-fn pump_once(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn pump_once(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     client.mainloop();
     host::publish_snapshot(snapshot, client, pump.drain_client(client));
 }
 
 fn wait_for(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     timeout: Duration,
@@ -135,7 +135,7 @@ fn login_fresh(
     template: &SharedClientTemplate,
     username: &str,
     uid: i32,
-) -> (client::client::Client, GameSnapshot, Pump) {
+) -> (client_adapter::Client, GameSnapshot, Pump) {
     let mut client = template
         .prepare_client(uid, true)
         .expect("prepare disposable R289 client");
@@ -180,7 +180,7 @@ fn login_fresh(
     );
     let ifaces = Arc::clone(&client.ifaces);
     assert!(
-        interact::logout(&mut client, &ifaces),
+        client_adapter::logout(&mut client, &ifaces),
         "logout after tutorial skip"
     );
     wait_for(
@@ -240,7 +240,7 @@ fn login_fresh(
 }
 
 fn prepare_loadout(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     wield_slash_weapon: bool,
@@ -314,7 +314,7 @@ fn prepare_loadout(
 }
 
 fn tele_to(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     tile: WorldTile,
@@ -368,7 +368,7 @@ fn observation_web_id(observation: &WebLocObservation, target: (i32, i32)) -> Op
 }
 
 fn wait_for_closed_webs(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
 ) -> Value {
@@ -553,7 +553,7 @@ fn route_webs(
 }
 
 fn follow_webs(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     world: &NavWorld,
@@ -678,7 +678,7 @@ fn save_capture(
     scenario: &str,
     account: &str,
     receipt: &Value,
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
 ) -> PathBuf {
     use host_play::evidence_writer::{
         EvidenceRequest, EvidenceSidecar, EvidenceWriter, PngColor, DEFAULT_FLUSH_WAIT,
@@ -692,8 +692,9 @@ fn save_capture(
     fs::create_dir_all(&run_dir).expect("create per-account evidence folder");
     let stem = format!("{millis}_01-cross-both-webs");
     let render_start = Instant::now();
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client) else {
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    else {
         panic!("CPU arrival capture returned a GPU frame");
     };
     println!(
@@ -731,10 +732,10 @@ fn save_capture(
     run_dir
 }
 
-fn logout(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn logout(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     let ifaces = Arc::clone(&client.ifaces);
     assert!(
-        interact::logout(client, &ifaces),
+        client_adapter::logout(client, &ifaces),
         "logout disposable account"
     );
     wait_for(

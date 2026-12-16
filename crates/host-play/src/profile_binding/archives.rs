@@ -44,7 +44,7 @@ pub(super) fn read_archives(
         let bytes = std::fs::read(cache_dir.join(name))
             .map_err(|error| archive_error(name, &error, preparation))?;
         if preparation.is_some() && *name == "versionlist" {
-            version = Some(client::unpack::version_hash(&bytes));
+            version = Some(client_adapter::unpack::version_hash(&bytes));
         }
         crcs[index + 1] = Packet::getcrc(&bytes, 0, bytes.len());
         let completed = index as u64 + 1;

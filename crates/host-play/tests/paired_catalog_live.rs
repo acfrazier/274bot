@@ -15,7 +15,7 @@ use api::game_data;
 use api::interact::{self, Interactions, SendResult};
 use api::loadout::WornSlot;
 use api::snapshot::{GameSnapshot, TradeView, WorldTile};
-use client::io::ClientRevision;
+use client_adapter::ClientRevision;
 use host::Pump;
 use host_play::paired_core::RelogObservation;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
@@ -98,13 +98,13 @@ struct SlotLive {
 }
 
 impl SlotLive {
-    fn publish_air(&mut self, client: &client::client::Client) -> AirObservation {
+    fn publish_air(&mut self, client: &client_adapter::Client) -> AirObservation {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         AirObservation::from_snapshot(&self.snapshot)
     }
 
-    fn publish_duel(&mut self, client: &client::client::Client) -> DuelObservation {
+    fn publish_duel(&mut self, client: &client_adapter::Client) -> DuelObservation {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         DuelObservation::from_snapshot(&self.snapshot, &self.partner, self.weapon_id)
@@ -225,7 +225,7 @@ impl SlotLive {
         Ok(())
     }
 
-    fn frame_air(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame_air(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let observation = self.publish_air(client);
         self.latest_air = Some(observation.clone());
         if self.started {
@@ -242,7 +242,7 @@ impl SlotLive {
         }
     }
 
-    fn frame_duel(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame_duel(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let observation = self.publish_duel(client);
         self.latest_duel = Some(observation.clone());
         if self.started {
@@ -359,7 +359,7 @@ impl SlotLive {
 
     fn advance_prep(
         &mut self,
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         air: Option<&AirObservation>,
         duel: Option<&DuelObservation>,
         hold: bool,
@@ -399,7 +399,7 @@ impl SlotLive {
                     })
                 );
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout iface missing (side icons still tutorial-locked?)".into());
                 }
                 self.last_action = now;
@@ -983,7 +983,7 @@ fn new_slot(
     card: &PreparedCard,
     weapon_id: i32,
 ) -> Result<SlotLive, String> {
-    let expected_player = client::util::jstring::JString::to_screen_name(&account);
+    let expected_player = client_adapter::util::jstring::JString::to_screen_name(&account);
     let settings = match kind {
         SlotKind::AirMaster => air_settings(&card.schema, AirRole::Master, &partner),
         SlotKind::AirRunner => air_settings(&card.schema, AirRole::Runner, &partner),
@@ -1078,8 +1078,8 @@ fn run_cell(case: PairCase) -> Result<(), String> {
     if credentials.len() != 2 {
         return Err("failed to mint two local credentials".into());
     }
-    let screen_a = client::util::jstring::JString::to_screen_name(&names[0]);
-    let screen_b = client::util::jstring::JString::to_screen_name(&names[1]);
+    let screen_a = client_adapter::util::jstring::JString::to_screen_name(&names[0]);
+    let screen_b = client_adapter::util::jstring::JString::to_screen_name(&names[1]);
     let slot_a = match case {
         PairCase::Air => new_slot(
             SlotKind::AirMaster,

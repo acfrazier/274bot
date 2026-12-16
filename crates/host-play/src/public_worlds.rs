@@ -220,7 +220,7 @@ pub fn modulus_for(
         None => {
             cache.lock().remove(&world.host);
             if is_numbered_wss_world(world, "rs2b2t.com") {
-                Ok(client::PROD_LOGIN_RSAN.into())
+                Ok(client_adapter::PROD_LOGIN_RSAN.into())
             } else {
                 Err(format!(
                     "failed to fetch served login key from https://{}:{}/client/client.js; \

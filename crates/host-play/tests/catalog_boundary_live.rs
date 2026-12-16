@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::obj_names::ObjNames;
 use api::snapshot::{GameSnapshot, LocView, SceneView, WorldTile};
+use client_adapter::SnapshotExt;
 use host::Pump;
 use host_play::catalog_core::*;
 use host_play::{ProfileOptions, ScriptStartHandle, SharedClientTemplate};
@@ -30,7 +31,7 @@ const REFERENCE_REGISTRY_SHA_964: &str =
     "7342e41e4708be662c2477052ba182e2f4839b1ed23ec09f739300bc745ebe21";
 
 fn r289_item_id(alias: &str) -> i32 {
-    api::game_data::for_revision(client::io::ClientRevision::R289)
+    api::game_data::for_revision(client_adapter::io::ClientRevision::R289)
         .expect("selected R289 game data")
         .item_by_alias(alias)
         .unwrap_or_else(|| panic!("selected R289 game data lacks item alias {alias:?}"))
@@ -286,7 +287,7 @@ struct LiveState {
 }
 
 impl LiveState {
-    fn publish(&mut self, client: &client::client::Client) -> Observation {
+    fn publish(&mut self, client: &client_adapter::Client) -> Observation {
         let drain = self.pump.drain_client(client);
         host::publish_snapshot(&mut self.snapshot, client, drain);
         let observation = Observation::from_snapshot(&self.snapshot, &self.names);
@@ -306,7 +307,7 @@ impl LiveState {
             .player
             .as_deref()
             .ok_or_else(|| "Start baseline has no local player".to_string())?;
-        let expected_player = client::util::jstring::JString::to_screen_name(&self.account);
+        let expected_player = client_adapter::util::jstring::JString::to_screen_name(&self.account);
         if !player.eq_ignore_ascii_case(&expected_player) {
             return Err(format!(
                 "Start baseline player {player:?} is not fresh account {:?}",
@@ -362,7 +363,7 @@ impl LiveState {
         Ok(())
     }
 
-    fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+    fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
         let observation = self.publish(client);
         let at_start = self.runner.on_start_script();
         if self.fire_mode
@@ -3057,7 +3058,7 @@ export default class NativeStop extends LoopingBot {{
             wilderness_rules: script::surface::no_wilderness(),
         })
         .unwrap();
-        let mut client = client::client::Client::new(client::client::ClientConfig {
+        let mut client = client_adapter::Client::new(client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 43594,
             cache_dir: "/tmp".into(),
@@ -9436,10 +9437,11 @@ export default class NativeStop extends LoopingBot {{
         if !api::test_support::game_data_available() {
             return;
         }
-        use client::client::{Client, ClientConfig, ClientNpc};
-        use client::config::{Cache, NpcType};
-        use client::dash3d::ClientPlayer;
-        use client::io::ServerProt;
+        use client_adapter::client_types::{ClientConfig, ClientNpc};
+        use client_adapter::config::{Cache, NpcType};
+        use client_adapter::dash3d::ClientPlayer;
+        use client_adapter::io::ServerProt;
+        use client_adapter::Client;
         use std::sync::Arc;
 
         const NPC_ROCKS: usize = 1;
@@ -9531,7 +9533,7 @@ export default class NativeStop extends LoopingBot {{
                 7,
                 NPC_ROCK_CRAB,
                 (2713, 3707, 0),
-                api::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
+                client_adapter::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
             )]),
             &names,
         );
@@ -9555,7 +9557,7 @@ export default class NativeStop extends LoopingBot {{
                     9,
                     NPC_ROCK_CRAB,
                     (2713, 3708, 0),
-                    api::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
+                    client_adapter::snapshot::PLAYER_FACE_BASE + PLAYER_SLOT,
                 ),
             ]),
             &names,

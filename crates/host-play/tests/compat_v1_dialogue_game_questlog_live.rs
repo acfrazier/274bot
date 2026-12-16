@@ -16,7 +16,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact::{self, Interactions, OpTarget, SendResult};
 use api::snapshot::{GameSnapshot, ReadContext};
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::{mint_live_entries, mint_live_names, run_with_template, Play, ProfileOptions};
 use serde_json::{json, Value};
 use vault::{Profile, ProfileSettings};
@@ -326,7 +327,7 @@ impl Fixture {
                 if scenario::tutorial::tutorial_confirmed(&self.snapshot, 0) =>
             {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("tutorial preparation logout was refused".into());
                 }
                 self.prep = PrepPhase::WaitLogout;
@@ -475,7 +476,7 @@ impl Fixture {
         }
         if self.controls.logout && !self.logout_sent {
             let ifaces = Arc::clone(&client.ifaces);
-            if !interact::logout(client, &ifaces) {
+            if !client_adapter::logout(client, &ifaces) {
                 self.error = Some("live stop/relog logout was refused".into());
                 return;
             }
@@ -1618,9 +1619,9 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
         "no native requests were accepted: {text}"
     );
 
-    let revision = client::io::ClientRevision::R289;
+    let revision = client_adapter::io::ClientRevision::R289;
     if cell == Cell::CastNpc {
-        let opcode = client::io::map_client_prot(revision, client::io::ClientProt::OPNPCT).id as u8;
+        let opcode = api::prot::map_client_prot(revision, api::prot::ClientProt::OPNPCT).id as u8;
         let casts = opcodes
             .iter()
             .filter(|entry| entry["opcode"].as_u64() == Some(u64::from(opcode)))
@@ -1690,9 +1691,9 @@ fn run_captured(test_name: &str, cell: Cell, body: fn()) {
     }
     if cell == Cell::QuestJournal {
         let button =
-            client::io::map_client_prot(revision, client::io::ClientProt::IF_BUTTON).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::IF_BUTTON).id as u8;
         let close =
-            client::io::map_client_prot(revision, client::io::ClientProt::CLOSE_MODAL).id as u8;
+            api::prot::map_client_prot(revision, api::prot::ClientProt::CLOSE_MODAL).id as u8;
         let counts = json!({
             "wrong_title": {
                 "open": packet_count(

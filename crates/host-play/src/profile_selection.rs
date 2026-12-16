@@ -180,7 +180,7 @@ impl ProfileOptions {
     /// Applies `--host`, `--port`, `--asset-host` and `--http-port` to the selected roster.
     fn apply_endpoint_overrides(&self, profile: &mut LaunchProfile) -> Result<(), String> {
         let original_worlds = profile.worlds.clone();
-        if profile.client_transport() == client::Transport::Wss
+        if profile.client_transport() == client_adapter::Transport::Wss
             && (self.host.is_some()
                 || self.port.is_some()
                 || self.asset_host.is_some()
@@ -364,14 +364,14 @@ impl ProfileOptions {
         &self,
         profile: &LaunchProfile,
         class: ProfileClass,
-        transport: client::Transport,
+        transport: client_adapter::Transport,
         engine_dir: &Path,
     ) -> (WorldMembersFact, Option<Arc<PublicWorlds>>) {
         let guarded = (class == ProfileClass::Local)
             .then(|| parse_guarded_local_world(profile.revision, engine_dir))
             .flatten();
-        let public_worlds =
-            (transport == client::Transport::Wss).then(|| Arc::new(profile.public_worlds()));
+        let public_worlds = (transport == client_adapter::Transport::Wss)
+            .then(|| Arc::new(profile.public_worlds()));
         let world_members = resolve_world_members(
             self.world_members,
             profile.members,
@@ -394,7 +394,7 @@ impl ProfileOptions {
             || self.port.is_some()
             || self.asset_host.is_some()
             || self.http_port.is_some();
-        let bundled_wss_supported = transport == client::Transport::Wss
+        let bundled_wss_supported = transport == client_adapter::Transport::Wss
             && ((profile.name.eq_ignore_ascii_case("rs2b2t")
                 && profile.revision == 289
                 && matches!(
@@ -485,11 +485,11 @@ fn saved_client_revision(revision: u16) -> Option<ClientRevision> {
 }
 
 fn check_plaintext_tcp(
-    transport: client::Transport,
+    transport: client_adapter::Transport,
     class: ProfileClass,
     profile: &LaunchProfile,
 ) -> Result<(), String> {
-    if transport == client::Transport::Tcp
+    if transport == client_adapter::Transport::Tcp
         && class == ProfileClass::Remote
         && !profile.allow_plaintext_offhost
     {

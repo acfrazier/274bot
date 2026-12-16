@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::live_env::LiveEnv;
 use host_play::walk_map::{ActionError, ActionKind, FocusToken, MapContext, MapModel};
@@ -92,8 +92,9 @@ fn coins(snapshot: &GameSnapshot, coin_id: i32) -> i32 {
 
 fn save_frame(client: &mut Client, snapshot: &GameSnapshot, dir: &Path, name: &str, detail: Value) {
     client.draw = true;
-    let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
-    let client::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client) else {
+    let mut renderer = client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
+    let client_adapter::render::backend::FrameOutput::PixMap(pixels) = renderer.mainredraw(client)
+    else {
         panic!("CPU capture required");
     };
     let mut ppm = format!("P6\n{} {}\n255\n", pixels.width, pixels.height).into_bytes();
@@ -131,7 +132,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
     let template = SharedClientTemplate::load(Arc::clone(&profile)).unwrap();
     let world = template.world().expect("explicit pack world");
     let pack_id = profile.nav_pack_id().expect("navigation pack ownership id");
-    let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let data = api::game_data::for_revision(client_adapter::io::ClientRevision::R289).unwrap();
     world.bind_named_bank_facts(&data).unwrap();
     let coin_id = data.item_by_alias("coins").expect("content coin alias").id;
     let prefix = std::env::var("BOT_LIVE_NAME_PREFIX").expect("explicit name prefix");
@@ -158,7 +159,7 @@ fn live_manual_walk_two_fares_sixty_to_zero_and_thirty_refused() {
                 .any(|line| line.text.contains("get tutorial: 1000"))
         });
         let ifaces = Arc::clone(&client.ifaces);
-        assert!(interact::logout(&mut client, &ifaces));
+        assert!(client_adapter::logout(&mut client, &ifaces));
         wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
         assert!(interact::login(&mut client, account, account, false));
         wait_for(&mut client, &mut snapshot, &mut pump, |s| {
@@ -407,7 +408,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
     let template = SharedClientTemplate::load(Arc::clone(&profile)).unwrap();
     let world = template.world().expect("explicit pack world");
     let pack_id = profile.nav_pack_id().expect("navigation pack ownership id");
-    let data = api::game_data::for_revision(client::io::ClientRevision::R289).unwrap();
+    let data = api::game_data::for_revision(client_adapter::io::ClientRevision::R289).unwrap();
     world.bind_named_bank_facts(&data).unwrap();
     let coin_id = data.item_by_alias("coins").expect("content coin alias").id;
     let prefix = std::env::var("BOT_LIVE_NAME_PREFIX").expect("explicit name prefix");
@@ -440,7 +441,7 @@ fn live_shilo_cart_ten_coins_to_zero() {
             .any(|line| line.text.contains("get tutorial: 1000"))
     });
     let ifaces = Arc::clone(&client.ifaces);
-    assert!(interact::logout(&mut client, &ifaces));
+    assert!(client_adapter::logout(&mut client, &ifaces));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| !s.ingame());
     assert!(interact::login(&mut client, &account, &account, false));
     wait_for(&mut client, &mut snapshot, &mut pump, |s| {

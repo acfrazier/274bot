@@ -248,12 +248,13 @@ struct LiveState {
 
 impl LiveState {
     fn capture(&mut self, client: &mut Client, phase: &str, sample: &Sample) -> Result<(), String> {
-        let mut renderer = client::render::Renderer::new_prefer(client.config.lowmem, false);
+        let mut renderer =
+            client_adapter::render::Renderer::new_prefer(client.config.lowmem, false);
         let was_draw = client.draw;
         client.set_draw(true);
         let output = renderer.mainredraw(client);
         client.set_draw(was_draw);
-        let client::render::backend::FrameOutput::PixMap(pixels) = output else {
+        let client_adapter::render::backend::FrameOutput::PixMap(pixels) = output else {
             return Err("377 Gatherer capture did not return a CPU PixMap".into());
         };
         let receipt = json!({
@@ -312,7 +313,7 @@ impl LiveState {
                         .is_some_and(|(x, z, level)| lumbridge(WorldTile { x, z, level }))
                 {
                     let ifaces = Arc::clone(&client.ifaces);
-                    if !interact::logout(client, &ifaces) {
+                    if !client_adapter::logout(client, &ifaces) {
                         return Err("377 fixture logout interface unavailable".into());
                     }
                     self.relog_requested = true;

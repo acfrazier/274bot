@@ -111,13 +111,13 @@ fn selected() -> (Arc<host_play::ServerProfile>, Arc<SharedClientTemplate>) {
     (profile, template)
 }
 
-fn pump_once(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn pump_once(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     client.mainloop();
     host::publish_snapshot(snapshot, client, pump.drain_client(client));
 }
 
 fn wait_for(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     timeout: Duration,
@@ -136,7 +136,7 @@ fn wait_for(
 }
 
 fn tele_to(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     tile: WorldTile,
@@ -152,7 +152,7 @@ fn tele_to(
     );
 }
 
-fn give_coins(client: &mut client::client::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
+fn give_coins(client: &mut client_adapter::Client, snapshot: &mut GameSnapshot, pump: &mut Pump) {
     assert!(interact::cheat(client, "give coins 200").is_sent());
     wait_for(
         client,
@@ -167,7 +167,7 @@ fn give_coins(client: &mut client::client::Client, snapshot: &mut GameSnapshot, 
 fn login_fresh(
     template: &SharedClientTemplate,
     prefix: &str,
-) -> (String, client::client::Client, GameSnapshot, Pump) {
+) -> (String, client_adapter::Client, GameSnapshot, Pump) {
     let serial = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock")
@@ -212,7 +212,7 @@ fn route_uses_toll(route: &Route) -> bool {
 }
 
 fn walk_arm_to(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &mut GameSnapshot,
     pump: &mut Pump,
     world: &NavWorld,

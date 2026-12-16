@@ -4,7 +4,7 @@
 
 use api::host_log;
 use api::hostlog::{Category, Level};
-use client::client::Client;
+use client_adapter::Client;
 use host::should_emit_tick;
 
 use crate::play_login::SessionObservation;

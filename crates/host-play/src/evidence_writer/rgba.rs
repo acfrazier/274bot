@@ -5,7 +5,7 @@
 //! here and records the returned [`super::EvidenceOutcome`].
 
 use super::{sync_file, EvidenceOutcome, RgbaEvidenceRequest};
-use client::render::backend::ReadbackPermit;
+use client_adapter::render::backend::ReadbackPermit;
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -162,7 +162,7 @@ pub(super) fn write_rgba_capture(
     }
     #[cfg(feature = "render-diagnostics")]
     if error.is_none() {
-        client::render::diagnostics::dump_png_slot(
+        client_adapter::render::diagnostics::dump_png_slot(
             &rgba,
             width as i32,
             height as i32,

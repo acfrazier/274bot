@@ -123,6 +123,7 @@ fn grinch_three_bank_returns_cross_region_live() {
 }
 
 mod return_boundary {
+    use client_adapter::SnapshotExt;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -209,7 +210,7 @@ mod return_boundary {
     }
 
     impl Capture {
-        fn frame(&mut self, client: &mut client::client::Client, hold: bool) {
+        fn frame(&mut self, client: &mut client_adapter::Client, hold: bool) {
             self.snapshot.rebuild(client);
             let tick = self.snapshot.tick();
             let scene = self.snapshot.scene_state();
@@ -308,7 +309,7 @@ mod return_boundary {
             }
         }
 
-        fn drop_one(&mut self, client: &mut client::client::Client) -> bool {
+        fn drop_one(&mut self, client: &mut client_adapter::Client) -> bool {
             let Some(item) = self
                 .snapshot
                 .inventory()

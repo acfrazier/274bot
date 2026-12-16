@@ -20,7 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use api::interact;
 use api::snapshot::{ActorKind, GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use host::Pump;
 use host_play::{ProfileOptions, SharedClientTemplate, SlotArm};
 use script::native::{NativePhase, ScriptStatus, StatusValue};
@@ -546,7 +546,7 @@ impl SlotRunner {
             }
             PrepPhase::Relog => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if !interact::logout(client, &ifaces) {
+                if !client_adapter::logout(client, &ifaces) {
                     return Err("logout interface unavailable in prep".into());
                 }
                 self.login_arm.arm_explicit_login();
@@ -840,7 +840,7 @@ impl SlotRunner {
         {
             self.relog_cut_sent = true;
             // CLIENT: vendor/fr-client-rust/crates/client/src/client/client.rs:6047-6053 T2 disconnect.
-            let mut payload = client::io::Packet::new(Vec::new());
+            let mut payload = client_adapter::io::Packet::new(Vec::new());
             client.ptype = 74;
             client.psize = 0;
             client.handle_packet(74, &mut payload);

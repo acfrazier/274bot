@@ -63,7 +63,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use api::bank_memory::Origin;
 use api::named_banks::{BankPreferences, NamedBankFacts};
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
+use client_adapter::Client;
 use nav_planner::bank_fetch::{BankRows, BankStep};
 use nav_planner::router::FindOptions;
 use nav_planner::tile::Tile;
@@ -82,6 +82,7 @@ use super::{
     arm_walk_on, run_with_template, step_walk_arm_follow, tele_args, SharedClientTemplate, WalkArm,
     WalkArms,
 };
+use client_adapter::SnapshotExt;
 
 const COINS: i32 = 995;
 const BONES: i32 = 526;

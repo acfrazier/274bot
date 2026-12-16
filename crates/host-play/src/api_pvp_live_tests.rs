@@ -13,6 +13,7 @@
 //! ```
 use super::*;
 use crate::local_state::{LocalStateService, PreferencePatch, StateRoot, Update};
+use client_adapter::SnapshotExt;
 use serde_json::{json, Value};
 
 /// Wilderness level 3 in the open east of Edgeville, at least 20 tiles from
@@ -145,7 +146,7 @@ fn start_pair(
         Arc::new(Mutex::new(DuelDrive::default())),
     ];
     let screen = |name: &str| {
-        client::util::JString::to_screen_name(name)
+        client_adapter::util::JString::to_screen_name(name)
             .as_str()
             .to_owned()
     };
@@ -321,7 +322,7 @@ pub(super) fn wait_mutual_visibility(
     label: &str,
 ) {
     let names = account_names.map(|name| {
-        client::util::JString::to_screen_name(name)
+        client_adapter::util::JString::to_screen_name(name)
             .as_str()
             .to_owned()
     });
@@ -386,7 +387,7 @@ fn pen_center(min_x: i32, max_x: i32, min_z: i32, max_z: i32, level: i32) -> Wor
 }
 
 fn approach_pen_center(
-    client: &mut client::client::Client,
+    client: &mut client_adapter::Client,
     snapshot: &api::snapshot::GameSnapshot,
     drive: &mut DuelDrive,
     partner: &str,
@@ -423,7 +424,7 @@ fn approach_pen_center(
     }
 }
 
-pub(super) fn duel_step(client: &mut client::client::Client, drive: &mut DuelDrive, partner: &str) {
+pub(super) fn duel_step(client: &mut client_adapter::Client, drive: &mut DuelDrive, partner: &str) {
     use crate::paired_core::{
         fight_pen, DUEL_CONFIRM_ACCEPT, DUEL_CONFIRM_MODAL, DUEL_SELECT_ACCEPT, DUEL_SELECT_MODAL,
     };
@@ -449,7 +450,7 @@ pub(super) fn duel_step(client: &mut client::client::Client, drive: &mut DuelDri
         return;
     }
     fn press(
-        client: &mut client::client::Client,
+        client: &mut client_adapter::Client,
         snapshot: &api::snapshot::GameSnapshot,
         id: i32,
         at: &mut Option<u32>,
@@ -636,7 +637,7 @@ impl Pair {
     /// it. A pen teleport or a fresh login takes a few frames to show the row,
     /// so this waits for it (bounded).
     fn display_name(&self, index: usize) -> String {
-        let wanted = client::util::JString::to_screen_name(&self.accounts[index]);
+        let wanted = client_adapter::util::JString::to_screen_name(&self.accounts[index]);
         let wanted = wanted.as_str().to_owned();
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {

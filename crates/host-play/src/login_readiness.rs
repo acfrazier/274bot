@@ -10,7 +10,8 @@
 
 use api::interact::{Driver, Interactions, SendReason, SendResult};
 use api::snapshot::GameSnapshot;
-use client::client::{Client, MiniMenuAction};
+use client_adapter::client_types::MiniMenuAction;
+use client_adapter::Client;
 use std::time::{Duration, Instant};
 
 /// Normalize the revision-specific presentation without changing welcome identity.

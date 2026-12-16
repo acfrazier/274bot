@@ -1,8 +1,8 @@
 use std::cell::Cell;
 use std::time::Duration;
 
-use client::client::Client;
-use client::config::IfType;
+use client_adapter::config::IfType;
+use client_adapter::Client;
 use host::TitleWait;
 
 use crate::play_login::{should_handshake, tick_flags, transfer_countdown_message, SlotArm};
@@ -85,14 +85,13 @@ fn run_title_wait_frame(
 /// lines its chrome draws; two empty lines restore the welcome text.
 /// Unchanged lines are not rewritten.
 pub(super) fn show_title_message(client: &mut Client, mes1: &str, mes2: &str) {
-    for (line, text) in [
-        (&mut client.login_mes1, mes1),
-        (&mut client.login_mes2, mes2),
-    ] {
-        if line != text {
-            line.clear();
-            line.push_str(text);
-        }
+    if client.login_mes1 != mes1 {
+        client.login_mes1.clear();
+        client.login_mes1.push_str(mes1);
+    }
+    if client.login_mes2 != mes2 {
+        client.login_mes2.clear();
+        client.login_mes2.push_str(mes2);
     }
 }
 

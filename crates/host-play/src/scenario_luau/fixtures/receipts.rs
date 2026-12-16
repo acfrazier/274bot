@@ -136,7 +136,7 @@ pub(in crate::scenario_luau) fn fresh_domain_receipt(
     baseline: &ScenarioObserveWatermark,
     current: &ScenarioObserveWatermark,
     applied: &AppliedEvent,
-    stamp: &api::scenario_observe::DecodedDomainStamp,
+    stamp: &client_adapter::scenario_observe::DecodedDomainStamp,
     require_source: bool,
 ) -> Result<Option<DomainReceipt>, String> {
     if applied.session != baseline.session || stamp.client_session != baseline.client_session {

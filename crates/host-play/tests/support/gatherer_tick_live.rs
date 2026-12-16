@@ -14,8 +14,9 @@
 use super::{mint_profile, required, selected_profile, ProfilePortOverrides, TempRoot};
 use api::interact;
 use api::snapshot::{GameSnapshot, WorldTile};
-use client::client::Client;
-use client::io::ClientProt289;
+use client_adapter::io::ClientProt289;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 use host_play::tick_engine_test_support::{
     ChatObservation, DispatchObservation, FrameObservation, PollKind, TickEngineTestHook,
     WireObservation,
@@ -369,7 +370,7 @@ impl SetupState {
             }
             SetupPhase::LogoutTutorial => {
                 let ifaces = Arc::clone(&client.ifaces);
-                if interact::logout(client, &ifaces) {
+                if client_adapter::logout(client, &ifaces) {
                     self.logout_session = Some(client.gens.session);
                     self.phase = SetupPhase::WaitRelogin;
                 } else {
@@ -1871,14 +1872,14 @@ fn setup_observes_relogin_without_requiring_an_offline_callback() {
     setup.phase = SetupPhase::WaitRelogin;
     setup.logout_session = Some(10);
     let mut client = Client::new_with_revision(
-        client::client::ClientConfig {
+        client_adapter::client_types::ClientConfig {
             host: "127.0.0.1".into(),
             port: 1,
             cache_dir: String::new(),
             members: true,
             lowmem: true,
         },
-        client::client::ClientRevision::R289,
+        client_adapter::ClientRevision::R289,
     );
     client.ingame = true;
     client.scene_state = 2;
