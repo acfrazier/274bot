@@ -2,7 +2,7 @@
 //! Commute teleports affect this account only. Every ingredient is world-sourced.
 use crate::*;
 use api::interact;
-use client::io::ClientRevision;
+use api::ClientRevision;
 
 const COOK: usize = 278;
 const EGG: i32 = 1944;
@@ -130,7 +130,7 @@ fn dialogue(name: &'static str, proof: Proof, readback: Option<&'static str>) ->
                     return Ok(());
                 }
                 if let Some(command) = readback {
-                    if let client::CheatSend::Refused(reason) = interact::cheat(client, command) {
+                    if let api::CheatSend::Refused(reason) = interact::cheat(client, command) {
                         return Err(crate::StepSendRefusal::Cheat(reason));
                     }
                 }

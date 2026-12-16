@@ -12,7 +12,8 @@ use std::thread;
 use std::time::Duration;
 
 use api::snapshot::GameSnapshot;
-use client::render::backend::FrameOutput;
+use client_adapter::render::backend::FrameOutput;
+use client_adapter::SnapshotExt;
 use common::{fail, live, options, profiles, wait_ingame, wait_logged_out};
 use host::{FrameBuf, InputEv, SlotInput};
 use host_play::run_with_io;

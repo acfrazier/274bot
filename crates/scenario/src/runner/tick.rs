@@ -3,7 +3,8 @@
 use std::time::Instant;
 
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
+use client_adapter::SnapshotExt;
 
 use crate::random_episode::RandomEventEpisode;
 use crate::{Proof, StepKind};

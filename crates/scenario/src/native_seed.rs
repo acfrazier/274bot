@@ -1,6 +1,7 @@
 use api::interact::{cheat, tele_args, ActionSpec, Interactions, OpTarget, SendReason, SendResult};
 use api::snapshot::{GameSnapshot, ItemView, WorldTile};
-use client::client::Client;
+use client_adapter::config::ObjType;
+use client_adapter::Client;
 
 use super::{Proof, Step, StepKind, Wait};
 
@@ -14,7 +15,7 @@ pub(crate) struct NativeSeed {
     pub(crate) note_id: Option<i32>,
 }
 
-fn native_seed_definition_valid(objs: &[client::config::ObjType], seed: NativeSeed) -> bool {
+fn native_seed_definition_valid(objs: &[ObjType], seed: NativeSeed) -> bool {
     let Some(base) = objs.get(seed.unnoted_id as usize) else {
         return false;
     };

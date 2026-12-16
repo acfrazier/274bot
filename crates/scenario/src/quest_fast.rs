@@ -2,7 +2,7 @@
 
 use api::interact::cheat;
 use api::snapshot::GameSnapshot;
-use client::client::Client;
+use client_adapter::Client;
 
 /// Capture the chat sequence that precedes a world-speed command.
 ///

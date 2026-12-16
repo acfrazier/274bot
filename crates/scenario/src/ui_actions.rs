@@ -1,6 +1,6 @@
 use api::interact::{operation_of, ActionSpec, Interactions, OpTarget, SendResult};
 use api::snapshot::{GameSnapshot, MakeProductView, ReadContext};
-use client::client::Client;
+use client_adapter::Client;
 
 fn make_x_component(products: &[MakeProductView], product_id: i32) -> Option<i32> {
     products

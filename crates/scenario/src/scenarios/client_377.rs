@@ -1,5 +1,5 @@
 use crate::*;
-use client::io::ClientRevision;
+use api::ClientRevision;
 
 const COURTYARD_SOUTH: WorldTile = WorldTile {
     x: 3220,

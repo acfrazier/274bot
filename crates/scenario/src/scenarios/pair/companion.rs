@@ -5,6 +5,7 @@ use super::snapshot::{
     pair_wear_first_inv,
 };
 use super::*;
+use client_adapter::SnapshotExt;
 
 #[derive(Clone, Copy)]
 pub(super) enum PairCompanionKind {

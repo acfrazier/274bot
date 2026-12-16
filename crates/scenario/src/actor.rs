@@ -1,8 +1,7 @@
 //! Armed selected-actor records. Cached actor families retain their existing behavior.
-use api::snapshot::{
-    actor_observation, ActorChatStyle, ActorObservationView, ActorSelector, WorldTile,
-};
-use client::client::Client;
+use api::snapshot::{ActorChatStyle, ActorObservationView, ActorSelector, WorldTile};
+use client_adapter::snapshot::actor_observation;
+use client_adapter::Client;
 use serde::Serialize;
 
 const MAX_RECORDS: usize = 1024;

@@ -21,7 +21,7 @@ scenario-luau = ["host-play/scenario-luau"]
 
 [dependencies]
 api = { path = "../api" }
-client = { workspace = true }
+client-adapter = { workspace = true }
 nav-planner = { path = "../nav-planner" }
 nav-executor = { path = "../nav-executor" }
 image = { version = "0.25", default-features = false, features = ["png"] }

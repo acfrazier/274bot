@@ -1,6 +1,6 @@
 //! Slot identity and companion hooks: seed/live names, the driven profile, script-step predicates the live pumps read, and native key-run binding.
 
-use client::client::Client;
+use client_adapter::Client;
 
 use super::types::Phase;
 use super::ScenarioRunner;

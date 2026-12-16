@@ -1,4 +1,5 @@
 use super::*;
+use client_adapter::SnapshotExt;
 
 /// Lumbridge courtyard stand where the two-bot trade meets.
 const TRADE_COURTYARD: WorldTile = WorldTile {
