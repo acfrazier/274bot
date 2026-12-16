@@ -18,7 +18,7 @@ pub use client::content_identity;
 pub use client::map_cache;
 pub use convert::{
     from_client_cheat_admission, from_client_cheat_send, from_client_gens, from_client_revision,
-    from_client_transport, to_client_revision, to_client_transport,
+    from_client_transport, to_client_cheat_admission, to_client_revision, to_client_transport,
 };
 pub use obj_names::{item_def_from_obj, loc_def_from_loc, loc_defs_from_locs, obj_names_from_objs};
 

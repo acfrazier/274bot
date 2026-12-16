@@ -1608,7 +1608,7 @@ name = "frontend-core"
 version = "0.3.1"
 dependencies = [
  "api",
- "client",
+ "client-adapter",
  "frontend-core",
  "host",
  "host-play",
@@ -3389,7 +3389,7 @@ dependencies = [
  "api",
  "arboard",
  "bytemuck",
- "client",
+ "client-adapter",
  "dear-imgui-rs",
  "dear-imgui-wgpu",
  "dear-imgui-winit",
@@ -4329,7 +4329,6 @@ name = "seed-calc"
 version = "0.1.0"
 dependencies = [
  "api",
- "client",
  "host-play",
  "nav-planner",
  "script",
@@ -5544,7 +5543,7 @@ name = "tui"
 version = "0.3.1"
 dependencies = [
  "api",
- "client",
+ "client-adapter",
  "crossterm",
  "frontend-core",
  "host",
