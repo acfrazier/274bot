@@ -41,12 +41,12 @@ pub(super) struct QuestStartCatalog {
     pub(super) entries: Vec<QuestStartEntry>,
     pub(super) npc_placements: Vec<QuestStartPlacement>,
 }
-/// World-map Key row for rare-tree groves (`WORLDMAP_KEY_NAMES[34]`). Marker
+/// World-map Key row for rare-tree groves (`MAPFUNCTION_LEGEND[34]`). Marker
 /// locs carry only this mapfunction; the per-placement tree name comes from a
 /// nearby woodcutting loc placement already visited by the generator.
 pub(super) const RARE_TREES_SYMBOL: u16 = 34;
 
-/// World-map Key row for quest starts (`WORLDMAP_KEY_NAMES[6]`). The
+/// World-map Key row for quest starts (`MAPFUNCTION_LEGEND[6]`). The
 /// content-derived relation is optional; unmatched markers remain generic.
 const QUEST_STARTS_SYMBOL: u16 = 6;
 const MAX_QUEST_START_MATCH_DIST2: f64 = 8.0 * 8.0;

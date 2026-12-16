@@ -387,7 +387,7 @@ fn process_placement(
     let footprint = definition.footprint(placement.rotation)?;
     let world_x = i32::from(entry.square_x) * i32::from(MAP_SQUARE_SIZE) + i32::from(placement.x);
     let world_z = i32::from(entry.square_z) * i32::from(MAP_SQUARE_SIZE) + i32::from(placement.z);
-    let Some(name) = poi_name(definition)? else {
+    let Some(name) = poi_name(cursor.input.revision(), definition)? else {
         return Ok(());
     };
     let mut classification = PlacementClassification::default();

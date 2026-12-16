@@ -1,4 +1,9 @@
 //! POI naming and priority helpers shared by placement processing.
+//!
+//! Mapfunction legend entries come from rev 225/289/377 `all.loc` `mapfunction=`
+//! marker definitions (`0..=49` in rev 225/274, `50` added in rev 289, `51..=62`
+//! added in rev 377). Unknown mapfunction IDs outside the legend receive a
+//! deterministic fallback label rather than silently dropping the POI.
 
 use crate::map::cache_revision::CatalogueLocDefinition as LocDefinition;
 use crate::map::poi::{Definition, EntityKind, PoiKind};
@@ -14,84 +19,101 @@ pub(super) fn borrowed(definition: &LocDefinition) -> Definition<'_> {
     }
 }
 
-/// Classic worldmap Key legend names; index = client mapfunction sprite id.
-/// Verbatim `WORLDMAP_KEY_NAMES` from the frozen rs2b0t pin
-/// (`src/client/mapview/worldmapKeyNames.ts`), the list its world map Key and
-/// WalkTo picker (`src/bot/panel/mapPickerTheme.ts` `keyNameToTypeId`) share.
-const WORLDMAP_KEY_NAMES: [&str; 49] = [
-    "General Store",
-    "Sword Shop",
-    "Magic Shop",
-    "Axe Shop",
-    "Helmet Shop",
-    "Bank",
-    "Quest Start",
-    "Amulet Shop",
-    "Mining Site",
-    "Furnace",
-    "Anvil",
-    "Combat Training",
-    "Dungeon",
-    "Staff Shop",
-    "Platebody Shop",
-    "Platelegs Shop",
-    "Scimitar Shop",
-    "Archery Shop",
-    "Shield Shop",
-    "Altar",
-    "Herbalist",
-    "Jewelery",
-    "Gem Shop",
-    "Crafting Shop",
-    "Candle Shop",
-    "Fishing Shop",
-    "Fishing Spot",
-    "Clothes Shop",
-    "Apothecary",
-    "Silk Trader",
-    "Kebab Seller",
-    "Pub/Bar",
-    "Mace Shop",
-    "Tannery",
-    "Rare Trees",
-    "Spinning Wheel",
-    "Food Shop",
-    "Cookery Shop",
-    "???",
-    "Water Source",
-    "Cooking Range",
-    "Skirt Shop",
-    "Potters Wheel",
-    "Windmill",
-    "Mining Shop",
-    "Chainmail Shop",
-    "Silver Shop",
-    "Fur Trader",
-    "Spice Shop",
+const MAPFUNCTION_LEGEND: [Option<&str>; 63] = [
+    Some("General Store"),
+    Some("Sword Shop"),
+    Some("Magic Shop"),
+    Some("Axe Shop"),
+    Some("Helmet Shop"),
+    Some("Bank"),
+    Some("Quest Start"),
+    Some("Amulet Shop"),
+    Some("Mining Site"),
+    Some("Furnace"),
+    Some("Anvil"),
+    Some("Combat Training"),
+    Some("Dungeon"),
+    Some("Staff Shop"),
+    Some("Platebody Shop"),
+    Some("Platelegs Shop"),
+    Some("Scimitar Shop"),
+    Some("Archery Shop"),
+    Some("Shield Shop"),
+    Some("Altar"),
+    Some("Herbalist"),
+    Some("Jewelery"),
+    Some("Gem Shop"),
+    Some("Crafting Shop"),
+    Some("Candle Shop"),
+    Some("Fishing Shop"),
+    Some("Fishing Spot"),
+    Some("Clothes Shop"),
+    Some("Apothecary"),
+    Some("Silk Trader"),
+    Some("Kebab Seller"),
+    Some("Pub/Bar"),
+    Some("Mace Shop"),
+    Some("Tannery"),
+    Some("Rare Trees"),
+    Some("Spinning Wheel"),
+    Some("Food Shop"),
+    Some("Cookery Shop"),
+    Some("Minigames"),
+    Some("Water Source"),
+    Some("Cooking Range"),
+    Some("Skirt Shop"),
+    Some("Potters Wheel"),
+    Some("Windmill"),
+    Some("Mining Shop"),
+    Some("Chainmail Shop"),
+    Some("Silver Shop"),
+    Some("Fur Trader"),
+    Some("Spice Shop"),
+    Some("Agility Training"),
+    Some("Vegetable Store"),
+    Some("Slayer Master"),
+    Some("Hairdresser"),
+    Some("Farming Patch"),
+    Some("Makeover Mage"),
+    Some("Stronghold of Security"),
+    Some("Transportation"),
+    None,
+    Some("Farming Shop"),
+    Some("Loom"),
+    Some("Brewery"),
+    Some("Dairy Churn"),
+    Some("Stagnant Water"),
 ];
 
-/// The Key legend name rs2b0t shows for a mapfunction. Jagex's `???` row (38)
-/// is shown as "Minigames" (rs2b0t `src/bot/runtime/Settings.ts`
-/// `keyIconTypes.optionLabels`). Ids past the legend have no name there.
-fn mapfunction_key_name(symbol: u16) -> Option<&'static str> {
-    match *WORLDMAP_KEY_NAMES.get(usize::from(symbol))? {
-        "???" => Some("Minigames"),
-        name => Some(name),
+fn mapfunction_legend_name(revision: u16, symbol: u16) -> Option<&'static str> {
+    let max_known = match revision {
+        ..=274 => 49,
+        275..=289 => 50,
+        _ => 62,
+    };
+    if symbol > max_known {
+        return None;
     }
+    MAPFUNCTION_LEGEND
+        .get(usize::from(symbol))
+        .copied()
+        .flatten()
 }
 
-/// The loc's own name, else its mapfunction's Key legend name: invisible
-/// marker locs carry only a mapfunction. `None` when neither exists; rs2b0t
-/// labels no such place, so it is not a POI.
-pub(super) fn poi_name(definition: &LocDefinition) -> Result<Option<Text>, MapError> {
+pub(super) fn poi_name(
+    revision: u16,
+    definition: &LocDefinition,
+) -> Result<Option<Text>, MapError> {
     if !definition.name.is_empty() {
         return Text::new(&definition.name).map(Some);
     }
-    definition
-        .mapfunction
-        .and_then(mapfunction_key_name)
-        .map(Text::new)
-        .transpose()
+    let Some(symbol) = definition.mapfunction else {
+        return Ok(None);
+    };
+    match mapfunction_legend_name(revision, symbol) {
+        Some(name) => Text::new(name).map(Some),
+        None => Text::new(&format!("Map Symbol {symbol}")).map(Some),
+    }
 }
 
 pub(super) fn poi_priority(kind: PoiKind) -> u8 {
@@ -105,3 +127,7 @@ pub(super) fn poi_priority(kind: PoiKind) -> u8 {
         PoiKind::Teleport => 6,
     }
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;
