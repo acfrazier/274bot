@@ -142,7 +142,7 @@ impl SlotScript {
         }
         let card = crate::compiled_card(id)
             .ok_or_else(|| StartError::Unavailable(format!("not ported: {}", id.0).into()))?;
-        if id == crate::CompiledId("Quester")
+        if id == crate::quester::card::CARD.id
             && self.quest_pairs.is_none()
             && crate::quester::card::requires_pairs(bag, selected).map_err(StartError::Config)?
         {

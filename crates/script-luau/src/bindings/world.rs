@@ -197,7 +197,7 @@ pub(crate) fn quest_status(lua: &Lua, frame: &Frame<'_>, args: &Args) -> Reply {
 }
 
 pub(crate) fn quest_paths(lua: &Lua, _frame: &Frame<'_>, _args: &Args) -> Reply {
-    convert::quest_paths_out(lua, script::quester::card::released_paths())
+    convert::quest_paths_out(lua, script::quester_v2::registry::released_paths())
 }
 
 pub(crate) fn quest_progress(_lua: &Lua, host: Host<'_>, args: &Args) -> Reply {

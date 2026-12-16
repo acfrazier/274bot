@@ -169,6 +169,38 @@ pub fn bundled_quest_list() -> Vec<(String, String)> {
         .collect()
 }
 
+/// One row per bundled Quester v2 quest for `api.questPaths()`.
+pub fn released_paths() -> &'static [crate::api_progress::QuestPathRow] {
+    static ROWS: LazyLock<Vec<crate::api_progress::QuestPathRow>> = LazyLock::new(build_path_rows);
+    &ROWS
+}
+
+fn build_path_rows() -> Vec<crate::api_progress::QuestPathRow> {
+    PARSED_289
+        .values()
+        .map(|doc| path_row_for_doc(doc))
+        .collect()
+}
+
+fn path_row_for_doc(doc: &QuestDoc) -> crate::api_progress::QuestPathRow {
+    let mut stages: Vec<Arc<str>> = doc
+        .sequences
+        .iter()
+        .map(|seq| Arc::from(seq.stage.to_string()))
+        .collect();
+    stages.push(Arc::from("complete"));
+    crate::api_progress::QuestPathRow {
+        id: Arc::from(doc.id.as_str()),
+        display: Arc::from(doc.display.as_str()),
+        journal: doc
+            .sequences
+            .iter()
+            .any(|seq| !seq.journal_markers.is_empty()),
+        draft: false,
+        stages: stages.into(),
+    }
+}
+
 /// Load a quest document from `folder/<id>.json` if present, otherwise bundled.
 pub fn load_quest(id: &str, folder: Option<&Path>) -> Result<Arc<QuestDoc>, String> {
     if let Some(dir) = folder {

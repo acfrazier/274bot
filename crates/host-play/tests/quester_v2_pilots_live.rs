@@ -36,7 +36,7 @@ fn start_v2(quest: &'static str) -> quester_live::StartFamily {
     Box::new(move |handle, account, _| {
         handle.start_compiled(
             account,
-            script::CompiledId("QuesterV2"),
+            script::CompiledId("Quester"),
             serde_json::from_value(json!({
                 "quests": [quest],
                 "allow_wilderness": false,
@@ -443,7 +443,7 @@ fn live_v2_wave1_queue_runemysteries_doric() {
     let start_queue: quester_live::StartFamily = Box::new(|handle, account, _| {
         handle.start_compiled(
             account,
-            script::CompiledId("QuesterV2"),
+            script::CompiledId("Quester"),
             serde_json::from_value(json!({
                 "quests": ["runemysteries", "doric"],
                 "allow_wilderness": false,

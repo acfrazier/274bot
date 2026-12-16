@@ -88,7 +88,7 @@ impl QuesterUiStore {
     }
 
     /// Synchronize `account`'s queue and travel toggles from its saved
-    /// `QuesterV2` settings bag whenever `profiles_generation` advances.
+    /// `Quester` settings bag whenever `profiles_generation` advances.
     pub fn sync_from_profile<Io>(
         &mut self,
         scripts: &Scripts,
@@ -102,7 +102,7 @@ impl QuesterUiStore {
             .is_none_or(|ui| ui.synced_generation != Some(generation));
         if needs_sync {
             let bag = scripts
-                .compiled_bag(core, account, CompiledCardId::QUESTER_V2)
+                .compiled_bag(core, account, CompiledCardId::QUESTER)
                 .ok();
             let ui = self.for_account_mut(account);
             if let Some(bag) = bag {

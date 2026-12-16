@@ -212,6 +212,9 @@ pub(crate) fn resolve_selected_zones(
     registry: &PathRegistry,
     bag: &Map<String, Value>,
 ) -> Result<QuesterStartZones, String> {
+    if bag.contains_key("allow_bank_fetch") {
+        return Ok(QuesterStartZones::default());
+    }
     let settings = queue_settings(bag)?;
     let allow_unqualified = settings.include_draft_guides;
     let mut queue = Queue::from_registry(registry.clone(), settings)

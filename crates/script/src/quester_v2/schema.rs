@@ -463,23 +463,34 @@ pub fn tile_from_array(tile: [i32; 3]) -> WorldTile {
     WorldTile::new(tile[0], tile[1], tile[2])
 }
 
+const SLOT_ALIASES: &[(&str, WornSlot)] = &[
+    ("head", WornSlot::Hat),
+    ("helmet", WornSlot::Hat),
+    ("helm", WornSlot::Hat),
+    ("cape", WornSlot::Back),
+    ("neck", WornSlot::Front),
+    ("amulet", WornSlot::Front),
+    ("weapon", WornSlot::RightHand),
+    ("mainhand", WornSlot::RightHand),
+    ("body", WornSlot::Torso),
+    ("chest", WornSlot::Torso),
+    ("shield", WornSlot::LeftHand),
+    ("offhand", WornSlot::LeftHand),
+    ("gloves", WornSlot::Hands),
+    ("boots", WornSlot::Feet),
+    ("ammo", WornSlot::Quiver),
+    ("arrows", WornSlot::Quiver),
+];
+
 pub fn slot_from_id(id: &str) -> Option<WornSlot> {
     let norm = id.trim().to_ascii_lowercase();
     if let Some(slot) = WornSlot::ALL.iter().copied().find(|slot| slot.id() == norm) {
         return Some(slot);
     }
-    match norm.as_str() {
-        "head" | "helmet" | "helm" => Some(WornSlot::Hat),
-        "cape" => Some(WornSlot::Back),
-        "neck" | "amulet" => Some(WornSlot::Front),
-        "weapon" | "mainhand" => Some(WornSlot::RightHand),
-        "body" | "chest" => Some(WornSlot::Torso),
-        "shield" | "offhand" => Some(WornSlot::LeftHand),
-        "gloves" => Some(WornSlot::Hands),
-        "boots" => Some(WornSlot::Feet),
-        "ammo" | "arrows" => Some(WornSlot::Quiver),
-        _ => None,
-    }
+    SLOT_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == norm)
+        .map(|(_, slot)| *slot)
 }
 
 pub fn resolve_item_id(data: &SelectedGameData, name_or_alias: &str) -> Option<i32> {

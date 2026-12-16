@@ -14,9 +14,9 @@ use serde::Deserialize;
 use std::sync::{Arc, LazyLock};
 
 pub const CARD: CompiledCard = CompiledCard {
-    id: CompiledId("Quester"),
+    id: CompiledId("QuesterLegacyV1"),
     native_kind: crate::native::request::NativeKind::Quester,
-    name: "Quester",
+    name: "Quester (Legacy v1)",
     description: "Runs authored quest Paths from live observation.",
     category: "Quests",
     schema_version: 3,

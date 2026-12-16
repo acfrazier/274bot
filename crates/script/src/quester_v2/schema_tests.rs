@@ -115,8 +115,10 @@ fn ui_state_is_strictly_isolated_per_account() {
 
 #[test]
 fn quester_v2_card_is_registered_in_compiled_cards() {
-    assert!(crate::compiled_card(crate::CompiledId("QuesterV2")).is_some());
+    let card = crate::compiled_card(crate::CompiledId("Quester")).expect("Quester card registered");
+    assert_eq!(card.schema_version, 4);
+    assert!(crate::compiled_card(crate::CompiledId("QuesterV2")).is_none());
     assert!(crate::compiled_cards()
         .iter()
-        .any(|card| card.id == crate::CompiledId("QuesterV2")));
+        .any(|c| c.id == crate::CompiledId("Quester")));
 }

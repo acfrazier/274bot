@@ -15,12 +15,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 pub const CARD: CompiledCard = CompiledCard {
-    id: CompiledId("QuesterV2"),
+    id: CompiledId("Quester"),
     native_kind: crate::native::request::NativeKind::Quester,
-    name: "Quester v2",
+    name: "Quester",
     description: "Thin Questionable-style quest runner with upfront preflight and Neural PvE.",
     category: "Quests",
-    schema_version: 1,
+    schema_version: 4,
     reads_schema_versions: &[],
     schema,
     per_account_settings: &[],

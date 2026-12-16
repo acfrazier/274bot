@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::session::{script_active, PanelWindow, Session};
 use crate::theme::{scale_px, scale_size, ACCENT, ERROR, WARN};
 
-const QUESTER_CARD: &str = "QuesterV2";
+const QUESTER_CARD: &str = "Quester";
 
 /// Draw the floating Quester window when open.
 pub fn window(ui: &Ui, session: &mut Session) {
@@ -155,7 +155,7 @@ fn draw_controls_row(ui: &Ui, session: &mut Session, account: &str, minimized: b
 fn draw_start_pause_stop(ui: &Ui, session: &mut Session, state: ScriptRunState, active: bool) {
     let quester_selected = matches!(
         session.script_sel.as_ref().and_then(|s| s.compiled_id()),
-        Some(CompiledCardId::QUESTER_V2 | CompiledCardId::QUESTER)
+        Some(CompiledCardId::QUESTER)
     );
     {
         let _dis = (active || !quester_selected).then(|| ui.begin_disabled());
