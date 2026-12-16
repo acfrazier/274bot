@@ -81,7 +81,5 @@ pub(super) fn ent_npc_on_tile<'s>(
         .into_iter()
         .flatten()
         .filter_map(|row| Some((json_i32(row.get("id"))?, json_tile(row.get("tile"))?)));
-    rv.set_bool(
-        json_tile(Some(&tile)).is_some_and(|tile| script::ent::ent_npc_on_tile(npcs, tile)),
-    );
+    rv.set_bool(json_tile(Some(&tile)).is_some_and(|tile| crate::ent::ent_npc_on_tile(npcs, tile)));
 }

@@ -3,14 +3,14 @@
 pub fn content_json(
     game_data: Option<&api::game_data::SelectedGameData>,
 ) -> Result<String, api::selected::FactError> {
-    use api::cake_stall::{BAKER_STALL, CAKE_ITEM_NAMES};
+    use crate::cake_stall::{BAKER_STALL, CAKE_ITEM_NAMES};
     use script::content::{FIRE_PLOTS, LOG_LEVELS};
     let food_heals = game_data.map(food_heal_rows).unwrap_or_default();
     let rock_type_names = game_data
         .map(api::gather_methods::rock_type_names)
         .unwrap_or_default();
     let shops = game_data
-        .map(api::shop_facts::content_json_value)
+        .map(crate::shop_facts::content_json_value)
         .transpose()?
         .unwrap_or_default();
     let spell_db = game_data.map(spell_db_json).unwrap_or_default();
@@ -41,7 +41,7 @@ pub fn content_json(
             "flee": {"x": BAKER_STALL.flee.x, "z": BAKER_STALL.flee.z, "level": BAKER_STALL.flee.level},
             "cake_items": CAKE_ITEM_NAMES,
         },
-        "gather_tools": api::gather_tools::content_json_value(game_data),
+        "gather_tools": crate::gather_tools::content_json_value(game_data),
         "spell_db": spell_db,
         "staff_runes": staff_runes,
         "herbs": game_data

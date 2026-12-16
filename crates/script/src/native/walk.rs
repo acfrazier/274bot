@@ -12,6 +12,9 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::task::Poll;
 
+/// Camp membership radius when a named camp sets none (`gatheringLocations.ts:47`).
+const DEFAULT_CAMP_RADIUS: f64 = 64.0;
+
 /// Whether gathering should walk home after a bank or a missing target.
 pub fn should_walk_home_to_gather_anchor(
     distance: Option<f64>,
@@ -34,7 +37,7 @@ pub fn should_soft_home_from_gather_miss(distance: Option<f64>, leash: Option<f6
     };
     let leash = leash
         .filter(|value| value.is_finite())
-        .unwrap_or(crate::gather_locations::DEFAULT_CAMP_RADIUS)
+        .unwrap_or(DEFAULT_CAMP_RADIUS)
         .floor()
         .max(2.0);
     let threshold = 20.0_f64.max(leash.min(28.0));

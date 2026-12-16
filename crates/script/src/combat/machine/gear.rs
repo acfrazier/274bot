@@ -1,5 +1,16 @@
 use super::*;
 
+/// Share of the base level the boost may decay to before another dose is worth
+/// its tick.
+const BOOST_FLOOR: f64 = 0.1;
+
+/// Whether the boost has decayed back into the floor band: the frozen
+/// `boostFaded` expression (`boost = effective - base; boost <= floor * base`).
+fn boost_faded(base: f64, effective: f64, floor: f64) -> bool {
+    let boost = effective - base;
+    base > 0.0 && boost >= 0.0 && boost <= floor * base
+}
+
 impl Combat {
     pub(super) fn attack_row(&self, plan: &TickPlan, frame: &Frame<'_>) -> PlanRow {
         let rate = plan
@@ -46,11 +57,8 @@ impl Combat {
             };
             let (effective, base) = arbiter::stat(frame, stat.index() as i32);
             let ceiling = base + family.constant + base * family.percent / 100;
-            crate::boost_potions::boost_faded(
-                f64::from(base),
-                f64::from(effective),
-                crate::boost_potions::BOOST_FLOOR,
-            ) && effective < ceiling
+            boost_faded(f64::from(base), f64::from(effective), BOOST_FLOOR)
+                && effective < ceiling
                 && arbiter::potion_id(frame, &self.tables, *kind).is_some()
         })
     }

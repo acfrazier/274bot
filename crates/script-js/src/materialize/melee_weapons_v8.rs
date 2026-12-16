@@ -2,8 +2,8 @@
 //! (`__rs2b0t_melee_weapon('best' | 'known', …)`), deciding in
 //! `crate::melee_weapons` over the selected `melee_weapons` family.
 
+use crate::melee_weapons::{self, WeaponPick};
 use crate::runtime::v8_runtime::Runtime;
-use script::melee_weapons::{self, WeaponPick};
 
 const PENDING: &str = "__pending__";
 

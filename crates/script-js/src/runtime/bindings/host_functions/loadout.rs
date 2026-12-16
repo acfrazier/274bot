@@ -32,7 +32,7 @@ pub(super) fn food_of<'s>(
         .into_iter()
         .flatten()
         .filter_map(|row| row.get("item").and_then(Value::as_str));
-    match script::loadout_plan::food_of_name(selected(scope).as_deref(), names) {
+    match crate::loadout_plan::food_of_name(selected(scope).as_deref(), names) {
         Some(name) => reply(scope, rv, &name),
         None if args.length() > 1 => {
             let Some(fallback) = payload(scope, args.get(1)) else {

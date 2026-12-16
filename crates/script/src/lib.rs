@@ -16,16 +16,12 @@ pub mod api_world;
 pub mod bank;
 /// The persisted per-account bank hint file (design-bank-snapshot §1.4).
 pub mod bank_hints;
-/// Native boost-potion descriptors, planning and sip selection.
-pub mod boost_potions;
 pub mod canvas;
 pub mod card;
 pub mod cast;
 pub mod channel;
 pub mod combat;
 mod combat_session;
-/// Quest records exposed to JS/catalog scripts from selected content and Quester v2 docs.
-pub mod compat_quests;
 /// Curated script site configuration and the hostile-attacker predicate.
 pub mod content;
 pub mod ctx;
@@ -34,19 +30,13 @@ pub mod dialogue;
 
 pub mod duel_arena;
 pub mod economy;
-/// Script-side Ent tile lookup over caller-supplied rows.
-pub mod ent;
 pub mod escape_runes;
-/// Fishing gear buy-plan calculations over caller-owned pieces.
-pub mod fishing_gear;
 
 pub mod food_policy;
 /// Route-measured poison-clock ticks for food sizing.
 pub mod food_route;
 /// Shield of Arrav gang evidence resolution.
 pub mod gang;
-/// Borrowed preset-location helpers for compiled and compatibility callers.
-pub mod gather_locations;
 /// Native gather-tool selection over the posted `api::gather_tools` rows.
 pub mod gather_tools;
 /// Native woodcutting and mining gatherer card.
@@ -65,7 +55,6 @@ pub mod isolated_env;
 
 pub mod keep_list;
 
-pub mod loadout_plan;
 pub mod loadouts_store;
 pub mod local_state;
 pub mod manifest;
@@ -76,7 +65,6 @@ pub mod quester_v2;
 
 pub mod native;
 pub mod native_bank;
-pub mod native_equipment;
 pub mod native_production;
 pub mod native_shop;
 #[cfg(feature = "neural-combat")]
@@ -89,8 +77,6 @@ pub mod pair;
 pub mod preparation;
 /// Content-witnessed navigation prerequisite runner and action wrappers.
 pub mod prereq;
-/// Pure ranged supply predicate (`rangeSupplyEmpty`).
-pub mod ranged;
 /// Native reach/door/ground-take machines and approach recovery.
 pub mod reach;
 /// The reach capability: whether a loc, NPC or ground item can be operated from
@@ -155,12 +141,9 @@ pub use watchdog::{
     WatchdogState, SKILL_SLOTS,
 };
 
-pub mod cake_stall;
 pub mod clue;
 
 pub mod dialogue_outcome;
-
-pub mod melee_weapons;
 
 /// Shared Make-X selection and count sequencing for runtime adapters.
 pub mod production;

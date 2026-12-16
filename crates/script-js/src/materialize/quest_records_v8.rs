@@ -1,5 +1,5 @@
 //! The `QUESTS` array of rs2b0t's `api/ai/quests/data/quests.js`, built from the
-//! selected content (`script::compat_quests`).
+//! selected content (`crate::compat_quests`).
 //!
 //! One native call builds the whole array once, when the module is first
 //! imported. Every object comes from an `ObjectTemplate` for its own-key list
@@ -7,9 +7,9 @@
 //! warming it.
 
 use super::callback_v8::{self as cb, JsResult};
+use crate::compat_quests::{compat_quests, CompatQuest, CompatRequirements};
 use crate::runtime::v8_runtime::Runtime;
 use crate::scene::selected_data;
-use script::compat_quests::{compat_quests, CompatQuest, CompatRequirements};
 use std::collections::HashMap;
 
 type Value<'s> = v8::Local<'s, v8::Value>;

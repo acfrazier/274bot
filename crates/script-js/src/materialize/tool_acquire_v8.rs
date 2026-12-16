@@ -9,10 +9,10 @@
 
 use super::callback_v8::{self as cb, Callback, Flow, ForOf, JsResult, Poll, Throw};
 use super::tools_v8::{best_from_tiers_with, TierAvailability};
+use crate::gather_locations::js_max;
 use crate::runtime::v8_runtime::Runtime;
 use api::snapshot::WorldTile;
 use script::acquire::tool::{self as acquire, Gear, Plan, Shopkeeper, World};
-use script::gather_locations::js_max;
 use std::{cell::RefCell, rc::Rc};
 
 type Value<'s> = v8::Local<'s, v8::Value>;

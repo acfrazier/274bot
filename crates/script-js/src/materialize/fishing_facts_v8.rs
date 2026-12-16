@@ -3,7 +3,7 @@
 //! the frozen vendor-selection and buy-plan family.
 //!
 //! The facts are read from the selected game data and the immutable `api::fishing_gear`
-//! statics, never from a compiled rs2b0t table. The plans are `script::fishing_gear`
+//! statics, never from a compiled rs2b0t table. The plans are `crate::fishing_gear`
 //! over caller-owned pieces: [`buys`] calls the caller's own count functions exactly
 //! where the frozen loops would reach them. The curated fishing tables (methods and
 //! gear names) are no longer materialized here; an rs2b0t script that imports them

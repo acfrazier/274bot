@@ -6,7 +6,6 @@
 pub mod buy;
 pub mod dag;
 /// The flax-pocket search and carve (`api/acquisition/flaxPocket.ts`).
-pub mod flax_pocket;
 pub mod plan;
 pub mod run;
 pub mod seat;

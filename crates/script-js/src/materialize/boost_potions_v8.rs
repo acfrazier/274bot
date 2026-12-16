@@ -10,11 +10,11 @@ use super::callback_v8::{
     self as cb, array_length, call, call_method, get, has_index, not_impl, number, Callback, Flow,
     ForOf, JsResult, Poll,
 };
-use crate::runtime::v8_runtime::Runtime;
-use script::boost_potions::{
+use crate::boost_potions::{
     boost_faded_by, BoostPotion, FadedOperand, BOOST_FLOOR, BOOST_POTIONS, DEFAULT_WANT,
     EMPTY_VIAL, RANGING_POTION, SUPER_SET,
 };
+use crate::runtime::v8_runtime::Runtime;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_boost_potions", boost_potions)

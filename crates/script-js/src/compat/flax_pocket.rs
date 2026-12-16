@@ -1,15 +1,15 @@
-//! The `carve-flax-pocket` row over [`script::acquire::flax_pocket`], with the
+//! The `carve-flax-pocket` row over [`crate::acquire::flax_pocket`], with the
 //! isolate's cached reach view as its `canStep`.
 
+use crate::acquire::flax_pocket::{self as core, CarveArgs};
 use crate::compat::task_host;
 use crate::machine::{Begin, Cx, Family, Step};
 use crate::materialize::reach_query;
 use crate::scene::observed::{self, SceneRow};
 use api::snapshot::WorldTile;
-use script::acquire::flax_pocket::{self as core, CarveArgs};
 use serde_json::Value;
 
-pub(crate) use script::acquire::flax_pocket::{pocket_walls, CARVE_DROP, POCKET_CAP};
+pub(crate) use crate::acquire::flax_pocket::{pocket_walls, CARVE_DROP, POCKET_CAP};
 
 /// `canStep` over the cached reach view.
 pub(crate) fn can_step(from: WorldTile, to: WorldTile) -> bool {

@@ -48,13 +48,13 @@ fn run<'s>(
 }
 
 fn cake_data<'s>(scope: &mut v8::PinScope<'s, '_>) -> JsResult<'s, v8::Local<'s, v8::Value>> {
-    let items: Vec<_> = script::cake_stall::CAKE_ITEMS
+    let items: Vec<_> = crate::cake_stall::CAKE_ITEMS
         .iter()
         .map(|name| cb::string(scope, name))
         .collect();
     let items = v8::Array::new_with_elements(scope, &items).into();
-    let lockout_ticks = cb::num(scope, script::cake_stall::LOCKOUT_TICKS as f64);
-    let reset_after_refusals = cb::num(scope, f64::from(script::cake_stall::RESET_AFTER_REFUSALS));
+    let lockout_ticks = cb::num(scope, crate::cake_stall::LOCKOUT_TICKS as f64);
+    let reset_after_refusals = cb::num(scope, f64::from(crate::cake_stall::RESET_AFTER_REFUSALS));
     cb::object(
         scope,
         &[
@@ -91,7 +91,7 @@ fn classify_steal<'s>(
     };
     Ok(cb::string(
         scope,
-        script::cake_stall::classify_steal(script::cake_stall::StealSignals {
+        crate::cake_stall::classify_steal(crate::cake_stall::StealSignals {
             gained,
             combat,
             lockout_seen,
@@ -105,9 +105,5 @@ fn should_reset<'s>(
     consecutive_refusals: v8::Local<'s, v8::Value>,
 ) -> JsResult<'s, v8::Local<'s, v8::Value>> {
     let consecutive_refusals = cb::number(scope, consecutive_refusals)?;
-    Ok(v8::Boolean::new(
-        scope,
-        script::cake_stall::should_reset(consecutive_refusals),
-    )
-    .into())
+    Ok(v8::Boolean::new(scope, crate::cake_stall::should_reset(consecutive_refusals)).into())
 }

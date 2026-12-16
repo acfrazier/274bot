@@ -1,6 +1,9 @@
 use super::combat::*;
 use super::*;
 
+/// Maximum further bank returns accepted by the ChickenKiller bank check.
+const CHICKEN_BANK_MAX_RESTARTS: u8 = 3;
+
 /// Sustained selected-target combat: two engagements, a verified defeat
 /// that is not mere despawn, fresh selected work after that defeat,
 /// selected-style XP, and exact loot where required.
@@ -620,7 +623,7 @@ impl ChickenKillerBankCycle {
             && now.bank_loaded
             && now.bank_generation > self.return_bank_generation
         {
-            if self.returns > api::CHICKEN_BANK_MAX_RESTARTS {
+            if self.returns > CHICKEN_BANK_MAX_RESTARTS {
                 self.restart_limit_spent = true;
                 self.further = false;
                 return;

@@ -4,12 +4,12 @@
 //! caller-owned V8 values, and each exported helper makes one native call.
 
 use super::callback_v8::{self as cb, Flow, JsResult};
-use crate::runtime::v8_runtime::Runtime;
-use script::gather_locations::{
+use crate::gather_locations::{
     self, Axis, Resolution, Resolver, AUTO_LEGACY, DEFAULT_BOOTH_NAME, DEFAULT_BOOTH_OP,
     DEFAULT_CAMP_RADIUS, DEFAULT_CHASE_RADIUS, MAP_SQUARE, NONE_LEGACY, USE_CLOSEST,
     USE_CUSTOM_POSITION, USE_START_POSITION,
 };
+use crate::runtime::v8_runtime::Runtime;
 use std::ops::ControlFlow;
 
 const BOOTH_NAME: i32 = 0;

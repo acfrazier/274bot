@@ -36,7 +36,7 @@ pub(super) const FAMILIES: &[Entry] = &[
     entry::<crate::compat::modals::Modals>(),
     entry::<crate::compat::economy::fire::LightFire>(),
     entry::<crate::compat::economy::fire::WaitForFireSpace>(),
-    entry::<crate::compat::eating::EatSelectedFood>(),
+    entry::<crate::compat::eating::EatSelectedFoodRow>(),
     entry::<crate::compat::fight_upkeep::BuryInFight>(),
     entry::<crate::compat::economy::shop::Shop>(),
     entry::<crate::compat::cake_stall::CakeStall>(),

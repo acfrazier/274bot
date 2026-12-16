@@ -62,8 +62,8 @@ pub(super) fn thieving_ready<'s>(
     action: v8::Local<v8::Value>,
 ) -> Result<v8::Local<'s, v8::Value>, String> {
     let action = js_to_string(scope, action)?;
-    if !action.eq_ignore_ascii_case(script::native::thieving_core::PICKPOCKET)
-        && !action.eq_ignore_ascii_case(script::native::thieving_core::STEAL_FROM)
+    if !action.eq_ignore_ascii_case(crate::thieving_core::PICKPOCKET)
+        && !action.eq_ignore_ascii_case(crate::thieving_core::STEAL_FROM)
     {
         return Ok(v8::Boolean::new(scope, true).into());
     }
@@ -80,7 +80,7 @@ pub(super) fn thieving_ready<'s>(
         Some(stat.effective)
     });
     let ready = !matches!(
-        script::native::thieving_core::level_ready(effective, required),
+        crate::thieving_core::level_ready(effective, required),
         Some(false)
     );
     Ok(v8::Boolean::new(scope, ready).into())
