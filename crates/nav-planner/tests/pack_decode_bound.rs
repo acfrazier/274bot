@@ -3,50 +3,15 @@
 //! first from allocating up to 256 MiB (grid) or 1 GiB (pack) and then
 //! failing the read.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use api::test_support::CountingAllocator;
 
 use nav_planner::pack::{
     decode, decode_grid, PackError, SectionId, ENTRY_BYTES, HEADER_BYTES, MAGIC, REQUIRED,
     REQUIRED_SECTIONS, VERSION,
 };
 
-/// Largest single allocation observed since the last reset.
-static MAX_SINGLE: AtomicUsize = AtomicUsize::new(0);
-
-struct CountingAlloc;
-
-// SAFETY: the allocator records only `layout.size()` in an atomic peak and
-// never retains, offsets, or dereferences the pointer; allocation itself is
-// delegated to `System`, so alignment and ownership invariants are unchanged.
-unsafe impl GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let mut peak = MAX_SINGLE.load(Ordering::Relaxed);
-        while layout.size() > peak {
-            match MAX_SINGLE.compare_exchange_weak(
-                peak,
-                layout.size(),
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => break,
-                Err(observed) => peak = observed,
-            }
-        }
-        // SAFETY: `layout` is the caller's live allocation request, forwarded
-        // unchanged to the system allocator.
-        System.alloc(layout)
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr`/`layout` are the pair `System.alloc` returned for this
-        // request, forwarded unchanged to the matching deallocation.
-        System.dealloc(ptr, layout)
-    }
-}
-
 #[global_allocator]
-static GLOBAL: CountingAlloc = CountingAlloc;
+static GLOBAL: CountingAllocator = CountingAllocator;
 
 /// Whole-world grid cap from `pack.rs` (`MAX_GRID`). Kept as a literal
 /// because the constant is private and this test must not widen product
@@ -98,16 +63,16 @@ fn pack_with_short_walk(width: u32, height: u32) -> Vec<u8> {
 
 #[test]
 fn short_walk_payloads_fail_before_large_allocation() {
-    MAX_SINGLE.store(0, Ordering::Relaxed);
+    CountingAllocator::reset_max_single();
     let grid = grid_header(GRID_CAP, GRID_CAP);
     assert!(matches!(decode_grid(&grid), Err(PackError::Truncated)));
     assert!(
-        MAX_SINGLE.load(Ordering::Relaxed) < SINGLE_ALLOC_LIMIT,
+        CountingAllocator::max_single() < SINGLE_ALLOC_LIMIT,
         "truncated {GRID_CAP}x{GRID_CAP} grid allocated {} bytes in one block",
-        MAX_SINGLE.load(Ordering::Relaxed)
+        CountingAllocator::max_single()
     );
 
-    MAX_SINGLE.store(0, Ordering::Relaxed);
+    CountingAllocator::reset_max_single();
     let pack = pack_with_short_walk(GRID_CAP, GRID_CAP);
     assert!(matches!(
         decode(&pack),
@@ -116,8 +81,8 @@ fn short_walk_payloads_fail_before_large_allocation() {
         })
     ));
     assert!(
-        MAX_SINGLE.load(Ordering::Relaxed) < SINGLE_ALLOC_LIMIT,
+        CountingAllocator::max_single() < SINGLE_ALLOC_LIMIT,
         "truncated {GRID_CAP}x{GRID_CAP} pack allocated {} bytes in one block",
-        MAX_SINGLE.load(Ordering::Relaxed)
+        CountingAllocator::max_single()
     );
 }

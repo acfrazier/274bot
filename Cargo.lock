@@ -2708,6 +2708,7 @@ name = "nav-planner"
 version = "0.3.1"
 dependencies = [
  "allocation-counter",
+ "api",
  "api-read",
  "client-data",
  "libc",

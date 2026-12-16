@@ -1,7 +1,6 @@
 //! Own test binary (it installs a counting global allocator): the settings
 //! popup's save notice costs a drawn frame no allocation, whatever it says.
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use api::test_support::CountingAllocator;
 
 use frontend_core::SettingsDraft;
 use frontend_core::{FormNotice, MapBakeChoice, NavPreference, Setting, WalkGlobals};
@@ -11,48 +10,11 @@ use ratatui::widgets::Widget;
 use tui::settings::{SettingsPane, SettingsState};
 use tui::SettingFeedback;
 
-struct Counting;
-
-thread_local! {
-    /// Allocation and reallocation events on this thread only, so other
-    /// test threads cannot disturb a count.
-    static EVENTS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn bump() {
-    let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which
-// upholds the `GlobalAlloc` contract; the counter only reads and writes a
-// thread-local cell and never allocates.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        bump();
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        bump();
-        // SAFETY: same layout the caller passed.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        bump();
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` and `layout` come from a prior allocation of ours.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn events() -> usize {
-    EVENTS.with(Cell::get)
+    CountingAllocator::events()
 }
 
 /// Allocation events of one draw of the open popup with `notice`, and the

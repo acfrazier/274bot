@@ -105,6 +105,12 @@ kinds = ["normal"]
 reason = "nav-planner reads read-only client cache/collision/map types via client-data."
 
 [[allow]]
+from = "nav-planner"
+to = "api"
+kinds = ["dev"]
+reason = "nav-planner dev tests use api/test_support::CountingAllocator."
+
+[[allow]]
 from = "nav-executor"
 to = "api"
 kinds = ["normal", "dev"]
@@ -411,8 +417,8 @@ reason = "dev-only lifecycle tests drive Client fixtures; production stays clien
 [[allow]]
 from = "panel"
 to = "api"
-kinds = ["normal"]
-reason = "panel UI binds host-facing api types."
+kinds = ["normal", "dev"]
+reason = "panel UI binds host-facing api types; dev enables api/test-support."
 
 [[allow]]
 from = "panel"

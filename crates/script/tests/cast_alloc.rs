@@ -12,47 +12,14 @@ use api::snapshot::{
     GameSnapshot, ItemActionFamily, ItemContainer, ItemView, SideTabView, SnapshotView, StatView,
     WidgetKind, WidgetRoot, WidgetView,
 };
+use api::test_support::CountingAllocator;
 use script::cast::{CastSource, Readiness, StaffRow};
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
-
-struct Counting;
-
-thread_local! {
-    /// Allocation and reallocation events on this thread only, so other test threads cannot disturb a count.
-    static EVENTS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn bump() {
-    let _ = EVENTS.try_with(|events| events.set(events.get() + 1));
-}
-
-// SAFETY: every method forwards its arguments unchanged to `System`, which upholds the
-// `GlobalAlloc` contract; the only extra work is `bump`, which touches a thread-local
-// counter and never allocates (`try_with` on a const-initialised `Cell`).
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        bump();
-        System.alloc(layout)
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        bump();
-        System.alloc_zeroed(layout)
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        bump();
-        System.realloc(ptr, layout, new_size)
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout)
-    }
-}
 
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn events() -> usize {
-    EVENTS.with(Cell::get)
+    CountingAllocator::events()
 }
 
 const MAGIC_ROOT: i32 = 1151;

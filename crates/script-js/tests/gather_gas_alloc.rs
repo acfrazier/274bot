@@ -1,43 +1,17 @@
 //! Own test binary (it installs a counting global allocator). `GAS_ROCK_IDS` is a plain `Set` built at module
 //! evaluation: a thousand `has` calls cost no Rust allocation, so nothing rebuilds the ids or crosses into Rust per
 //! call. The controls and the measured tick differ only in how many `has` calls the tick makes.
+use api::test_support::CountingAllocator;
 use client::io::ClientRevision;
 use script_js::{LoadIsolate, LoadShape};
-use std::alloc::{GlobalAlloc, Layout, System};
 
 #[path = "common/local_api_asset.rs"]
 mod local_api_asset;
 #[path = "common/local_game_data.rs"]
 mod local_game_data;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-struct Counting;
-
-/// Allocation and reallocation events on every thread: the isolate thread runs the script, and the test thread
-/// is parked on the probe barrier while it does.
-static EVENTS: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: Every operation forwards the original pointer and layout unchanged to `System`.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        EVENTS.fetch_add(1, Ordering::Relaxed);
-        System.alloc(layout)
-    }
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        EVENTS.fetch_add(1, Ordering::Relaxed);
-        System.alloc_zeroed(layout)
-    }
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        EVENTS.fetch_add(1, Ordering::Relaxed);
-        System.realloc(ptr, layout, new_size)
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        System.dealloc(ptr, layout)
-    }
-}
 
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const SRC: &str = r#"
 import { GAS_ROCK_IDS } from '../../data/miningRocks.js';
@@ -56,12 +30,12 @@ export default class T extends LoopingBot {
 fn tick_events(iso: &LoadIsolate, tick: u64, checks: u32) -> (usize, serde_json::Value) {
     iso.probe(&format!("globalThis.__n = {checks}"))
         .expect("set allocation-check iteration count");
-    let before = EVENTS.load(Ordering::Relaxed);
+    let before = CountingAllocator::all_events();
     iso.on_game_tick(tick);
     let hits = iso
         .probe("globalThis.__probe")
         .expect("read allocation-check result");
-    (EVENTS.load(Ordering::Relaxed) - before, hits)
+    (CountingAllocator::all_events() - before, hits)
 }
 
 #[test]
