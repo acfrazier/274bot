@@ -319,11 +319,11 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Prison door",
+          "name": "cauldrondoor",
           "action": "Open",
           "tile": [
             2889,
-            9830,
+            9831,
             0
           ],
           "radius": 5,
@@ -336,20 +336,19 @@
               0
             ]
           },
-          "comment": "Open the prison door, waking the suits of armour"
+          "comment": "Open cauldron door (wakes northern suit of armour)"
         },
         {
-          "kind": "combat",
-          "npc": "Suit of armour",
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "cauldrondoor",
+          "action": "Open",
           "tile": [
-            2888,
-            9830,
+            2889,
+            9831,
             0
           ],
-          "radius": 6,
-          "neural": true,
-          "kill_count": 2,
-          "budget_ticks": 500,
+          "radius": 5,
           "skip_if": {
             "in_area": [
               2890,
@@ -359,7 +358,29 @@
               0
             ]
           },
-          "comment": "Defeat the suits of armour guarding the cauldron room"
+          "comment": "Open cauldron door again (wakes southern suit of armour)"
+        },
+        {
+          "kind": "interact",
+          "target_kind": "loc",
+          "name": "cauldrondoor",
+          "action": "Open",
+          "tile": [
+            2889,
+            9831,
+            0
+          ],
+          "radius": 5,
+          "skip_if": {
+            "in_area": [
+              2890,
+              9828,
+              2896,
+              9835,
+              0
+            ]
+          },
+          "comment": "Open cauldron door a third time to enter the Cauldron of Thunder room"
         },
         {
           "kind": "use",
