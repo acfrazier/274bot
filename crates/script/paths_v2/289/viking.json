@@ -315,20 +315,12 @@
           "comment": "Cut a branch from the musical swaying tree"
         },
         {
-          "kind": "interact",
-          "target_kind": "npc",
-          "name": "Golden sheep",
-          "action": "Shear",
-          "radius": 3,
-          "comment": "Shear a golden sheep for wool"
-        },
-        {
-          "kind": "interact",
+          "kind": "use",
+          "item": "vt_useless_rock",
           "target_kind": "loc",
-          "name": "Lalli's Stew",
-          "action": "Add",
+          "target": "Lalli's Stew",
           "radius": 3,
-          "comment": "Add ingredients to Lalli's cauldron stew"
+          "comment": "Use the pet rock in Lalli's cauldron stew"
         },
         {
           "kind": "talk",

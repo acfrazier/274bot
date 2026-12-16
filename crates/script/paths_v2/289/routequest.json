@@ -290,8 +290,8 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Boat",
-          "action": "Row",
+          "name": "Swamp Boaty",
+          "action": "Board",
           "tile": [
             3522,
             3284,
@@ -323,8 +323,8 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Dead Palm",
-          "action": "Climb",
+          "name": "harmless_dead_palm_mid",
+          "action": "Climb up",
           "tile": [
             3502,
             3426,
@@ -336,7 +336,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Bridge",
+          "name": "Rope bridge",
           "action": "Repair",
           "tile": [
             3502,
@@ -349,7 +349,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Bridge",
+          "name": "Rope bridge",
           "action": "Repair",
           "tile": [
             3502,
@@ -362,7 +362,7 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Bridge",
+          "name": "Rope bridge",
           "action": "Repair",
           "tile": [
             3502,
@@ -375,8 +375,8 @@
         {
           "kind": "interact",
           "target_kind": "loc",
-          "name": "Dead Palm",
-          "action": "Climb-down",
+          "name": "harmless_dead_palm_mid",
+          "action": "Climb down",
           "tile": [
             3502,
             3431,
