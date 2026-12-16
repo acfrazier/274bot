@@ -1,6 +1,19 @@
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 use api::snapshot::GameSnapshot;
 
-use crate::{catalog_core, paired_core, RandomStatus};
+use crate::RandomStatus;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+use crate::{catalog_core, paired_core};
 
 pub(super) fn active_guardian_event_name(status: &RandomStatus) -> Option<&str> {
     status
@@ -9,6 +22,12 @@ pub(super) fn active_guardian_event_name(status: &RandomStatus) -> Option<&str> 
         .filter(|_| status.ours || status.handling)
 }
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 /// Compact prior-frame guardian fact for catalog proof. The observe hook
 /// receives last frame's `client_frame` `RandomStatus`.
 pub(super) fn bounded_guardian_fact(status: &RandomStatus) -> catalog_core::BoundedGuardian {
@@ -34,6 +53,12 @@ pub(super) fn bounded_guardian_fact(status: &RandomStatus) -> catalog_core::Boun
     }
 }
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 /// One slot frame's identity and snapshot for the catalog/paired observers.
 pub(super) struct SlotObserve<'a> {
     pub(super) account: &'a str,
@@ -42,6 +67,12 @@ pub(super) struct SlotObserve<'a> {
     pub(super) session_boundary: bool,
 }
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 /// Catalog/paired observer hook shared by the slot pump. Lifecycle and guardian
 /// facts are produced only while the catalog watch is configured; paired
 /// snapshot conversion runs only while the pair watch is configured.

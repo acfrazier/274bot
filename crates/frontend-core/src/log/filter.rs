@@ -71,11 +71,11 @@ impl LogFilter {
         entry.level >= self.min_level
             && self.sources & entry.source.bit() != 0
             && (self.text.is_empty()
-                || contains_ignore_ascii_case(&entry.message, &self.text)
+                || crate::fleet::contains_ci(&entry.message, &self.text)
                 || entry
                     .slot
                     .as_deref()
-                    .is_some_and(|slot| contains_ignore_ascii_case(slot, &self.text)))
+                    .is_some_and(|slot| crate::fleet::contains_ci(slot, &self.text)))
     }
 
     /// Only this source, or every source when `source` is `None`.
@@ -87,11 +87,6 @@ impl LogFilter {
     pub fn single_source(&self) -> Option<Source> {
         Source::ALL.into_iter().find(|s| s.bit() == self.sources)
     }
-}
-
-fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
-    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
-    n.is_empty() || h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
 }
 
 /// Length and hash of the filter text, so `edit_filter` notices an in-place

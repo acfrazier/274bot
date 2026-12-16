@@ -83,6 +83,7 @@ pub mod tui_prefs;
 pub mod views;
 pub mod walk_map;
 pub mod walk_permissions;
+pub mod world_picker;
 
 pub use bot_projection::{BotProjection, LogoutEligibility, StopEligibility};
 pub use brief::{notice_line, Brief, LogTarget, LINE_MAX, LOG_POINTER, SUMMARY_MAX};
@@ -170,6 +171,7 @@ pub use selection::{
     marked_startable, profile_id_at, profile_id_for_name, stop_marked, BulkSkip, MarkedSelection,
     ProfileIdentity, StopReport, EMPTY_MARKS_HINT,
 };
+pub use server_roster::{find_profile, ServerEditorDraft};
 pub use session::{
     pick_focus, ArmMirror, DrawPolicy, DrawSettings, GameInputEvent, GuardianEdit, GuardianRandom,
     MapDesk, MemoryNotice, Notice as OperatorNotice, OperatorSession, Removal, ScriptStart,
@@ -189,6 +191,7 @@ pub use walk_permissions::{
     DANGER_ROUTING_LEVELS, DANGER_THIS_WALK_LABEL, GLOBAL_DANGER_WARNING, GLOBAL_PERMISSION_LABELS,
     NEVER_DANGER_NOTE, PREREQ_PERMISSION_LABELS, PREREQ_SCOPE_NOTE, ROUTING_SCOPE_NOTE,
 };
+pub use world_picker::{is_current_world, switch_world_heading, world_row_label};
 
 #[cfg(test)]
 mod pref_test_session;

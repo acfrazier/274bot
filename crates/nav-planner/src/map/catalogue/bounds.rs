@@ -125,7 +125,6 @@ const GAME_DATA_TYPED_OBJECT_ROW_BYTES: usize = {
         size_of::<api_read::combination_lock::CombinationLockFacts>(),
         size_of::<api_read::combination_lock::CombinationLock>(),
         size_of::<api_read::combination_lock::CombinationAnswer>(),
-        size_of::<api_read::combination_lock::RiddleReading>(),
         size_of::<data::GatherResourceOption>(),
         size_of::<data::GatherSiteOption>(),
         size_of::<data::GatherSiteRequirement>(),

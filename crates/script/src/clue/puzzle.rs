@@ -23,8 +23,8 @@ pub(super) fn puzzle_box<'a>(
 
 /// One family pass's posted puzzle board: the posted component, size and
 /// session generation, and the small owned piece buffer the landed
-/// `api::clue_puzzle` oracles take, converted at most once per pass straight
-/// from the borrowed scan.
+/// `crate::sliding_puzzle` oracles take, converted at most once per pass
+/// straight from the borrowed scan.
 pub(super) struct PostedBoard {
     pub(super) component_id: i32,
     pub(super) size: i32,
@@ -58,10 +58,10 @@ pub(super) fn posted_board(pages: &dyn Pages) -> Option<PostedBoard> {
 /// rather than as a partial board — SNAP's own observation is never filled to
 /// 25 here.
 pub(super) fn live_board(selected: Option<&SelectedGameData>, page: &PostedBoard) -> Option<Board> {
-    if page.component_id < 0 || page.size != clue_puzzle::PUZZLE_SIZE as i32 {
+    if page.component_id < 0 || page.size != sliding_puzzle::PUZZLE_SIZE as i32 {
         return None;
     }
-    clue_puzzle::read_puzzle_board(&page.rows, selected)
+    sliding_puzzle::read_puzzle_board(&page.rows, selected)
 }
 
 impl ClueRuntime {
@@ -118,7 +118,7 @@ impl ClueRuntime {
         if self.puzzle.as_ref().is_some_and(|puzzle| puzzle.closing) {
             return self.puzzle_closing();
         }
-        if clue_puzzle::is_puzzle_solved(&live) {
+        if sliding_puzzle::is_puzzle_solved(&live) {
             return self.puzzle_close();
         }
         if let Some(early) = self.settle_outstanding(&live, observed_tick) {
@@ -160,7 +160,7 @@ impl ClueRuntime {
     /// The first slot of the solver's plan over the live board, when the board
     /// is solvable.
     fn next_slot(live: &Board) -> Option<usize> {
-        clue_puzzle::solve_puzzle(live)?.first().copied()
+        sliding_puzzle::solve_puzzle(live)?.first().copied()
     }
 
     /// Plans the next click from the live board: the solver's first slot, the
@@ -184,7 +184,7 @@ impl ClueRuntime {
             return self.emit("wait");
         };
         let mut want = live;
-        if !clue_puzzle::apply_puzzle_move(&mut want, slot) {
+        if !sliding_puzzle::apply_puzzle_move(&mut want, slot) {
             return self.puzzle_stall(observed_tick);
         }
         if let Some(state) = self.puzzle.as_mut() {

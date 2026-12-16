@@ -31,7 +31,7 @@ pub(crate) fn crossing_dialogue<'a>(
         .crossing_dialogues
         .as_deref()?
         .iter()
-        .find(|row| row.is_for(edge.loc_id, edge.option))
+        .find(|row| is_for(row, edge.loc_id, edge.option))
 }
 
 /// Whether this transport hop drives chat itself: established dialog flows,

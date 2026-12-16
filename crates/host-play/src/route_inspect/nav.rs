@@ -80,6 +80,12 @@ impl InspectNav {
     /// already-published latest terminal. Callers invoke this only for the
     /// active inspect case. `reset_inspect` bumps generation and clears
     /// terminals; a missing terminal must not be treated as generation 0.
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(crate) fn published_core_facts(&self) -> crate::catalog_core::RouteInspectPublished {
         match self.latest.as_ref() {
             Some(latest) => crate::catalog_core::RouteInspectPublished {

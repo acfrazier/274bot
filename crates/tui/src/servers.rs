@@ -12,12 +12,12 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
 
 use frontend_core::server_roster::{
-    format_login_key_text, format_worlds_text, parse_login_key_text, parse_worlds_text,
-    LaunchProfile, LaunchTransport, ServerRoster, StoreVersion,
+    LaunchProfile, LaunchTransport, ServerEditorDraft, ServerRoster,
 };
 
-/// Mutable presentation state for the TUI Servers overlay.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Mutable presentation state for the TUI Servers overlay: the popup's own
+/// navigation and error state over the shared roster editor draft.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ServersState {
     pub open: bool,
     /// 0 selected server, 1 name, 2 vault, 3 revision, 4 transport, 5 worlds,
@@ -27,39 +27,22 @@ pub struct ServersState {
     pub selected_index: usize,
     pub preset_index: usize,
     pub target_name: String,
-    pub name_scratch: String,
-    pub vault_scratch: String,
-    pub revision: u16,
-    pub transport: LaunchTransport,
-    pub worlds_scratch: String,
-    pub login_key_scratch: String,
-    pub members: Option<bool>,
-    pub allow_plaintext_offhost: bool,
     pub local_error: Option<String>,
     pub reopened: bool,
-    pub synced_version: Option<StoreVersion>,
+    draft: ServerEditorDraft,
 }
 
-impl Default for ServersState {
-    fn default() -> Self {
-        Self {
-            open: false,
-            row: 0,
-            selected_index: 0,
-            preset_index: 0,
-            target_name: String::new(),
-            name_scratch: String::new(),
-            vault_scratch: String::new(),
-            revision: 289,
-            transport: LaunchTransport::Tcp,
-            worlds_scratch: "1:127.0.0.1:44594:1:127.0.0.1:1080".into(),
-            login_key_scratch: "engine-dir".into(),
-            members: None,
-            allow_plaintext_offhost: false,
-            local_error: None,
-            reopened: false,
-            synced_version: None,
-        }
+impl std::ops::Deref for ServersState {
+    type Target = ServerEditorDraft;
+
+    fn deref(&self) -> &Self::Target {
+        &self.draft
+    }
+}
+
+impl std::ops::DerefMut for ServersState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.draft
     }
 }
 
@@ -84,7 +67,7 @@ impl ServersState {
     }
 
     pub fn fill_from_roster(&mut self, roster: &ServerRoster) {
-        self.synced_version = Some(roster.version());
+        self.draft.synced_version = Some(roster.version());
         let servers = &roster.servers().servers;
         if servers.is_empty() {
             self.selected_index = 0;
@@ -96,14 +79,7 @@ impl ServersState {
         }
         let profile = &servers[self.selected_index];
         self.target_name.clone_from(&profile.name);
-        self.name_scratch.clone_from(&profile.name);
-        self.vault_scratch.clone_from(&profile.vault);
-        self.revision = profile.revision;
-        self.transport = profile.transport;
-        self.worlds_scratch = format_worlds_text(&profile.worlds);
-        self.login_key_scratch = format_login_key_text(&profile.login_key);
-        self.members = profile.members;
-        self.allow_plaintext_offhost = profile.allow_plaintext_offhost;
+        self.draft.load_profile(profile);
         self.local_error = None;
     }
 
@@ -111,7 +87,7 @@ impl ServersState {
     /// keeping the operator's typed draft intact after a refused edit.
     pub fn sync_from_roster_if_changed(&mut self, roster: &ServerRoster) -> bool {
         let reopened = std::mem::take(&mut self.reopened);
-        if !reopened && self.synced_version == Some(roster.version()) {
+        if !reopened && self.draft.synced_version == Some(roster.version()) {
             return false;
         }
         self.fill_from_roster(roster);
@@ -119,26 +95,7 @@ impl ServersState {
     }
 
     pub fn build_profile(&self) -> Result<LaunchProfile, String> {
-        let name = self.name_scratch.trim().to_string();
-        if name.is_empty() {
-            return Err("server name is required".into());
-        }
-        let vault = self.vault_scratch.trim().to_string();
-        if vault.is_empty() {
-            return Err("vault component is required".into());
-        }
-        let worlds = parse_worlds_text(&self.worlds_scratch)?;
-        let login_key = parse_login_key_text(&self.login_key_scratch)?;
-        Ok(LaunchProfile {
-            name,
-            revision: self.revision,
-            transport: self.transport,
-            worlds,
-            login_key,
-            vault,
-            members: self.members,
-            allow_plaintext_offhost: self.allow_plaintext_offhost,
-        })
+        self.draft.build_profile()
     }
 
     pub fn on_key(
@@ -191,10 +148,10 @@ impl ServersState {
     /// The scratch text of row `row` (1, 2, 5 or 6).
     fn text_scratch(&mut self, row: usize) -> &mut String {
         match row {
-            1 => &mut self.name_scratch,
-            2 => &mut self.vault_scratch,
-            5 => &mut self.worlds_scratch,
-            _ => &mut self.login_key_scratch,
+            1 => &mut self.draft.name,
+            2 => &mut self.draft.vault,
+            5 => &mut self.draft.worlds_text,
+            _ => &mut self.draft.login_key_text,
         }
     }
 
@@ -330,12 +287,12 @@ fn pane_lines(
     let mut lines = vec![
         Line::from(header),
         Line::from(format!("{}server:    {}", mark(0), selected_label)),
-        Line::from(format!("{}name:      {}", mark(1), state.name_scratch)),
-        Line::from(format!("{}vault:     {}", mark(2), state.vault_scratch)),
+        Line::from(format!("{}name:      {}", mark(1), state.name)),
+        Line::from(format!("{}vault:     {}", mark(2), state.vault)),
         Line::from(format!("{}revision:  {}", mark(3), state.revision)),
         Line::from(format!("{}transport: {}", mark(4), transport)),
-        Line::from(format!("{}worlds:    {}", mark(5), state.worlds_scratch)),
-        Line::from(format!("{}login key: {}", mark(6), state.login_key_scratch)),
+        Line::from(format!("{}worlds:    {}", mark(5), state.worlds_text)),
+        Line::from(format!("{}login key: {}", mark(6), state.login_key_text)),
         Line::from(format!("{}members:   {}", mark(7), members)),
         Line::from(format!(
             "{}plaintext: {}",

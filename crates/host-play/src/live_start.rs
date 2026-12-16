@@ -16,6 +16,8 @@ use scenario::evidence::{TableExecutionTrace, TableRetirement};
 
 use serde_json::{Map, Value};
 
+#[cfg(feature = "js")]
+pub use crate::card_siblings::card_siblings;
 use crate::catalog_core::CoreWatch;
 #[cfg(feature = "js")]
 use crate::paired_core::{pair_settings, PairCase};
@@ -173,24 +175,6 @@ impl PendingCatalogStart {
         self.delay_after_peers = None;
         false
     }
-}
-
-#[cfg(feature = "js")]
-/// The same-folder sibling modules a card's isolate resolves at Start.
-pub fn card_siblings(
-    library: &script_js::JsLibrary,
-    card: &script_js::JsCard,
-) -> Result<Vec<(String, String)>, String> {
-    script_js::resolve_sibling_modules(
-        &card.path,
-        &card.origin,
-        library.cache(),
-        script_js::CacheMeta {
-            kind: card.kind,
-            source: card.source,
-            shape: None,
-        },
-    )
 }
 
 /// A live fleet launch, as panel-play and tui-play both stash it: each

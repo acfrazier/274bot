@@ -22,4 +22,10 @@ pub use nav_paint::ScriptNavPaint;
 pub use prepared_config::PreparedScriptConfig;
 pub(crate) use slot_lifecycle::retire_script_run_status;
 pub use start_handle::ScriptStartHandle;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub(crate) use start_handle::StartRequest;

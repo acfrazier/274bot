@@ -3,8 +3,8 @@
 use super::*;
 use crate::acquire::{AcquireOutcome, OpenGate};
 use crate::ground_take::FailureStatus;
+use crate::ground_take::{GroundRefusal, TakeOutcome};
 use crate::native::{ScriptFlow, WalkRecoveryFailure, WalkRecoveryFrame, WalkRequest};
-use api::ground_take::{GroundRefusal, TakeOutcome};
 use std::task::Poll;
 
 impl Grinch {

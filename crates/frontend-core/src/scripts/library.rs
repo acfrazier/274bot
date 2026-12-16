@@ -449,7 +449,7 @@ impl Scripts {
             .js
             .get(source.to_script(), lookup)
             .ok_or_else(|| format!("unavailable: {lookup}"))?;
-        host_play::live_start::card_siblings(&self.js, card)
+        host_play::card_siblings(&self.js, card)
     }
 
     /// Disjoint library, operator settings handle and inject bag for live Start.

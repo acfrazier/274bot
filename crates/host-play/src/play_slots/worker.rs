@@ -20,8 +20,15 @@ use crate::play_status::{
     publish_worker_terminal, set_startup_phase, SlotStatus, StartupPhase, WorkerTerminal,
 };
 use crate::play_wires::WireCmd;
+use crate::public_worlds;
 use crate::script_runtime::{NavBot, ScriptWall};
-use crate::{catalog_core, paired_core, public_worlds};
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+use crate::{catalog_core, paired_core};
 
 #[cfg(any(test, feature = "test-support"))]
 use super::frame::PostFrameObserver;
@@ -92,7 +99,19 @@ pub(super) struct SlotThreadArgs {
     pub(super) slot_manual_abort_pause: Arc<std::sync::atomic::AtomicBool>,
     pub(super) slot_world: Option<Arc<nav_planner::world::NavWorld>>,
     pub(super) slot_obj_names: Arc<api::obj_names::ObjNames>,
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(super) slot_catalog_core: catalog_core::CoreWatch,
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(super) slot_paired_core: paired_core::PairWatch,
     pub(super) slot_frame: SlotFrame,
     #[cfg(any(test, feature = "test-support"))]

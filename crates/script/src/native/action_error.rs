@@ -45,7 +45,7 @@ pub enum ActionError {
     Prerequisite(Arc<PrereqRefusal>),
     /// Typed capacity or duplicate refusal from exact ground-item Take.
     #[error("ground-item Take was refused: {0:?}")]
-    GroundTake(api::ground_take::GroundRefusal),
+    GroundTake(crate::ground_take::GroundRefusal),
     /// A typed permanent refusal of a player-combat request at `begin`.
     #[error("player combat was refused: {0:?}")]
     PvpRefused(crate::combat::PvpRefusal),

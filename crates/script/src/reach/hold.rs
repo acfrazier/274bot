@@ -2,8 +2,8 @@ use super::args::{Phase, ReachKind};
 use super::ground::held_count;
 use super::machine::Reach;
 use super::DOOR_ATTEMPTS;
+use crate::ground_take::TakeOutcome;
 use crate::native::{ActionContext, ActionError, HoldResume, InteractionDispatch, NativeMachine};
-use api::ground_take::TakeOutcome;
 
 impl Reach {
     pub(super) fn inventory_goal_after_hold(&self, cx: &ActionContext<'_>) -> Option<i32> {

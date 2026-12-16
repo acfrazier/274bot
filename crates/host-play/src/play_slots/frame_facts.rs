@@ -44,6 +44,19 @@ impl<'a> SlotFrameRunner<'a> {
         };
         api::hostlog::set_tick(self.nav_snapshot.tick());
         self.ctx.debug_replies.observe(name, &self.nav_snapshot);
+        #[cfg(not(any(
+            test,
+            feature = "live-harness",
+            feature = "test-support",
+            feature = "memory-profile"
+        )))]
+        let _ = (status, session_boundary);
+        #[cfg(any(
+            test,
+            feature = "live-harness",
+            feature = "test-support",
+            feature = "memory-profile"
+        ))]
         self.publish_catalog_and_paired(status, session_boundary);
         condition
     }

@@ -14,10 +14,14 @@ use vault::Profile;
 use crate::play_login::SlotArm;
 use crate::script_runtime::{NavBot, ScriptWall};
 
-use crate::{
-    catalog_core, local_state, paired_core, quest_pair, slot_bank_memory, SharedMutex, WalkGlobals,
-    WireCmd,
-};
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+use crate::{catalog_core, paired_core};
+use crate::{local_state, quest_pair, slot_bank_memory, SharedMutex, WalkGlobals, WireCmd};
 
 /// Immutable content shared by every slot: generated facts, the cache and
 /// the interface tables built from it.
@@ -125,8 +129,20 @@ pub(crate) struct PlayScripting {
 pub(crate) struct PlayHarnesses {
     /// Dormant unless a visible catalog proof explicitly configures it.
     /// Slot threads feed it from the same snapshot publication used by scripts.
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(crate) catalog_core: catalog_core::CoreWatch,
     /// Dormant unless a visible pair proof explicitly configures it.
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(crate) paired_core: paired_core::PairWatch,
     pub(crate) quest_pairs: Arc<quest_pair::QuestPairCoordinator>,
     #[cfg(all(

@@ -1,6 +1,6 @@
 //! Self-contained Monkey Madness sliding tile puzzle handler (`custom: "mm_puzzle"`).
 //!
-//! Reads `snapshot.puzzle_board()`, plans slides with `api::clue_puzzle::solve_puzzle`,
+//! Reads `snapshot.puzzle_board()`, plans slides with `crate::sliding_puzzle::solve_puzzle`,
 //! clicks one piece per move via `InteractReq::PuzzleMove`, and waits for the
 //! hangar cutscene arrival tile (`[2649, 4507, 0]`).
 
@@ -9,8 +9,9 @@ use super::exec::{idle, latest_chat_seq, StepPoll};
 use super::schema::tile_from_array;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, NativeTick};
-use api::clue_puzzle::{
-    is_puzzle_solved, read_puzzle_board_by, solve_puzzle, PuzzleRow, PUZZLE_BLANK_SLOT,
+use crate::sliding_puzzle::{
+    apply_puzzle_move, is_puzzle_solved, read_puzzle_board_view, solve_puzzle, Board,
+    PUZZLE_BLANK_SLOT,
 };
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
@@ -20,7 +21,7 @@ use std::sync::Arc;
 
 const SOLVED_LINE: &str = "As you slide the final piece into place";
 const MAX_MOVES: u32 = 480;
-const MOVE_SETTLE_TICKS: u64 = 3;
+const MAX_SETTLE_STALLS: u32 = 5;
 const CUTSCENE_TIMEOUT_TICKS: u64 = 180;
 
 #[derive(Deserialize)]
@@ -44,7 +45,8 @@ pub struct MmPuzzleExec {
     arrival: WorldTile,
     chat_since: Option<i32>,
     solved_at: Option<u64>,
-    last_move_tick: Option<u64>,
+    want: Option<Board>,
+    stall: u32,
     moves: u32,
     emit: PendingEmit,
 }
@@ -72,7 +74,8 @@ impl MmPuzzleExec {
             arrival: tile_from_array(parsed.arrival),
             chat_since: None,
             solved_at: None,
-            last_move_tick: None,
+            want: None,
+            stall: 0,
             moves: 0,
             emit: PendingEmit::new(),
         })
@@ -103,84 +106,103 @@ impl MmPuzzleExec {
             self.solved_at = Some(now);
             return Ok(idle());
         }
-        self.step_board(tick, now)
+        self.step_board(tick)
     }
 
-    fn step_board(&mut self, tick: &mut NativeTick<'_>, now: u64) -> Result<StepPoll, ActionError> {
-        if self
-            .last_move_tick
-            .is_some_and(|t| now.saturating_sub(t) < MOVE_SETTLE_TICKS)
-        {
+    fn step_board(&mut self, tick: &mut NativeTick<'_>) -> Result<StepPoll, ActionError> {
+        let Some(board) = self.read_live_board(tick) else {
+            return self.settle_pending();
+        };
+        if is_puzzle_solved(&board) {
+            self.want = None;
             return Ok(idle());
         }
-        let req = {
-            let snapshot = tick.cx.snapshot();
-            next_puzzle_move(&snapshot, &self.pieces)?
-        };
-        let Some(req) = req else {
+        if !self.await_expected(&board) {
             return Ok(idle());
-        };
+        }
         if self.moves >= MAX_MOVES {
             return Err(ActionError::Blocked(Arc::from(
                 "mm_puzzle exceeded move budget",
             )));
         }
-        if self.emit.send(tick.actions, &mut tick.cx, req) {
-            self.last_move_tick = Some(now);
-            self.moves += 1;
+        let plan = solve_puzzle(&board)
+            .ok_or_else(|| ActionError::Blocked(Arc::from("mm_puzzle board is unsolvable")))?;
+        if let Some(&slot_to_click) = plan.first() {
+            self.emit_move(tick, board, slot_to_click);
         }
         Ok(idle())
     }
-}
 
-fn next_puzzle_move(
-    snapshot: &SnapshotView<'_>,
-    pieces: &[(i32, u8)],
-) -> Result<Option<InteractReq>, ActionError> {
-    let Some(obs) = snapshot.puzzle_board() else {
-        return Ok(None);
-    };
-    let board_view = obs.value;
-    let Some(board) = parse_board(&board_view, pieces) else {
-        return Ok(None);
-    };
-    if is_puzzle_solved(&board) {
-        return Ok(None);
+    fn read_live_board(&self, tick: &NativeTick<'_>) -> Option<crate::sliding_puzzle::Board> {
+        let snapshot = tick.cx.snapshot();
+        let board_view = snapshot.puzzle_board().map(|obs| obs.value)?;
+        read_puzzle_board_view(&board_view, |id| piece_slot(&self.pieces, id))
     }
-    let plan = solve_puzzle(&board)
-        .ok_or_else(|| ActionError::Blocked(Arc::from("mm_puzzle board is unsolvable")))?;
-    let Some(&slot_to_click) = plan.first() else {
-        return Ok(None);
-    };
-    let req = board_view
-        .items
-        .iter()
-        .find(|it| it.slot == slot_to_click as i32)
-        .map(|item| InteractReq::PuzzleMove {
-            id: item.def.id,
-            slot: item.slot,
-            component: board_view.component_id,
-            generation: board_view.generation,
-        });
-    Ok(req)
-}
 
-fn parse_board(
-    board_view: &api::snapshot::PuzzleBoardView<'_>,
-    pieces: &[(i32, u8)],
-) -> Option<api::clue_puzzle::Board> {
-    if board_view.component_id < 0 || board_view.items.is_empty() {
-        return None;
+    fn await_expected(&mut self, board: &crate::sliding_puzzle::Board) -> bool {
+        let Some(want) = &self.want else {
+            return true;
+        };
+        if want != board {
+            self.bump_stall();
+            return false;
+        }
+        self.want = None;
+        self.stall = 0;
+        true
     }
-    let rows: Vec<PuzzleRow> = board_view
-        .items
-        .iter()
-        .map(|it| PuzzleRow {
-            slot: it.slot,
-            id: it.def.id,
-        })
-        .collect();
-    read_puzzle_board_by(rows, |id| piece_slot(pieces, id))
+
+    fn emit_move(
+        &mut self,
+        tick: &mut NativeTick<'_>,
+        board: crate::sliding_puzzle::Board,
+        slot_to_click: usize,
+    ) {
+        let req = {
+            let snapshot = tick.cx.snapshot();
+            let Some(board_view) = snapshot.puzzle_board().map(|obs| obs.value) else {
+                return;
+            };
+            board_view
+                .items
+                .iter()
+                .find(|it| it.slot == slot_to_click as i32)
+                .map(|item| InteractReq::PuzzleMove {
+                    id: item.def.id,
+                    slot: item.slot,
+                    component: board_view.component_id,
+                    generation: board_view.generation,
+                })
+        };
+        let Some(req) = req else {
+            return;
+        };
+        let mut want = board;
+        if !apply_puzzle_move(&mut want, slot_to_click) {
+            self.bump_stall();
+            return;
+        }
+        if self.emit.send(tick.actions, &mut tick.cx, req) {
+            self.want = Some(want);
+            self.stall = 0;
+            self.moves += 1;
+        }
+    }
+
+    fn bump_stall(&mut self) {
+        self.stall += 1;
+        if self.stall >= MAX_SETTLE_STALLS {
+            self.want = None;
+            self.stall = 0;
+        }
+    }
+
+    fn settle_pending(&mut self) -> Result<StepPoll, ActionError> {
+        if self.want.is_some() {
+            self.bump_stall();
+        }
+        Ok(idle())
+    }
 }
 
 fn piece_slot(pieces: &[(i32, u8)], id: i32) -> Option<u8> {

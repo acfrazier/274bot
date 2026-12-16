@@ -20,11 +20,11 @@
 //! pieces are a mixture of two runs has duplicate targets and is
 //! unsolvable-as-read, the way frozen `isValidBoard` rejects it.
 //!
-//! The V8 wrapper reads the clue boards through it; the Monkey Madness
-//! reinitialisation step in `script` reads its own panel through
-//! [`read_puzzle_board_by`], with the same solver.
+//! The clue puzzle box reads its boards through [`read_puzzle_board`]; the
+//! Monkey Madness reinitialisation step reads its own panel through
+//! [`read_puzzle_board_view`], with the same solver.
 
-use crate::game_data::SelectedGameData;
+use api::game_data::SelectedGameData;
 
 /// Frozen `PUZZLE_WIDTH * PUZZLE_WIDTH`: the slots in one board.
 pub const PUZZLE_SIZE: usize = 25;
@@ -181,6 +181,31 @@ pub fn read_puzzle_board_by(
     for row in rows {
         let target = target_of(row.id)?;
         let slot = usize::try_from(row.slot).ok()?;
+        if slot >= PUZZLE_SIZE || board[slot].is_some() {
+            return None;
+        }
+        board[slot] = Some(target);
+        filled += 1;
+    }
+    (filled == PUZZLE_BLANK_SLOT).then_some(board)
+}
+
+/// The frozen `readPuzzleBoard` over a posted `PuzzleBoardView`: the observed
+/// rows are read straight from the view's borrowed items, so a caller needs no
+/// row buffer. The board is unreadable unless the view reports the frozen
+/// `PUZZLE_SIZE` slot count and every posted row is a piece the map can place.
+pub fn read_puzzle_board_view(
+    view: &api::snapshot::PuzzleBoardView<'_>,
+    target_of: impl Fn(i32) -> Option<u8>,
+) -> Option<Board> {
+    if view.size != PUZZLE_SIZE as i32 {
+        return None;
+    }
+    let mut board: Board = [None; PUZZLE_SIZE];
+    let mut filled = 0usize;
+    for item in view.items {
+        let target = target_of(item.def.id)?;
+        let slot = usize::try_from(item.slot).ok()?;
         if slot >= PUZZLE_SIZE || board[slot].is_some() {
             return None;
         }

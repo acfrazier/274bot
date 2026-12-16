@@ -4,6 +4,9 @@
 //! owned vectors while building one frame's `SnapshotInput`.
 
 #[cfg(any(feature = "js", feature = "luau"))]
+use std::sync::{Arc, LazyLock};
+
+#[cfg(any(feature = "js", feature = "luau"))]
 use api::snapshot::{GameSnapshot, MakeProductView, WidgetView};
 #[cfg(any(feature = "js", feature = "luau"))]
 use nav_planner::world::NavWorld;
@@ -492,6 +495,22 @@ pub(super) fn build_ground_items<'a>(
 }
 
 #[cfg(any(feature = "js", feature = "luau"))]
+static PRAYER_VARP_GAME_DATA: LazyLock<Arc<api::game_data::SelectedGameData>> =
+    LazyLock::new(|| {
+        api::game_data::for_revision(client::io::ClientRevision::R289)
+            .unwrap_or_else(|error| panic!("selected R289 game data unavailable: {error}"))
+    });
+
+#[cfg(any(feature = "js", feature = "luau"))]
+pub(crate) fn is_prayer_varp(index: i32) -> bool {
+    PRAYER_VARP_GAME_DATA
+        .as_ref()
+        .prayers()
+        .iter()
+        .any(|prayer| prayer.varp == index)
+}
+
+#[cfg(any(feature = "js", feature = "luau"))]
 pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
     let magic = api::snapshot::ReadContext::new(s).varp(108);
     let energy = api::snapshot::ReadContext::new(s).varp(300);
@@ -513,7 +532,7 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
     rows.extend(
         s.varps()
             .iter()
-            .filter(|v| crate::catalog_core::is_prayer_varp(v.index))
+            .filter(|v| is_prayer_varp(v.index))
             .map(|v| VarpInput {
                 index: v.index,
                 value: v.value,
@@ -527,7 +546,7 @@ pub(super) fn build_varps(s: &GameSnapshot) -> Vec<VarpInput> {
                     && v.index != 108
                     && v.index != 300
                     && v.index != 301
-                    && !crate::catalog_core::is_prayer_varp(v.index)
+                    && !is_prayer_varp(v.index)
             })
             .map(|v| VarpInput {
                 index: v.index,

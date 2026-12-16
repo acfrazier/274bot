@@ -67,47 +67,6 @@ pub struct CombinationAnswer {
     pub dials: [i32; DIALS],
 }
 
-/// What the riddle pages seen so far say about the riddle: the riddles whose
-/// text holds every page that belongs to a riddle at all.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RiddleReading {
-    /// `None` until a page that belongs to a riddle is seen.
-    candidates: Option<Vec<i32>>,
-}
-
-impl RiddleReading {
-    /// Fold one chat page (its text lines) into the reading. A page that
-    /// belongs to no riddle changes nothing.
-    pub fn read(&mut self, lock: &CombinationLock, page_lines: &[String]) {
-        let shown = lock.riddles_showing(page_lines);
-        if shown.is_empty() {
-            return;
-        }
-        match &mut self.candidates {
-            None => self.candidates = Some(shown),
-            Some(candidates) => candidates.retain(|riddle| shown.contains(riddle)),
-        }
-    }
-
-    /// The riddle, once exactly one riddle fits every page read.
-    pub fn riddle(&self) -> Option<i32> {
-        match self.candidates.as_deref() {
-            Some([only]) => Some(*only),
-            _ => None,
-        }
-    }
-
-    /// Pages were read and no riddle fits all of them.
-    pub fn contradicted(&self) -> bool {
-        self.candidates.as_ref().is_some_and(Vec::is_empty)
-    }
-
-    /// Whether any page that belongs to a riddle was read.
-    pub fn started(&self) -> bool {
-        self.candidates.is_some()
-    }
-}
-
 impl CombinationLockFacts {
     /// The lock of one interface alias.
     pub fn lock(&self, interface: &str) -> Option<&CombinationLock> {
@@ -271,45 +230,6 @@ impl CombinationLock {
     pub fn wheel(&self) -> i32 {
         self.alphabet.len() as i32
     }
-
-    /// Whether the shown chat page is the page the door presents first (the
-    /// whole mesbox: it is one page, so the wrapped lines read back as one text).
-    pub fn is_intro_page(&self, page_lines: &[String]) -> bool {
-        let Some(intro) = self.intro_page.as_deref() else {
-            return false;
-        };
-        let page = self.page_text(page_lines);
-        !page.is_empty() && page == normalise(intro)
-    }
-
-    /// The text of one shown chat page: its lines, without the pause button's
-    /// label, as one normalised string.
-    pub fn page_text(&self, page_lines: &[String]) -> String {
-        let label = self.continue_label.trim();
-        let mut joined = String::new();
-        for line in page_lines {
-            if line.trim() == label {
-                continue;
-            }
-            joined.push_str(line);
-            joined.push(' ');
-        }
-        normalise(&joined)
-    }
-
-    /// Riddles whose text holds one shown page. The page is the lines of one
-    /// chat page; the client wraps the content's strings, so the comparison
-    /// ignores where lines break (`|` and wrapping alike).
-    pub fn riddles_showing(&self, page_lines: &[String]) -> Vec<i32> {
-        let page = self.page_text(page_lines);
-        if page.is_empty() {
-            return Vec::new();
-        }
-        self.answers
-            .iter()
-            .filter_map(|answer| answer_shows_riddle(answer, &page))
-            .collect()
-    }
 }
 
 /// Whether any dial value of `answer` sits outside the `wheel`.
@@ -320,16 +240,6 @@ fn answer_outside_wheel(answer: &CombinationAnswer, wheel: i32) -> bool {
 /// Whether `answer` carries at least one non-empty readable page.
 fn riddle_answer_readable(answer: &CombinationAnswer) -> bool {
     !answer.pages.is_empty() && !answer.pages.iter().any(|page| normalise(page).is_empty())
-}
-
-/// The riddle `answer` answers with the shown `page`, when it answers one.
-fn answer_shows_riddle(answer: &CombinationAnswer, page: &str) -> Option<i32> {
-    let riddle = answer.riddle?;
-    answer
-        .pages
-        .iter()
-        .any(|text| normalise(text).contains(page))
-        .then_some(riddle)
 }
 
 /// Collapse every run of white space (and the content's `|` line break) to one space.

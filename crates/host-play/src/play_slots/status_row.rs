@@ -3,11 +3,24 @@ use std::sync::Arc;
 use client::client::Client;
 
 use crate::play_status::{apply_startup_phase, copy_stream_bytes, lock_statuses, StartupSample};
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+use crate::script_runtime::script_slot;
 use crate::script_runtime::{
-    publish_script_paint, publish_script_survival, script_paint_of, script_slot, script_survival_of,
+    publish_script_paint, publish_script_survival, script_paint_of, script_survival_of,
 };
 use crate::RandomStatus;
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 use super::catalog::{bounded_guardian_fact, observe_slot_catalog_and_paired, SlotObserve};
 use super::runner::SlotFrameRunner;
 
@@ -40,6 +53,12 @@ struct StatusRowInput<'a> {
 }
 
 impl<'a> SlotFrameRunner<'a> {
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub(super) fn publish_catalog_and_paired(&self, status: &RandomStatus, session_boundary: bool) {
         let name = self.ctx.username;
         let copies_inspect = self.ctx.args.slot_catalog_core.copies_route_inspect();
@@ -69,6 +88,12 @@ impl<'a> SlotFrameRunner<'a> {
         );
     }
 
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     /// This slot's bounded lifecycle receipt, if its script slot is live.
     fn slot_lifecycle_receipt(&self, name: &str) -> Option<script::ScriptLifecycleReceipt> {
         let slot = script_slot(&self.ctx.args.slot_scripts, name)?;

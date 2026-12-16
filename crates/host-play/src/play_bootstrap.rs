@@ -16,9 +16,16 @@ use parking_lot::Mutex as QueueMutex;
 
 use vault::Profile;
 
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
+use super::{catalog_core, paired_core};
 use super::{
-    catalog_core, paired_core, quest_pair, FrameBuf, Play, PlayHarnesses, PlayNav, PlayScripting,
-    PlaySlots, PlayWorldAssets, ServerProfile, SlotInput,
+    quest_pair, FrameBuf, Play, PlayHarnesses, PlayNav, PlayScripting, PlaySlots, PlayWorldAssets,
+    ServerProfile, SlotInput,
 };
 
 mod names;
@@ -492,7 +499,19 @@ fn scripting_state() -> PlayScripting {
 
 fn harness_state() -> PlayHarnesses {
     PlayHarnesses {
+        #[cfg(any(
+            test,
+            feature = "live-harness",
+            feature = "test-support",
+            feature = "memory-profile"
+        ))]
         catalog_core: catalog_core::CoreWatch::default(),
+        #[cfg(any(
+            test,
+            feature = "live-harness",
+            feature = "test-support",
+            feature = "memory-profile"
+        ))]
         paired_core: paired_core::PairWatch::default(),
         quest_pairs: Arc::new(quest_pair::QuestPairCoordinator::default()),
         #[cfg(all(

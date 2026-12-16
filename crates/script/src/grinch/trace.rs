@@ -1,7 +1,7 @@
 //! Trace records of the Grinch state, the scan and each Take.
 
 use super::*;
-use api::ground_take::{GroundRefusal, TakeOutcome};
+use crate::ground_take::{GroundRefusal, TakeOutcome};
 
 impl Grinch {
     /// The phase word a trace line reports, and the blocked reason it carries.

@@ -101,6 +101,7 @@ pub(crate) mod source_pick;
 
 pub mod settings_store;
 pub mod shop_open;
+pub mod sliding_puzzle;
 pub mod slot;
 /// Sealed external-script authority and shared server-ordered host input.
 pub mod surface;

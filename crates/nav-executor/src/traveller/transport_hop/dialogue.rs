@@ -52,7 +52,7 @@ fn crossing_answer<'a>(
         return None;
     }
     let row = dialogue?;
-    match row.answer_for(prefer) {
+    match answer_for(row, prefer) {
         Ok(answer) => Some(answer),
         Err(ambiguous) => {
             api::host_log!(
@@ -131,7 +131,7 @@ impl FollowRun {
             .map_or(&[][..], |prefer| &prefer[..]);
         let answer = crossing_answer(dialogue, dialogue_active, prefer);
         if hop.refusal_watch.is_none() && drives_hop_dialogs(edge, options) {
-            if answer.is_some_and(|answer| answer.shows_last_page(snapshot.chat_modal_texts())) {
+            if answer.is_some_and(|answer| shows_last_page(answer, snapshot.chat_modal_texts())) {
                 self.dialogue.finished = true;
             }
             if npc_hop
@@ -196,7 +196,9 @@ impl FollowRun {
             return None;
         }
         let choice = match (dialogue, state.answer.as_ref()) {
-            (Some(_), answer) => answer.and_then(|answer| answer.answer(snapshot.chat_options())),
+            (Some(_), answer) => {
+                answer.and_then(|answer| answer_option(answer, snapshot.chat_options()))
+            }
             (None, _) => hop_dialog_choice(
                 &hop.leg,
                 options.teleports,
@@ -226,7 +228,7 @@ impl FollowRun {
         }
         if matches!(ix.answer_choice(choice), SendResult::Sent { .. }) {
             hop.dialog_page = Some(page);
-            if state.answer.is_some_and(|answer| answer.ends_with_choice()) {
+            if state.answer.is_some_and(|answer| ends_with_choice(&answer)) {
                 self.dialogue.finished = true;
             }
             api::host_log!(
@@ -289,7 +291,7 @@ impl FollowRun {
             .crossing_dialogue_prefer
             .as_deref()
             .map_or(&[][..], |prefer| &prefer[..]);
-        let answer = dialogue.answer_for(prefer).ok()?;
+        let answer = answer_for(dialogue, prefer).ok()?;
         if hop.approach.is_some()
             || !self.dialogue.finished
             || snapshot.modals().chat != -1
@@ -336,7 +338,7 @@ impl FollowRun {
             .map_or(&[][..], |prefer| &prefer[..]);
         let answer = crossing_answer(Some(dialogue), true, prefer)?;
         let retry = answer.retry.as_ref()?;
-        if !answer.matches_failure_line(snapshot.chat_lines(), hop.chat_seq) {
+        if !matches_failure_line(answer, snapshot.chat_lines(), hop.chat_seq) {
             return None;
         }
         let edge = edge.clone();

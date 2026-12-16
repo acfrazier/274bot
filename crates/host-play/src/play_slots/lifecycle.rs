@@ -507,7 +507,19 @@ impl Play {
             slot_manual_abort_pause: Arc::clone(&self.nav.pause_script_on_manual_walk_abort),
             slot_world: self.nav.world.clone(),
             slot_obj_names: Arc::clone(&self.assets.obj_names),
+            #[cfg(any(
+                test,
+                feature = "live-harness",
+                feature = "test-support",
+                feature = "memory-profile"
+            ))]
             slot_catalog_core: self.harness.catalog_core.clone(),
+            #[cfg(any(
+                test,
+                feature = "live-harness",
+                feature = "test-support",
+                feature = "memory-profile"
+            ))]
             slot_paired_core: self.harness.paired_core.clone(),
             slot_frame: Arc::clone(&self.per_frame),
             #[cfg(any(test, feature = "test-support"))]

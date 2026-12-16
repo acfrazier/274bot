@@ -100,11 +100,7 @@ fn cells_fit(rest: &str, room: usize) -> usize {
 
 /// Whether `hay` contains `needle` as an ASCII case-insensitive substring.
 pub fn contains_ci(hay: &str, needle: &str) -> bool {
-    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
-    needle.is_empty()
-        || hay
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
+    frontend_core::fleet::contains_ci(hay, needle)
 }
 
 /// Write `text` at column `*x` of row `y`, clipped so it never crosses the

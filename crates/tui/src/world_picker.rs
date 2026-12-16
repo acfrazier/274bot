@@ -15,6 +15,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, Clear, Widget};
 
+use frontend_core::world_picker::{is_current_world, switch_world_heading, world_row_label};
+
 use crate::app::AppAction;
 use crate::picker::{ListCursor, Row, MARK_CELLS};
 
@@ -46,21 +48,21 @@ impl WorldPicker {
         current: Option<u16>,
         worlds: impl Iterator<Item = u16>,
     ) -> Self {
-        use std::fmt::Write as _;
         let worlds: Vec<u16> = worlds.collect();
         let rows: Vec<Row> = worlds
             .iter()
             .map(|&world| {
-                let mut label = String::new();
-                let _ = write!(label, "World {world}");
-                Row::stop(label).picked(current == Some(world))
+                Row::stop(world_row_label(world)).picked(!is_current_world(current, world))
             })
             .collect();
         let list = ListCursor::on_pick(&rows);
         let mut title = String::new();
         let note = match profile.as_deref() {
             Some(name) => {
-                let _ = write!(title, " Switch world of {name} · Enter pick · Esc cancel ");
+                title.push_str(&format!(
+                    " {} · Enter pick · Esc cancel ",
+                    switch_world_heading(Some(name), 0, 0)
+                ));
                 "✓ is its own world. It moves after you confirm."
             }
             None => {
@@ -112,7 +114,7 @@ impl WorldPicker {
     /// there).
     pub fn pick(&self, index: usize) -> AppAction {
         match self.worlds.get(index) {
-            Some(&world) if self.current != Some(world) => {
+            Some(&world) if !is_current_world(self.current, world) => {
                 AppAction::PlanSwitchWorld(self.profile.clone(), world)
             }
             _ => AppAction::None,

@@ -16,6 +16,7 @@
 //! nothing runs before Confirm.
 
 use dear_imgui_rs::Ui;
+use frontend_core::world_picker::{is_current_world, switch_world_heading, world_row_label};
 
 use crate::session::Session;
 
@@ -65,7 +66,6 @@ impl Session {
     /// Returns whether it opened: a server with one world has nothing to
     /// pick. A picker that is already open is replaced.
     pub(crate) fn open_world_picker(&mut self, target: Option<&str>) -> bool {
-        use std::fmt::Write as _;
         let Some(worlds) = self
             .core
             .switch_world_choices()
@@ -74,34 +74,12 @@ impl Session {
             return false;
         };
         let current = target.and_then(|name| current_world_for(&self.fleet_model, name));
-        let mut heading = String::new();
-        match target {
-            Some(name) => {
-                let _ = write!(heading, "Switch world of {name}");
-            }
-            None => {
-                let counts = self.fleet_model.counts();
-                let _ = if counts.marked() > 0 {
-                    let plural = if counts.marked() == 1 { "" } else { "s" };
-                    write!(
-                        heading,
-                        "Switch world of {} marked bot{plural}",
-                        counts.marked()
-                    )
-                } else {
-                    write!(
-                        heading,
-                        "Switch world of all {} shown",
-                        counts.shown_loaded()
-                    )
-                };
-            }
-        }
+        let counts = self.fleet_model.counts();
+        let heading = switch_world_heading(target, counts.marked(), counts.shown_loaded());
         let entries = worlds
-            .map(|world| {
-                let mut label = String::new();
-                let _ = write!(label, "World {world}");
-                Entry { world, label }
+            .map(|world| Entry {
+                world,
+                label: world_row_label(world),
             })
             .collect();
         self.world_picker.open = Some(Open {
@@ -155,7 +133,7 @@ pub(crate) fn popup(ui: &Ui, session: &mut Session) {
         return;
     };
     if let Some(open) = session.world_picker.open.take() {
-        if open.current != Some(world) {
+        if !is_current_world(open.current, world) {
             session.plan_world_switch(open.target.as_deref(), world);
         }
     }

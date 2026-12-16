@@ -40,10 +40,10 @@ fn step_error_reason(error: &ActionError) -> Arc<str> {
 /// arms below; the clone in [`step_error_reason`] keeps the original intact.
 fn refusal_error_reason(error: ActionError) -> Arc<str> {
     match error {
-        ActionError::GroundTake(api::ground_take::GroundRefusal::Capacity) => {
+        ActionError::GroundTake(crate::ground_take::GroundRefusal::Capacity) => {
             "ground-take-capacity".into()
         }
-        ActionError::GroundTake(api::ground_take::GroundRefusal::AlreadyOwned { id }) => {
+        ActionError::GroundTake(crate::ground_take::GroundRefusal::AlreadyOwned { id }) => {
             format!("ground-take-already-owned:{id}").into()
         }
         ActionError::WalkGoals(reason) => format!("walk-goals:{reason:?}").into(),

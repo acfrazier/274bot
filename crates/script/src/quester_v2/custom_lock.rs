@@ -13,7 +13,7 @@ use super::schema::tile_from_array;
 use crate::interact::InteractReq;
 use crate::native::walk::Walk;
 use crate::native::{ActionError, ActionHandle, NativeTick, WalkOptions};
-use api::combination_lock::{CombinationLock, RiddleReading, DIALS};
+use api::combination_lock::{normalise, CombinationAnswer, CombinationLock, DIALS};
 use api::game_data::SelectedGameData;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
@@ -374,4 +374,74 @@ fn chat_contains(snapshot: &SnapshotView<'_>, since_seq: i32, needle: &str) -> b
         .iter()
         .any(|r| r.text.to_ascii_lowercase().contains(&lower));
     found
+}
+
+/// What the riddle pages seen so far say about the riddle: the riddles whose
+/// text holds every page that belongs to a riddle at all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RiddleReading {
+    /// `None` until a page that belongs to a riddle is seen.
+    candidates: Option<Vec<i32>>,
+}
+
+impl RiddleReading {
+    /// Fold one chat page (its text lines) into the reading. A page that
+    /// belongs to no riddle changes nothing.
+    pub fn read(&mut self, lock: &CombinationLock, page_lines: &[String]) {
+        let shown = riddles_showing(lock, page_lines);
+        if shown.is_empty() {
+            return;
+        }
+        match &mut self.candidates {
+            None => self.candidates = Some(shown),
+            Some(candidates) => candidates.retain(|riddle| shown.contains(riddle)),
+        }
+    }
+
+    /// The riddle, once exactly one riddle fits every page read.
+    pub fn riddle(&self) -> Option<i32> {
+        match self.candidates.as_deref() {
+            Some([only]) => Some(*only),
+            _ => None,
+        }
+    }
+}
+
+/// The text of one shown chat page: its lines, without the pause button's
+/// label, as one normalised string.
+fn page_text(lock: &CombinationLock, page_lines: &[String]) -> String {
+    let label = lock.continue_label.trim();
+    let mut joined = String::new();
+    for line in page_lines {
+        if line.trim() == label {
+            continue;
+        }
+        joined.push_str(line);
+        joined.push(' ');
+    }
+    normalise(&joined)
+}
+
+/// Riddles whose text holds one shown page. The page is the lines of one
+/// chat page; the client wraps the content's strings, so the comparison
+/// ignores where lines break (`|` and wrapping alike).
+fn riddles_showing(lock: &CombinationLock, page_lines: &[String]) -> Vec<i32> {
+    let page = page_text(lock, page_lines);
+    if page.is_empty() {
+        return Vec::new();
+    }
+    lock.answers
+        .iter()
+        .filter_map(|answer| answer_shows_riddle(answer, &page))
+        .collect()
+}
+
+/// The riddle `answer` answers with the shown `page`, when it answers one.
+fn answer_shows_riddle(answer: &CombinationAnswer, page: &str) -> Option<i32> {
+    let riddle = answer.riddle?;
+    answer
+        .pages
+        .iter()
+        .any(|text| normalise(text).contains(page))
+        .then_some(riddle)
 }

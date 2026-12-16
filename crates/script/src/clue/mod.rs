@@ -63,9 +63,9 @@ use talk::*;
 
 use crate::food_policy::food_forms_for;
 use crate::hunt::{Freeze, InstantTaskClock};
+use crate::sliding_puzzle::{self, Board, PuzzleRow};
 use api::clue_logic::{identify_step, NONE_HELD};
 use api::clue_pack::SHARK_ID;
-use api::clue_puzzle::{self, Board, PuzzleRow};
 use api::game_data::{
     SelectedGameData, TalkKeyKeeper, TalkKeyKeyRow, TalkKeyTalkRow, TrailMembershipRow,
     TrioGiverRow,

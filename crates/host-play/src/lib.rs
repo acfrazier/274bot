@@ -7,15 +7,51 @@
 pub mod admission;
 pub mod audio;
 pub mod cache;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod catalog_core;
 pub mod combat_engine;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod engine_speed;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod evidence_writer;
 pub mod external_loader;
 pub mod fd_limit;
 pub mod friendly;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod live_gate;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod live_ports;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod live_start;
 pub mod local_state;
 #[cfg(any(feature = "neural-combat", feature = "live-harness", test))]
@@ -27,6 +63,12 @@ mod map_producer;
 pub mod nav_assets;
 #[cfg(feature = "neural-combat")]
 pub mod neural_combat;
+#[cfg(any(
+    test,
+    feature = "live-harness",
+    feature = "test-support",
+    feature = "memory-profile"
+))]
 pub mod paired_core;
 pub mod passphrase;
 pub mod profile;
@@ -38,6 +80,8 @@ pub mod servers;
 #[cfg(feature = "test-support")]
 pub mod tick_engine_test_support;
 pub mod walk_map;
+#[cfg(feature = "js")]
+pub use card_siblings::card_siblings;
 pub use client::Transport;
 pub use profile::{
     install_resource_root, parse_profile_args, parse_revision, GameDataStatus, NavLoadCounters,
@@ -59,6 +103,8 @@ pub use host::Host;
 /// The random-event guardian's published status (see [`SlotStatus::random`]
 /// — the chrome contract both the panel and the TUI bind).
 pub use host::{RandomClaim, RandomStatus};
+#[cfg(feature = "js")]
+mod card_siblings;
 mod debug_replies;
 #[cfg(test)]
 mod gatherer_recovery_live;
@@ -408,11 +454,23 @@ impl Play {
     }
 
     /// Shared headed catalog proof handle. It is disabled by default.
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub fn catalog_core_watch(&self) -> catalog_core::CoreWatch {
         self.harness.catalog_core.clone()
     }
 
     /// Shared headed pair proof handle. It is disabled by default.
+    #[cfg(any(
+        test,
+        feature = "live-harness",
+        feature = "test-support",
+        feature = "memory-profile"
+    ))]
     pub fn paired_core_watch(&self) -> paired_core::PairWatch {
         self.harness.paired_core.clone()
     }

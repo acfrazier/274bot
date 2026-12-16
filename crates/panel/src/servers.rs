@@ -8,113 +8,14 @@
 
 use dear_imgui_rs::{Condition, Ui};
 use frontend_core::server_roster::{
-    format_login_key_text, format_worlds_text, parse_login_key_text, parse_worlds_text,
-    LaunchProfile, LaunchTransport, ServerRoster, StoreVersion,
+    find_profile, LaunchProfile, LaunchTransport, ServerRoster, StoreVersion,
 };
 use frontend_core::{OperatorCommand, Targets};
 
 use crate::session::{PanelWindow, Session};
 
-/// Presentation-only form buffers for the panel Servers window.
-#[derive(Debug, Clone)]
-pub struct ServerEditorUi {
-    pub selected: Option<String>,
-    pub name: String,
-    pub revision: u16,
-    pub transport: LaunchTransport,
-    pub vault: String,
-    pub worlds_text: String,
-    pub login_key_text: String,
-    pub members: Option<bool>,
-    pub allow_plaintext_offhost: bool,
-    pub form_error: Option<String>,
-    pub synced_version: Option<StoreVersion>,
-}
-
-impl Default for ServerEditorUi {
-    fn default() -> Self {
-        Self {
-            selected: None,
-            name: String::new(),
-            revision: 289,
-            transport: LaunchTransport::Tcp,
-            vault: String::new(),
-            worlds_text: "1:127.0.0.1:44594:1:127.0.0.1:1080".into(),
-            login_key_text: "engine-dir".into(),
-            members: None,
-            allow_plaintext_offhost: false,
-            form_error: None,
-            synced_version: None,
-        }
-    }
-}
-
-impl ServerEditorUi {
-    pub fn load_profile(&mut self, profile: &LaunchProfile) {
-        self.selected = Some(profile.name.clone());
-        self.name.clone_from(&profile.name);
-        self.revision = profile.revision;
-        self.transport = profile.transport;
-        self.vault.clone_from(&profile.vault);
-        self.worlds_text = format_worlds_text(&profile.worlds);
-        self.login_key_text = format_login_key_text(&profile.login_key);
-        self.members = profile.members;
-        self.allow_plaintext_offhost = profile.allow_plaintext_offhost;
-        self.form_error = None;
-    }
-
-    pub fn build_profile(&self) -> Result<LaunchProfile, String> {
-        let name = self.name.trim().to_string();
-        if name.is_empty() {
-            return Err("server name is required".into());
-        }
-        let vault = self.vault.trim().to_string();
-        if vault.is_empty() {
-            return Err("vault component is required".into());
-        }
-        let worlds = parse_worlds_text(&self.worlds_text)?;
-        let login_key = parse_login_key_text(&self.login_key_text)?;
-        Ok(LaunchProfile {
-            name,
-            revision: self.revision,
-            transport: self.transport,
-            worlds,
-            login_key,
-            vault,
-            members: self.members,
-            allow_plaintext_offhost: self.allow_plaintext_offhost,
-        })
-    }
-
-    /// Reload the form only on initial open or when the durable roster version
-    /// advances. Refused edits leave the durable version unchanged so the
-    /// operator's draft survives to be corrected.
-    pub fn sync_if_version_changed(&mut self, roster: &ServerRoster) -> bool {
-        let version = roster.version();
-        if self.selected.is_some() && self.synced_version == Some(version) {
-            return false;
-        }
-        self.synced_version = Some(version);
-        let current = self.selected.as_deref();
-        let chosen = current
-            .and_then(|name| find_profile(roster, name))
-            .or_else(|| roster.servers().servers.first().cloned());
-        if let Some(profile) = chosen {
-            self.load_profile(&profile);
-        }
-        true
-    }
-}
-
-/// The roster profile whose name matches `name`, ignoring ASCII case.
-fn find_profile(roster: &ServerRoster, name: &str) -> Option<LaunchProfile> {
-    roster
-        .servers()
-        .servers
-        .iter()
-        .find(|p| p.name.eq_ignore_ascii_case(name))
-        .cloned()
-}
+/// The panel Servers window's form buffers: the shared roster editor draft.
+pub use frontend_core::server_roster::ServerEditorDraft as ServerEditorUi;
 
 /// Sync the editor form from the latest durable snapshot when opened or when
 /// the durable roster version changes.

@@ -360,10 +360,10 @@ fn gate_reason(error: &ActionError) -> Arc<str> {
     match error {
         ActionError::NeedsStep(gates) => Arc::from(format!("needs-step:{gates:?}")),
         ActionError::GateRefused(observation) => Arc::from(format!("gate-refused:{observation:?}")),
-        ActionError::GroundTake(api::ground_take::GroundRefusal::Capacity) => {
+        ActionError::GroundTake(crate::ground_take::GroundRefusal::Capacity) => {
             Arc::from("ground-take-capacity")
         }
-        ActionError::GroundTake(api::ground_take::GroundRefusal::AlreadyOwned { id }) => {
+        ActionError::GroundTake(crate::ground_take::GroundRefusal::AlreadyOwned { id }) => {
             Arc::from(format!("ground-take-already-owned:{id}"))
         }
         ActionError::WalkGoals(reason) => Arc::from(format!("walk-goals:{reason:?}")),

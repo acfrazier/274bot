@@ -5,6 +5,7 @@ use crate::acquire::{
     DepositSpec, VendorChoice, WorldFacts,
 };
 use crate::ground_take::FailureLedger;
+use crate::ground_take::GroundKey;
 use crate::native::{
     ActionError, CompiledCard, ConfigError, NativePhase, NativeTick, PreparedConfig,
     RetainedMemory, Script, ScriptFailure, ScriptStatus, StartError, StatusField, StatusValue,
@@ -13,7 +14,6 @@ use crate::native::{
 use crate::prereq::reach::PrereqGroundTake;
 use crate::prereq::walk::PrereqWalk;
 use crate::{CompiledId, SettingDef};
-use api::ground_take::GroundKey;
 use api::selected::RunKey;
 use api::snapshot::SnapshotView;
 use api::WorldTile;
