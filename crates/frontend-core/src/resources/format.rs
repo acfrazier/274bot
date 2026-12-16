@@ -1,5 +1,4 @@
-//! Resource display formatting: CPU, bytes, rates, bot counts, and the
-//! background-bots acknowledgement helpers.
+//! Resource display formatting: CPU, bytes, rates, and bot counts.
 
 /// The CPU line and percent for one delta: `busy` cores busy over `wall`
 /// seconds across `cores`. The header line, e.g.
@@ -59,14 +58,4 @@ pub fn format_background(n: usize) -> String {
     } else {
         format!("{n} others")
     }
-}
-
-/// Whether the operator dismissed the background-bots notice for good.
-pub fn background_bots_acked(preferences: &crate::prefs::UiPreferences) -> bool {
-    host_play::background_bots_acked(preferences.inner())
-}
-
-/// Clear a banner line a failed background-bots acknowledgement left.
-pub fn clear_background_bots_ack_error(error: &mut Option<String>) {
-    host_play::clear_background_bots_ack_error(error);
 }

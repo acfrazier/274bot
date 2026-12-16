@@ -18,7 +18,8 @@ impl GameItem {
 
     pub fn is_two_handed(&self) -> bool {
         self.wear_position == WornSlot::RightHand.wearpos()
-            && self.wear_position_2 == WornSlot::LeftHand.wearpos()
+            && (self.wear_position_2 == WornSlot::LeftHand.wearpos()
+                || self.wear_position_3 == WornSlot::LeftHand.wearpos())
     }
 
     pub fn is_certificate(&self) -> bool {

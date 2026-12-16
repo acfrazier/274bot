@@ -1,6 +1,6 @@
 //! The loc rows a snapshot publishes, shared by every snapshot of one client.
+use super::super::local_world_tile;
 use super::super::*;
-use super::super::{chebyshev, local_world_tile};
 use super::{api_layer, loc_view, LocViewRequest, LocWord, SceneSquare};
 use std::sync::Arc;
 
@@ -143,7 +143,9 @@ impl GameSnapshot {
             ..key
         }) else {
             for loc in Arc::make_mut(&mut self.loc).rows.iter_mut() {
-                loc.distance = chebyshev(loc.tile.x, loc.tile.z, lx, lz);
+                loc.distance = loc
+                    .tile
+                    .chebyshev_xz(WorldTile::new(lx, lz, loc.tile.level));
             }
             return;
         };
@@ -156,7 +158,9 @@ impl GameSnapshot {
         }
         let mut rows = self.loc.rows.clone();
         for loc in rows.iter_mut() {
-            loc.distance = chebyshev(loc.tile.x, loc.tile.z, lx, lz);
+            loc.distance = loc
+                .tile
+                .chebyshev_xz(WorldTile::new(lx, lz, loc.tile.level));
         }
         let rows = Arc::new(LocRows {
             key: Some(key),

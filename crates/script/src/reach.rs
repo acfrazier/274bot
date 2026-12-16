@@ -41,15 +41,8 @@ pub const CANT_REACH: &str = "i can't reach that";
 pub use crate::reach_rules::APPROACH_RANGE;
 pub use api::game_data::ApproachMode;
 
-fn chebyshev(a: WorldTile, b: WorldTile) -> i32 {
-    if a.level != b.level {
-        return i32::MAX;
-    }
-    (a.x - b.x).abs().max((a.z - b.z).abs())
-}
-
 pub fn within(here: WorldTile, dest: WorldTile, radius: i32) -> bool {
-    chebyshev(here, dest) <= radius
+    here.chebyshev(dest) <= radius
 }
 
 pub fn duration_ms(ms: u64) -> Duration {

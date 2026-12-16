@@ -164,6 +164,41 @@ impl<'a> SnapshotView<'a> {
         })
     }
 
+    /// The newest chat sequence observed, or `0` when no chat is visible.
+    pub fn latest_chat_seq(&self) -> i32 {
+        let Some(lines) = self.chat_lines(0) else {
+            return 0;
+        };
+        let mut newest = 0;
+        for line in lines.value.iter() {
+            newest = newest.max(line.sequence);
+        }
+        newest
+    }
+
+    /// Whether any chat line newer than `since_seq` contains `needle`,
+    /// ASCII-case-insensitive; an empty `needle` never matches.
+    pub fn chat_contains_since(&self, since_seq: i32, needle: &str) -> bool {
+        if needle.is_empty() {
+            return false;
+        }
+        let Some(lines) = self.chat_lines(since_seq) else {
+            return false;
+        };
+        let needle = needle.as_bytes();
+        for line in lines.value.iter() {
+            if line
+                .text
+                .as_bytes()
+                .windows(needle.len())
+                .any(|window| window.eq_ignore_ascii_case(needle))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Chat modal root, body texts, BUTTON_OK options, and continue id.
     /// `root == -1` is an observed closed chat, not unreadiness.
     pub fn chat_modal(&self) -> Option<Observed<ChatModalView<'a>>> {

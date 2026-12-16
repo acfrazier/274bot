@@ -75,7 +75,7 @@ impl CastNpc {
             return Poll::Ready(Ok(false));
         }
         let rune_baseline = magic::rune_count_npc(spell, frame, &self.selected);
-        let chat_since = latest_chat_sequence(snapshot).unwrap_or(-1);
+        let chat_since = snapshot.latest_chat_seq();
         let request = InteractReq::UseWidgetOn {
             component_id: self.component_id,
             kind: "npc".into(),
@@ -211,12 +211,6 @@ impl CastNpc {
                 .is_some_and(|failed| npc.spot_animation == failed);
         new_spot_animation && landed
     }
-}
-
-/// The newest chat line sequence the snapshot shows, if any chat is visible.
-fn latest_chat_sequence(snapshot: SnapshotView<'_>) -> Option<i32> {
-    let chat = snapshot.chat_lines(-1)?;
-    chat.value.iter().map(|line| line.sequence).max()
 }
 
 /// Whether the runes the cast was baselined against have been consumed.

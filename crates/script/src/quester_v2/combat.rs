@@ -263,7 +263,7 @@ impl CombatStepRunner {
         let Some(dest) = self.tile else {
             return Ok(POLL_IDLE);
         };
-        if here.is_some_and(|h| chebyshev(h, dest) <= self.radius) {
+        if here.is_some_and(|h| h.chebyshev(dest) <= self.radius) {
             return Ok(POLL_IDLE);
         }
         let req = walk_near(dest, self.radius, walk_opts, cx.evidence());
@@ -478,14 +478,6 @@ const POLL_NEURAL: CombatStepPoll = CombatStepPoll::Working {
     in_combat: true,
     neural: true,
 };
-
-fn chebyshev(a: WorldTile, b: WorldTile) -> i32 {
-    if a.level != b.level {
-        i32::MAX
-    } else {
-        (a.x - b.x).abs().max((a.z - b.z).abs())
-    }
-}
 
 fn current_hitpoints(snapshot: &SnapshotView<'_>) -> i32 {
     let Some(stats) = snapshot.stats() else {

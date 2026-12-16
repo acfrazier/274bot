@@ -18,6 +18,28 @@ impl WorldTile {
     pub const fn new(x: i32, z: i32, level: i32) -> Self {
         Self { x, z, level }
     }
+
+    /// Chebyshev distance across the `x`/`z` plane, ignoring `level`.
+    #[inline]
+    pub const fn chebyshev_xz(self, other: Self) -> i32 {
+        let dx = (self.x - other.x).abs();
+        let dz = (self.z - other.z).abs();
+        if dx > dz {
+            dx
+        } else {
+            dz
+        }
+    }
+
+    /// Chebyshev distance; a level mismatch is infinitely far.
+    #[inline]
+    pub const fn chebyshev(self, other: Self) -> i32 {
+        if self.level != other.level {
+            i32::MAX
+        } else {
+            self.chebyshev_xz(other)
+        }
+    }
 }
 
 impl Hash for WorldTile {

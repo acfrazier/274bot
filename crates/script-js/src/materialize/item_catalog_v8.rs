@@ -2,6 +2,7 @@
 
 use super::callback_v8::{self as cb, JsResult};
 use crate::runtime::v8_runtime::Runtime;
+use api::contains_ignore_ascii_case;
 
 pub(crate) fn install(runtime: &mut Runtime) -> Result<(), String> {
     cb::install(runtime, "__rs2b0t_eligible_items", eligible_items)?;
@@ -224,16 +225,8 @@ fn ingredient_index<'a>(
         .position(|label| label.eq_ignore_ascii_case(name))
     {
         Some(index) => Some(index),
-        None => labels.position(|label| contains_ignore_case(label, name)),
+        None => labels.position(|label| contains_ignore_ascii_case(label, name)),
     }
-}
-
-/// Whether `label` contains `name` as an ASCII-case-insensitive substring.
-fn contains_ignore_case(label: &str, name: &str) -> bool {
-    label
-        .as_bytes()
-        .windows(name.len())
-        .any(|part| part.eq_ignore_ascii_case(name.as_bytes()))
 }
 
 fn eligible_items<'s>(

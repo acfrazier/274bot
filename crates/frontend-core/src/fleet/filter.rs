@@ -7,11 +7,7 @@ use crate::views::{FleetRow, Phase};
 
 /// ASCII case-insensitive substring test without allocating.
 pub fn contains_ci(hay: &str, needle: &str) -> bool {
-    let (hay, needle) = (hay.as_bytes(), needle.as_bytes());
-    needle.is_empty()
-        || hay
-            .windows(needle.len())
-            .any(|window| window.eq_ignore_ascii_case(needle))
+    api::contains_ignore_ascii_case(hay, needle)
 }
 
 /// The status label of a profile that is not loaded: distinct from a

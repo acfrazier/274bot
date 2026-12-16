@@ -198,10 +198,7 @@ pub use play_status::{
     SlotStatus, StartupPhase, WorkerTerminal,
 };
 pub use play_wires::{CheatRefusal, OpRef, WireCmd};
-pub use resource_view::{
-    background_bot_count, background_bots_ack_error, background_bots_acked,
-    begin_persist_background_bots_ack, clear_background_bots_ack_error, LiveSlot,
-};
+pub use resource_view::{background_bot_count, LiveSlot};
 #[cfg(target_os = "macos")]
 pub use rss::current_footprint_and_peak_bytes;
 #[cfg(target_os = "linux")]

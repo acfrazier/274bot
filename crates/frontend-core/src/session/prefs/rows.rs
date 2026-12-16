@@ -367,11 +367,11 @@ impl<Io> OperatorSession<Io> {
         let Some(preferences) = self.preferences() else {
             return self.refused(setting, no_store());
         };
-        match host_play::begin_persist_background_bots_ack(preferences.inner()) {
+        match crate::resources::begin_persist_background_bots_ack(&preferences) {
             Ok(write) => self.after_write(request, setting, write, "background bots"),
             Err(error) => self.refused(
                 setting,
-                write_refused(host_play::background_bots_ack_error(&error)),
+                write_refused(crate::resources::background_bots_ack_error(&error)),
             ),
         }
     }

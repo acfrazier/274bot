@@ -3,6 +3,7 @@
 //! The generated rows are pure data in `api`; this module turns a row into the
 //! answer the caller plays and matches the live chat page against it.
 
+use api::contains_ignore_ascii_case;
 use api::crossing_dialogue::{AmbiguousAnswers, Answer, CrossingDialogue, Step, MAX_ANSWERS};
 use api::snapshot::{chat_page_matches, ChatLineView, ChatOptionView};
 use std::fmt::Write as _;
@@ -138,18 +139,9 @@ fn choice_picks(step: &Step, fragment: &str) -> bool {
     match step {
         Step::Choice { options, pick, .. } => options
             .get(usize::from(*pick))
-            .is_some_and(|option| contains_ignore_case(option, fragment)),
+            .is_some_and(|option| contains_ignore_ascii_case(option, fragment)),
         Step::Page { .. } => false,
     }
-}
-
-/// Whether `fragment` occurs in `text` without regard to case.
-fn contains_ignore_case(text: &str, fragment: &str) -> bool {
-    fragment.is_empty()
-        || text
-            .as_bytes()
-            .windows(fragment.len())
-            .any(|part| part.eq_ignore_ascii_case(fragment.as_bytes()))
 }
 
 /// Whether `text` equals one of `messages`.

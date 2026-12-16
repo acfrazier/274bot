@@ -4,13 +4,13 @@ use std::sync::Arc;
 
 use api::interact::Driver;
 use api::snapshot::{GameSnapshot, WorldTile};
-use nav_executor::{TravelOptions, TravelOutcome};
+use nav_executor::TravelOutcome;
 use nav_planner::router::Route;
 use nav_planner::world::NavWorld;
 use script::native::{HandoverEntry, OuterIdentity, WalkHandover};
 
 use super::{
-    bank_stand_route_active, clear_admission, crossing_dialogues, finish_walk_arm_refusal,
+    bank_stand_route_active, build_travel_options, clear_admission, finish_walk_arm_refusal,
     observe_walk_arm_admission, step_walk_arm_bank_fetch, walk_arm_bank_fetch_freezes_follow,
     walk_destination, ManualWalkPrereqContext, WalkArm,
 };
@@ -115,25 +115,17 @@ fn drive_manual_route<D: Driver>(
     let destination = walk_destination(arm).unwrap_or(route.dest);
     let walking_stand = bank_stand_route_active(arm);
     let spell_data = api::game_data::for_revision(driver.revision()).ok();
-    let mut options = TravelOptions {
-        staves: spell_data
+    let mut options = build_travel_options(
+        driver,
+        frame.world,
+        arm.quest_evidence.as_ref(),
+        arm.manual_prereq
+            .as_deref()
+            .map(|context| context.content.as_ref()),
+        spell_data
             .as_deref()
             .map(|data| data as &dyn api::spell_requirements::StaffSupply),
-        close_enough: 0,
-        teleports: frame
-            .world
-            .map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
-        edges: frame
-            .world
-            .map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
-        quest_evidence: arm.quest_evidence.as_ref(),
-        crossing_dialogues: crossing_dialogues(driver.revision()),
-        ..TravelOptions::default()
-    };
-    if let Some(context) = arm.manual_prereq.as_deref() {
-        options.refusal_texts = Arc::clone(&context.content.refusal_texts);
-        options.crossing_passes = Arc::clone(&context.content.crossing_passes);
-    }
+    );
     let outcome =
         arm.traveller
             .follow_shared(driver, frame.snapshot, Arc::clone(&route), &mut options);

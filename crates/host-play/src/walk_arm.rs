@@ -5,7 +5,7 @@ use crate::SharedMutex as Mutex;
 
 use api::interact::Driver;
 use api::snapshot::{GameSnapshot, WorldTile};
-use nav_executor::Traveller;
+use nav_executor::{TravelOptions, Traveller};
 use nav_planner::quest_gates::QuestEvidence;
 use nav_planner::router::{FindOptions, Route};
 use nav_planner::tile::Tile;
@@ -711,6 +711,32 @@ pub(crate) fn crossing_dialogues(
     api::game_data::for_revision(revision)
         .ok()?
         .crossing_dialogues()
+}
+
+/// Shared [`TravelOptions`] construction for the manual and scripted walk
+/// follows: staff table, world graph views, pinned quest evidence, and the
+/// prereq content's refusal/crossing-pass literals.
+pub(crate) fn build_travel_options<'a, D: Driver>(
+    driver: &D,
+    world: Option<&'a NavWorld>,
+    quest_evidence: Option<&'a QuestEvidence>,
+    prereq_content: Option<&'a RoutePrereqContent>,
+    staves: Option<&'a dyn api::spell_requirements::StaffSupply>,
+) -> TravelOptions<'a> {
+    let mut options = TravelOptions {
+        staves,
+        close_enough: 0,
+        teleports: world.map(|world| nav_planner::transport::GraphView::teleports(&world.graph)),
+        edges: world.map(|world| nav_planner::transport::GraphView::edges(&world.graph)),
+        quest_evidence,
+        crossing_dialogues: crossing_dialogues(driver.revision()),
+        ..TravelOptions::default()
+    };
+    if let Some(content) = prereq_content {
+        options.refusal_texts = Arc::clone(&content.refusal_texts);
+        options.crossing_passes = Arc::clone(&content.crossing_passes);
+    }
+    options
 }
 
 fn clear_admission(arm: &mut WalkArm) {

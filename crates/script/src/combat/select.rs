@@ -534,7 +534,7 @@ fn has_attack(actions: &[Option<String>]) -> bool {
 
 /// True when the local player's network tile is within the stand's walk radius.
 pub fn stand_reached(stand: api::WorldTile, local: &api::snapshot::LocalPlayerView) -> bool {
-    tile_distance(local.player.network, stand) <= 1
+    api::WorldTile::chebyshev(local.player.network, stand) <= 1
 }
 
 /// True while an authored stand is still to be reached. A fight with a stand
@@ -584,13 +584,6 @@ pub fn has_unattackable_allowed(
 
 fn corpse(npc: &NpcView) -> bool {
     npc.total_health > 0 && npc.health == 0
-}
-
-fn tile_distance(a: api::WorldTile, b: api::WorldTile) -> u32 {
-    if a.level != b.level {
-        return u32::MAX;
-    }
-    a.x.abs_diff(b.x).max(a.z.abs_diff(b.z))
 }
 
 fn health_rank(npc: &NpcView) -> u64 {

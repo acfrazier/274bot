@@ -5,8 +5,7 @@ use super::super::request::{ActorKind, ActorRef, CombatRequest, Pick, Style, Tar
 use super::super::tables::CombatTables;
 use super::super::threats::{Threat, ThreatSet};
 use super::{
-    actor_attackable, corpse, health_rank, npc_actor, player_actor, stand_pending,
-    taken_by_another, tile_distance,
+    actor_attackable, corpse, health_rank, npc_actor, player_actor, stand_pending, taken_by_another,
 };
 use api::gather_methods::SceneRegionInput;
 use api::snapshot::NpcView;
@@ -220,7 +219,7 @@ fn candidate(
         || listed(npc, filter.types) == filter.unlisted
         || !within_search_bounds(npc.network, request.search_bounds.as_deref())
         || (!filter.unlisted
-            && tile_distance(npc.network, origin) > u32::from(request.engage_radius))
+            && api::WorldTile::chebyshev(npc.network, origin) > i32::from(request.engage_radius))
     {
         return None;
     }
@@ -276,12 +275,17 @@ fn candidate_distance(
             .map_or(0, |set| evidence_age(set, frame.tick, actor));
         return (u64::from(age) << 40)
             | (u64::from(!npc.in_combat) << 32)
-            | u64::from(tile_distance(npc.network, frame.here));
+            | u64::from(
+                u32::try_from(api::WorldTile::chebyshev(npc.network, frame.here))
+                    .unwrap_or(u32::MAX),
+            );
     }
     let origin = request.stand.unwrap_or(frame.here);
     let near = match route_steps {
         Some(steps) => u64::from(steps),
-        None => u64::from(tile_distance(npc.network, origin)),
+        None => u64::from(
+            u32::try_from(api::WorldTile::chebyshev(npc.network, origin)).unwrap_or(u32::MAX),
+        ),
     };
     // In single-way combat an attack on any NPC but the one that last hit the
     // bot is refused for 8 ticks (`player_combat.rs2:115`), so the nearest

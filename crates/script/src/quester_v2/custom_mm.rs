@@ -5,7 +5,7 @@
 //! hangar cutscene arrival tile (`[2649, 4507, 0]`).
 
 use super::emit::PendingEmit;
-use super::exec::{idle, latest_chat_seq, StepPoll};
+use super::exec::{idle, StepPoll};
 use super::schema::tile_from_array;
 use crate::interact::InteractReq;
 use crate::native::{ActionError, NativeTick};
@@ -90,7 +90,7 @@ impl MmPuzzleExec {
         let now = tick.cx.evidence().tick;
         let since = *self
             .chat_since
-            .get_or_insert_with(|| latest_chat_seq(&snapshot));
+            .get_or_insert_with(|| snapshot.latest_chat_seq());
         if arrived_at(&snapshot, self.arrival) {
             return Ok(StepPoll::Done);
         }
@@ -102,7 +102,7 @@ impl MmPuzzleExec {
             }
             return Ok(idle());
         }
-        if solved_line_seen(&snapshot, since) {
+        if snapshot.chat_contains_since(since, SOLVED_LINE) {
             self.solved_at = Some(now);
             return Ok(idle());
         }
@@ -222,16 +222,4 @@ fn arrived_at(snapshot: &SnapshotView<'_>, arrival: WorldTile) -> bool {
                 .max((h.value.z - arrival.z).abs())
                 <= 2
     })
-}
-
-fn solved_line_seen(snapshot: &SnapshotView<'_>, since_seq: i32) -> bool {
-    let Some(lines) = snapshot.chat_lines(since_seq) else {
-        return false;
-    };
-    let lower = SOLVED_LINE.to_ascii_lowercase();
-    let found = lines
-        .value
-        .iter()
-        .any(|r| r.text.to_ascii_lowercase().contains(&lower));
-    found
 }

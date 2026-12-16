@@ -109,7 +109,7 @@ pub fn is_hazard_loc_name(name: Option<&str>) -> bool {
 
 /// Chebyshev distance between two world tiles.
 pub fn cheb(a: (i32, i32), b: (i32, i32)) -> i32 {
-    (a.0 - b.0).abs().max((a.1 - b.1).abs())
+    WorldTile::new(a.0, a.1, 0).chebyshev_xz(WorldTile::new(b.0, b.1, 0))
 }
 
 /// Engine chase stop: Chebyshev distance past maxrange+1, except the

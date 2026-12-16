@@ -103,12 +103,6 @@ pub fn slot_from_wearpos(wearpos: i32) -> Option<WornSlot> {
         .find(|slot| (*slot as i32) == wearpos)
 }
 
-/// Whether equipping `item` occupies `LeftHand` as a secondary slot (two-handed).
-pub fn is_two_handed(item: &GameItem) -> bool {
-    let lh = WornSlot::LeftHand as i32;
-    item.wear_position_2 == lh || item.wear_position_3 == lh
-}
-
 pub(super) fn base_level(stats: &[StatView], skill: &str) -> i32 {
     stats
         .iter()
@@ -324,7 +318,7 @@ fn select_ranged_pair(
         let Some(item) = world.data.item_by_id(rw.obj_id) else {
             continue;
         };
-        if !can_wear(item, world) || (!allow_two_handed && is_two_handed(item)) {
+        if !can_wear(item, world) || (!allow_two_handed && item.is_two_handed()) {
             continue;
         }
         let Some((ammo_id, ammo_score)) = best_ammo_for(rw, owned, world) else {
@@ -360,7 +354,7 @@ fn pick_best_for_slot(
             continue;
         }
         if slot == WornSlot::RightHand
-            && ((!allow_two_handed && is_two_handed(item))
+            && ((!allow_two_handed && item.is_two_handed())
                 || !matches_weapon_style(world.data, style, id))
         {
             continue;
@@ -441,7 +435,7 @@ fn choose_melee_or_magic_hands(
 }
 
 fn is_two_handed_id(data: &SelectedGameData, id: i32) -> bool {
-    data.item_by_id(id).is_some_and(is_two_handed)
+    data.item_by_id(id).is_some_and(|item| item.is_two_handed())
 }
 
 fn choose_hands(
