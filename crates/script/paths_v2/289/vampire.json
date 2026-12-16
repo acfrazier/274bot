@@ -21,7 +21,6 @@
     {
       "item": "beer",
       "qty": 1,
-      "method": "shop",
       "optional": true
     }
   ],

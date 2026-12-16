@@ -27,13 +27,11 @@
   "items": [
     {
       "item": "priest_gown",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "priest_robe",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     }
   ],
   "gear": {

@@ -34,8 +34,7 @@
   "items": [
     {
       "item": "pot_empty",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "coins",

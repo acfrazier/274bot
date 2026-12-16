@@ -13,18 +13,15 @@
   "items": [
     {
       "item": "redberries",
-      "qty": 3,
-      "method": "auto"
+      "qty": 3
     },
     {
       "item": "onion",
-      "qty": 2,
-      "method": "auto"
+      "qty": 2
     },
     {
       "item": "woadleaf",
-      "qty": 2,
-      "method": "auto"
+      "qty": 2
     }
   ],
   "sequences": [

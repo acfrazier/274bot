@@ -32,8 +32,7 @@
     },
     {
       "item": "pink_skirt",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     }
   ],
   "sequences": [

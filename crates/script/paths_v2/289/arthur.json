@@ -16,23 +16,19 @@
   "items": [
     {
       "item": "bread",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "tinderbox",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "bucket_empty",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "insect_repellent",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     }
   ],
   "gear": {

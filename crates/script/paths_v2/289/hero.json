@@ -48,19 +48,12 @@
       "qty": 1
     },
     {
-      "item": "bread",
-      "qty": 10,
-      "method": "shop"
-    },
-    {
       "item": "vial_water",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "fishing_bait",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "unidentified_harralander",

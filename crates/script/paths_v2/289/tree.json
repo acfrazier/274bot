@@ -15,8 +15,7 @@
   "items": [
     {
       "item": "logs",
-      "qty": 6,
-      "method": "gather"
+      "qty": 6
     }
   ],
   "gear": {

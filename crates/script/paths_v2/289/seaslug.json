@@ -24,7 +24,6 @@
     {
       "item": "swamppaste",
       "qty": 1,
-      "method": "shop",
       "optional": true
     }
   ],

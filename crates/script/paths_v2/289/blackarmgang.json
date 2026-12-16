@@ -18,8 +18,7 @@
   "items": [
     {
       "item": "cabbage",
-      "qty": 10,
-      "method": "gather"
+      "qty": 10
     }
   ],
   "gear": {

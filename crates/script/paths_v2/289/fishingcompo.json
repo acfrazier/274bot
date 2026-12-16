@@ -21,8 +21,7 @@
   "items": [
     {
       "item": "fishing_rod",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "spade",

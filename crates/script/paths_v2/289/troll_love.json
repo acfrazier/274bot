@@ -41,26 +41,19 @@
     },
     {
       "item": "swamp_tar",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "insect_repellent",
-      "qty": 1,
-      "method": "ground"
+      "qty": 1
     },
     {
       "item": "maple_logs",
-      "qty": 1,
-      "method": "gather"
+      "qty": 1
     },
     {
       "item": "iron_bar",
       "qty": 1
-    },
-    {
-      "item": "lobster",
-      "qty": 12
     },
     {
       "item": "chaosrune",

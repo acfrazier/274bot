@@ -19,12 +19,7 @@
   "items": [
     {
       "item": "3doseantipoison",
-      "qty": 1,
-      "method": "shop"
-    },
-    {
-      "item": "lobster",
-      "qty": 10
+      "qty": 1
     }
   ],
   "gear": {

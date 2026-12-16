@@ -21,8 +21,7 @@
     },
     {
       "item": "cabbage",
-      "qty": 16,
-      "method": "gather"
+      "qty": 16
     }
   ],
   "gear": {

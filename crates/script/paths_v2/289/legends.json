@@ -86,13 +86,11 @@
     },
     {
       "item": "papyrus",
-      "qty": 7,
-      "method": "shop"
+      "qty": 7
     },
     {
       "item": "charcoal",
-      "qty": 5,
-      "method": "shop"
+      "qty": 5
     },
     {
       "item": "gold_bar",

@@ -65,8 +65,7 @@
     },
     {
       "item": "karamja_rum",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "seaweed",
@@ -74,13 +73,11 @@
     },
     {
       "item": "airrune",
-      "qty": 50,
-      "method": "shop"
+      "qty": 50
     },
     {
       "item": "mindrune",
-      "qty": 50,
-      "method": "shop"
+      "qty": 50
     },
     {
       "item": "4dose1agility",

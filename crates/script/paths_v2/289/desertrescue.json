@@ -32,51 +32,39 @@
   "items": [
     {
       "item": "shantay_pass",
-      "qty": 4,
-      "method": "shop"
+      "qty": 4
     },
     {
       "item": "water_skin4",
-      "qty": 4,
-      "method": "shop"
+      "qty": 4
     },
     {
       "item": "desert_shirt",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "desert_robe",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "desert_boots",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "bronze_bar",
-      "qty": 4,
-      "method": "shop"
+      "qty": 4
     },
     {
       "item": "feather",
-      "qty": 50,
-      "method": "shop"
+      "qty": 50
     },
     {
       "item": "hammer",
-      "qty": 1,
-      "method": "shop"
+      "qty": 1
     },
     {
       "item": "rune_scimitar",
       "qty": 1
-    },
-    {
-      "item": "lobster",
-      "qty": 4
     },
     {
       "item": "coins",
